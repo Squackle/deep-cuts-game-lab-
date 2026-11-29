@@ -1,6 +1,6 @@
 import {createArt} from "./art.mjs";
 
-// Read-only collection: inspect all sixteen legends without altering a saved battle or commander unlocks.
+// Collection metadata is shared by the title library, deployment picker and battle portrait.
 export function legendRows({definitions,unlocked=[],starter,last,starterIds=[],requirement=()=>null}){
  const owned=new Set(unlocked);
  return Object.entries(definitions).map(([id,d])=>({
@@ -10,56 +10,152 @@ export function legendRows({definitions,unlocked=[],starter,last,starterIds=[],r
   requirement:owned.has(id)?null:requirement(id)
  }));
 }
-export function mountLegendGallery({doc,host,tiles,read,getArt,colors,beforeOpen=()=>{}}){
+
+export function mountLegendGallery({doc,dialog,tiles,read,getArt,colors,abilities,beforeOpen}){
  const el=(tag,cls="",value="")=>{const n=doc.createElement(tag);if(cls)n.className=cls;if(value)n.textContent=value;return n;};
- const trigger=el("button","icon-tile legend-tile");trigger.type="button";
+ const btn=(cls,value,action)=>{const b=el("button",cls,value);b.type="button";b.addEventListener("click",action);return b;};
+ const trigger=btn("icon-tile legend-tile","",()=>open());
  const icon=el("span","tile-ico","♜");icon.setAttribute("aria-hidden","true");
  const count=el("small");trigger.append(icon,doc.createTextNode("Legends"),count);tiles.append(trigger);
- const dialog=el("dialog","legend-gallery");dialog.id="legendGalleryDialog";dialog.setAttribute("aria-labelledby","legendGalleryTitle");
- const header=el("div","legend-header"),heading=el("div"),kicker=el("span","legend-kicker","THE HALL OF LEGENDS");
- const title=el("h2","","Commander collection");title.id="legendGalleryTitle";heading.append(kicker,title);
- const close=el("button","legend-close","Close");close.type="button";close.addEventListener("click",()=>dialog.close());header.append(heading,close);
- const summary=el("p","legend-summary"),filters=el("div","legend-filters"),grid=el("div","legend-grid");
- filters.setAttribute("aria-label","Filter commanders");filters.setAttribute("role","group");
- dialog.append(header,summary,filters,grid);host.append(dialog);
- let filter="all";const cards=new Map(),scratch=el("canvas");scratch.width=224;scratch.height=224;
- const ctx=scratch.getContext("2d");if(ctx)ctx.scale(2.8,2.8);
- const painter=ctx?createArt(ctx,{res:2}):null;
- const choices=[["all","All legends"],["owned","Unlocked"],["locked","Locked"]];
- for(const [id,label] of choices){const b=el("button","",label);b.type="button";b.dataset.filter=id;b.addEventListener("click",()=>{filter=id;applyFilter();});filters.append(b);}
- function updateBadge(){const rows=legendRows(read());count.textContent=rows.filter(r=>r.owned).length+" of "+rows.length;trigger.setAttribute("aria-label","Commander collection, "+count.textContent+" unlocked");}
- function applyFilter(){
-  for(const b of filters.children)b.setAttribute("aria-pressed",String(b.dataset.filter===filter));
-  let shown=0;for(const {node,row} of cards.values()){node.hidden=filter==="owned"?!row.owned:filter==="locked"?row.owned:false;if(!node.hidden)shown++;}
-  summary.textContent=Array.from(cards.values()).filter(c=>c.row.owned).length+" of "+cards.size+" legends unlocked · "+shown+" shown. Browse abilities and unlock requirements. Commander selection still occurs before battle.";
- }
+ dialog.classList.add("commander-library");
+ const title=el("h2");title.id="commanderTitle";
+ const context=el("p","cl-context");
+ const heading=el("div");heading.append(title,context);
+ const close=btn("cl-close","Close",dismiss);
+ const header=el("header","cl-header");header.append(heading,close);
+ const body=el("div","cl-body"), deck=el("div","cl-deck");
+ const track=el("div","cl-track");track.setAttribute("role","group");track.setAttribute("aria-label","Commander cards");
+ const controls=el("nav","cl-controls");controls.setAttribute("aria-label","Browse commanders");
+ const previous=btn("cl-arrow","‹",()=>go(index-1)), next=btn("cl-arrow","›",()=>go(index+1));
+ previous.setAttribute("aria-label","Previous commander");next.setAttribute("aria-label","Next commander");
+ const position=el("span","cl-position");controls.append(previous,position,next);deck.append(track,controls);
+ const details=el("section","cl-details");details.tabIndex=0;details.setAttribute("aria-labelledby","commanderCardName");
+ body.append(deck,details);
+ const footer=el("footer","cl-footer");
+ const state=el("p","cl-state");state.setAttribute("aria-live","polite");
+ const move=btn("cl-move","Move commander",()=>{const action=session.onMove;dialog.close();action();});
+ const confirm=btn("cl-confirm primary","Apply",()=>{
+  const row=cards[index]?.row;
+  if(row&&session.selectable?.includes(row.id))session.onConfirm(row.id);
+ });
+ footer.append(state,move,confirm);dialog.replaceChildren(header,body,footer);
+ const sprites=new Map();
+ let session={},cards=[],index=-1,scrollFrame=0;
+
+ function updateBadge(){const available=legendRows(read()).filter(row=>row.owned).length;count.textContent=available+" unlocked";trigger.setAttribute("aria-label","Commander collection, "+count.textContent);}
+ function dismiss(){const cancel=session.onCancel;dialog.close();cancel?.();}
+ dialog.addEventListener("cancel",event=>{event.preventDefault();dismiss();});
  function refreshArt(name){
   if(!dialog.open)return;
-  for(const {row,art,credit} of cards.values()){if(row.name!==name)continue;const data=getArt(name);if(data){art.style.setProperty("--art",'url("'+data.art+'")');art.classList.add("has-art");credit.textContent="Art: "+data.artist;}}
+  const card=cards.find(({row})=>row.name===name);
+  if(!card)return;
+  const data=getArt(name);
+  if(!data)return;
+  card.credit.textContent="Art: "+data.artist;
+  if(card.art.dataset.url===data.art)return;
+  const image=el("img","cl-image");image.alt="";image.decoding="async";image.draggable=false;
+  image.addEventListener("load",()=>card.poster.classList.add("has-portrait"),{once:true});
+  image.addEventListener("error",()=>{image.remove();card.credit.textContent="";},{once:true});
+  card.art.dataset.url=data.art;
+  card.art.append(image);image.src=data.art;
  }
  function model(row){
-  const c=el("canvas","legend-model");c.width=c.height=224;c.setAttribute("aria-hidden","true");
-  if(painter&&ctx){try{ctx.clearRect(0,0,80,80);painter.unit(row.id,40,68,{ally:true,flying:row.id==="urdragon",hp:1,time:0,id:0,animate:false});c.getContext("2d")?.drawImage(scratch,0,0);}catch{/* Text remains usable if canvas is unavailable. */}}
-  return c;
- }
- function render(){
-  cards.clear();grid.replaceChildren();
-  for(const row of legendRows(read())){
-   const node=el("article","legend-card"+(row.owned?" is-unlocked":" is-locked"));node.style.setProperty("--school",colors[row.color]||colors.C||"#c5c9cc");
-   const art=el("div","legend-art"),credit=el("span","legend-credit");
-   const status=el("span","legend-state",row.selected?"Active legend":row.owned?"Unlocked":row.starterChoice?"Starter choice":"Locked");
-   art.append(model(row),status,credit);
-   const info=el("div","legend-info"),name=el("h3","",row.name),meta=el("p","legend-meta",[row.colors,row.archetype].filter(Boolean).join(" · "));
-   const numbers=el("div","legend-numbers");
-   numbers.append(el("span","",row.hp+" HP"),el("span","",row.id==="urdragon"?"Flying":row.damage+" attack"));
-   const desc=el("p","legend-desc",row.desc);
-   info.append(name,meta,numbers,desc);
-   if(!row.owned)info.append(el("p","legend-requirement",row.starterChoice?"Available when choosing your first commander.":row.requirement||"Locked"));
-   node.append(art,info);grid.append(node);cards.set(row.id,{node,row,art,credit});
-   const data=getArt(row.name);if(data){art.style.setProperty("--art",'url("'+data.art+'")');art.classList.add("has-art");credit.textContent="Art: "+data.artist;}
+  const canvas=el("canvas","cl-model");canvas.width=228;canvas.height=240;canvas.setAttribute("aria-hidden","true");
+  if(!sprites.has(row.id)){
+   const sprite=el("canvas");sprite.width=canvas.width;sprite.height=canvas.height;
+   const ctx=sprite.getContext("2d");
+   if(ctx){ctx.scale(3,3);createArt(ctx,{res:3}).unit(row.id,38,63,{ally:true,flying:row.id==="urdragon",hp:1,showHealth:false,time:0,id:0,animate:false});}
+   sprites.set(row.id,sprite);
   }
-  filter="all";applyFilter();updateBadge();
+  canvas.getContext("2d")?.drawImage(sprites.get(row.id),0,0);
+  return canvas;
  }
- trigger.addEventListener("click",()=>{beforeOpen();render();dialog.showModal();close.focus();});
- return {updateBadge,refreshArt,dialog};
+ function cardFor(row,i){
+  const owned=row.owned||session.selectable?.includes(row.id)||row.id===session.activeId;
+  const starter=row.starterChoice&&!session.title;
+  const card=btn("cl-card","",()=>go(i));card.classList.toggle("is-locked",!owned);
+  card.style.setProperty("--school",colors[row.color]||colors.C);
+  card.setAttribute("aria-label",row.name+(owned?"":starter?", starter choice":", locked"));
+  const poster=el("span","cl-poster");
+  const art=el("span","cl-art");
+  if(row.id)art.append(model(row));else art.append(el("span","cl-empty-model","♜"));
+  const credit=el("span","cl-credit");poster.append(art,credit);
+  card.append(poster,el("span","cl-card-name",row.name.split(",")[0]));
+  if(!owned){const lock=el("span","cl-card-lock",starter?"Starter":"Locked");lock.setAttribute("aria-hidden","true");poster.append(lock);}
+  return {row,card,poster,art,credit};
+ }
+ function updateDetails(i){
+  if(i===index||!cards[i])return;
+  index=i;
+  const {row}=cards[i], ability=abilities[row.id];
+  const active=row.id===session.activeId, eligible=session.selectable?.includes(row.id);
+  dialog.style.setProperty("--commander-accent",colors[row.color]||colors.C);
+  cards.forEach(({card},j)=>{card.tabIndex=j===i?0:-1;card.setAttribute("aria-pressed",String(j===i));});
+  previous.disabled=i===0;next.disabled=i===cards.length-1;
+  position.textContent=`${i+1} / ${cards.length}`;
+  const name=el("h3","",row.name);name.id="commanderCardName";
+  const meta=el("p","cl-meta",row.archetype);
+  const stats=el("div","cl-stats");
+  if(row.id)stats.append(el("span","",`${row.hp} HP`),el("span","",`${row.damage} ATK`));
+  if(row.id==="urdragon")stats.append(el("span","","Flying"));
+  details.replaceChildren(meta,name,stats,el("p","cl-passive",row.desc));
+  if(ability){const power=el("div","cl-ability");power.append(el("strong","",ability.name),el("small","",`${ability.cooldown}s cooldown`),el("p","",ability.text));details.append(power);}
+  details.scrollTop=0;
+  const requirement=row.starterChoice&&!session.title?"Available as your first commander.":row.requirement;
+  state.textContent=(active&&session.liveStatus)||(!row.owned&&!eligible&&row.id&&!active?requirement:"")||"";
+  confirm.hidden=!session.onConfirm;
+  confirm.disabled=!eligible||(!session.deploy&&active);
+  confirm.textContent=!eligible?"Locked":session.deploy?row.id?"Deploy":"Deploy without commander":active?"Leading this run":"Choose commander";
+  move.hidden=!session.onMove;
+  for(const {row:nearby} of cards.slice(Math.max(0,i-1),i+2))if(nearby.id)refreshArt(nearby.name);
+ }
+ function offset(card){return card.offsetLeft+(card.offsetWidth-track.clientWidth)/2;}
+ function go(i,focus=false){
+  const target=cards[Math.max(0,Math.min(cards.length-1,i))];
+  if(!target)return;
+  updateDetails(cards.indexOf(target));
+  if(focus)target.card.focus({preventScroll:true});
+  track.scrollLeft=offset(target.card);
+ }
+ track.addEventListener("scroll",()=>{
+  if(scrollFrame)return;
+  scrollFrame=requestAnimationFrame(()=>{
+   scrollFrame=0;
+   if(!dialog.open||!cards.length)return;
+   let best=index, distance=Infinity;
+   for(let i=0;i<cards.length;i++){
+    const delta=Math.abs(offset(cards[i].card)-track.scrollLeft);
+    if(delta<distance){best=i;distance=delta;}
+   }
+   updateDetails(best);
+  });
+ },{passive:true});
+ dialog.addEventListener("keydown",event=>{
+  const destinations={ArrowLeft:index-1,ArrowRight:index+1,Home:0,End:cards.length-1};
+  if(!Object.hasOwn(destinations,event.key)||event.altKey||event.metaKey||event.ctrlKey)return;
+  event.preventDefault();go(destinations[event.key],true);
+ });
+ new ResizeObserver(()=>{if(dialog.open&&index>=0)track.scrollLeft=offset(cards[index].card);}).observe(track);
+ function open(options={}){
+  beforeOpen();session=options;
+  if(scrollFrame)cancelAnimationFrame(scrollFrame);
+  scrollFrame=0;index=-1;
+  const rows=legendRows(read());
+  const owned=row=>row.owned||options.selectable?.includes(row.id)||row.id===options.activeId;
+  rows.sort((a,b)=>Number(owned(b))-Number(owned(a)));
+  if(options.selectable?.includes(null)||options.activeId===null)rows.splice(rows.filter(owned).length,0,{
+   id:null,name:"No commander",desc:"Defend the road with towers and spells alone.",color:"C",owned:true
+  });
+  cards=rows.map(cardFor);
+  track.replaceChildren(...cards.map(({card})=>card));
+  title.textContent=options.title||"Hall of Legends";
+  context.textContent=options.context||`${rows.filter(row=>row.owned).length} of ${rows.length} unlocked`;
+  close.textContent=options.deploy?"Back":"Close";
+  dialog.showModal();
+  const preferred=cards.findIndex(({row})=>row.id===options.defaultId);
+  go(Math.max(0,preferred));
+  dialog.scrollTop=0;close.focus({preventScroll:true});
+ }
+ updateBadge();
+ return {open,updateBadge,refreshArt,dialog};
 }
