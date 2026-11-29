@@ -55,18 +55,48 @@ function boot(createEngine){
  function renderHudLevel(){const i=levelInfo(),b=$("hudLevel");text($("hudLv"),String(i.lv));$("hudRing").style.setProperty("--p",i.pct.toFixed(1)+"%");b.setAttribute("aria-label","Level "+i.lv+(i.max?", max level":", "+i.have+" of "+i.need+" XP to level "+(i.lv+1)));b.classList.toggle("max",i.max);}
  function xpPop(n){const b=$("hudLevel"),el=document.createElement("span");el.className="xp-pop";el.textContent="+"+n+" XP";b.append(el);setTimeout(()=>el.remove(),1700);renderHudLevel();}
  let bossArtKey="",legendGallery=null;
- const cardArt=createCardArt({storage,onUpdate:name=>{legendGallery?.refreshArt(name);handKey="";bossArtKey="";if($("commanderDialog").open)renderCommanders();if($("campDeckDialog").open)renderCampDeck();if($("battleDeckDialog").open)renderBattleDeck();if($("campShopDialog").open)renderCampShop();if($("draftDialog").open)renderDraft();if($("packDialog").open)renderPack();if($("codexDialog").open)renderCodex();}});
+ const cardArt=createCardArt({storage,onUpdate:name=>{legendGallery?.refreshArt(name);handKey="";bossArtKey="";if($("campDeckDialog").open)renderCampDeck();if($("battleDeckDialog").open)renderBattleDeck();if($("campShopDialog").open)renderCampShop();if($("draftDialog").open)renderDraft();if($("packDialog").open)renderPack();if($("codexDialog").open)renderCodex();}});
  // On-map enemies show their card's art crop once it has loaded (CORS-enabled so icons can still be exported).
  const portraits={};function enemyPortrait(k){const t=game?.types?.[k];if(!t)return null;let p=portraits[k];if(!p){const a=cardArt.get(t.name);if(!a)return null;const img=new Image();img.crossOrigin="anonymous";p=portraits[k]={img,ok:false};img.onload=()=>{p.ok=true;delete enemyIcons[k];peekKey="";};img.onerror=()=>{};img.src=a.art;}return p.ok?p.img:null;}
  function paintArt(el,name){const a=cardArt.get(name);el.classList.toggle("has-art",!!a);if(a)el.style.setProperty("--art",'url("'+a.art+'")');return a;}
  function applyDefaultCommander(){if(game.state.mode==="sandbox"||!profile.last)return;game.command({type:"commander",id:profile.last});}
- function renderCommanders(){const s=game.state,c=s.commander,pane=$("commanderChoices"),starter=!game.mission?.commander&&!profile.starter&&s.mode!=="sandbox"&&!s.daily,pick=!game.mission?.commander&&!s.daily&&(starter||(s.wave===0&&s.phase==="ready")),open=progress.available(profile,s.mode,allCommanders);pane.replaceChildren();pane.hidden=!pick;$("commanderMove").hidden=true;
-  text($("commanderTitle"),starter?"Choose your first commander":"Commander");
-  text($("commanderStatus"),starter?"Pick a starter. It leads every run from now on, and you unlock more legends by playing Gauntlet or Endless.":pick?"Choose a commander before wave 1. Commanders fight on the road, block one ground enemy and return 20 seconds after falling. Passives work only while your commander is alive. Best wave: "+profile.bestWave+".":c?game.commanders[c.id].name+" · "+(c.dead?"Fallen, returns in "+Math.max(0,Math.ceil((c.respawnAt-s.tick)/10))+"s":"Health "+c.hp+"/"+c.maxHp)+" · Attack "+(c.attack+c.growth)+" · Kills "+c.kills+". "+game.commanders[c.id].desc:"No commander this run. Commanders are chosen before wave 1.");
-  if(!pick)return;const ids=starter?progress.STARTERS:allCommanders;for(const id of [...ids,...(starter?[]:[null])]){const d=id?game.commanders[id]:{name:"No commander",archetype:"",desc:"Fight without a hero.",color:"C",hp:0,damage:0},locked=!!id&&!starter&&!open.includes(id),b=document.createElement("button"),name=document.createElement("strong"),desc=document.createElement("span"),tag=document.createElement("small");b.type="button";b.style.borderColor=colors[d.color];b.disabled=locked;b.setAttribute("aria-pressed",String(!starter&&(c?.id??null)===id));name.textContent=(locked?"🔒 ":"")+d.name;desc.textContent=d.desc;tag.textContent=locked?progress.requirement(profile,id):id?d.colors+" · "+d.archetype+" · "+d.hp+" health · "+(id==="urdragon"?"flying":d.damage+" attack"):"";if(id){const a=paintArt(b,d.name);if(a){const credit=document.createElement("small");credit.className="credit";credit.textContent="Art: "+a.artist;b.append(name,desc,tag,credit);}else b.append(name,desc,tag);}else b.append(name,desc,tag);
-   b.addEventListener("click",()=>{if(starter){if(!progress.chooseStarter(profile,id))return;progress.save(storage,profile);if(s.wave===0&&s.phase==="ready")game.command({type:"commander",id});closeDialogs();notice(d.name+" is your first commander. Play to unlock more legends.");renderHud();return;}if(game.command({type:"commander",id})){if(s.mode!=="sandbox"){profile.last=id;progress.save(storage,profile);}notice(id?d.name+" leads your defense.":"No commander selected.");renderCommanders();renderHud();}});pane.append(b);}}
+ function selectableCommanders(mode,starter){
+  return starter?progress.STARTERS:[...progress.available(profile,mode,allCommanders),null];
+ }
+ function rememberCommander(id,mode,starter){
+  if(mode==="sandbox")return;
+  if(starter)progress.chooseStarter(profile,id);
+  else profile.last=id;
+  progress.save(storage,profile);
+ }
+ function openBattleCommanders(){
+  const s=game.state,c=s.commander,activeId=c?.id??null;
+  const canChoose=!s.daily&&!game.mission?.commander&&s.wave===0&&s.phase==="ready";
+  const starter=canChoose&&!profile.starter&&s.mode!=="sandbox"&&!game.mission?.category;
+  const liveStatus=c?c.dead?"Returns in "+Math.max(0,Math.ceil((c.respawnAt-s.tick)/10))+"s"
+   :`${c.hp} / ${c.maxHp} HP · ${c.attack+c.growth} ATK · ${c.kills} kills`:"No commander assigned";
+  moving=false;renderHud();
+  legendGallery.open({title:"Commander library",context:canChoose?"Choose before wave 1":s.daily||game.mission?.commander?"Commander assigned for this battle":"Commander selection closes after wave 1 starts",
+   activeId,defaultId:starter?progress.STARTERS[0]:activeId,liveStatus,
+   selectable:canChoose?selectableCommanders(s.mode,starter):null,
+   onMove:c&&!c.dead?selectCommander:null,
+   onConfirm:canChoose?id=>{
+    if(!game.command({type:"commander",id}))return;
+    rememberCommander(id,s.mode,starter);closeDialogs();saveRun();renderHud();
+    notice(id?game.commanders[id].name+" leads your defense.":"No commander selected.");
+   }:null
+  });
+ }
+ function chooseBeforeBattle(mode,context,launch,onCancel,allowStarter=true){
+  const starter=!profile.starter&&mode!=="sandbox"&&allowStarter;
+  legendGallery.open({title:starter?"Choose your first commander":"Choose a commander",context,deploy:true,
+   selectable:selectableCommanders(mode,starter),defaultId:starter?progress.STARTERS[0]:profile.last,
+   onConfirm:id=>{rememberCommander(id,mode,starter);launch(id);},onCancel
+  });
+ }
  function checkUnlocks(){if(game.mission)return;const s=game.state;if(s.waveHistory.length===seenWaves)return;const lastWave=s.waveHistory.at(-1);if(!lastWave){seenWaves=0;return;}const cleared=s.waveHistory.slice(seenWaves).map(w=>w.wave);seenWaves=s.waveHistory.length;if(s.mode!=="sandbox"&&s.mana>=500&&Object.values(s.towers).some(t=>{const c=game.upgradeCost(t);return c!==null&&c<=s.mana;}))notice("Spare mana: towers with a gold ▲ can be upgraded. Tap one.");const xp0=profile.xp,ups=progress.gainXp(profile,cleared,s.mode),gained=profile.xp-xp0;if(gained>0){runXp+=gained;xpPop(gained);}if(!s.daily)for(const u of ups)for(const k of u.towers||[])game.command({type:"unlock",kind:k});if(ups.length){const top=ups.at(-1),opened=ups.flatMap(u=>[...(u.towers||[]).map(k=>game.roster[k].name),...(u.maps||[]).map(m=>MAPS[m].name),...(u.modes||[]).map(m=>({endless:"Endless Siege",onslaught:"Onslaught"})[m])]);setTimeout(()=>{banner("Level "+top.level+"!",opened.length?"Unlocked: "+opened.join(", "):"","win");notice("Level "+top.level+"! "+(opened.length?"Unlocked: "+opened.join(", ")+".":""),true);$("hudLevel").classList.add("leveled");setTimeout(()=>$("hudLevel").classList.remove("leveled"),2600);},900);sfx.play("star");}const fresh=progress.recordRun(profile,{wave:lastWave.wave,mode:s.mode,difficulty:s.difficulty,fallen:s.stats.fallen,returns:s.stats.returns,sacrifices:s.stats.sacrifices,won:s.phase==="won",colors:Object.values(s.towers).map(t=>game.roster[t.kind].color)});progress.save(storage,profile);if(fresh.length)notice("New commander unlocked: "+fresh.map(id=>game.commanders[id].name).join(", ")+". Choose them before wave 1 of your next run.");}
- $("commanderOpen").addEventListener("click",()=>{const c=game.state.commander;if(!c||c.dead||moving){moving=false;renderCommanders();showDialog("commanderDialog");renderHud();return;}selectCommander();});
+ $("commanderOpen").setAttribute("aria-haspopup","dialog");
+ $("commanderOpen").addEventListener("click",openBattleCommanders);
 // Voice barks: towers speak in their school's voice (deeper as they rank up); commanders have their own.
  function towerSay(pad,kind){const t=game.state.towers[pad],p=game.map.pads[pad];if(!t||!p)return;sfx.say({color:game.roster[t.kind]?.color,tier:t.tier},kind,{pan:(p.x/game.map.width*2-1)*.7});}
  function commanderSay(kind){const c=game.state.commander;if(c&&!c.dead)sfx.say({commander:c.id},kind);}
@@ -76,7 +106,6 @@ let moveMark=null,movedOnce=false;const heroWalk={actor:null,p:0,casts:0,castAt:
 function commanderAt(x,y){const c=game.state.commander;if(!c||c.dead)return false;const q=game.pointAt(heroWalk.actor===c?heroWalk.p:c.progress);return Math.hypot(x-q.x,y-(q.y-10))<=30;}
 function onRoad(x,y){const q=game.pointAt(game.nearestPath(x,y));return Math.hypot(x-q.x,y-q.y)<=46;}
 document.addEventListener("keydown",e=>{if(!portrait.matches&&e.key==="Escape"&&cancelMove())e.preventDefault();});
- $("commanderMove").addEventListener("click",()=>{closeDialogs();selectedCard=null;rallying=false;moving=true;notice("Tap a road location to move your commander.");renderHud();});
  for(const b of document.querySelectorAll("[data-close]"))b.addEventListener("click",closeDialogs);
  $("clearSelection").addEventListener("click",()=>{if(schoolOpen&&!game.state.towers[selected]){schoolOpen=false;preview=null;renderHud();}else selectPad(null);});
  for(const b of document.querySelectorAll("[data-school]"))b.addEventListener("click",()=>{$("colorFilter").value=b.dataset.school;schoolOpen=true;preview=null;renderHud();});
@@ -188,7 +217,7 @@ document.addEventListener("keydown",e=>{if(!portrait.matches&&e.key==="Escape"&&
  const mapLook=()=>game.map.id+":"+game.map.season;
  let mapKey=mapLook();
  function useMap(){if(mapLook()===mapKey)return;mapKey=mapLook();buildPads();paintTerrain();placeStart();}
- function restart(mode,dc=null,from=null,mission=null){
+ function restart(mode,dc=null,from=null,mission=null,commanderId){
   clearRun(mission?MISSION_RUN_KEY:RUN_KEY);
   game=dc?createEngine(dc.seed,"campaign",dc.map):createEngine(from?.seed??1,mode,mission?.mapId||from?.mapId||mapPick(),mission?.id);
   if(dc){mode="campaign";game.state.daily={date:dc.date,commander:dc.commander,twist:dc.twist};}
@@ -207,7 +236,8 @@ document.addEventListener("keydown",e=>{if(!portrait.matches&&e.key==="Escape"&&
    if(!mission?.category)game.command({type:"locks",towers:Array.isArray(from?.locked)?from.locked:progress.lockedTowers(profile)});
   }
   if(!dc&&!mission?.commander){
-   if(from?.commander?.id)game.command({type:"commander",id:from.commander.id});
+   if(commanderId!==undefined)game.command({type:"commander",id:commanderId});
+   else if(from)game.command({type:"commander",id:from.commander?.id??null});
    else applyDefaultCommander();
   }
   if(!dc&&mode==="campaign"&&!mission?.deck){
@@ -251,7 +281,7 @@ document.addEventListener("keydown",e=>{if(!portrait.matches&&e.key==="Escape"&&
   notice(mission?mission.name+" restarted at wave 1.":"Run restarted at wave 1. Your previous run was replaced.",true);
  });
  $("restart").addEventListener("click",()=>askRestart("menu"));
- $("newMode").addEventListener("click",()=>{if(!game.mission)restart($("mode").value);});
+ $("newMode").addEventListener("click",()=>{if(!game.mission)startRun($("mode").value,{onCancel:()=>showDialog("menuDialog")});});
  function waveText(n){return game.waveSpec(n).map(x=>{const [k,c]=x.split(":"),d=game.types[k];return (d.boss&&k!=="titan"?"BOSS ":"")+d.name+" × "+c;}).join(" · ");}
  function traitText(n){const seen=new Set();return game.waveSpec(n).map(x=>x.split(":")[0]).filter(k=>game.types[k].trait&&!seen.has(k)&&seen.add(k)).map(k=>game.types[k].name+": "+game.types[k].trait).join(" ");}
  function ringLabel(b,icon,price,label){const k=icon+"|"+price;if(b.dataset.k!==k){b.dataset.k=k;const i=document.createElement("span"),c=document.createElement("span");i.className="ring-icon";i.textContent=icon;c.className="price";c.textContent=price;b.replaceChildren(i,c);}b.setAttribute("aria-label",label);b.title=label;}
@@ -282,7 +312,7 @@ document.addEventListener("keydown",e=>{if(!portrait.matches&&e.key==="Escape"&&
    text(face,def?(art?"":def.name[0]):"♛");
    if(def)$("commanderOpen").style.setProperty("--school",colors[def.color]);else $("commanderOpen").style.removeProperty("--school");
   }
-  const hp=c?(c.dead?0:c.hp/c.maxHp):0;$("heroHp").style.width=Math.round(hp*100)+"%";$("commanderOpen").classList.toggle("fallen",!!c&&c.dead);{const btn=$("commanderOpen"),down=!!c&&c.dead;if(down&&moving)moving=false;const left=down?Math.max(0,c.respawnAt-s.tick):0;btn.style.setProperty("--respawn",down?(1-left/game.commanderRespawn).toFixed(3):"0");const tm=$("heroTimer"),txt=down?String(Math.ceil(left/10)):"";if(tm.textContent!==txt)tm.textContent=txt;tm.hidden=!down;}$("commanderOpen").classList.toggle("selected",moving);$("commanderOpen").setAttribute("aria-label",c?game.commanders[c.id].name+(c.dead?", fallen, returns in "+Math.ceil(Math.max(0,c.respawnAt-s.tick)/10)+" seconds":", health "+c.hp+" of "+c.maxHp):"Choose a commander");}
+  const hp=c?(c.dead?0:c.hp/c.maxHp):0;$("heroHp").style.width=Math.round(hp*100)+"%";$("commanderOpen").classList.toggle("fallen",!!c&&c.dead);{const btn=$("commanderOpen"),down=!!c&&c.dead;if(down&&moving)moving=false;const left=down?Math.max(0,c.respawnAt-s.tick):0;btn.style.setProperty("--respawn",down?(1-left/game.commanderRespawn).toFixed(3):"0");const tm=$("heroTimer"),txt=down?String(Math.ceil(left/10)):"";if(tm.textContent!==txt)tm.textContent=txt;tm.hidden=!down;}$("commanderOpen").classList.toggle("selected",moving);$("commanderOpen").setAttribute("aria-label",c?"Commander library · "+game.commanders[c.id].name+(c.dead?", fallen, returns in "+Math.ceil(Math.max(0,c.respawnAt-s.tick)/10)+" seconds":", health "+c.hp+" of "+c.maxHp):"Open commander library");}
  // Next-wave preview beside the wave button: who is coming, how many, and what each one shrugs off.
  const enemyIcons={},PEEK="archemancy.peek.v1";let peekKey="",peekOpen=true;const smallScreen=()=>matchMedia("(max-width:900px),(max-height:500px)").matches;try{const v=storage?.getItem(PEEK);peekOpen=v==null?!smallScreen():v!=="0";}catch{peekOpen=!smallScreen();}
 
@@ -837,25 +867,31 @@ function manaBump(tier){const el=$("mana").parentElement;el.classList.remove("ga
    const saved=loadRun();
    if(saved?.state.mapId===mission.mapId&&saved.state.mode==="campaign"&&!saved.state.daily){continueRun();return;}
    if(saved&&!window.confirm("Replace your saved battle and start this Regional Gauntlet?"))return;
-   profile.map=mission.mapId;progress.save(storage,profile);
-   startRun("campaign");return;
+   startRun("campaign",{map:mission.mapId,onCancel:()=>openAtlas(mission.mapId)});return;
   }
   const save=loadRun(MISSION_RUN_KEY);
   if(save?.missionId===mission.id){continueRun(MISSION_RUN_KEY);return;}
   if(save&&!window.confirm("Replace your saved "+MISSIONS[save.missionId].name+" mission?"))return;
-  startMission(mission);
+  startMission(mission,()=>openAtlas(mission.mapId));
  }
 
- function startMission(mission){
-  sfx.unlock();
-  restart("campaign",null,null,mission);
-  $("titleScreen").hidden=true;
-  sfx.music(true);
-  saveRun();
-  notice(mission.briefing,true);
-  if(!profile.starter&&!mission.category){renderCommanders();showDialog("commanderDialog");}
+ function startMission(mission,onCancel){
+  const launch=id=>{
+   restart("campaign",null,null,mission,id);$("titleScreen").hidden=true;sfx.music(true);
+   saveRun();notice(mission.briefing,true);
+  };
+  if(mission.commander){sfx.unlock();launch();}
+  else chooseBeforeBattle("campaign",mission.name,launch,onCancel,!mission.category);
  }
- function startRun(mode){sfx.unlock();restart(mode);$("titleScreen").hidden=true;sfx.music(true);if(!profile.starter&&mode!=="sandbox"){renderCommanders();showDialog("commanderDialog");}else notice(mode==="sandbox"?"Proving Grounds: open the menu for sandbox tools.":"Tap a stone to build your first tower.");}
+ function startRun(mode,{map,onCancel}={}){
+  const launch=id=>{
+   if(map){profile.map=map;progress.save(storage,profile);}
+   restart(mode,null,null,null,id);$("titleScreen").hidden=true;sfx.music(true);
+   notice(mode==="sandbox"?"Proving Grounds: open the menu for sandbox tools.":"Tap a stone to build your first tower.");
+  };
+  if(mode==="sandbox"){sfx.unlock();launch();}
+  else chooseBeforeBattle(mode,(mode==="endless"?"Endless Siege":"Gauntlet")+" · "+MAPS[map||mapPick()].name,launch,onCancel);
+ }
  for(const b of document.querySelectorAll("[data-season]"))b.addEventListener("click",()=>{profile.season=b.dataset.season;progress.save(storage,profile);sfx.unlock();sfx.play("click");renderTitle();});
  for(const b of document.querySelectorAll("[data-difficulty]"))b.addEventListener("click",()=>{profile.difficulty=b.dataset.difficulty;progress.save(storage,profile);sfx.unlock();sfx.play("click");renderTitle();});
  $("titleRestart").addEventListener("click",()=>askRestart("title"));
@@ -992,7 +1028,7 @@ function manaBump(tier){const el=$("mana").parentElement;el.classList.remove("ga
   let msg,target;const firstTower=Object.values(s.towers)[0],upTower=Object.values(s.towers).find(t=>{const u=game.upgradeCost(t);return u!==null&&u<=s.mana;});
   if(step==="build"){if(selected===null){msg="Tap a glowing stone to build your first tower.";target=buttons[4];}else if(!schoolOpen){msg="Pick a school of magic. Each color plays differently.";target=$("ring");}else{msg="Tap a tower to read about it, then tap it again to build.";target=$("ring");}}
   else if(step==="wave"){msg="Start wave 1 with the swords button at the road entrance.";target=$("start");}
-  else if(step==="move"){msg=moving?"Now tap a spot on the road to send them there.":"Tap your commander, then tap the road to move them.";target=$("commanderOpen");}
+  else if(step==="move"){msg=moving?"Now tap a spot on the road to send them there.":"Tap your commander on the road to move them, or open the portrait and choose Move commander.";target=$("commanderOpen");}
   else if(step==="power"){msg="Your commander has a power. Tap it to use it, then it recharges.";target=$("abilityBtn");}
   else if(step==="spell"){msg=selectedCard===null?"Your cards are spells. Tap one to read it, then cast it.":"Follow the card: tap Cast, or tap the tower or road spot it asks for.";target=selectedCard===null||$("cardTip").hidden?$("hand"):$("cardTip");}
   else if(step==="upgrade"){if(selected!==null&&s.towers[selected]){msg="Tap Upgrade to make this tower stronger.";target=$("upgrade");}else{msg="You have mana to spare. Tap a tower to upgrade it.";target=buttons[(upTower||firstTower).id];}}
@@ -1005,7 +1041,7 @@ function manaBump(tier){const el=$("mana").parentElement;el.classList.remove("ga
   placeTutorial(box,target);
  }
  {const hub=hubFor(location.hostname,document.querySelector('meta[name="archemancy-hub"]')?.content);for(const a of document.querySelectorAll(".hub-link")){a.href=hub.href;a.textContent="‹ "+hub.label;}}
- legendGallery=mountLegendGallery({doc:document,host:document.querySelector(".game-shell"),tiles:document.querySelector(".title-icons"),read:()=>({definitions:game.commanders,unlocked:profile.unlocked,starter:profile.starter,last:profile.last,starterIds:progress.STARTERS,requirement:id=>progress.requirement(profile,id)}),getArt:name=>cardArt.get(name),colors,beforeOpen:()=>{closeDialogs();sfx.unlock();sfx.play("click");}});
+ legendGallery=mountLegendGallery({doc:document,dialog:$("commanderDialog"),abilities:ABILITIES,tiles:document.querySelector(".title-icons"),read:()=>({definitions:game.commanders,unlocked:profile.unlocked,starter:profile.starter,last:profile.last,starterIds:progress.STARTERS,requirement:id=>progress.requirement(profile,id)}),getArt:name=>cardArt.get(name),colors,beforeOpen:()=>{closeDialogs();sfx.unlock();sfx.play("click");}});
  renderTitle();
  document.querySelector(".game-shell").addEventListener("pointerdown",()=>{sfx.unlock();sfx.music(true);},{once:true});
  let rotatedDialog=null,resumeMusic=false;

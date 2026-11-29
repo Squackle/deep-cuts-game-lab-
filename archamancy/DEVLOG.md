@@ -683,3 +683,7 @@ Animate the original painting in the valley river, foreground rapids, fog and wa
 ## Full-screen battlefield environments (review)
 
 Extended the five battlefields with map-specific woodland, wetlands, frozen banks, foothills, and basalt scenery. The existing seasonal paints, shoreline geometry, and brushwork carry across the edge. The environment is a cached, pointer-transparent layer beneath the playable terrain and combat. Compact HUD labels and card art use localized contrast treatments. The gameplay engine and save format are unchanged.
+
+## 2026-11-29 — 13.69 commander library and deployment picker
+
+The Hall of Legends and the battlefield portrait share a swipeable commander library. Cards show combat stats, passives, active powers, cooldowns, and unlock conditions. Gauntlet, Endless, and missions with a flexible commander open the picker before creating a new run. Assigned commanders stay in Daily Challenges and commander trials. The portrait provides a Move commander button during battle, and players can still select their commander directly on the road.
