@@ -1,9 +1,10 @@
-// ARCHEMANCY sound: an original orchestral-style score and sound effects, synthesized with Web Audio. No audio files.
+// ARCHEMANCY sound: an original orchestral-style score and sound effects, synthesized with Web Audio. Recorded CC0 hits, coins and page sounds (sfx-samples.mjs) are layered under the synth effects.
 // Starts only after a tap (browsers require it). Mute and music choices are saved per browser.
 //
 // Music follows the game (see pickMood): a title theme on the menu, a light theme while you build, battle drums
 // during a wave (more layers join at waves 10 and 20), a heavier boss theme while a boss is on the road, and
 // silence under the victory or defeat fanfare. Themes change on the next bar line, so the switch stays in time.
+import {createSampler} from './sfx-samples.mjs';
 const KEY="archemancy.sound.v1";
 const NOTE={C:0,"C#":1,Db:1,D:2,"D#":3,Eb:3,E:4,F:5,"F#":6,Gb:6,G:7,"G#":8,Ab:8,A:9,"A#":10,Bb:10,B:11};
 export const hz=m=>440*2**((m-69)/12);
@@ -119,7 +120,7 @@ export function bark(ac,t,profile,kind,dest,vol=.26,rnd=Math.random){
 }
 
 export function createSfx(storage=null){
- let ac=null,master=null,dry=null,musicGain=null,musicBus=null,timer=0,enabled=false,mood="menu",moodNow=null,intensity=1,bar=0,nextBar=0;const last={};
+ let ac=null,sampler=null,master=null,dry=null,musicGain=null,musicBus=null,timer=0,enabled=false,mood="menu",moodNow=null,intensity=1,bar=0,nextBar=0;const last={};
  let prefs={sound:true,music:true,voice:true};let barkAt=0,attackAt=0;try{prefs={...prefs,...JSON.parse(storage?.getItem(KEY)||"{}")};}catch{}
  const save=()=>{try{storage?.setItem(KEY,JSON.stringify(prefs));}catch{}};
  function ensure(){if(ac)return ac;const AC=globalThis.AudioContext||globalThis.webkitAudioContext;if(!AC)return null;ac=new AC();
@@ -128,6 +129,7 @@ export function createSfx(storage=null){
   const room=reverb(ac),wet=ac.createGain();wet.gain.value=.32;room.connect(wet);wet.connect(master);
   dry=ac.createGain();dry.connect(master);const sfxSend=ac.createGain();sfxSend.gain.value=.25;dry.connect(sfxSend);sfxSend.connect(room);
   musicGain=ac.createGain();musicGain.gain.value=prefs.music?.4:0;musicGain.connect(master);const musicSend=ac.createGain();musicSend.gain.value=.7;musicGain.connect(musicSend);musicSend.connect(room);
+  try{sampler=createSampler(ac,dry);sampler.load();}catch{sampler=null;}
   return ac;}
  // Short sounds. `o.pan` (−1 left … 1 right) places a sound where it happened on the battlefield.
  const play1=(inst,m,dur,vol,o,delay=0)=>INSTRUMENTS[inst](ac,ac.currentTime+delay,hz(m),dur,vol,out(ac,dry,o?.pan||0));
@@ -181,7 +183,7 @@ export function createSfx(storage=null){
   packPick:o=>{play1("harp",midi("A5"),.3,.1,o);play1("bell",midi("E6"),.4,.06,o,.08);play1("bell",midi("A6"),.5,.05,o,.16);}
  };
  const gaps={shot_arcane:90,shot_strike:80,shot_splash:140,shot_chain:110,shot_hex:160,shot_root:160,shot_mirror:120,melee_legion:110,melee_necropolis:110,melee_goblin:110,melee_beast:150,melee_token:120,melee_commander:120,heal:350,smash:120,hit:45,kill:60,coin:70,harvest:180,harvestBig:260,leak:150,ability:300};
- function play(name,o){if(!prefs.sound||!ensure())return;if(ac.state==="suspended")ac.resume();const now=performance.now();if(gaps[name]&&now-(last[name]||0)<gaps[name])return;last[name]=now;sounds[name]?.(o);}
+ function play(name,o){if(!prefs.sound||!ensure())return;if(ac.state==="suspended")ac.resume();const now=performance.now();if(gaps[name]&&now-(last[name]||0)<gaps[name])return;last[name]=now;sounds[name]?.(o);sampler?.play(name,{pan:o?.pan||0});}
  // ---- Music scheduler: looks a little ahead and queues whole bars, switching theme on a bar line. ----
  function fadeBus(){if(!musicBus)return;const b=musicBus,t=ac.currentTime;b.gain.setTargetAtTime(0,t,.25);setTimeout(()=>{try{b.disconnect();}catch{}},2500);musicBus=null;}
  function tick(){if(!ac||ac.state!=="running")return;const playing=enabled&&prefs.music&&prefs.sound;
