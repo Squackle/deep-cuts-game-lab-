@@ -699,3 +699,7 @@ Second batch of the quality plan. A brand-new player's title screen shows only t
 ## 2026-11-30 — 13.72 celebrations and stand-in art
 
 Fourth batch of the quality plan (sound is waiting on the owner's OK to fetch free sound packs). Winning now rains confetti in the five mana colours, and each earned star slams in with a burst of gold sparks (archamancy/celebrate.mjs; nothing under reduced motion). When real card art has not loaded, the commander portrait shows the commander's own battlefield model instead of a letter, and spells show a painted school-colour wash with their sigil instead of a blank box. Presentation only; engine rules and saves unchanged.
+
+## 2026-11-30 — 13.73 smooth crowded waves on phones
+
+Fifth batch of the quality plan. Profiling a stress battle (about 180 enemies, landscape phone at 3x) showed the game logic costs well under 2% of each frame; the time goes into painting a very large battlefield canvas. The battlefield now renders at no more than 2x the screen's CSS pixels (3x phones were painting 2.25 times as many pixels for almost no visible gain), which doubled the frame rate in that test. A new frame-rate governor (archamancy/perf-governor.mjs) lowers the battlefield resolution in small steps, down to 1x, if a device stays under about 30 frames per second for several seconds; it never steps back up mid-session, so the picture does not flicker. Not yet measured on a physical iPhone. Presentation only; engine rules and saves unchanged.

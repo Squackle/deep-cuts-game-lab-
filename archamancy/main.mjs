@@ -5,6 +5,7 @@ import {firstFlyerWarning as flyerTip,bossOverlapWarning,earlyOverlapWarning,cou
 import {paintTerrain as paintMapArt,seasonOf} from './terrain.mjs';
 import {paintify} from './paint-filter.mjs';
 import {starBurst,confetti} from './celebrate.mjs';
+import {createGovernor} from './perf-governor.mjs';
 import {applyTitleReveal,revealedAt,TRIAL_TIPS_LEVEL} from './onboarding.mjs';
 import {mountEnvironment} from './environment.mjs';
 import * as progress from './progress.mjs';
@@ -422,11 +423,13 @@ document.addEventListener("keydown",e=>{if(!portrait.matches&&e.key==="Escape"&&
  // Trial rules only appear in tips once the player has met Trials on the title screen.
  function firstFlyerWarning(g,s,n){return flyerTip(g,s,n,{trials:progress.level(profile)>=TRIAL_TIPS_LEVEL});}
  function counterplayWarning(g,s,n){return counterTip(g,s,n,{trials:progress.level(profile)>=TRIAL_TIPS_LEVEL});}
+ // Phones that can't keep up in crowded waves get a slightly softer battlefield instead of a choppy one.
+ const governor=createGovernor({onChange:()=>fitCanvas()});
  // Characters get bigger as the battlefield gets smaller on screen (phones), capped so crowds stay readable.
  const unitZoom=h=>h<380?1.4:h<520?1.28:1.16;
  function fitCanvas(){
   const rect=canvas.getBoundingClientRect();if(!rect.width)return;
-  const dpr=Math.min(3,window.devicePixelRatio||1),k=Math.max(.5,Math.min(4,rect.width*dpr/game.map.width));
+  const dpr=Math.min(governor.cap,window.devicePixelRatio||1),k=Math.max(.5,Math.min(4,rect.width*dpr/game.map.width));
   const w=Math.round(game.map.width*k),h=Math.round(game.map.height*k);
   if(canvas.width===w&&canvas.height===h){if(terrainReady)paintEnvironment(game,k);else paintTerrain();return;}
   viewScale=k;canvas.width=w;canvas.height=h;ctx.setTransform(k,0,0,k,0,0);ctx.imageSmoothingQuality="high";
@@ -620,6 +623,7 @@ function manaBump(tier){const el=$("mana").parentElement;el.classList.remove("ga
  function frame(now){
   if(portrait.matches)return;
   const elapsed=last===null?0:Math.min(250,Math.max(0,now-last));last=now;
+  if(speed&&game.state.phase==="active")governor.sample(elapsed);
   if(game.state.phase==="active"&&$("titleScreen").hidden){const k=document.querySelector("dialog[open]")?"menu":speed?"x"+speed:"paused";session.time[k]=(session.time[k]||0)+elapsed;}
   // Between Onslaught waves the clock keeps running too (clock.mjs), so the next wave arrives on time.
   if(speed&&clockRunning(game)&&!document.querySelector("dialog[open]")){accumulator=advance(game,accumulator+elapsed*speed);if(!clockRunning(game)){notice(game.state.phase==="won"?game.mission?"Victory! "+game.mission.name+" is clear.":"Victory! All 25 Gauntlet waves completed. Continue into endless survival.":game.state.phase==="lost"?"Defeat. Open the menu to restart.":"Wave complete. Prepare your next defense.",game.state.phase!=="ready");}}
