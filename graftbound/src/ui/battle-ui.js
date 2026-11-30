@@ -24,6 +24,8 @@ import { castSpellVisual, withTimeout } from '../rendering/casting.js';
 import { ICON } from './icons.js';
 import { esc, cardHTML, backHTML } from './cards.js';
 import { CardAnimationDirector } from './card-animation-director.js';
+import { coachAdvice } from './turn-coach.js';
+import { linkKeywords } from './glossary.js';
 import { terrainInspectPlacement, TileInspectLatch } from './terrain-inspect.js';
 import { exileZone, discardRequirement } from '../engine/zones.js';
 import { exilePortalCanvas } from './exile-portal.js';
@@ -275,10 +277,35 @@ export class BattleUI {
     this.renderStances(s);
     const skill=$('graftPowers'), options=comboActiveOptions(s);
     if(skill){skill.hidden=!options.length&&!s.traits?.includes('skeleton');skill.disabled=this.busy||s.phase!=='player'||hasComboChoices(s)||!options.length;skill.textContent='✦';skill.setAttribute('aria-label',`Open ${options.length} available Graft Powers`);skill.title=`Graft Powers (${options.length})`;  if(!options.length&&s.traits?.includes('skeleton'))skill.title=reassembleReason(s)||'Reassemble available';}
+    this.renderCoach(s);
     $('endTurn').title = slimeWarning;
     $('endTurn').setAttribute('aria-label', slimeWarning ? 'End turn. ' + slimeWarning : 'End turn');
     $('endTurn').disabled = this.busy || s.phase !== 'player';
     $('endTurn').classList.toggle('glow', s.phase === 'player' && !this.busy && !getLegalPlayerActions(s).any);
+  }
+  /** v1.9 Turn Coach: one plain-words line (exact End Turn forecast + best next step) and an End Turn damage badge. */
+  renderCoach(s) {
+    let el = $('gb-coach');
+    if (!el) { el = document.createElement('div'); el.id = 'gb-coach'; el.className = 'gb-coach'; el.setAttribute('role', 'status'); el.setAttribute('aria-live', 'polite'); $('hud').appendChild(el); }
+    const key = this.busy ? 'busy' : `${s.phase}|${s.turn}|${s.p.moveLeft}|${s.p.attacksLeft}|${s.p.mana}|${!!this.spell}|${s.units.map(u => u.uid + ':' + u.hp + ':' + u.x + ',' + u.y).join(';')}|${(s.spellbook || []).map(e => e.id).join(',')}`;
+    if (key !== this.coachKey) { this.coachKey = key; this.coach = coachAdvice(s, { busy: this.busy, targeting: !!this.spell }); }
+    const a = this.coach;
+    { const ph = $('plate')?.offsetHeight; if (ph) document.documentElement.style.setProperty('--gb-plate-h', ph + 'px'); }
+    const off = this.app.meta?.settings?.coach === false;
+    el.hidden = off || !a || a.tone === 'idle' && !this.busy && s.phase === 'player';
+    if (a && !off) {
+      el.className = `gb-coach tone-${a.tone}`;
+      const inc = a.incoming > 0 ? `<span class="gb-coach-inc" data-tip="Exact damage you take if you end your turn now (shields already counted).">${ICON.heart}−${a.incoming}</span>` : (a.forecast ? `<span class="gb-coach-inc safe" data-tip="No damage if you end your turn now.">${ICON.shield}Safe</span>` : '');
+      el.innerHTML = `<b class="gb-coach-head">${esc(a.head)}</b>${a.text ? `<span class="gb-coach-text">${esc(a.text)}</span>` : ''}${inc}`;
+    }
+    const btn = $('endTurn'); if (!btn) return;
+    let badge = btn.querySelector('.gb-end-forecast');
+    const fc = s.phase === 'player' && !this.busy ? a?.forecast : null;
+    if (!fc) { badge?.remove(); btn.classList.remove('lethal'); return; }
+    if (!badge) { badge = document.createElement('span'); badge.className = 'gb-end-forecast'; btn.appendChild(badge); }
+    badge.textContent = fc.lethal ? 'Lethal!' : fc.taken ? `−${fc.taken} health` : 'Safe';
+    badge.classList.toggle('safe', !fc.taken && !fc.lethal);
+    btn.classList.toggle('lethal', !!fc.lethal);
   }
   /** Original illustrated card back and the top face of the graveyard, not hidden deck contents. */
   renderZones(s) {
@@ -335,6 +362,14 @@ export class BattleUI {
     // A very short viewport may have no free dock. Never paint over card piles.
     el.classList.toggle('gb-dock-no-room',!found);
     if(found){el.style.setProperty('--gb-actions-left',found.left+'px');el.style.setProperty('--gb-actions-top',found.top+'px');}
+  }
+  /** Phone inspector: the one number that matters, in words (dies / damage dealt / damage taken / its plan). */
+  briefOutcome(pv, it) {
+    if (pv) {
+      const kill = pv.dealt.some(d => d.dead), dmg = pv.dealt.reduce((n, d) => n + d.dmg, 0);
+      return `<span class="gb-brief-out ${kill ? 'kill' : ''}">${kill ? 'Dies' : dmg ? '−' + dmg : 'No dmg'}${pv.taken > 0 ? ` · you −${pv.taken}` : ''}</span>`;
+    }
+    return it && it.damage ? `<span class="gb-brief-out foe">Hits ${it.damage}</span>` : '';
   }
   /** Mobile compactness is a rendering rule, not just a CSS breakpoint. On a
    * touch phone, a stale viewport width must never expose the full rules panel. */
@@ -439,7 +474,7 @@ export class BattleUI {
     const e = this.s.spellbook.find(sp => sp.id === id), c = getCard(id);
     const why = castBlockReason(this.s, id);
     el.innerHTML = `<small>Spellbook · level ${e.level}</small><b>${esc(c.name)}</b>
-      <p>${esc(formatSpellText(id, e.level, this.s.p.arcane))}</p>
+      <p>${linkKeywords(formatSpellText(id, e.level, this.s.p.arcane))}</p>
       <span>${ICON.gem}${spellCost(this.s, id)} mana · ${esc(rangeLabel(id, e.level))} · ${id === 'mtg:healing-salve' ? 'Choose one of two modes' : c.target === 'ally' ? 'Choose a friendly creature' : c.target === 'enemy' ? 'Choose a foe' : c.target === 'self' ? 'Self' : 'Choose a tile'}</span>
       <em>${why ? esc(why) : 'Ready to cast'}</em>`;
     el.classList.add('show');
@@ -449,7 +484,7 @@ export class BattleUI {
   renderStances(s) {
     let el = $('stances'); if (!el) { el = document.createElement('div'); el.id = 'stances'; el.className = 'stances'; $('hud').appendChild(el); }
     const p = player(s); const gv = guardValue(p);
-    const b = (kind, label, tip, key) => { const why = this.busy ? 'Wait…' : stanceBlockReason(s, kind); return `<button type="button" class="stance ${why ? 'off' : ''} ${p.statuses[kind] || (kind === 'channel' && s.p.channel) ? 'on' : ''}" data-stance="${kind}" data-tip="${esc(tip + (why ? ' — ' + why : ''))}" aria-label="${esc(label + '. ' + tip + (why ? '. ' + why : ''))}"><b>${label}</b><span class="stance-cost">${ICON.move}${kind === 'guard' ? 'ALL ' + stanceMovementCost(s, 'guard') : TACTICS[kind].moveCost} · ${ICON.sword}1</span><kbd>${key}</kbd></button>`; };
+    const b = (kind, label, tip, key) => { const why = this.busy ? 'Wait…' : stanceBlockReason(s, kind); return `<button type="button" class="stance ${why ? 'off' : ''} ${p.statuses[kind] || (kind === 'channel' && s.p.channel) ? 'on' : ''}" data-stance="${kind}" data-tip="${esc(tip + (why ? ' — ' + why : ''))}" aria-label="${esc(label + '. ' + tip + (why ? '. ' + why : ''))}"><b>${label}</b><span class="stance-cost">${kind === 'guard' ? `+${gv} shield · ends your moves` : `Bank +${TACTICS.channel.mana} mana · costs ${TACTICS.channel.moveCost} move`}</span><kbd>${key}</kbd></button>`; };
     el.innerHTML = b('guard', `${ICON.shield} Guard ${gv}`, `Spend ALL ${stanceMovementCost(s, 'guard')} movement and your attack before moving. Gain ${gv} temporary Shield (2 + toughness ÷ ${TACTICS.guard.perToughness}, max ${TACTICS.guard.max}); it absorbs ${gv} total damage, then expires at the start of your next turn. It does not reduce every hit.`, 'G')
       + b('channel', `${ICON.gem} Channel`, `Spend ${TACTICS.channel.moveCost} movement and your attack: bank up to 2 reserve mana and 2 spell charges. Both persist across turns until spent.`, 'H');
   }
@@ -562,13 +597,13 @@ export class BattleUI {
       ${Object.keys(u.keywords || {}).length ? `<div class="in-kw">${kwChips(u.keywords)}</div>` : ''}
       ${statuses || u.slime ? `<div class="in-status">${statuses}${u.slime ? `<span class="chip bad">☣ Slime ${u.slime} · −${u.slime}/−${u.slime} while Toxrill lives</span>` : ''}</div>` : ''}
       ${def?.affinity ? `<div class="in-affinity"><span>Resists ${esc(def.affinity.resist)} spells −1 damage</span><span>Weak to ${esc(def.affinity.weak)} spells +1 damage</span></div>` : ''}
-      <p>${esc(friendly ? (u.hero ? 'Your evolving graftbound form.' : `${u.name} ally. It acts automatically when your turn ends. Friendly-target spells can enhance or shield it.`) : (def?.blurb || ''))}</p>
-      ${it ? `<p class="in-intent">${esc(this.intentText(it))}</p>` : ''}${this.previewHTML(preview)}`;
+      <p>${linkKeywords(friendly ? (u.hero ? 'Your evolving graftbound form.' : `${u.name} ally. It acts automatically when your turn ends. Friendly-target spells can enhance or shield it.`) : (def?.blurb || ''))}</p>
+      ${it ? `<p class="in-intent">${linkKeywords(this.intentText(it))}</p>` : ''}${this.previewHTML(preview)}`;
     this.unitDetailsHTML = `<h2>${esc(u.name)} · Creature details</h2><div class="gb-unit-full">${full}</div><div class="modal-actions"><button type="button" class="btn primary" data-close>Close</button></div>`;
     // The battlefield shows ONLY name, power/toughness, and Details on phones.
     // The complete description, intent, statuses and combat preview live in the modal.
     const brief = `<div class="gb-unit-brief" style="display:flex;align-items:center;height:100%;min-width:0" aria-label="${esc(u.name)} summary">
-      <div class="gb-unit-brief-row"><strong>${esc(u.name)}</strong><span class="gb-unit-vitals">${currentPower}/${u.toughness}</span><button type="button" class="gb-unit-details" data-unit-details aria-label="Full details for ${esc(u.name)}">Details</button></div></div>`;
+      <div class="gb-unit-brief-row"><strong>${esc(u.name)}</strong><span class="gb-unit-vitals">${currentPower}/${u.toughness}</span>${this.briefOutcome(preview, it)}<button type="button" class="gb-unit-details" data-unit-details aria-label="Full details for ${esc(u.name)}">Details</button></div></div>`;
     el.innerHTML = compact ? brief : `<div class="gb-unit-rich">${full}</div>`;
     if (compact) el.classList.add('unit-compact');
     // Inline caps are a fail-safe if Safari serves an older stylesheet.
