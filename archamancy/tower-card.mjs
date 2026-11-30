@@ -101,10 +101,23 @@ export function paintRecord(box,items){
 }
 
 // The card parts are added from here, so the shared page markup stays untouched. Returns the elements by name.
-export const CARD_PARTS={afterDetails:[["div","statChips","stat-chips"],["div","kwChips","kw-chips"],["div","towerRecord","tower-record"],["small","towerTip","tower-tip"]],beforeHint:[["em","cardType","card-type"]],afterHint:[["p","castHow","cast-how"],["div","cardKw","kw-chips"],["small","cardArtist","card-artist"]]};
+export const CARD_PARTS={afterDetails:[["div","towerBonds","tower-bonds"],["div","statChips","stat-chips"],["div","kwChips","kw-chips"],["div","towerRecord","tower-record"],["small","towerTip","tower-tip"]],beforeHint:[["em","cardType","card-type"]],afterHint:[["p","castHow","cast-how"],["div","cardKw","kw-chips"],["small","cardArtist","card-artist"]],beforeHand:[["button","stormChip","storm-chip"]]};
 export function mountCardParts(doc=document){
  const out={},make=([tag,id,cls])=>{let e=doc.getElementById(id);if(!e){e=doc.createElement(tag);e.id=id;e.className=cls;e.hidden=true;}out[id]=e;return e;};
  const details=doc.getElementById("details"),hint=doc.getElementById("castHint");
- details?.after(...CARD_PARTS.afterDetails.map(make));hint?.before(...CARD_PARTS.beforeHint.map(make));hint?.after(...CARD_PARTS.afterHint.map(make));
+ details?.after(...CARD_PARTS.afterDetails.map(make));hint?.before(...CARD_PARTS.beforeHint.map(make));hint?.after(...CARD_PARTS.afterHint.map(make));doc.getElementById("hand")?.before(...CARD_PARTS.beforeHand.map(make));out.stormChip.type="button";
  return out;
+}
+
+// Guild Bonds and Veteran ranks in plain words (13.81).
+const BOND_WORD={damage:"damage",speed:"attack speed",range:"range"},TROOP_WORD={damage:"troop damage",speed:"faster respawn",range:"troop health"};
+export function bondEffect(stat,troops,pct=.1){return "+"+Math.round((troops&&stat==="range"?pct*1.5:pct)*100)+"% "+(troops?TROOP_WORD:BOND_WORD)[stat];}
+// bonds: [{a,b,name,stat}] touching selfId; nameOf(padId) gives the partner tower's name.
+export function bondLines(bonds,selfId,nameOf,troops,{preview=false,pct=.1}={}){
+ return bonds.map(b=>{const other=b.a===selfId?b.b:b.a;return (preview?"Forms ":"")+b.name+" Bond with "+nameOf(other)+": "+bondEffect(b.stat,troops,pct)+(preview?" for both towers":"");});
+}
+export function vetLine(kills,{thresholds=[20,60,150],names=["Recruit","Veteran","Elite","Legend"],pct=.08}={}){
+ const k=kills||0,r=thresholds.filter(n=>k>=n).length,next=thresholds[r];
+ if(!k)return "";
+ return (r?names[r]+": +"+Math.round(r*pct*100)+"% damage. ":"")+(next?"Next rank at "+next+" kills ("+k+" now).":"Top rank.");
 }

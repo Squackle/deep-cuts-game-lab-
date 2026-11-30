@@ -1224,3 +1224,15 @@ button.big{font-size:1.15rem;min-height:52px;border-radius:999px;box-shadow:0 0 
  .hand .spell em::after{content:" ◆"}
  .hand .spell strong{margin-top:0}
 }
+/* 13.81 Guild Bonds, Veteran ranks, Storm */
+.tower-bonds{margin:4px 0 0;display:grid;gap:2px}
+.tower-bonds[hidden]{display:none}
+.tower-bonds p{margin:0;padding:3px 7px;border-radius:5px;font:700 .62rem/1.3 system-ui;text-align:left}
+.tower-bonds .bond-line{background:linear-gradient(90deg,#3a6b8a55,#8a3a6b44);border:1px solid #c9b07a88;color:#fff3d2}
+.tower-bonds .bond-line.none{background:#0c1611;border-style:dashed;color:#b8c4b5;font-weight:600}
+.tower-bonds .vet-line{background:#f2cf6b26;border:1px solid #f2cf6b77;color:#ffe9a8}
+.storm-chip{min-height:0;align-self:flex-end;padding:3px 10px;border-radius:999px;border:1px solid #9ec8ff;background:linear-gradient(90deg,#1b2f52,#3a2758);color:#e6f0ff;font:800 .7rem/1.3 system-ui;box-shadow:0 0 10px #6aa8ff55;animation:storm-pulse 1.6s ease-in-out infinite}
+.storm-chip.max{border-color:#ffe27a;box-shadow:0 0 14px #ffe27a88}
+@keyframes storm-pulse{50%{box-shadow:0 0 16px #6aa8ffaa}}
+@media (prefers-reduced-motion:reduce){.storm-chip{animation:none}}
+@media (orientation:landscape) and (max-height:500px){.ring .ring-info{max-height:calc(100dvh - var(--st,0px) - var(--sb,0px) - 96px);overflow-y:auto;overscroll-behavior:contain}.tower-bonds p{font-size:.54rem;padding:2px 5px}.storm-chip{align-self:stretch;font-size:.58rem;padding:2px 6px}}
