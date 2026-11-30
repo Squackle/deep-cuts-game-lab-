@@ -10,7 +10,7 @@ export function difficultyImpact(level) {
 export function missionIntel(mission, map, enemies) {
  const intel = [];
  if (map.vents?.length) intel.push(['Lava vents', `Every ${VENT_EVERY / 10}s`]);
- if (map.ice?.length) intel.push(['Frozen crossing', 'Slows ground units']);
+ if (map.ice?.length) intel.push(['Frozen crossing', 'Slows ground enemies']);
  if (map.tunnel?.length) intel.push(['Tunnel', 'Hides ground enemies']);
  if (map.entrances.length > 1) intel.push(['Two entrances', 'Guard both lanes']);
  const waves = mission.waves?.map(wave => wave.split(/\s+/).map(group => enemies[group.split(':')[0]])) ?? [];

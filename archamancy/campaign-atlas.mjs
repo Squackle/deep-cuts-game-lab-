@@ -97,7 +97,12 @@ export function createCampaignAtlas({profile, paintRegion, lockReason, savedMiss
   const save = savedMission();
   footer.replaceChildren();
   footer.hidden = !save;
-  if (save) footer.append(button("atlas-resume", "Continue " + save.name + " · Wave " + save.wave + " · " + difficultyNames[save.difficulty], onResume));
+  if (save) {
+   const label = "Continue " + save.name + " · Wave " + save.wave + " · " + difficultyNames[save.difficulty];
+   const resume = button("atlas-resume", label, onResume);
+   resume.title = label;
+   footer.append(resume);
+  }
  }
 
  function showWorld(focusIndex = null) {
@@ -310,7 +315,7 @@ export function createCampaignAtlas({profile, paintRegion, lockReason, savedMiss
       }
       levels.append(choices);
       orders.append(levels, impact);
-      if (save) orders.append(element("p", "atlas-saved-difficulty", `Saved run · ${difficultyNames[save.difficulty]} · Wave ${save.wave}`));
+      if (save && mission.finale) orders.append(element("p", "atlas-saved-difficulty", `Saved run · ${difficultyNames[save.difficulty]} · Wave ${save.wave}`));
      }
      orders.append(launch);
      detail.replaceChildren(banner, brief, orders);

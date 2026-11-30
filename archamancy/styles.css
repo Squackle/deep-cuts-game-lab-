@@ -806,6 +806,9 @@ button.big{font-size:1.15rem;min-height:52px;border-radius:999px;box-shadow:0 0 
 @media (orientation:landscape) and (max-height:320px){
  .campaign-atlas{padding:7px 9px}
  .atlas-header,.atlas-toolbar{margin-bottom:4px}
+ .atlas-toolbar{display:grid;grid-template-columns:auto minmax(0,1fr)}
+ .atlas-toolbar .atlas-footer{min-width:0}
+ .atlas-toolbar .atlas-resume{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
  .campaign-atlas .atlas-subtitle{margin-top:2px}
  .atlas-category,.atlas-toolbar .atlas-resume{min-height:30px;padding-block:3px}
  .atlas-mission-banner{min-height:44px;padding-block:4px}
