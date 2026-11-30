@@ -19,3 +19,8 @@ The coach runs the real engine on `structuredClone(state)` only. It never mutate
 
 ## Rollback
 Revert the PR; no save or rules migration involved.
+
+## Batch 2 — unified HUD and map route panel (UI only)
+- **Dark-glass + brass HUD**: the hero plate, coach bar, command dock and route panel now share one visual language (tokens `--gb-glass`, `--gb-brass`, `--gb-text`, `--gb-dim`).
+- **Command dock**: Guard, Channel and End Turn sit together on one panel bottom-right. On phones the dock is a slim 92px column (stance names only; the coach explains them) and the hand keeps its width.
+- **Map route panel** (`routePanelHTML`): every reachable next stop as a large button with side (Left/Middle/Right path), a plain gist ("Tougher foes. Better rarity"), what it leads to ("Then ✧ Wayshrine or ⚔ Skirmish") and the World Threat it would apply. Hovering a button highlights its node. On phones the panel is pinned to the bottom so the choice is always one tap away.

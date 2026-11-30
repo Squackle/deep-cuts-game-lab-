@@ -482,7 +482,7 @@ export class BattleUI {
   hideHandPreview() { const el = $('hand-readout'); if (el) el.classList.remove('show'); }
   /** Guard requires the full unspent movement budget; Channel requires one movement point. */
   renderStances(s) {
-    let el = $('stances'); if (!el) { el = document.createElement('div'); el.id = 'stances'; el.className = 'stances'; $('hud').appendChild(el); }
+    let el = $('stances'); if (!el) { el = document.createElement('div'); el.id = 'stances'; el.className = 'stances'; const dock = $('gb-dock'); if (dock) dock.prepend(el); else $('hud').appendChild(el); }
     const p = player(s); const gv = guardValue(p);
     const b = (kind, label, tip, key) => { const why = this.busy ? 'Wait…' : stanceBlockReason(s, kind); return `<button type="button" class="stance ${why ? 'off' : ''} ${p.statuses[kind] || (kind === 'channel' && s.p.channel) ? 'on' : ''}" data-stance="${kind}" data-tip="${esc(tip + (why ? ' — ' + why : ''))}" aria-label="${esc(label + '. ' + tip + (why ? '. ' + why : ''))}"><b>${label}</b><span class="stance-cost">${kind === 'guard' ? `+${gv} shield · ends your moves` : `Bank +${TACTICS.channel.mana} mana · costs ${TACTICS.channel.moveCost} move`}</span><kbd>${key}</kbd></button>`; };
     el.innerHTML = b('guard', `${ICON.shield} Guard ${gv}`, `Spend ALL ${stanceMovementCost(s, 'guard')} movement and your attack before moving. Gain ${gv} temporary Shield (2 + toughness ÷ ${TACTICS.guard.perToughness}, max ${TACTICS.guard.max}); it absorbs ${gv} total damage, then expires at the start of your next turn. It does not reduce every hit.`, 'G')

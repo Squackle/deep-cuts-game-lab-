@@ -199,6 +199,26 @@ export function settingsModal(app) {
   m.querySelector('[data-wipe]').addEventListener('click', () => app.confirm('Erase every achievement, unlock, record and saved adventure? This cannot be undone.', 'Erase', () => app.wipe()));
 }
 
+/** v1.9 route panel: the reachable next stops as large plain-words choices (what you get, how hard). Read-only. */
+const ROUTE_GIST = {
+  battle: 'A normal fight. Win a booster of 3 real cards.', tutorial: 'Your first fight. Learn the basics.',
+  elite: 'Tougher foes. Better rarity in the booster.', shrine: 'No fight. Heal, empower or reshape your build.',
+  event: 'A special encounter with a clear choice.', boss: 'The act boss. Full heal afterwards.',
+};
+export function routePanelHTML(run, map, avail, threatPreview) {
+  const next = map.nodes.filter(n => avail.has(n.id));
+  if (!next.length) return '';
+  const lvl = id => threatPreview?.nodes?.find(t => t.id === id)?.level;
+  next.sort((a, b) => a.x - b.x);
+  const SIDES = { 1: [''], 2: ['Left path', 'Right path'], 3: ['Left path', 'Middle path', 'Right path'] }[next.length] || next.map(() => '');
+  const leadsTo = n => [...new Set(n.next.map(id => nodeById(map, id)?.type).filter(Boolean))]
+    .map(type => (type === 'boss' ? NODE_TYPES.boss.glyph + ' Boss' : NODE_TYPES[type].glyph + ' ' + NODE_TYPES[type].name)).join(' or ');
+  return `<section class="route-panel" aria-label="Choose your next stop"><h3>Choose your next stop</h3><div class="route-list">
+    ${next.map((n, i) => { const t = NODE_TYPES[n.type]; const name = n.type === 'boss' ? bossForSeed(run.act, n.seed).name : t.name; const l = lvl(n.id); const then = leadsTo(n);
+      return `<button type="button" class="route-btn route-${n.type}" data-route="${n.id}" aria-label="${esc([SIDES[i], name, ROUTE_GIST[n.type], then ? 'Then ' + then : ''].filter(Boolean).join('. '))}"><span class="route-glyph" aria-hidden="true">${t.glyph}</span>
+        <span class="route-txt">${SIDES[i] ? `<i>${SIDES[i]}</i>` : ''}<b>${esc(name)}</b><small>${esc(ROUTE_GIST[n.type] || '')}</small>${then ? `<span class="route-then">Then ${esc(then)}</span>` : ''}</span>${l != null ? `<em class="route-threat" title="World Threat this battle would apply">Threat ${l}</em>` : ''}</button>`; }).join('')}
+  </div></section>`;
+}
 export function mapScreen(app) {
   const run = app.run, map = run.map;
   const avail = new Set(availableNodes(map, run.current).map(n => n.id));
@@ -225,6 +245,7 @@ export function mapScreen(app) {
         <p class="map-legend"><span>⚔ Skirmish</span><span>☠ Elite — stronger rewards</span><span>✧ Wayshrine</span><span>? Mystery — a special encounter</span><span>♛ Act boss</span></p>
       </section>
       <aside class="map-side">
+        ${routePanelHTML(run, map, avail, threatPreview)}
         <div class="mini-plate" data-sheet tabindex="0" role="button">
           <div class="mp-head"><b>${esc(run.name)}</b><span>${STAGE[ap.stage]}</span></div>
           <div class="mp-pt">${run.evo.power}<i>/</i>${run.evo.toughness}</div>
@@ -244,6 +265,12 @@ export function mapScreen(app) {
     el.querySelector('.map-svg').addEventListener('keydown', e => { const g = e.target.closest('[data-node]'); if (g && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); pick(+g.dataset.node); } });
     el.querySelector('[data-sheet]').addEventListener('click', () => app.openSheet());
     el.querySelector('[data-menu]').addEventListener('click', () => app.pauseMenu());
+    el.querySelectorAll('[data-route]').forEach(b => {
+      b.addEventListener('click', () => pick(+b.dataset.route));
+      const glow = on => el.querySelector(`.map-svg [data-node="${b.dataset.route}"]`)?.classList.toggle('route-hot', on);
+      b.addEventListener('pointerenter', () => glow(true)); b.addEventListener('pointerleave', () => glow(false));
+      b.addEventListener('focus', () => glow(true)); b.addEventListener('blur', () => glow(false));
+    });
     app.hint('map', 'Choose your path. Elites guard stronger cards; Wayshrines offer choices. Wounds carry between battles.');
   });
 }

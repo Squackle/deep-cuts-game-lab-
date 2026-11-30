@@ -1265,3 +1265,60 @@ abbr.gb-kw{text-decoration:underline dotted rgba(233,201,114,.85);text-underline
   .gb-coach-inc{position:absolute;right:6px;top:50%;transform:translateY(-50%);padding:3px 8px;font-size:.74rem}
   body[data-mode="battle"] .hint{top:calc(max(10px, env(safe-area-inset-top)) + var(--gb-plate-h,118px) + 72px)}
 }
+
+/* ── v1.9 batch 2: unified dark-glass + brass battle HUD ───────────────────────────────────────────── */
+:root{--gb-glass:linear-gradient(180deg,rgba(20,36,28,.95),rgba(8,16,12,.95));--gb-brass:rgba(233,201,114,.55);--gb-text:#f3e8cc;--gb-dim:#b9ab88}
+/* Command dock: stances and End Turn live together on one panel, bottom-right. */
+#hud .gb-dock{position:absolute;right:12px;bottom:max(12px, env(safe-area-inset-bottom));z-index:6;display:flex;flex-direction:column;align-items:stretch;gap:8px;
+  padding:10px;border-radius:18px;background:var(--gb-glass);border:1px solid var(--gb-brass);box-shadow:0 10px 30px rgba(0,0,0,.55),inset 0 1px 0 rgba(255,255,255,.06)}
+#hud .gb-dock .stances{position:static;right:auto;bottom:auto;display:flex;flex-direction:column;gap:6px}
+#hud .gb-dock .stance{border-radius:12px;padding:7px 10px;background:rgba(255,255,255,.04);border-color:rgba(233,201,114,.35);display:grid;grid-template-columns:1fr auto;align-items:center;column-gap:8px}
+#hud .gb-dock .stance b{grid-column:1}#hud .gb-dock .stance .stance-cost{grid-column:1;padding:0;color:var(--gb-dim);font-size:11px}
+#hud .gb-dock .stance kbd{grid-column:2;grid-row:1/3;margin:0}
+#hud .gb-dock .stance:not(.off):hover{background:rgba(233,201,114,.12);border-color:var(--gold2)}
+#hud .gb-dock .end-turn{position:relative;right:auto;bottom:auto;width:100%;margin-top:4px;border-radius:14px;padding:14px 18px}
+/* Hero plate: same glass and brass as the coach and dock. */
+#hud .plate{background:var(--gb-glass);color:var(--gb-text);border:1px solid var(--gb-brass);box-shadow:0 10px 26px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,255,255,.06)}
+#hud .pl-name{color:var(--gold2)}#hud .pl-stage{color:var(--gb-dim)}
+#hud .pl-pt{background:linear-gradient(#2b2416,#1a150c);color:#fff3d0;border-color:var(--gold3)}
+#hud .pl-pt .buff{color:#8ff0a0}#hud .pl-pt .debuff{color:#ff9d8a}
+#hud .pl-hp{color:var(--gb-text)}#hud .pl-hp .bar{height:12px;background:#0b1622;border-color:#3d5a7a}
+#hud .pl-hp .ic{color:#ff7d6a}#hud .shd{color:#9fd3ff}
+#hud .pl-res .mana i{color:#4a5a52}#hud .pl-res .mana i.on{color:#7fd4ff;filter:drop-shadow(0 0 4px rgba(127,212,255,.6))}
+#hud .pl-act{background:rgba(0,0,0,.28);border-top:1px solid rgba(233,201,114,.18)}
+#hud .pl-kw .chip{background:rgba(233,201,114,.12);color:var(--gb-text);border-color:rgba(233,201,114,.4)}
+#hud .pl-kw .chip.bad{background:rgba(180,67,47,.3);color:#ffd2c8;border-color:#c0533e}
+/* Card piles read as one compact cluster. */
+#hud .gb-card-zones{filter:drop-shadow(0 6px 12px rgba(0,0,0,.45))}
+@media (max-width:760px){
+  /* Phone: a slim column (the coach bar explains Guard/Channel), so the hand keeps its width. */
+  #hud .gb-dock{right:6px;padding:6px;gap:5px;border-radius:14px;width:92px;box-sizing:border-box}
+  #hud .gb-dock .stance{padding:5px 6px;display:block;text-align:center}
+  #hud .gb-dock .stance b{font-size:.72rem;white-space:nowrap}
+  #hud .gb-dock .stance .stance-cost,#hud .gb-dock .stance kbd{display:none}
+  #hud .gb-dock .end-turn{width:100%;padding:12px 4px 10px;font-size:.88rem;border-radius:12px}
+  #hud .tray{right:104px}
+}
+@media (max-height:520px){#hud .gb-dock .stance .stance-cost{display:none}}
+/* v1.9 map route panel */
+.route-panel{padding:12px;border-radius:14px;background:var(--gb-glass);border:1px solid var(--gb-brass);color:var(--gb-text);box-shadow:0 10px 26px rgba(0,0,0,.45)}
+.route-panel h3{margin:0 0 8px;font:800 .72rem var(--sans);letter-spacing:.14em;text-transform:uppercase;color:var(--gold2)}
+.route-btn{display:flex;align-items:center;gap:10px;width:100%;margin-top:6px;padding:9px 10px;border-radius:12px;cursor:pointer;text-align:left;color:inherit;font:inherit;
+  background:rgba(255,255,255,.05);border:1px solid rgba(233,201,114,.3);transition:background .15s,border-color .15s}
+.route-btn:hover,.route-btn:focus-visible{background:rgba(233,201,114,.14);border-color:var(--gold2);outline:none}
+.route-glyph{flex:none;display:grid;place-items:center;width:34px;height:34px;border-radius:50%;font-size:1.05rem;background:#e9dcb8;color:#2a1f10;border:2px solid var(--gold3)}
+.route-elite .route-glyph{background:#e7b9ad}.route-shrine .route-glyph{background:#bfe0cf}.route-boss .route-glyph{background:#f0cf7a}
+.route-txt{flex:1;min-width:0}.route-txt i{display:block;font:800 .62rem var(--sans);font-style:normal;letter-spacing:.12em;text-transform:uppercase;color:var(--gold2);opacity:.85}
+.route-then{display:block;margin-top:2px;font:600 .72rem var(--sans);color:#cfe3d4}.route-txt b{display:block;font:700 .95rem var(--sans)}.route-txt small{display:block;color:var(--gb-dim);font:500 .78rem/1.3 var(--sans)}
+.route-threat{flex:none;font:800 .68rem var(--sans);font-style:normal;padding:2px 7px;border-radius:999px;background:rgba(180,67,47,.35);color:#ffd8cd;border:1px solid rgba(224,96,74,.6)}
+.map-svg .node.route-hot circle{stroke:#f6d77c;stroke-width:1.6;filter:drop-shadow(0 0 2px #f6d77c)}
+@media (max-width:760px){
+  .map-side{flex-direction:column!important}
+  .route-panel{position:fixed;left:8px;right:8px;bottom:max(8px, env(safe-area-inset-bottom));z-index:25;padding:7px 8px}
+  .screen.map .map-wrap{padding-bottom:150px}
+  .route-panel h3{margin-bottom:4px;font-size:.62rem}
+  .route-list{display:flex;gap:6px}
+  .route-btn{flex:1;min-width:0;flex-direction:column;align-items:center;text-align:center;gap:3px;padding:6px 4px;margin-top:0}
+  .route-txt small,.route-threat{display:none}.route-glyph{width:28px;height:28px}
+  .route-txt b{font-size:.82rem}.route-then{font-size:.64rem;line-height:1.2}
+}

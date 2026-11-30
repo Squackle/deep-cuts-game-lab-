@@ -66,3 +66,17 @@ test('primer covers turn, foes, stances and growth in short lines', () => {
   for (const s of secs) for (const l of s.lines) assert.ok(l.length <= 140, l);
   assert.match(primerHTML(), /data-close/);
 });
+
+import { routePanelHTML } from '../src/ui/screens.js';
+test('route panel lists every reachable stop with side, plain gist and what follows', () => {
+  const map = { nodes: [
+    { id: 0, type: 'tutorial', x: 1, depth: 0, next: [1, 2] },
+    { id: 1, type: 'battle', x: 0, depth: 1, next: [3] }, { id: 2, type: 'elite', x: 2, depth: 1, next: [3] },
+    { id: 3, type: 'shrine', x: 1, depth: 2, next: [] } ] };
+  const html = routePanelHTML({ act: 0 }, map, new Set([1, 2]), { nodes: [{ id: 1, level: 2 }] });
+  assert.equal((html.match(/data-route=/g) || []).length, 2);
+  assert.match(html, /Left path/); assert.match(html, /Right path/);
+  assert.match(html, /Then ✧ Wayshrine/);
+  assert.match(html, /Threat 2/);
+  assert.equal(routePanelHTML({ act: 0 }, map, new Set(), null), '');
+});
