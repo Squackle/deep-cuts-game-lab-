@@ -99,3 +99,12 @@ export function paintRecord(box,items){
  box.append(el("span","rec-head","Record"));
  for(const r of items){const s=el("span","rec-item");s.append(el("b","",r.icon+" "+r.value),document.createTextNode(" "+r.label));box.append(s);}
 }
+
+// The card parts are added from here, so the shared page markup stays untouched. Returns the elements by name.
+export const CARD_PARTS={afterDetails:[["div","statChips","stat-chips"],["div","kwChips","kw-chips"],["div","towerRecord","tower-record"],["small","towerTip","tower-tip"]],beforeHint:[["em","cardType","card-type"]],afterHint:[["p","castHow","cast-how"],["div","cardKw","kw-chips"],["small","cardArtist","card-artist"]]};
+export function mountCardParts(doc=document){
+ const out={},make=([tag,id,cls])=>{let e=doc.getElementById(id);if(!e){e=doc.createElement(tag);e.id=id;e.className=cls;e.hidden=true;}out[id]=e;return e;};
+ const details=doc.getElementById("details"),hint=doc.getElementById("castHint");
+ details?.after(...CARD_PARTS.afterDetails.map(make));hint?.before(...CARD_PARTS.beforeHint.map(make));hint?.after(...CARD_PARTS.afterHint.map(make));
+ return out;
+}

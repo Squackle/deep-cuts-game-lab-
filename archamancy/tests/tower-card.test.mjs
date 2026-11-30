@@ -2,7 +2,7 @@ import {test} from "node:test";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import {createEngine} from "../engine.mjs";
-import {KEYWORDS,chipList,towerKeywords,recordLine,spellKeywords,castHow} from "../tower-card.mjs";
+import {KEYWORDS,CARD_PARTS,chipList,towerKeywords,recordLine,spellKeywords,castHow} from "../tower-card.mjs";
 
 const html=readFileSync(new URL("../../archemancy/index.html",import.meta.url),"utf8");
 const js=readFileSync(new URL("../main.mjs",import.meta.url),"utf8");
@@ -47,7 +47,9 @@ test("spell cards say how to cast and which keywords they use",()=>{
 });
 
 test("the HUD paints the new tower and spell card parts",()=>{
- for(const id of ["statChips","kwChips","towerRecord","towerTip","cardType","castHow","cardKw","cardArtist"])assert.match(html,new RegExp('id="'+id+'"'),id);
- assert.match(js,/paintChips\(\$\("statChips"\)/);assert.match(js,/paintRecord\(\$\("towerRecord"\)/);
+ const ids=Object.values(CARD_PARTS).flat().map(p=>p[1]);
+ for(const id of ["statChips","kwChips","towerRecord","towerTip","cardType","castHow","cardKw","cardArtist"]){assert.ok(ids.includes(id),id);assert.doesNotMatch(html,new RegExp('id="'+id+'"'),id+" is mounted by tower-card.mjs, not the shared markup");}
+ assert.match(html,/id="details"/);assert.match(html,/id="castHint"/);
+ assert.match(js,/const ui=mountCardParts\(\)/);assert.match(js,/paintChips\(ui\.statChips/);assert.match(js,/paintRecord\(ui\.towerRecord/);
  assert.match(js,/chipList\(game\.towerStats\(t\),game\.upgradePreview\(t,option\.id\)\)/,"branch choices compare stats as chips too");
 });
