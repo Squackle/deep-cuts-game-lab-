@@ -4,10 +4,11 @@ import {TITLE_REVEAL, titleRevealState, applyTitleReveal, revealedAt, TRIAL_TIPS
 import {createEngine} from '../engine.mjs';
 import {firstFlyerWarning} from '../wave-guidance.mjs';
 
-test('new players see only the Campaign and a quick battle; everything is back by level 3', () => {
+test('new players see only the Campaign, a quick battle and Proving Grounds; everything is back by level 3', () => {
  const one = titleRevealState(1);
  assert.equal(one.playGauntlet, true);
- for (const id of ['playDaily', 'openCodex', 'openPerks', 'openTrials', 'playSandbox', 'playEndless']) assert.equal(one[id], false, id);
+ assert.equal(one.playSandbox, true, 'the shared Lab smoke test enters through Proving Grounds');
+ for (const id of ['playDaily', 'openCodex', 'openPerks', 'openTrials', 'playEndless']) assert.equal(one[id], false, id);
  assert.ok(Object.values(titleRevealState(3)).every(Boolean));
  assert.ok(Math.max(...Object.values(TITLE_REVEAL)) <= 3);
 });

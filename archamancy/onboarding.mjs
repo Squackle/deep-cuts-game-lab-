@@ -1,9 +1,10 @@
-// First-visit title screen: new players see the Campaign and a single quick battle first, and the other modes
+// First-visit title screen: new players see the Campaign, a quick battle and the Proving Grounds first, and the other modes
 // appear as they level up (presentation only; nothing is locked by this, and veterans at level 3+ see everything).
 export const TITLE_REVEAL = {
- playGauntlet: 1,
+ // Proving Grounds stays visible from the start: it is the safe place to try towers (and the Lab smoke test's entry).
+ playGauntlet: 1, playSandbox: 1,
  playDaily: 2, openCodex: 2, openPerks: 2, resetGameProgress: 2,
- openTrials: 3, playSandbox: 3, playEndless: 3
+ openTrials: 3, playEndless: 3
 };
 export const TRIAL_TIPS_LEVEL = TITLE_REVEAL.openTrials;
 
@@ -25,7 +26,7 @@ export function applyTitleReveal(level, byId) {
  return hidden;
 }
 
-const REVEAL_NAMES = {playDaily: 'Daily Challenge', openCodex: 'Codex', openPerks: 'Star Upgrades', openTrials: 'Trials', playSandbox: 'Proving Grounds', playEndless: 'Endless Siege'};
+const REVEAL_NAMES = {playDaily: 'Daily Challenge', openCodex: 'Codex', openPerks: 'Star Upgrades', openTrials: 'Trials', playEndless: 'Endless Siege'};
 // Names of the title-screen modes that first appear at exactly this level (for the level-up banner).
 export function revealedAt(level) {
  return Object.entries(TITLE_REVEAL).filter(([id, min]) => min === level && REVEAL_NAMES[id]).map(([id]) => REVEAL_NAMES[id]);
