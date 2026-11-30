@@ -1,6 +1,6 @@
 import {authorizeOwner,authorizeReader} from './auth.mjs';
 import {MAX_REPORT_BYTES,validateEnvelope,validateReport,outcomeOf} from './schema.mjs';
-import {ingestQuota,insertRun,parseFilters,readRuns} from './store.mjs';
+import {ingestQuota,insertRun,parseFilters,readCoverage,readRuns} from './store.mjs';
 import {analyze} from './analytics.mjs';
 import {dashboard,script,styles} from './dashboard.mjs';
 
@@ -37,7 +37,7 @@ async function ingest(request,env,source){
  const inserted=await insertRun(env.DB,envelope,source);
  return json({accepted:true,duplicate:!inserted},inserted?201:200);
 }
-const analyticsSections=['colors','towers','commanders','spells','enemies','missions','waves','environments'];
+const analyticsSections=['colors','towers','commanders','spells','enchantments','enemies','missions','waves','environments'];
 function applyDefaultSources(filter){
  if(!filter.applied.environment){
   filter.where+=(filter.where?' AND ':' WHERE ')+"environment IN ('lab','production')";
@@ -47,8 +47,8 @@ function applyDefaultSources(filter){
 }
 async function querySummary(db,filter){
  // Each aggregate is limited by raw payload size and Worker memory, with cursor retrieval for full datasets.
- const rows=await readRuns(db,filter,41,'DESC');
- return analyze(rows.slice(0,40),filter.applied,rows.length>40);
+ const [coverage,rows]=await Promise.all([readCoverage(db,filter),readRuns(db,filter,41,'DESC')]);
+ return {...analyze(rows.slice(0,40),filter.applied,rows.length>40),coverage};
 }
 export async function handle(request,env,owner=authorizeOwner,reader=authorizeReader){
  const url=new URL(request.url),path=url.pathname;

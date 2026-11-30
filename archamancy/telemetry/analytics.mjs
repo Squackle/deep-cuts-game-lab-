@@ -54,11 +54,19 @@ function enemyRows(rows){
    resistance:metric('resistance'),innateHealing:metric('regenerated'),immunities:metric('immuneHits'),towerDamage:metric('towerDamage'),spellDamage:metric('spellDamage')};
  }).sort((a,b)=>b.leaked-a.leaked||b.killed-a.killed||a.key.localeCompare(b.key));
 }
+function enchantmentRows(rows){
+ const instances=rows.flatMap(run=>towersOf(run.report).filter(t=>Array.isArray(t.enchantments)&&t.enchantments.length).map(tower=>({run,tower})));
+ return grouped(instances,x=>x.tower.enchantments.slice().sort().join(' + '),set=>{
+  const builds=set.map(x=>x.tower),runs=[...new Set(set.map(x=>x.run))];
+  return {...outcomes(runs),instances:builds.length,towerDamage:avg(builds.map(t=>t.damage)),deathDamage:avg(builds.map(t=>t.deathDamage)),
+   summons:avg(builds.map(t=>t.summons)),investment:avg(builds.map(t=>t.invested)),manaIncome:avg(builds.map(t=>t.mana))};
+ });
+}
 function waveRows(rows){
  return grouped(rows.flatMap(r=>(r.report.waveHistory||[]).filter(w=>Number.isFinite(w.wave)).map(w=>({...w,metrics:r.report.telemetry?.waves?.[w.wave]}))),w=>String(w.wave),set=>({
   n:set.length,mana:avg(set.map(w=>w.mana)),health:avg(set.map(w=>w.health)),damageToWave:avg(set.map(w=>w.metrics?.damage)),
-  leaksFromWave:avg(set.map(w=>w.metrics?.leaks)),healthLost:avg(set.map(w=>w.metrics?.healthLost)),activeSeconds:avg(set.map(w=>w.metrics?(w.tick-w.metrics.startTick)/10:null)),
-  earlyCallRate:avg(set.map(w=>w.metrics?Number(w.metrics.early):null)),cumulativeSpending:avg(set.map(w=>w.spent))
+  leaksFromWave:avg(set.map(w=>w.metrics?.leaks)),healthLost:avg(set.map(w=>w.metrics?.healthLost)),activeSeconds:avg(set.map(w=>Number.isFinite(w.tick)&&Number.isFinite(w.metrics?.startTick)?(w.tick-w.metrics.startTick)/10:null)),
+  earlyCallRate:avg(set.map(w=>typeof w.metrics?.early==='boolean'?Number(w.metrics.early):null)),cumulativeSpending:avg(set.map(w=>w.spent))
  })).sort((a,b)=>Number(a.key)-Number(b.key));
 }
 function investigationFlags(rows,key,filters,towers,commanders){
@@ -77,6 +85,11 @@ function investigationFlags(rows,key,filters,towers,commanders){
  for(const [type,observe,next] of shareFlags){
   const hits=attributed.filter(r=>observe(r)/r.report.stats.damage>=.45);
   if(attributed.length>=20&&hits.length>=8)add(type,attributed.length,{qualifying:hits.length,minimumDamageShare:.45},next,wilson(hits.length,attributed.length));
+ }
+ for(const stack of enchantmentRows(rows)){
+  if(!stack.key.includes(' + ')||stack.decided<12||stack.interval[0]<=.65)continue;
+  add('Enchantment stack success',stack.decided,{stack:stack.key,winRate:stack.winRate,instances:stack.instances,deathDamage:stack.deathDamage},
+   'Compare the same tower, placement, commander and upgrades between no enchantment, single enchantment, and layered enchantments.',stack.interval);
  }
  const compared=grouped(settled(rows),r=>[r.report.mission||r.report.map,r.report.difficulty,r.report.onslaught?'onslaught':'timed'].join(' / '),set=>({n:set.length,set}));
  for(const group of compared){
@@ -100,7 +113,7 @@ function analyzeVersion(rows,key,filters){
  const recent=rows.slice(0,8).map(r=>({id:r.seq,map:r.report.map,environment:r.environment,outcome:r.outcome}));
  const core={key,...counts,averageWave:avg(rows.map(r=>r.report.wave)),health:avg(rows.map(r=>r.report.health)),duration:avg(rows.map(r=>r.report.simulationSeconds)),mana:avg(rows.map(r=>r.report.mana)),
   environments:grouped(rows,r=>r.environment,outcomes),colors:grouped(rows,r=>r.report.towerColors?.slice().sort().join('')||'none',set=>({...outcomes(set),damage:avg(set.map(r=>r.report.stats?.damage)),damagePerMana:averageRate(set,r=>r.report.stats?.damage,r=>r.report.stats?.spent),mana:avg(set.map(r=>r.report.mana)),flyingDamage:avg(set.map(r=>r.report.stats?.flyingDamage))})),
-  towers,commanders,spells:spellRows(rows),enemies:enemyRows(rows),
+  towers,commanders,spells:spellRows(rows),enchantments:enchantmentRows(rows),enemies:enemyRows(rows),
   missions:grouped(rows,r=>`${r.report.mission||r.report.map} / ${r.report.difficulty||'unknown'}`,set=>({...outcomes(set),defeatWave:avg(set.filter(r=>r.outcome==='defeat').map(r=>r.report.wave)),firstLeakSeconds:avg(set.map(r=>Number.isFinite(r.report.leakLog?.[0]?.tick)?r.report.leakLog[0].tick/10:null)),mana:avg(set.map(r=>r.report.mana)),earlyCalls:avg(set.map(r=>r.report.stats?.earlyCalls))})),
   waves:waveRows(rows),recent};
  return {...core,flags:investigationFlags(rows,key,filters,towers,commanders)};

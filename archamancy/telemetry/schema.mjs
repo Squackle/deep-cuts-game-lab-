@@ -5,6 +5,10 @@ const idPattern = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,95}$/;
 const fields = new Set(`game version rulesVersion schema mission towerColors monoColor map season seed initialMode mode wave phase simulationSeconds health mana difficulty onslaught perks stars enemyHealthScale stats enemyKills enemyLeaks remainingEnemies queuedEnemies cardCasts spellbook hand library graveyard commander kit echoArmed prismCharges towers soldTowers soldTowerCount waveHistory completedWaveCount waveCalls pendingWaves leakLog bossLog commanderDeaths castLog waveTop telemetry`.split(' '));
 const isObject = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const within = (value,max) => Number.isFinite(value) && value >= 0 && value <= max;
+const numericFields=(value,keys)=>keys.every(key=>value[key]==null||within(value[key],1e15));
+const validCounters=value=>isObject(value)&&Object.values(value).every(n=>within(n,1e15));
+const towerNumbers='pad builtWave builtTick soldWave soldTick tier invested damage towerDamage troopDamage deathDamage mana summons blockedSeconds healing control draws kills flyingDamage bossDamage activeCombatTicks troopLosses burnDamage splashDamage'.split(' ');
+const waveNumbers='wave tick mana health damage farmMana spent kills leaks casts'.split(' ');
 export function validateReport(input) {
  if (!isObject(input) || input.game !== 'ARCHEMANCY' || ![1,2].includes(input.schema)) throw Error('Unsupported report schema');
  if (typeof input.version !== 'string' || !idPattern.test(input.version) || typeof input.map !== 'string' || !idPattern.test(input.map)) throw Error('Invalid version or map');
@@ -20,7 +24,27 @@ export function validateReport(input) {
   const collection=input[key];
   if (collection != null && (!Array.isArray(collection) || collection.length>limit || collection.some(item=>!isObject(item)))) throw Error(`Invalid ${key}`);
  }
- if(input.commander!=null&&(!isObject(input.commander)||typeof input.commander.id!=='string'||!idPattern.test(input.commander.id)))throw Error('Invalid commander');
+ for(const tower of [...(input.towers||[]),...(input.soldTowers||[])]){
+  if(typeof tower.kind!=='string'||!numericFields(tower,towerNumbers)||tower.damageByEnemy!=null&&!validCounters(tower.damageByEnemy)||
+    tower.enchantments!=null&&(!Array.isArray(tower.enchantments)||tower.enchantments.length>24||tower.enchantments.some(x=>typeof x!=='string'))||
+    tower.currentStats!=null&&(!isObject(tower.currentStats)||!numericFields(tower.currentStats,['splashRadius'])))throw Error('Invalid tower contribution');
+ }
+ for(const wave of input.waveHistory||[])if(!numericFields(wave,waveNumbers))throw Error('Invalid wave history');
+ for(const field of ['enemyKills','enemyLeaks','remainingEnemies','queuedEnemies','cardCasts','spellbook']){
+  if(input[field]!=null&&!validCounters(input[field]))throw Error('Invalid report counter');
+ }
+ if(input.commander!=null&&(!isObject(input.commander)||typeof input.commander.id!=='string'||!idPattern.test(input.commander.id)||
+  !numericFields(input.commander,['damage','armyDamage','passiveDamage','income','tokenProduction','blockingTicks','deaths'])))throw Error('Invalid commander');
+ const metrics=input.telemetry;
+ if(metrics!=null){
+  if(!isObject(metrics)||!numericFields(metrics,['startingMana','startingHealth','realSeconds','continuationWave']))throw Error('Invalid telemetry');
+  for(const field of ['enemySpawned','spellDamage','spending','speedSeconds'])if(metrics[field]!=null&&!validCounters(metrics[field]))throw Error('Invalid telemetry counter');
+  for(const field of ['enemies','spells','waves']){
+   if(metrics[field]!=null&&(!isObject(metrics[field])||Object.values(metrics[field]).some(row=>!isObject(row)||
+    (field==='waves'?!numericFields(row,['damage','leaks','healthLost','startTick','completedTick','manaAtStart','healthAtStart'])||
+     ['early','auto'].some(key=>row[key]!=null&&typeof row[key]!=='boolean'):!validCounters(row)))))throw Error('Invalid telemetry details');
+  }
+ }
  let nodes = 0;
  function clean(value, depth = 0) {
   if (++nodes > 50000 || depth > 10) throw Error('Report too complex');

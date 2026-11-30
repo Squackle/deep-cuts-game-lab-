@@ -64,3 +64,14 @@ export async function readRuns(db,filter,limit,ordered='ASC'){
  const result=await db.prepare(`SELECT seq,run_id,environment,outcome,received_at,report FROM runs${filter.where} ORDER BY seq ${ordered==='DESC'?'DESC':'ASC'} LIMIT ?`).bind(...filter.values,limit).all();
  return result.results.map(({report,...row})=>({...row,verified:false,report:JSON.parse(report)}));
 }
+
+export async function readCoverage(db,filter){
+ // Metadata-only rollups count the whole filtered cohort. Raw report parsing stays separately bounded.
+ const [{results},total]=await Promise.all([
+  db.prepare(`SELECT rules_version AS rulesVersion,environment,outcome,COUNT(*) AS count
+   FROM runs${filter.where} GROUP BY rules_version,environment,outcome
+   ORDER BY COUNT(*) DESC,rules_version,environment,outcome LIMIT 257`).bind(...filter.values).all(),
+  db.prepare(`SELECT COUNT(*) AS count FROM runs${filter.where}`).bind(...filter.values).first()
+ ]);
+ return {total:total.count,groups:results.slice(0,256),truncated:results.length>256};
+}

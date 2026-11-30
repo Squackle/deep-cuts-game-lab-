@@ -55,6 +55,8 @@ test('schema strips manual client data and rejects dangerous, malformed and over
  assert.throws(()=>validateReport(report({towers:[{kind:'<script>alert(1)</script>'}]})));
  assert.throws(()=>validateReport(report({telemetry:JSON.parse('{"constructor":{"prototype":true}}')})));
  assert.throws(()=>validateReport(report({towers:Array(97).fill({kind:'Tower'})})));
+ assert.throws(()=>validateReport(report({towers:[{kind:'Tower',activeCombatTicks:{toString:'poison'}}]})));
+ assert.throws(()=>validateReport(report({towers:[{kind:'Tower',enchantments:[{bad:'shape'}]}]})));
  assert.equal((await ingest('{bad')).status,400);
  assert.equal((await ingest(' '.repeat(MAX_REPORT_BYTES+2048))).status,400);
 });
@@ -149,6 +151,7 @@ test('newest aggregate sample stays bounded and stable cursors cover older runs'
  for(let i=0;i<47;i++)assert.equal((await ingest(envelope(report({seed:i})))).status,201);
  const summary=await (await owner('/api/summary')).json();
  assert.equal(summary.sampleSize,40);assert.equal(summary.truncated,true);
+ assert.equal(summary.coverage.total,47);assert.equal(summary.coverage.groups[0].count,47);
  let next=0,total=0;
  for(let i=0;i<4;i++){const page=await (await owner('/api/runs?after='+next)).json();assert.ok(page.next>next);next=page.next;total+=page.runs.length;}
  assert.equal(total,47);
