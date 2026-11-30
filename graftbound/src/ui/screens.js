@@ -13,6 +13,8 @@ import { runStats, CHALLENGES, graftCapacity, graftsFull, woundsOf, maxHpOf } fr
 import { SHRINES } from '../engine/shrines.js';
 import { ACTS, bossNameOf } from '../data/encounters.js';
 import { bossForSeed } from '../data/legendary.js';
+import { affinityPreview, affinityState } from '../engine/affinity.js';
+import { AFFINITIES } from '../data/affinities.js';
 import { deriveAppearance } from '../engine/appearance.js';
 import { visualForRun } from '../engine/visual-identity.js';
 import { ACHIEVEMENTS } from '../engine/progression.js';
@@ -205,6 +207,22 @@ const ROUTE_GIST = {
   elite: 'Tougher foes. Better rarity in the booster.', shrine: 'No fight. Heal, empower or reshape your build.',
   event: 'A special encounter with a clear choice.', boss: 'The act boss. Full heal afterwards.',
 };
+/** v1.9 Color Affinities on reward screens: what this graft does to your color bonuses, in words. */
+export function affinityChipsHTML(evo, id) {
+  const pv = affinityPreview(evo, id);
+  if (!pv.length) return getCard(id)?.kind === 'creature' ? '<div class="gb-aff-preview"><span class="gb-aff-chip none">Colorless · no Affinity</span></div>' : '';
+  return `<div class="gb-aff-preview" aria-label="Color Affinity changes">${pv.map(a => `<span class="gb-aff-chip aff-${a.id} ${a.tierUp ? 'up' : ''}" data-tip="${esc(AFFINITIES[a.id].name + ' (' + AFFINITIES[a.id].color + '): ' + AFFINITIES[a.id].tiers.map(t => t.at + ' grafts: ' + t.text).join(' · '))}"><em aria-hidden="true">${a.glyph}</em><b>${esc(a.name)} ${a.from}→${a.to}</b><small>${a.tierUp ? (a.to === 2 ? 'Awakens: ' : 'Empowered: ') + esc(a.text) : esc(a.text)}</small></span>`).join('')}</div>`;
+}
+export function affinityRibbonHTML(evo, id) {
+  const up = affinityPreview(evo, id).filter(a => a.tierUp);
+  return up.length ? `<span class="gb-aff-ribbon" title="${esc(up.map(a => a.name + ': ' + a.text).join(' · '))}">${up.map(a => `${a.glyph} ${esc(a.name)} ${a.to === 2 ? 'awakens' : 'empowered'}`).join(' · ')}</span>` : '';
+}
+/** Compact tracker of all five Color Affinities: count pips, tier, active bonus and the next goal. */
+export function affinityTrackerHTML(evo, { compact = false } = {}) {
+  const st = affinityState(evo);
+  return `<div class="gb-aff-tracker ${compact ? 'compact' : ''}" role="list" aria-label="Color Affinities">${st.map(a => `<span role="listitem" class="gb-aff aff-${a.id} tier-${a.tier}" tabindex="0" data-tip="${esc(a.name + ' (' + a.color + ') · ' + a.count + ' graft' + (a.count === 1 ? '' : 's') + '. ' + (a.active ? 'Active: ' + a.active + ' ' : 'Dormant. ') + (a.next ? a.next.need + ' more for: ' + a.next.text : 'Fully empowered.'))}">
+      <em aria-hidden="true">${a.glyph}</em><b>${a.count}</b>${compact ? '' : `<i>${esc(a.name)}</i>`}<span class="pips" aria-hidden="true">${[2, 4].map(t => `<u class="${a.count >= t ? 'on' : ''}"></u>`).join('')}</span></span>`).join('')}</div>`;
+}
 export function routePanelHTML(run, map, avail, threatPreview) {
   const next = map.nodes.filter(n => avail.has(n.id));
   if (!next.length) return '';
@@ -252,6 +270,7 @@ export function mapScreen(app) {
           <div class="mp-hp"><div class="bar"><i style="width:${run.hp / st.maxHealth * 100}%"></i></div><span>${ICON.heart}${run.hp}/${st.maxHealth}${wounds ? ` · <em>${wounds} wounds</em>` : ''}</span></div>
           <div class="mp-row">${ICON.gem}${st.maxMana} mana · ${ICON.move}${st.move} move · ${run.evo.absorbed.length}/${graftCapacity(run)} grafts</div>
           <div class="mp-row world-threat" data-tip="Stored Threat rises after clean wins and falls after heavy enemy-caused damage. The next battle estimate also includes your current graft strength; it never silently changes the stored level. Shields and limited counter-units scale with the applied battle level." role="status" aria-label="World Threat: ${esc(threatPreviewLabel(threatPreview))}">⚔ World Threat · ${esc(threatPreviewLabel(threatPreview))}</div>
+          ${affinityTrackerHTML(run.evo)}
           <div class="mp-kw">${kwChips(run.evo.keywords) || '<span class="muted">No abilities yet</span>'}</div>
           <div class="mp-spells">${run.spellbook.map(s => `<span class="mp-sp c-${getCard(s.id).color}">${esc(getCard(s.id).name)}${s.level > 1 ? ' ' + '✦'.repeat(s.level - 1) : ''}</span>`).join('') || '<span class="muted">Spellbook empty</span>'}</div>
           <small class="open-sheet">Character sheet &amp; spellbook (C)</small>
@@ -328,7 +347,7 @@ export function rewardScreen(app, cards, { tier, severed, firstVictoryPacks }) {
         <div class="fan" id="fan">${cards.map((id, i) => `<div class="slot treat-${treatments[i]} rarity-${esc(getCard(id).rarity)}" data-i="${i}" data-id="${esc(id)}" data-treatment="${treatments[i]}" style="--i:${i}" role="button" tabindex="0" aria-label="Card ${i + 1}">
           <span class="rays"></span><span class="gb-reward-seal" aria-hidden="true">${getCard(id).rarity === 'mythic' ? '✦' : getCard(id).rarity === 'rare' ? '◆' : getCard(id).rarity === 'uncommon' ? '◇' : '·'}</span>${cardHTML(id, { level: levelOf(id), arcane, uid: 'rw' + i, extraClass: 'flipped', evo: run.evo })}
           ${(() => { const dp = duplicatePreview(run.evo.absorbed, id); return dp ? `<span class="gb-graft-level-ribbon ${dp.maxed ? 'maxed' : ''}" title="${esc(dp.maxed ? `${dp.name} is at its maximum level: another copy adds its printed power/toughness only.` : `${dp.before} → ${dp.after}`)}">${dp.maxed ? `Graft Lv ${dp.from} · max` : `Graft Lv ${dp.from} → ${dp.to}`}</span>` : ''; })()}
-          <button type="button" class="zoom" data-zoom="${esc(id)}" aria-label="Inspect">${ICON.zoom}</button></div>`).join('')}</div>
+          ${affinityRibbonHTML(run.evo, id)}<button type="button" class="zoom" data-zoom="${esc(id)}" aria-label="Inspect">${ICON.zoom}</button></div>`).join('')}</div>
       </div>
       <div class="rw-detail" id="rw-detail"></div>
       <div class="rw-actions"><button type="button" class="btn small ghost" id="rw-ceremony-skip" aria-label="Skip pack opening ceremony, retain all rewards">Skip opening animation</button>${tier !== 'graftsmith' ? `<button type="button" class="btn small ghost" id="rw-skip" hidden>Leave the pack · +1 Maximum Health</button>${(app.run?.worldThreat?.level || 0) > 0 ? `<button type="button" class="btn small ghost" id="rw-skip-threat" hidden>Leave the pack · Global Threat −1 (now ${app.run.worldThreat.level})</button>` : ''}` : ''}</div>
@@ -466,11 +485,12 @@ export function rewardScreen(app, cards, { tier, severed, firstVictoryPacks }) {
       const c = getCard(id); let body; const full = c.kind === 'creature' && graftsFull(run);
       if (c.kind === 'creature') {
         const { evo, change } = absorb(run.evo, c);
-        const before = runStats(run), after = deriveStats(evo, { sparkBonus: run.sparkBonus, baseSpark: before.spark - run.sparkBonus - 2 * (run.evo.resonance || 0), manaBonus: run.manaBonus || 0 });
+        const before = runStats(run), after = runStats({ ...run, evo });   // v1.9: includes Color Affinity bonuses
         const gained = change.gained.map(k => `<span class="chip new" data-tip="${esc(KEYWORDS[k].text)}">${KEYWORDS[k].glyph} ${esc(keywordLabel(k, evo.keywords[k]))}</span>`).join('');
         const ability = c.trait ? `<span class="chip new gb-graft-ability" title="${esc(c.adaptationNote)}">✦ ${esc(c.name)} ability</span><p class="gb-graft-note">${esc(c.adaptationNote)}</p>` : '';
         body = `<div class="becomes"><span class="lbl">${full ? 'Release one graft, then become' : 'You become'}</span><span class="ptbig">${run.evo.power}/${run.evo.toughness} <i>→</i> <b>${evo.power}/${evo.toughness}</b>${full ? ' <small>(before release)</small>' : ''}</span>
           <span class="hp">${ICON.heart} ${before.maxHealth} → ${after.maxHealth} max health${after.move !== before.move ? ` · ${ICON.move} ${before.move} → ${after.move} move` : ''}</span>
+          ${affinityChipsHTML(run.evo, id)}
           <div class="chips">${gained}${ability}${change.resonance ? `<span class="chip res" data-tip="Abilities you already have resonate: +2 Maximum Health (max health) each.">Resonance +${change.resonance * 2} Maximum Health</span>` : ''}</div></div>
           ${full ? `<div class="release"><p>Your body holds <b>${graftCapacity(run)}</b> grafts in this act. Choose one to release (its power, toughness and abilities leave you):</p>
             ${run.evo.absorbed.map((a, i) => { const ac = getCard(a.cardId); return `<label><input type="radio" name="rel" value="${i}"><b>${esc(a.name)}</b><small>${ac && ac.kind === 'creature' ? `+${ac.power}/+${ac.toughness}${Object.keys(ac.keywords).length ? ' · ' + Object.keys(ac.keywords).map(k => KEYWORDS[k].name).join(', ') : ''}${ac.trait ? ' · ✦ ' + esc(ac.adaptationNote) : ''}` : ''}</small></label>`; }).join('')}</div>` : ''}
@@ -752,6 +772,7 @@ export function journalModal(app) {
     <section class="j-now"><div class="j-compare"><figure data-fig="before"><figcaption>The Blank · 1/1</figcaption></figure><span class="j-arrow">→</span><figure data-fig="now"><figcaption>Now · ${run.evo.power}/${run.evo.toughness}</figcaption></figure></div>
       <table class="stats"><tr><td>Power / Toughness</td><td>${run.evo.power}/${run.evo.toughness}</td></tr><tr><td>Health</td><td>${run.hp}/${st.maxHealth}</td></tr><tr><td>Abilities</td><td>${esc(Object.keys(run.evo.keywords).map(k => keywordLabel(k, run.evo.keywords[k])).join(', ') || 'none')}</td></tr>
       <tr><td>Visible traits</td><td>${esc(traits.join(', ') || 'unmarked parchment')}</td></tr><tr><td>Stage</td><td>${STAGE[ap.stage]}</td></tr><tr><td>Grafts (active / ever)</td><td>${run.evo.absorbed.length} / ${hist.length}</td></tr></table></section>
+    <h3>Color Affinities</h3>${affinityTrackerHTML(run.evo)}<p class="muted small">Each graft counts once for every color in its real mana cost. 2 of a color wakes its bonus; 4 empowers it.</p>
     <h3>Graft history</h3><ol class="hist">${hist.map(h => `<li class="${h.active ? '' : 'gone'}"><span class="n">${h.i}</span><b>${esc(h.name)}</b><small>+${h.power}/+${h.toughness}${h.gained && h.gained.length ? ' · ' + esc(h.gained.map(k => KEYWORDS[k].name).join(', ')) : ''} · ${h.reconstructed ? 'acquired before v0.6' : `Act ${ACT_ROMAN[h.act]}${h.node != null ? ', node ' + h.node : ''}`} · ${h.active ? 'active' : 'released'}</small></li>`).join('') || '<li class="muted">No grafts yet.</li>'}</ol>
     <h3>Spellbook</h3><ul class="sh-kw">${run.spellbook.map(sp => `<li><b>${esc(getCard(sp.id).name)}${sp.level > 1 ? ' · Lv ' + sp.level : ''}</b></li>`).join('') || '<li class="muted">Empty.</li>'}</ul>
     <h3>Timeline</h3><ol class="timeline">${(run.journal ? run.journal.entries : []).map(e => `<li>${(KIND_LINE[e.kind] || (() => esc(e.kind)))(e)}</li>`).join('')}</ol>

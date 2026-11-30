@@ -24,3 +24,18 @@ Revert the PR; no save or rules migration involved.
 - **Dark-glass + brass HUD**: the hero plate, coach bar, command dock and route panel now share one visual language (tokens `--gb-glass`, `--gb-brass`, `--gb-text`, `--gb-dim`).
 - **Command dock**: Guard, Channel and End Turn sit together on one panel bottom-right. On phones the dock is a slim 92px column (stance names only; the coach explains them) and the hand keeps its width.
 - **Map route panel** (`routePanelHTML`): every reachable next stop as a large button with side (Left/Middle/Right path), a plain gist ("Tougher foes. Better rarity"), what it leads to ("Then ✧ Wayshrine or ⚔ Skirmish") and the World Threat it would apply. Hovering a button highlights its node. On phones the panel is pinned to the bottom so the choice is always one tap away.
+
+## Batch 3 — Color Affinities (rules change, versioned)
+Logan was offered three depth systems (Color Affinities recommended; Relics; Momentum). This batch builds the recommended one; if another is picked it can be swapped before or after release.
+- Each graft counts once for every colored symbol in its **real printed mana cost** (`src/engine/affinity.js`, data in `src/data/affinities.js`). Colorless counts for nothing. Severing a graft updates affinities automatically (derived from the active grafts; no save migration).
+- 2 of a color wakes the affinity, 4 empowers it:
+  - White **Sanctuary**: start battles with 2 / 4 shield.
+  - Blue **Insight**: +1 max mana / +1 max mana and +1 mana per turn.
+  - Black **Spite**: Spines 1 / 2 (melee attackers take damage).
+  - Red **Fury**: +1 / +2 power.
+  - Green **Growth**: +3 max health / +5 max health and +1 movement.
+- Shown everywhere a choice is made: reward ribbon ("🔥 Fury awakens", hidden until the card is revealed), a "Fury 1→2 · Awakens: +1 power" panel on the selected card, a five-color tracker on the map and character sheet, active-affinity chips on the battle plate, and a How to Play card.
+- **Versioning**: rules `graftbound-rules-1.9.0-beta`, ranked challenge `gb-expedition-01` revision 31, game `1.9.0-beta`. Older ranked decisions are ineligible; version-pin assertions in older tests were moved to the new identifiers.
+- **Balance (bots ignore affinity, 20 seeds each)**: full-adventure wins greedy 40→40%, random 15→25%, melee 35→35%, tank 30→35%, spells 10→10%, flyDeath 30→35%. Directional only; World Threat adapts to stronger heroes.
+- Also fixed: graft-level ribbons no longer show on face-down booster cards.
+- Tests: `tests/v190-color-affinities.test.mjs` (7).

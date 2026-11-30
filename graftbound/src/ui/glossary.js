@@ -49,6 +49,11 @@ export function primerSections() {
       'Graft a creature: its power, toughness and abilities stack onto yours.',
       'Inscribe a spell: it joins your library and you draw it in battle.',
       'Wounds carry over. Wayshrines on the map let you heal, empower and reshape.' ] },
+    { title: 'Color Affinities', icon: '◐', lines: [
+      'Each graft counts for every color in its real mana cost.',
+      '2 of one color wakes a bonus; 4 empowers it.',
+      'White Sanctuary: shield. Blue Insight: mana. Black Spite: spines.',
+      'Red Fury: power. Green Growth: health, then movement.' ] },
   ];
 }
 

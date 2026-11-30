@@ -62,7 +62,7 @@ test('linkKeywords escapes text and adds one tooltip per keyword', () => {
 
 test('primer covers turn, foes, stances and growth in short lines', () => {
   const secs = primerSections();
-  assert.deepEqual(secs.map(s => s.title), ['Your turn', 'Reading foes', 'Stances', 'Growing stronger']);
+  assert.deepEqual(secs.map(s => s.title), ['Your turn', 'Reading foes', 'Stances', 'Growing stronger', 'Color Affinities']);
   for (const s of secs) for (const l of s.lines) assert.ok(l.length <= 140, l);
   assert.match(primerHTML(), /data-close/);
 });
