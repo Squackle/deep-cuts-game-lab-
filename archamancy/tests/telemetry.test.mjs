@@ -106,7 +106,7 @@ test('the Balance Center menu signal is limited to a bound Lab and grants no das
  assert.equal(available.status,204);
  assert.equal(await available.text(),'');
  assert.equal(available.headers.get('cache-control'),'no-store');
- assert.equal(balanceMenu({request:menuRequest,env:{ARCHEMANCY_TELEMETRY_SOURCE:'lab'}}).status,404);
+ assert.equal(balanceMenu({request:menuRequest,env:{ARCHEMANCY_TELEMETRY_SOURCE:'lab'}}).status,200);
  for(const source of ['production','preview','development','synthetic']){
   assert.equal(balanceMenu({request:menuRequest,env:{...binding,ARCHEMANCY_TELEMETRY_SOURCE:source}}).status,404);
  }

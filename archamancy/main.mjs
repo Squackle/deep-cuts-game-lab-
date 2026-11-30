@@ -20,7 +20,7 @@ import {paintWorld,NODES} from './worldmap.mjs';
 import {createCardArt} from './cardart.mjs';
 import {createFx} from './fx.mjs';
 import {createSfx,pickMood,intensityFor} from './sfx.mjs';
-import {hubFor,HUBS} from './hub.mjs';
+import {hubFor} from './hub.mjs';
 import {advance,clockRunning} from './clock.mjs';
 import {createRoadMotion} from "./road-motion.mjs";
 import {animationLoop} from './loop.mjs';
@@ -1111,7 +1111,7 @@ function manaBump(tier){const el=$("mana").parentElement;el.classList.remove("ga
   placeTutorial(box,target);
  }
  const labBalanceLink=$("labBalanceLink");
- if(labBalanceLink&&hubFor(location.hostname)===HUBS.lab){
+ if(labBalanceLink&&location.hostname==="deep-cuts-game-lab.pages.dev"){
   fetch("/archemancy/api/balance-menu",{redirect:"error"})
    .then(response=>{labBalanceLink.hidden=response.status!==204;})
    .catch(()=>{});
