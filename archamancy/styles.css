@@ -1150,3 +1150,7 @@ button.big{font-size:1.15rem;min-height:52px;border-radius:999px;box-shadow:0 0 
  .cl-footer{padding-top:5px}.cl-footer .cl-state{font-size:.7rem}
 }
 @media(prefers-reduced-motion:reduce){.cl-card{transition:none}}
+
+/* First-visit title (onboarding.mjs): modes appear as the player levels up. Hidden buttons must not keep their grid cell. */
+.title-screen [hidden]{display:none!important}
+.title-screen.first-steps #playGauntlet{grid-column:1/-1}
