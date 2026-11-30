@@ -25,6 +25,7 @@ import { keywordLabel } from './data/keywords.js';
 import { ACTS } from './data/encounters.js';
 import { distanceField } from './core/grid.js';
 import { ICON } from './ui/icons.js';
+import { primerHTML } from './ui/glossary.js';
 import { installReferenceSet } from './cards/reference-set.js';
 import { createLiveCards } from './cards/live.js';
 import { CONFIG, GAME } from './config.js';
@@ -147,6 +148,7 @@ class App {
     $('btn-rotl').addEventListener('click', () => this.scene.rotate(-1));
     $('btn-rotr').addEventListener('click', () => this.scene.rotate(1));
     $('btn-sheet').addEventListener('click', () => this.openSheet());
+    $('btn-help').addEventListener('click', () => this.openPrimer());
     $('btn-sound').addEventListener('click', () => { const on = !(this.meta.settings.sound || this.meta.settings.music); this.meta.settings.sound = this.meta.settings.music = on; this.applySettings(); this.saveMeta(); this.syncSoundBtn(); });
     $('btn-menu').addEventListener('click', () => this.pauseMenu());
     this.syncSoundBtn();
@@ -170,6 +172,7 @@ class App {
       if (k === 'q') this.scene.rotate(-1); else if (k === 'e') this.scene.rotate(1);
       else if (k === 'c' && this.run) this.openSheet();
       else if (k === 'm') $('btn-sound').click();
+      else if ((e.key === '?' || e.key === 'F1') && !this.modalOpen()) { e.preventDefault?.(); this.openPrimer(); }
     });
     const tip = $('tip');
     const showTip = el => {
@@ -251,6 +254,7 @@ class App {
       if (a.dataset.a === 'abandon') this.confirm('Abandon this adventure? It will count as a loss.', 'Abandon', () => this.endRun(false));
     });
   }
+  openPrimer() { this.openModal(primerHTML(), 'gb-primer'); }
   setMode(mode) { document.body.dataset.mode = mode; this.mode = mode; }
   showcase(theme) {
     const evo = this.run ? this.run.evo : newEvolution();

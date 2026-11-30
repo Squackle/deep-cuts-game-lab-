@@ -4,6 +4,8 @@ import { generateMap, nodeById, availableNodes, ACT_COUNT } from './campaign.js'
 import { buildEncounter, templateFor, reinforcements, bossAdaptation, REINFORCE_CAP, COUNTERS, buildFocus } from './encounters.js';
 import { strengthOf, expectedStrength } from './strength.js';
 import { createBattle } from './combat.js';
+import { affinityBonus } from './affinity.js';
+import { KEYWORDS } from '../data/keywords.js';
 import { generatePack, MAX_SPELL_LEVEL, primerPack } from './rewards.js';
 import { resolveCard } from '../cards/catalog.js';
 import { isBossCard } from '../data/legendary.js';
@@ -44,7 +46,12 @@ export function newRun({ seed, unlocks = {}, challenges = [], tutorial = false }
   run.hp = runStats(run).maxHealth;
   return run;
 }
-export const runStats = run => deriveStats(run.evo, { sparkBonus: run.sparkBonus, baseSpark: run.challenges.includes('paperThin') ? 2 : 6, manaBonus: run.manaBonus || 0, spellCount: run.spellbook.length });
+export const runStats = run => {
+  const st = deriveStats(run.evo, { sparkBonus: run.sparkBonus, baseSpark: run.challenges.includes('paperThin') ? 2 : 6, manaBonus: run.manaBonus || 0, spellCount: run.spellbook.length });
+  // v1.9 Color Affinities: stat bonuses from 2+ / 4+ grafts of one color (see data/affinities.js).
+  const a = affinityBonus(run.evo);
+  return { ...st, power: st.power + a.power, maxHealth: st.maxHealth + a.maxHealth, maxMana: st.maxMana + a.maxMana, manaRegen: st.manaRegen + a.manaRegen, move: st.move + a.move };
+};
 export const maxHpOf = run => runStats(run).maxHealth;
 export const woundsOf = run => Math.max(0, maxHpOf(run) - (run.hp == null ? maxHpOf(run) : run.hp));
 export const stepOfRun = run => stepOf(run.act, run.current != null ? nodeById(run.map, run.current).depth : 0);
@@ -83,6 +90,11 @@ export function enterNode(run, nodeId) {
   attachRunEquipment(run,battle.units.find(u=>u.hero));
   battle.equipmentInventory=[...(run.equipmentInventory||[])];
   battle.heroEquipmentSlots=[...(run.equippedEquipment||[null,null])];
+  { // v1.9 Color Affinities: Sanctuary shield and Spite spines apply at battle start.
+    const a = affinityBonus(run.evo), h = battle.units.find(u => u.hero);
+    if (a.shield) h.statuses.shield = (h.statuses.shield || 0) + a.shield;
+    if (a.spines) h.keywords.spines = Math.min(KEYWORDS.spines.cap, (h.keywords.spines || 0) + a.spines);
+  }
   if (run.wardNext) { const h = battle.units.find(u => u.hero); h.statuses.shield = (h.statuses.shield || 0) + run.wardNext; run.wardNext = 0; }
   if (run.challenges.includes('feral')) for (const u of battle.units) if (u.side === 'enemy') u.power += 1;
   battle.nodeType = node.type; battle.reinforced = extra.length; battle.nodeId = nodeId;
