@@ -719,3 +719,7 @@ Three depth systems, each shown on screen in plain words.
 - Veteran towers: 20 / 60 / 150 kills earn Veteran / Elite / Legend, each +8% damage (towers and their troops), shown as gold chevrons on the tower and a progress line on its card.
 - Storm (built on the existing per-wave spell count): each spell already cast this wave makes the next one deal 5% more damage, up to +25%. A Storm chip above the hand shows the current bonus.
 Balance: the 25-wave benchmark finishes at 12 health (was 11). Engine only computes bonds when the set of towers changes.
+
+## 2026-11-30 — 13.82 campaign briefing and difficulty
+
+Region-themed mission briefs use atlas art, wave counts, clear marks, and terrain and enemy intel. Choose Easy, Normal, or Hard in the atlas before deploying. The selected difficulty carries into commander selection, the battle, and its save. A matching save resumes at its recorded difficulty. Replacing it requires confirmation and leaves it available until the new run launches.

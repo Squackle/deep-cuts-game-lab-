@@ -13,6 +13,7 @@ import * as progress from './progress.mjs';
 import {resetGameProgress} from './game-reset.mjs';
 import {createTitleMenu} from "./title-menu.mjs";
 import {createCampaignAtlas} from "./campaign-atlas.mjs";
+import {difficultyNames as levelName, missionIntel} from "./mission-briefing.mjs";
 import {mountLegendGallery} from "./legend-gallery.mjs";
 import {paintWorld,NODES} from './worldmap.mjs';
 import {createCardArt} from './cardart.mjs';
@@ -223,7 +224,7 @@ document.addEventListener("keydown",e=>{if(!portrait.matches&&e.key==="Escape"&&
  const mapLook=()=>game.map.id+":"+game.map.season;
  let mapKey=mapLook();
  function useMap(){if(mapLook()===mapKey)return;mapKey=mapLook();buildPads();paintTerrain();placeStart();}
- function restart(mode,dc=null,from=null,mission=null,commanderId){
+ function restart(mode,dc=null,from=null,mission=null,commanderId,difficulty=profile.difficulty){
   clearRun(mission?MISSION_RUN_KEY:RUN_KEY);
   game=dc?createEngine(dc.seed,"campaign",dc.map):createEngine(from?.seed??1,mode,mission?.mapId||from?.mapId||mapPick(),mission?.id);
   if(dc){mode="campaign";game.state.daily={date:dc.date,commander:dc.commander,twist:dc.twist};}
@@ -236,7 +237,7 @@ document.addEventListener("keydown",e=>{if(!portrait.matches&&e.key==="Escape"&&
    game.command({type:"locks",towers:daily.dailyLocks(dc,game.roster)});
    game.command({type:"commander",id:dc.commander});
   }else if(mode!=="sandbox"){
-   game.command({type:"difficulty",level:from?.difficulty||profile.difficulty});
+   game.command({type:"difficulty",level:from?.difficulty||difficulty});
    if(!mission?.category)game.command({type:"perks",perks:from?.perks||profile.perks});
    if(!mission&&mode==="campaign"&&(from?!!from.onslaught:profile.onslaught&&progress.isOpen(profile,"modes","onslaught")))game.command({type:"onslaught",on:true});
    if(!mission?.category)game.command({type:"locks",towers:Array.isArray(from?.locked)?from.locked:progress.lockedTowers(profile)});
@@ -665,7 +666,7 @@ function manaBump(tier){const el=$("mana").parentElement;el.classList.remove("ga
  $("updateReload").addEventListener("click",()=>location.reload());
  fx.sync(game);
  // Title screen, end screen, sound and first-run tips (Beta 12 drop 3).
- const sfx=createSfx(storage);const levelName={easy:"Easy",normal:"Normal",hard:"Hard"};
+ const sfx=createSfx(storage);
  const mapPick=()=>MAP_LOOKS.includes(profile.map)&&progress.mapOpen(profile,profile.map)?profile.map:"hollow";
  // Maps the art can draw (terrain.mjs). A new map stays off the title screen until its terrain lands.
  const MAP_LOOKS=["hollow","confluence","frostfen","pass","caldera"];
@@ -851,7 +852,9 @@ function manaBump(tier){const el=$("mana").parentElement;el.classList.remove("ga
   profile,
   paintRegion:(ctx,map)=>{const region=createEngine(1,"campaign",map);region.state.season=thumbSeason(map);paintMapArt(ctx,region,{still:true});},
   lockReason:map=>"Reach level "+progress.unlockLevel("maps",map)+lockHint(map)+" to unlock.",
-  savedMission:()=>{const saved=loadRun(MISSION_RUN_KEY);return saved?{name:MISSIONS[saved.missionId].name,wave:Math.max(1,saved.state.wave)}:null;},
+  savedMission:()=>{const saved=loadRun(MISSION_RUN_KEY);return saved?{name:MISSIONS[saved.missionId].name,...savedOrders(saved)}:null;},
+  savedFor:mission=>{const save=loadRun(mission.finale?RUN_KEY:MISSION_RUN_KEY);return matchesMission(save,mission)?savedOrders(save):null;},
+  scout:mission=>missionIntel(mission,MAPS[mission.mapId],game.types),
   onResume:()=>continueRun(MISSION_RUN_KEY),
   onLaunch:selectMission,
   onNavigate:()=>{sfx.unlock();sfx.play("click");}
@@ -884,41 +887,45 @@ function manaBump(tier){const el=$("mana").parentElement;el.classList.remove("ga
   if(!oldRow.children.length)oldRow.remove();
  }
 
- function openAtlas(map){
+ function openAtlas(map,selection){
   closeDialogs();
   if(!map){sfx.unlock();sfx.play("click");}
-  atlas.open(map);
+  atlas.open(map,selection);
  }
 
- function selectMission(mission){
-  if(mission.finale){
-   const saved=loadRun();
-   if(saved?.state.mapId===mission.mapId&&saved.state.mode==="campaign"&&!saved.state.daily){continueRun();return;}
-   if(saved&&!window.confirm("Replace your saved battle and start this Regional Gauntlet?"))return;
-   startRun("campaign",{map:mission.mapId,onCancel:()=>openAtlas(mission.mapId)});return;
-  }
-  const save=loadRun(MISSION_RUN_KEY);
-  if(save?.missionId===mission.id){continueRun(MISSION_RUN_KEY);return;}
-  if(save&&!window.confirm("Replace your saved "+MISSIONS[save.missionId].name+" mission?"))return;
-  startMission(mission,()=>openAtlas(mission.mapId));
+ function savedOrders(save){return {wave:Math.max(1,save.state.wave),difficulty:save.state.difficulty};}
+ function matchesMission(save,mission){
+  if(!save)return false;
+  if(!mission.finale)return save.missionId===mission.id;
+  return save.state.mapId===mission.mapId&&save.state.mode==="campaign"&&!save.state.daily;
  }
 
- function startMission(mission,onCancel){
+ function selectMission(mission,difficulty){
+  const key=mission.finale?RUN_KEY:MISSION_RUN_KEY, save=loadRun(key);
+  if(matchesMission(save,mission)&&save.state.difficulty===difficulty){continueRun(key);return;}
+  const savedName=mission.finale?"battle":MISSIONS[save?.missionId]?.name;
+  if(save&&!window.confirm(`Replace your saved ${savedName} run and start ${mission.name} on ${levelName[difficulty]}?`))return;
+  const onCancel=()=>openAtlas(mission.mapId,{mission,difficulty});
+  if(mission.finale)startRun("campaign",{map:mission.mapId,difficulty,onCancel});
+  else startMission(mission,{difficulty,onCancel});
+ }
+
+ function startMission(mission,{difficulty=profile.difficulty,onCancel}={}){
   const launch=id=>{
-   restart("campaign",null,null,mission,id);$("titleScreen").hidden=true;sfx.music(true);
+   restart("campaign",null,null,mission,id,difficulty);$("titleScreen").hidden=true;sfx.music(true);
    saveRun();notice(mission.briefing,true);
   };
   if(mission.commander){sfx.unlock();launch();}
-  else chooseBeforeBattle("campaign",mission.name,launch,onCancel,!mission.category);
+  else chooseBeforeBattle("campaign",mission.name+" · "+levelName[difficulty],launch,onCancel,!mission.category);
  }
- function startRun(mode,{map,onCancel}={}){
+ function startRun(mode,{map,difficulty=profile.difficulty,onCancel}={}){
   const launch=id=>{
    if(map){profile.map=map;progress.save(storage,profile);}
-   restart(mode,null,null,null,id);$("titleScreen").hidden=true;sfx.music(true);
+   restart(mode,null,null,null,id,difficulty);$("titleScreen").hidden=true;sfx.music(true);
    notice(mode==="sandbox"?"Proving Grounds: open the menu for sandbox tools.":"Tap a building spot to build your first tower.");
   };
   if(mode==="sandbox"){sfx.unlock();launch();}
-  else chooseBeforeBattle(mode,(mode==="endless"?"Endless Siege":"Gauntlet")+" · "+MAPS[map||mapPick()].name,launch,onCancel);
+  else chooseBeforeBattle(mode,(mode==="endless"?"Endless Siege":"Gauntlet")+" · "+MAPS[map||mapPick()].name+" · "+levelName[difficulty],launch,onCancel);
  }
  for(const b of document.querySelectorAll("[data-season]"))b.addEventListener("click",()=>{profile.season=b.dataset.season;progress.save(storage,profile);sfx.unlock();sfx.play("click");renderTitle();});
  for(const b of document.querySelectorAll("[data-difficulty]"))b.addEventListener("click",()=>{profile.difficulty=b.dataset.difficulty;progress.save(storage,profile);sfx.unlock();sfx.play("click");renderTitle();});
@@ -940,7 +947,7 @@ function manaBump(tier){const el=$("mana").parentElement;el.classList.remove("ga
   showTitle();
   if(mission&&!updateSeen)openAtlas(mission.mapId);
  });
- $("endRetry").addEventListener("click",()=>{if(game.mission){startMission(game.mission);return;}if(game.state.daily){const dc=todayDaily();if(dc.date===game.state.daily.date){restart("campaign",dc);return;}}startRun(game.state.daily?"campaign":game.state.mode);});
+ $("endRetry").addEventListener("click",()=>{const {difficulty}=game.state;if(game.mission){startMission(game.mission,{difficulty});return;}if(game.state.daily){const dc=todayDaily();if(dc.date===game.state.daily.date){restart("campaign",dc);return;}}startRun(game.state.daily?"campaign":game.state.mode,{difficulty});});
  $("endContinue").addEventListener("click",()=>{if(game.command({type:"continue"})){$("endScreen").hidden=true;notice("Endless continues. Start the next wave when ready.");renderHud();}});
  $("endCopy").addEventListener("click",async()=>{try{await navigator.clipboard.writeText(JSON.stringify(fullReport()));text($("endCopy"),"Copied ✓");sfx.play("coin");}catch{$("endScreen").hidden=true;$("statsOpen").click();$("copyStats").click();}});
  const toggleSound=()=>{sfx.setSound(!sfx.prefs.sound);if(sfx.prefs.sound){sfx.play("click");if(!$("titleScreen").hidden||game.state.wave>0)sfx.music(true);}renderSound();};
