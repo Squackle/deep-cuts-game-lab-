@@ -20,7 +20,7 @@ import {paintWorld,NODES} from './worldmap.mjs';
 import {createCardArt} from './cardart.mjs';
 import {createFx} from './fx.mjs';
 import {createSfx,pickMood,intensityFor} from './sfx.mjs';
-import {hubFor} from './hub.mjs';
+import {hubFor,HUBS} from './hub.mjs';
 import {advance,clockRunning} from './clock.mjs';
 import {createRoadMotion} from "./road-motion.mjs";
 import {animationLoop} from './loop.mjs';
@@ -1109,6 +1109,12 @@ function manaBump(tier){const el=$("mana").parentElement;el.classList.remove("ga
   box.hidden=false;
   highlightTutorial(target===$("ring")?null:target);
   placeTutorial(box,target);
+ }
+ const labBalanceLink=$("labBalanceLink");
+ if(labBalanceLink&&hubFor(location.hostname)===HUBS.lab){
+  fetch("/archemancy/api/balance-menu",{redirect:"error"})
+   .then(response=>{labBalanceLink.hidden=response.status!==204;})
+   .catch(()=>{});
  }
  {const hub=hubFor(location.hostname,document.querySelector('meta[name="archemancy-hub"]')?.content);for(const a of document.querySelectorAll(".hub-link")){a.href=hub.href;a.textContent="‹ "+hub.label;}}
  legendGallery=mountLegendGallery({doc:document,dialog:$("commanderDialog"),abilities:ABILITIES,tiles:document.querySelector(".title-icons"),read:()=>({definitions:game.commanders,unlocked:profile.unlocked,starter:profile.starter,last:profile.last,starterIds:progress.STARTERS,requirement:id=>progress.requirement(profile,id)}),getArt:name=>cardArt.get(name),colors,beforeOpen:()=>{closeDialogs();sfx.unlock();sfx.play("click");}});

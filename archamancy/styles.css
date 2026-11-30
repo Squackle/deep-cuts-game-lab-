@@ -22,6 +22,10 @@ dialog::backdrop{background:#07110dcc}
 dialog p{margin:9px 0;color:var(--muted);font-size:.85rem}
 .modebar{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin:10px 0}
 .modebar label{grid-column:1/-1}
+.lab-balance-link{display:inline-flex;align-items:center;justify-content:center;width:min(100%,390px);min-height:36px;padding:5px 11px;border:1px solid #a88b56;border-radius:7px;background:#1b3024;color:#ffebbd;font-size:.85rem;font-weight:750;text-decoration:none}
+.lab-balance-link:hover{background:#304735;border-color:#e3c784}
+.lab-balance-link:focus-visible{outline:2px solid #ffe6a6;outline-offset:2px}
+@media(orientation:landscape) and (max-height:510px){.lab-balance-link{min-height:32px;padding:3px 8px;font-size:.76rem}}
 .balance-preference{padding:8px 10px;border:1px solid #776744;border-radius:7px;background:#192c22;color:#f4e7c3}
 .balance-preference label{display:flex;align-items:center;gap:7px;cursor:pointer}
 .balance-preference input{margin:0;accent-color:#e5c683}

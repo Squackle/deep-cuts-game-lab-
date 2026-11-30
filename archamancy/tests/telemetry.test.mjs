@@ -11,6 +11,7 @@ import {ingestQuota} from '../telemetry/store.mjs';
 import {handle} from '../telemetry/worker.mjs';
 import {onRequest as production} from '../telemetry/integration/production-page-function.js';
 import {onRequest as lab} from '../../functions/archemancy/api/telemetry.js';
+import {onRequest as balanceMenu} from '../../functions/archemancy/api/balance-menu.js';
 import {onRequest as balance} from '../../functions/archemancy/balance/[[path]].js';
 
 const labOrigin='https://lab.example', productionOrigin='https://public.example', prefix='/archemancy/balance';
@@ -95,6 +96,22 @@ test('binding attributes environments, deduplicates and rejects the public admin
  for(let i=0;i<240;i++)assert.equal(await ingestQuota(env.DB,'preview',0),true);
  assert.equal(await ingestQuota(env.DB,'preview',0),false);
  assert.equal(await ingestQuota(env.DB,'preview',60000),true);
+});
+
+test('the Balance Center menu signal is limited to a bound Lab and grants no dashboard access',async t=>{
+ const {service,app}=harness(t);
+ const menuRequest=request('/archemancy/api/balance-menu');
+ const binding={ARCHEMANCY_TELEMETRY:service,ARCHEMANCY_TELEMETRY_SOURCE:'lab'};
+ const available=balanceMenu({request:menuRequest,env:binding});
+ assert.equal(available.status,204);
+ assert.equal(await available.text(),'');
+ assert.equal(available.headers.get('cache-control'),'no-store');
+ assert.equal(balanceMenu({request:menuRequest,env:{ARCHEMANCY_TELEMETRY_SOURCE:'lab'}}).status,404);
+ for(const source of ['production','preview','development','synthetic']){
+  assert.equal(balanceMenu({request:menuRequest,env:{...binding,ARCHEMANCY_TELEMETRY_SOURCE:source}}).status,404);
+ }
+ assert.equal(balanceMenu({request:request('/archemancy/api/balance-menu',{method:'POST'}),env:binding}).status,405);
+ assert.equal((await app(request(prefix+'/'))).status,401);
 });
 
 test('authorize Access only with a signed assertion, valid audience, issuer and owner allowlist',async()=>{
