@@ -1,0 +1,4 @@
+# This host is a private playtest lab, not the public Arcade.
+User-agent: *
+Disallow: /
+
