@@ -7,7 +7,8 @@ import {extendCreek,paintOutskirts} from './environment-art.mjs';
 // - Chunky shapes with dark ink outlines, a lit side and a shaded side, so props read at small sizes.
 // - The road is the brightest large shape on the map, so the route is obvious at a glance.
 // - Pads look like real stone foundations with a bevel, not flat ellipses.
-const INK="#15241c";
+// Painted look (2026-11-29): props keep a soft dark edge instead of a hard black ink line, like the title painting.
+const INK="#2b3b2ccc";
 // Animated set dressing (smoke, fire, water, windmill sails, banners, birds) is registered while painting and drawn
 // every frame by animateMap(), which fx.ambient() calls. Everything here is cosmetic.
 let living=[];
@@ -201,17 +202,31 @@ export function paintTerrain(a,game,opts={}){
   for(const sd of [-1,1]){rect(-25,sd*31-2,50,4,"#6b4a2c");for(const x of [-25,-8,8,25])rect(x-2,sd*31-6,4,10,"#5a3e25");}
   a.restore();}
 
- // 3. Build pads: a stone foundation with a bevel (lit top-left rim, shaded bottom-right).
- for(const p of pads){
-  ell(p.x+3,p.y+6,34,21,"#13241a66");
-  ell(p.x,p.y+2,32,20,INK);
-  const rim=a.createLinearGradient(p.x-30,p.y-18,p.x+24,p.y+20);rim.addColorStop(0,"#d7cfae");rim.addColorStop(.5,"#9c9578");rim.addColorStop(1,"#5c5847");ell(p.x,p.y,30,18.5,rim);
-  const top=p.bonus==="spring"?["#5aa3a3","#2f6b6f"]:p.bonus==="height"?["#c7ad70","#8a7244"]:["#a29c80","#77735e"];const t=a.createLinearGradient(p.x,p.y-14,p.x,p.y+14);t.addColorStop(0,top[0]);t.addColorStop(1,top[1]);ell(p.x,p.y+1,24,14,t);
-  if(S.snow){a.save();a.beginPath();a.ellipse(p.x,p.y,30,18.5,0,0,Math.PI*2);a.clip();ell(p.x-4,p.y-10,26,8,"#f4f8fa");ell(p.x+6,p.y+17,22,5,"#e6eef3cc");a.restore();}
-  // Flagstone seams.
-  a.save();a.beginPath();a.ellipse(p.x,p.y+1,24,14,0,0,Math.PI*2);a.clip();a.strokeStyle="#00000030";a.lineWidth=1.2;a.beginPath();a.moveTo(p.x-24,p.y+2);a.lineTo(p.x+24,p.y);a.moveTo(p.x-6,p.y-14);a.lineTo(p.x-9,p.y+1);a.moveTo(p.x+9,p.y+1);a.lineTo(p.x+6,p.y+15);a.stroke();a.restore();
-  if(p.bonus){a.strokeStyle=p.bonus==="spring"?"#a8f0e8":"#f6d98a";a.lineWidth=2;a.setLineDash([6,5]);a.beginPath();a.ellipse(p.x,p.y+1,38,24,0,0,Math.PI*2);a.stroke();a.setLineDash([]);}
- }
+ // 3. Build pads: hand-laid clearings rather than identical stones. Each pad is a patch of packed earth ringed by
+ // fieldstones of different sizes, with grass tufts creeping over the rim. Shapes vary per pad (seeded by index), so the
+ // field reads as a painted landscape instead of a grid of buttons, while the footprint stays the same.
+ pads.forEach((p,pi)=>{
+  let ps=(pi+1)*2654435761>>>0;const pr=()=>{ps=(Math.imul(ps,1664525)+1013904223)>>>0;return ps/4294967296;};
+  const tilt=(pr()-.5)*.25,rx=29+pr()*3,ry=17.5+pr()*2;
+  ell(p.x+3,p.y+6,rx+4,ry+3,"#13241a55",tilt);
+  // Earth bed, darker at the rim, warm where the key light falls.
+  const bed=p.bonus==="spring"?["#7fc4be","#3f8486","#285d62"]:p.bonus==="height"?["#e0c487","#b08d55","#7a5f36"]:S.snow?["#e9eef1","#c9d4dc","#9aa9b4"]:S.lava?["#9a8478","#6a5850","#3e322c"]:["#c9ae7c","#9c7f54","#6a5537"];
+  const g=a.createRadialGradient(p.x-8,p.y-6,2,p.x,p.y,rx);g.addColorStop(0,bed[0]);g.addColorStop(.6,bed[1]);g.addColorStop(1,bed[2]);ell(p.x,p.y,rx,ry,g,tilt);
+  // Packed-earth texture.
+  a.save();a.beginPath();a.ellipse(p.x,p.y,rx-3,ry-2,tilt,0,Math.PI*2);a.clip();
+  for(let k=0;k<14;k++){const x=p.x+(pr()-.5)*rx*1.8,y=p.y+(pr()-.5)*ry*1.8;ell(x,y,2+pr()*4,1+pr()*2,pr()<.5?"#00000018":"#ffffff1c",pr());}
+  a.restore();
+  // Fieldstone ring: irregular stones, lit top-left.
+  const n=13+(pr()*4|0);
+  for(let k=0;k<n;k++){const th=k/n*Math.PI*2+pr()*.2,x=p.x+Math.cos(th)*rx,y=p.y+Math.sin(th)*ry,r=2.6+pr()*2.6;
+   ell(x+.8,y+1.4,r+.7,r*.72+.5,"#1d2a1e66");ell(x,y,r+.6,r*.72+.4,"#2b3b2c");
+   const st=a.createLinearGradient(x-r,y-r,x+r,y+r);st.addColorStop(0,S.snow?"#f4f8fa":"#d8d2b8");st.addColorStop(1,S.snow?"#a9b8c4":"#7d7864");ell(x,y,r,r*.72,st,pr());}
+  // Grass and flowers creeping over the rim (none in deep snow).
+  if(!S.snow)for(let k=0;k<5;k++){const th=pr()*Math.PI*2,x=p.x+Math.cos(th)*(rx+3),y=p.y+Math.sin(th)*(ry+2);a.strokeStyle=S.tuft[k%2];a.lineWidth=1.3;
+   for(let j=-1;j<=1;j++){a.beginPath();a.moveTo(x+j*2,y+2);a.lineTo(x+j*3.2,y-4-pr()*3);a.stroke();}
+   if(pr()<.35)ell(x+3,y-3,1.6,1.6,["#f2d36b","#f4f1e6","#e58fb0"][k%3]);}
+  if(p.bonus){a.strokeStyle=p.bonus==="spring"?"#a8f0e8":"#f6d98a";a.lineWidth=2;a.setLineDash([6,5]);a.beginPath();a.ellipse(p.x,p.y+1,rx+9,ry+7,tilt,0,Math.PI*2);a.stroke();a.setLineDash([]);}
+ });
 
  // 3b. Water: ponds with reeds and lily pads (the creek is carved in before the road, see 1b).
  for(let k=0;k<3;k++){const r=20+random()*12;let spot=null;for(let t=0;t<300&&!spot;t++){const x=40+random()*(W-80),y=40+random()*(H-80);if(roadDist(x,y)>r+40&&padDist(x,y)>r+36&&!taken(x,y,r+10))spot=[x,y];}if(!spot)continue;const [x,y]=spot;occ.push({x,y,r:r+6});

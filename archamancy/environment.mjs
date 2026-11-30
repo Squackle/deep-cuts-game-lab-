@@ -1,4 +1,5 @@
 import {paintTerrain, seasonOf} from './terrain.mjs';
+import {paintify} from './paint-filter.mjs';
 
 const MARGIN_STEP = 96;
 const EDGE_BLEED = 18;
@@ -41,6 +42,8 @@ export function mountEnvironment(board) {
   canvas.height = pixels[1];
   ctx.setTransform(pixels[0] / w, 0, 0, pixels[1] / h, -bounds.left * pixels[0] / w, -bounds.top * pixels[1] / h);
   paintTerrain(ctx, game, {still: true, outside: bounds});
+  const unit = pixels[0] / w;
+  paintify(ctx, {unit, season, origin: [-bounds.left * unit, -bounds.top * unit], map: [width, height]});
   Object.assign(canvas.style, {
    left: `${bounds.left / width * 100}%`, top: `${bounds.top / height * 100}%`,
    width: `${w / width * 100}%`, height: `${h / height * 100}%`

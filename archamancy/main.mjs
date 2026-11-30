@@ -2,7 +2,8 @@ import {MISSIONS,MISSION_RUN_KEY} from "./missions.mjs";
 import {createEngine,VERSION,MAPS,PERKS,PERK_COSTS,TARGET_MODES,AIMED,FLIGHT_TARGET_MODES,FLIGHT_CAPABLE,ABILITIES,IMMUNE_BOSS_HOLD_TICKS,IMMUNE_BOSS_WARN_TICKS,BOSS_BLAST,ANTE_STEP,ANTE_MAX} from './engine.mjs';
 import {createArt} from './art.mjs';
 import {firstFlyerWarning,bossOverlapWarning,earlyOverlapWarning,counterplayWarning,troopCardHint,handCycleHint} from './wave-guidance.mjs';
-import {paintTerrain as paintMapArt} from './terrain.mjs';
+import {paintTerrain as paintMapArt,seasonOf} from './terrain.mjs';
+import {paintify} from './paint-filter.mjs';
 import {mountEnvironment} from './environment.mjs';
 import * as progress from './progress.mjs';
 import {resetGameProgress} from './game-reset.mjs';
@@ -409,16 +410,18 @@ document.addEventListener("keydown",e=>{if(!portrait.matches&&e.key==="Escape"&&
  canvas.before(terrain);
  const paintEnvironment=mountEnvironment(canvas.parentElement);
  let viewScale=1,terrainReady=false;
- function paintTerrain(){const a=terrain.getContext("2d");a.setTransform(viewScale,0,0,viewScale,0,0);paintMapArt(a,game);terrainReady=true;paintEnvironment(game,viewScale);}
+ function paintTerrain(){const a=terrain.getContext("2d");a.setTransform(viewScale,0,0,viewScale,0,0);paintMapArt(a,game);paintify(a,{unit:viewScale,season:seasonOf(game),map:[game.map.width,game.map.height]});terrainReady=true;paintEnvironment(game,viewScale);}
  // Render at the real screen resolution: the battlefield keeps 1000×600 logical units but the canvas backing store
  // matches its on-screen size × devicePixelRatio, so terrain, sprites and text stay crisp at any size.
+ // Characters get bigger as the battlefield gets smaller on screen (phones), capped so crowds stay readable.
+ const unitZoom=h=>h<380?1.4:h<520?1.28:1.16;
  function fitCanvas(){
   const rect=canvas.getBoundingClientRect();if(!rect.width)return;
   const dpr=Math.min(3,window.devicePixelRatio||1),k=Math.max(.5,Math.min(4,rect.width*dpr/game.map.width));
   const w=Math.round(game.map.width*k),h=Math.round(game.map.height*k);
   if(canvas.width===w&&canvas.height===h){if(terrainReady)paintEnvironment(game,k);else paintTerrain();return;}
   viewScale=k;canvas.width=w;canvas.height=h;ctx.setTransform(k,0,0,k,0,0);ctx.imageSmoothingQuality="high";
-  terrain.width=w;terrain.height=h;paintTerrain();art.setRes(Math.ceil(k*.85*2)/2);
+  terrain.width=w;terrain.height=h;paintTerrain();const z=unitZoom(rect.height);art.setZoom(z);art.setRes(Math.ceil(k*.85*z*2)/2);
  }
  fitCanvas();try{const observer=new ResizeObserver(fitCanvas);observer.observe(canvas);observer.observe(canvas.closest(".map-stage"));}catch{addEventListener("resize",fitCanvas);}
  matchMedia?.("(resolution: 1dppx)")?.addEventListener?.("change",fitCanvas);
@@ -887,7 +890,7 @@ function manaBump(tier){const el=$("mana").parentElement;el.classList.remove("ga
   const launch=id=>{
    if(map){profile.map=map;progress.save(storage,profile);}
    restart(mode,null,null,null,id);$("titleScreen").hidden=true;sfx.music(true);
-   notice(mode==="sandbox"?"Proving Grounds: open the menu for sandbox tools.":"Tap a stone to build your first tower.");
+   notice(mode==="sandbox"?"Proving Grounds: open the menu for sandbox tools.":"Tap a building spot to build your first tower.");
   };
   if(mode==="sandbox"){sfx.unlock();launch();}
   else chooseBeforeBattle(mode,(mode==="endless"?"Endless Siege":"Gauntlet")+" · "+MAPS[map||mapPick()].name,launch,onCancel);
@@ -1026,7 +1029,7 @@ function manaBump(tier){const el=$("mana").parentElement;el.classList.remove("ga
   const step=tutStep(s);if(TUT_STEPS.every(k=>tut.done.has(k))){endTips(true);return;}if(s.wave>=6){endTips(false);return;}
   if(!step){highlightTutorial(null);box.hidden=true;return;}
   let msg,target;const firstTower=Object.values(s.towers)[0],upTower=Object.values(s.towers).find(t=>{const u=game.upgradeCost(t);return u!==null&&u<=s.mana;});
-  if(step==="build"){if(selected===null){msg="Tap a glowing stone to build your first tower.";target=buttons[4];}else if(!schoolOpen){msg="Pick a school of magic. Each color plays differently.";target=$("ring");}else{msg="Tap a tower to read about it, then tap it again to build.";target=$("ring");}}
+  if(step==="build"){if(selected===null){msg="Tap a glowing building spot to build your first tower.";target=buttons[4];}else if(!schoolOpen){msg="Pick a school of magic. Each color plays differently.";target=$("ring");}else{msg="Tap a tower to read about it, then tap it again to build.";target=$("ring");}}
   else if(step==="wave"){msg="Start wave 1 with the swords button at the road entrance.";target=$("start");}
   else if(step==="move"){msg=moving?"Now tap a spot on the road to send them there.":"Tap your commander on the road to move them, or open the portrait and choose Move commander.";target=$("commanderOpen");}
   else if(step==="power"){msg="Your commander has a power. Tap it to use it, then it recharges.";target=$("abilityBtn");}

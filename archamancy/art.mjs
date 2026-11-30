@@ -95,7 +95,10 @@ export function createArt(ctx,{res:startRes=1,portrait=null}={}){
   ctx.strokeStyle="#5d8a4e";ctx.lineWidth=1.4;for(const dx of [-12,6,18]){ctx.beginPath();ctx.moveTo(x+dx,y+2);ctx.quadraticCurveTo(x+dx+2,y-5,x+dx+4,y-9);ctx.stroke();}ctx.restore();}
  // Health bars sit just above each model's head: the card-based enemy models stand taller than the old figures.
  function barTop(k){return bossKeys.has(k)?.86:commanderKeys.includes(k)?.81:enemyKeys.includes(k)?.72:.74;}
- function sizeOf(k){return bossKeys.has(k)?(k==="titan"||k==="grimgut"||k==="matron"||k==="colossus"||k==="hierophant"?70:k==="tyrant"?78:76):commanderKeys.includes(k)?(k==="urdragon"?66:54):k==="bloom"?56:k==="wing"?50:45;}
+ // Units are drawn larger than their collision size (zoom), more so on small screens, so they read like Kingdom Rush characters.
+ let zoom=1;function setZoom(z){zoom=Math.max(1,Math.min(1.6,+z||1));}
+ function sizeOf(k){return zoom*baseSize(k);}
+ function baseSize(k){return bossKeys.has(k)?(k==="titan"||k==="grimgut"||k==="matron"||k==="colossus"||k==="hierophant"?70:k==="tyrant"?78:76):commanderKeys.includes(k)?(k==="urdragon"?66:54):k==="bloom"?56:k==="wing"?50:45;}
  // Attack poses (visual only): pose() watches each fighter's attack timer and health between frames.
  // A rising timer means it just struck (lunge, lean and a swing arc); falling health means it was hit (recoil and a flash).
  const poses=new Map();let poseSweep=0;
@@ -183,5 +186,5 @@ export function createArt(ctx,{res:startRes=1,portrait=null}={}){
    else if(kk==="poison"){ctx.font="800 6px system-ui";ctx.textAlign="center";ctx.fillText(String(Math.min(9,st.poison)),ix,iy+2.2);ctx.textAlign="start";}
    else if(kk==="freeze"){for(let j=0;j<3;j++){const a=j*Math.PI/3;ctx.beginPath();ctx.moveTo(ix-Math.cos(a)*2.4,iy-Math.sin(a)*2.4);ctx.lineTo(ix+Math.cos(a)*2.4,iy+Math.sin(a)*2.4);ctx.stroke();}}
    else {ctx.beginPath();ctx.arc(ix,iy,1.5,0,Math.PI*2);ctx.fill();}});}
- return {rubble,scaffold,setRes,status,tower,unit,pose,projectile,towerKeys:Object.keys(towerSchools),enemyKeys,allyKeys};
+ return {rubble,scaffold,setRes,setZoom,status,tower,unit,pose,projectile,towerKeys:Object.keys(towerSchools),enemyKeys,allyKeys};
 }
