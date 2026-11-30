@@ -1154,3 +1154,22 @@ button.big{font-size:1.15rem;min-height:52px;border-radius:999px;box-shadow:0 0 
 /* First-visit title (onboarding.mjs): modes appear as the player levels up. Hidden buttons must not keep their grid cell. */
 .title-screen [hidden]{display:none!important}
 .title-screen.first-steps #playGauntlet{grid-column:1/-1}
+
+/* Stand-in art (quality batch 4): spells whose card art has not loaded get a painted school wash and sigil, not a blank box. */
+.spell[data-sigil]:not(.has-art){background:radial-gradient(ellipse at 50% 42%,color-mix(in srgb,var(--school) 42%,#1c2e25),#122019 78%)}
+.spell[data-sigil]:not(.has-art)::after{content:attr(data-sigil);position:absolute;inset:0;display:grid;place-items:center;font:700 clamp(1.3rem,3vw,2.2rem)/1 Georgia,serif;color:var(--school);opacity:.38;pointer-events:none}
+.hero-face.has-art{background-color:#1c2e25;background-size:cover}
+
+/* Victory celebrations (celebrate.mjs) */
+.end-stars span{position:relative}
+.end-stars span.slam{animation:star-slam .45s cubic-bezier(.2,1.6,.4,1)}
+.end-stars span:nth-child(2).slam{animation-name:star-slam-mid}
+@keyframes star-slam{0%{transform:scale(2.6) rotate(-25deg);opacity:0}60%{opacity:1}100%{transform:scale(1.15)}}
+@keyframes star-slam-mid{0%{transform:translateY(-8px) scale(2.6) rotate(25deg);opacity:0}60%{opacity:1}100%{transform:translateY(-8px) scale(1.15)}}
+.star-spark{position:absolute;left:50%;top:50%;width:var(--s);height:var(--s);margin:calc(var(--s)/-2);border-radius:50%;background:var(--c);box-shadow:0 0 6px var(--c);pointer-events:none;animation:spark-out .8s ease-out both}
+@keyframes spark-out{0%{transform:rotate(var(--a)) translateX(0) scale(1.2);opacity:1}100%{transform:rotate(var(--a)) translateX(var(--d)) scale(.2);opacity:0}}
+.confetti{position:absolute;inset:0;pointer-events:none;overflow:hidden;z-index:0}
+.confetti i{position:absolute;left:var(--x);top:-20px;background:var(--c);border-radius:2px;animation:confetti-fall var(--t) cubic-bezier(.3,.6,.6,1) both}
+@keyframes confetti-fall{0%{transform:translateY(0) rotate(0)}100%{transform:translateY(110vh) rotate(var(--r));opacity:.7}}
+@media (prefers-reduced-motion:reduce){.end-stars span.slam{animation:none}}
+.end-screen .end-card{z-index:1}

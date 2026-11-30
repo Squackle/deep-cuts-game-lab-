@@ -695,3 +695,7 @@ First batch of the quality plan Logan approved. Every battlefield gets a painted
 ## 2026-11-30 — 13.71 a smoother first ten minutes
 
 Second batch of the quality plan. A brand-new player's title screen shows only the Campaign Map, Play Gauntlet and Proving Grounds (plus Sound and Legends). Daily Challenge, Codex and Star Upgrades appear at level 2; Trials and Endless at level 3, and the level-up banner names what just appeared. Nothing is locked by this and veterans see everything. Tips use plainer words: early calls say enemies from earlier waves are still on the road, and players who have not met Trials yet get ordinary anti-air advice instead of trial rules. Presentation only; engine rules and saves unchanged.
+
+## 2026-11-30 — 13.72 celebrations and stand-in art
+
+Fourth batch of the quality plan (sound is waiting on the owner's OK to fetch free sound packs). Winning now rains confetti in the five mana colours, and each earned star slams in with a burst of gold sparks (archamancy/celebrate.mjs; nothing under reduced motion). When real card art has not loaded, the commander portrait shows the commander's own battlefield model instead of a letter, and spells show a painted school-colour wash with their sigil instead of a blank box. Presentation only; engine rules and saves unchanged.
