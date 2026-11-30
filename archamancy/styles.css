@@ -1173,3 +1173,54 @@ button.big{font-size:1.15rem;min-height:52px;border-radius:999px;box-shadow:0 0 
 @keyframes confetti-fall{0%{transform:translateY(0) rotate(0)}100%{transform:translateY(110vh) rotate(var(--r));opacity:.7}}
 @media (prefers-reduced-motion:reduce){.end-stars span.slam{animation:none}}
 .end-screen .end-card{z-index:1}
+
+/* 13.80 tower and spell cards: icon stats, upgrade changes, keyword chips, records (tower-card.mjs) */
+.ring .ring-info{max-width:min(290px,72cqw);pointer-events:auto}
+.stat-chips{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:3px;margin:4px 0 0}
+.stat-chips[hidden],.kw-chips[hidden],.tower-record[hidden],.tower-tip[hidden],.cast-how[hidden],.card-type[hidden],.card-artist[hidden]{display:none}
+.stat-chip{position:relative;display:grid;grid-template-columns:auto 1fr;grid-template-rows:auto auto;column-gap:4px;align-items:center;padding:3px 5px 2px;border-radius:6px;background:linear-gradient(180deg,#1d3328,#12201a);border:1px solid #f2cf6b40;min-width:0}
+.stat-chip .sc-ico{grid-row:1/3;font-size:.95rem;line-height:1;filter:drop-shadow(0 1px 1px #000)}
+.stat-chip .sc-val{font:800 .82rem/1.05 system-ui;color:#fff3d2;margin:0;padding:0;background:none;border:0;display:block;white-space:nowrap}
+.stat-chip .sc-lbl{font:600 .54rem/1.1 system-ui;color:#b8c4b5;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;letter-spacing:.02em;text-transform:uppercase}
+.stat-chip .sc-delta{position:absolute;top:-6px;right:-3px;font:900 .6rem/1 system-ui;font-style:normal;padding:2px 4px;border-radius:999px;background:#2f6b2a;color:#d9ffd0;box-shadow:0 1px 3px #000a}
+.stat-chip.up{border-color:#8ee07a99;box-shadow:inset 0 0 8px #8ee07a33}
+.stat-chip.down .sc-delta{background:#7a2d1f;color:#ffd9cf}
+.kw-chips{margin:4px 0 0}
+.kw-row{display:flex;flex-wrap:wrap;gap:3px}
+.ring-info .kw-chip span,.kw-chip span{color:inherit}
+.kw-chip{min-height:0;display:inline-flex;align-items:center;gap:3px;padding:2px 7px 2px 4px;border-radius:999px;border:1px solid #f2cf6b77;background:#0c1611;color:#f2e6c4;font:700 .62rem/1.3 system-ui}
+.kw-chip .kw-ico{font-size:.72rem}
+.kw-chip[aria-expanded=true]{background:#f2cf6b;color:#1a2b20;border-color:#fff3d2}
+.kw-chip::after{content:"?";font-size:.55rem;opacity:.6;margin-left:1px}
+.kw-text{margin:4px 0 0;padding:4px 7px;border-radius:5px;background:#efe4c8;color:#1d2a22;font:600 .64rem/1.35 system-ui;text-align:left}
+.tower-record{display:flex;flex-wrap:wrap;align-items:center;gap:3px 8px;margin:4px 0 0;padding:3px 6px;border-radius:5px;background:#f2cf6b1c;border:1px dashed #f2cf6b55;font:600 .62rem/1.3 system-ui}
+.ring-info .tower-record span{color:#e6dcc0}
+.tower-record .rec-head{font:800 .54rem/1 system-ui;letter-spacing:.08em;text-transform:uppercase;color:#f2cf6b!important}
+.tower-record b{color:#fff3d2}
+.tower-tip{display:block;margin:4px 2px 0;font:italic 500 .6rem/1.35 system-ui;color:#c9d2c2}
+.branch-choices .stat-chips{margin:6px 0}
+.card-type{display:block;font:italic 700 .64rem/1.3 system-ui;color:#15241c;background:color-mix(in srgb,var(--school,#cbbd94) 50%,#efe4c8);border-radius:4px;padding:1px 7px;margin:3px 0}
+.card-tip #castHint{margin:3px 0;padding:4px 7px;border-radius:5px;background:#efe4c8;color:#1d2a22;font-size:.7rem;line-height:1.35}
+.cast-how{display:flex;align-items:center;gap:6px;margin:4px 0;padding:4px 8px;border-radius:6px;background:linear-gradient(90deg,#f2cf6b33,#f2cf6b0d);border-left:3px solid #f2cf6b;font:800 .7rem/1.2 system-ui;color:#fff3d2}
+.cast-how .how-ico{font-size:.95rem}
+.card-artist{display:block;font-size:.56rem;color:#9fae9c;margin-top:2px}
+/* Spell cards in hand: a cost gem, a how-to-cast icon and a named band at the bottom. */
+.spell{border-radius:8px}
+.spell em{position:absolute;top:-7px;left:-7px;width:24px;height:24px;padding:0;display:grid;place-items:center;border-radius:50%;background:radial-gradient(circle at 35% 30%,#fffbe9,var(--school) 72%);border:2px solid #15241c;color:#15241c;font:900 .62rem/1 system-ui;box-shadow:0 2px 4px #000b;z-index:2}
+.spell em::after{content:""}
+.spell .tgt{position:absolute;top:3px;right:3px;width:17px;height:17px;display:grid;place-items:center;border-radius:50%;background:#0d1a14d9;border:1px solid color-mix(in srgb,var(--school) 70%,#fff);font-size:.6rem;line-height:1;z-index:2}
+.spell strong{margin-top:auto;border-radius:3px;background:#0d1a14d9;padding:1px 3px}
+@media (orientation:landscape) and (max-height:500px){
+ .stat-chips{gap:2px;grid-template-columns:repeat(2,minmax(0,1fr))}
+ .stat-chip .sc-delta{top:-4px;right:-2px;font-size:.5rem;padding:1px 3px}
+ .stat-chip{padding:2px 3px 1px}
+ .stat-chip .sc-val{font-size:.68rem}
+ .stat-chip .sc-ico{font-size:.75rem}
+ .stat-chip .sc-lbl{font-size:.48rem}
+ .kw-chip{font-size:.56rem;padding:1px 5px 1px 3px}
+ .tower-tip{display:none}
+ .hand .spell .tgt{position:static;flex:none;order:-1}
+ .hand .spell em{position:static;width:auto;height:auto;padding:0 4px;border-radius:999px;font-size:.58rem;border-width:1px}
+ .hand .spell em::after{content:" ◆"}
+ .hand .spell strong{margin-top:0}
+}
