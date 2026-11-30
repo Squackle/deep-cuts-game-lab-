@@ -1,3 +1,4 @@
+import {createTelemetry} from "./telemetry/client.mjs";
 import {MISSIONS,MISSION_RUN_KEY} from "./missions.mjs";
 import {createEngine,vetRank,VET_KILLS,VET_NAMES,BOND_PCT,stormBonus,VERSION,MAPS,PERKS,PERK_COSTS,TARGET_MODES,AIMED,FLIGHT_TARGET_MODES,FLIGHT_CAPABLE,ABILITIES,IMMUNE_BOSS_HOLD_TICKS,IMMUNE_BOSS_WARN_TICKS,BOSS_BLAST,ANTE_STEP,ANTE_MAX} from './engine.mjs';
 import {createArt} from './art.mjs';
@@ -55,6 +56,38 @@ function boot(createEngine){
  const allCommanders=Object.keys(game.commanders);let storage=null;try{storage=window.localStorage;}catch{}
  let profile=progress.load(storage,allCommanders),seenWaves=0,runXp=0;
  const session={time:{},errors:[],started:Date.now()};
+ const telemetry=createTelemetry({storage});
+ const newTelemetryRun=()=>({id:globalThis.crypto?.randomUUID?.()??null,started:Date.now(),rulesVersion:VERSION});
+ let telemetryRun=newTelemetryRun();
+ addEventListener("online",()=>void telemetry.flush());
+ void telemetry.flush();
+ const telemetryCheck=$("balanceTelemetry");
+ telemetryCheck.checked=telemetry.enabled();
+ telemetryCheck.addEventListener("change",()=>{telemetry.setEnabled(telemetryCheck.checked);telemetryCheck.checked=telemetry.enabled();});
+ function recordTelemetry(outcome,battle=game,run=telemetryRun,time=session.time){
+  if(!telemetry.enabled()||battle.state.wave<1)return;
+  try{
+   const report=battle.playtestReport();
+   report.rulesVersion=run.rulesVersion||report.version;
+   report.telemetry={...report.telemetry,occurredAt:new Date().toISOString(),realSeconds:Math.max(0,Math.floor((Date.now()-run.started)/1000)),
+    device:navigator.maxTouchPoints>0&&Math.min(screen.width,screen.height)<600?"phone":navigator.maxTouchPoints>0?"touch":"desktop",
+    speedSeconds:Object.fromEntries(Object.entries(time).map(([k,v])=>[k,Math.round(v/1000)])),
+    ...(run.continuationWave?{continuationWave:run.continuationWave}:{})};
+   telemetry.record(run.id,outcome,report);
+  }catch{/* Telemetry must not interrupt gameplay. */}
+ }
+ function recordReplacement(key){
+  if(!telemetry.enabled())return;
+  const currentKey=game.mission?MISSION_RUN_KEY:RUN_KEY;
+  const saved=loadRun(key);
+  if(key===currentKey&&runLive()&&(!saved||saved.telemetryContext?.id===telemetryRun.id)){
+   recordTelemetry("abandoned");return;
+  }
+  if(!saved?.telemetryContext?.id)return;
+  const prior=createEngine(1,saved.state.initialMode,saved.state.mapId,saved.missionId);
+  if(prior.restore(saved))recordTelemetry("abandoned",prior,{...saved.telemetryContext,rulesVersion:saved.telemetryContext.rulesVersion||saved.version},saved.telemetryContext.speed||{});
+ }
+
  // Player level chip in the battle HUD: ring shows progress to the next level; tap for details; "+XP" floats up when a wave clears.
  function levelInfo(){const lv=progress.level(profile),max=lv>=progress.MAX_LEVEL,from=progress.xpToReach(lv),to=progress.xpToReach(lv+1),next=max?null:progress.LEVEL_UNLOCKS[lv+1]||{};
   const names=next?[...(next.towers||[]).map(k=>game.roster[k]?.name||k),...(next.maps||[]).map(m=>MAPS[m]?.name||m),...(next.modes||[]).map(m=>({endless:"Endless Siege",onslaught:"Onslaught"})[m]||m)]:[];
@@ -225,7 +258,9 @@ document.addEventListener("keydown",e=>{if(!portrait.matches&&e.key==="Escape"&&
  let mapKey=mapLook();
  function useMap(){if(mapLook()===mapKey)return;mapKey=mapLook();buildPads();paintTerrain();placeStart();}
  function restart(mode,dc=null,from=null,mission=null,commanderId,difficulty=profile.difficulty){
+  recordReplacement(mission?MISSION_RUN_KEY:RUN_KEY);
   clearRun(mission?MISSION_RUN_KEY:RUN_KEY);
+  telemetryRun=newTelemetryRun();
   game=dc?createEngine(dc.seed,"campaign",dc.map):createEngine(from?.seed??1,mode,mission?.mapId||from?.mapId||mapPick(),mission?.id);
   if(dc){mode="campaign";game.state.daily={date:dc.date,commander:dc.commander,twist:dc.twist};}
   game.command({type:"season",season:dc?dc.season:from?.season||(mission?thumbSeason(mission.mapId):seasonPick())});
@@ -625,7 +660,7 @@ function manaBump(tier){const el=$("mana").parentElement;el.classList.remove("ga
   const lift=-26-c.tier*4,side=(Math.random()-.5)*30;
   const a=g.animate([{transform:"translate(-50%,-50%) translate(0,0) scale(.3) rotate(45deg)",opacity:0},{offset:.22,transform:"translate(-50%,-50%) translate("+side+"px,"+lift+"px) scale(1.15) rotate(45deg)",opacity:1},{offset:.38,transform:"translate(-50%,-50%) translate("+side*1.2+"px,"+(lift-6)+"px) scale(1) rotate(45deg)",opacity:1},{transform:"translate(-50%,-50%) translate("+dx+"px,"+dy+"px) scale(.45) rotate(45deg)",opacity:.9}],{duration:900+Math.min(400,Math.hypot(dx,dy)*.25),easing:"cubic-bezier(.45,0,.4,1)"});
   a.onfinish=a.oncancel=()=>{g.remove();gemsInFlight--;manaBump(c.tier);};}
- function handleCues(cues){for(const c of cues){if(c.type==="sound"){sfx.play(c.name,c.x!=null?{pan:(c.x/game.map.width*2-1)*.7}:undefined);if(c.name.startsWith("shot_")&&c.x!=null&&sfx.attackDue()){const pad=game.map.pads.findIndex((p,i)=>p.x===c.x&&game.state.towers[i]);if(pad>=0)towerSay(pad,"attack");}}else if(c.type==="harvest")flyGem(c);else if(c.type==="gameOver"){clearRun(game.mission?MISSION_RUN_KEY:RUN_KEY);}if(c.type==="gameOver")setTimeout(()=>showEnd(c.won,c.stars),c.won?900:600);else if(c.type==="banner")banner(c.title,c.sub,c.tone);else if(c.type==="toast")notice(c.text);else if(c.type==="leak"){const el=$("health").parentElement;el.classList.remove("hit");void el.offsetWidth;el.classList.add("hit");}}}
+ function handleCues(cues){for(const c of cues){if(c.type==="sound"){sfx.play(c.name,c.x!=null?{pan:(c.x/game.map.width*2-1)*.7}:undefined);if(c.name.startsWith("shot_")&&c.x!=null&&sfx.attackDue()){const pad=game.map.pads.findIndex((p,i)=>p.x===c.x&&game.state.towers[i]);if(pad>=0)towerSay(pad,"attack");}}else if(c.type==="harvest")flyGem(c);else if(c.type==="gameOver"){recordTelemetry(c.won?"victory":game.state.mode==="endless"?"endless-complete":"defeat");clearRun(game.mission?MISSION_RUN_KEY:RUN_KEY);}if(c.type==="gameOver")setTimeout(()=>showEnd(c.won,c.stars),c.won?900:600);else if(c.type==="banner")banner(c.title,c.sub,c.tone);else if(c.type==="toast")notice(c.text);else if(c.type==="leak"){const el=$("health").parentElement;el.classList.remove("hit");void el.offsetWidth;el.classList.add("hit");}}}
  // Copied battle stats: the engine report plus the device, game speed and pause time, and any errors this session.
  const noteError=m=>{if(session.errors.length<12)session.errors.push(String(m).slice(0,240));};
  addEventListener("error",e=>noteError((e.message||"error")+" @"+(e.filename||"").split("/").pop()+":"+(e.lineno||0)));
@@ -656,11 +691,11 @@ function manaBump(tier){const el=$("mana").parentElement;el.classList.remove("ga
  // Continue: the current run is saved in this browser every few seconds, when the tab is hidden or closed, and when leaving to the menu.
  const RUN_KEY="archemancy.run.v1";let lastSave=0,resettingGame=false;
  function runLive(){const s=game.state;return s.mode!=="sandbox"&&(s.phase==="ready"||s.phase==="active")&&(!!game.mission||s.wave>0||Object.keys(s.towers).length>0);}
- function saveRun(){if(resettingGame||!runLive())return;try{storage?.setItem(game.mission?MISSION_RUN_KEY:RUN_KEY,JSON.stringify(game.snapshot()));lastSave=performance.now();}catch{}}
+ function saveRun(){if(resettingGame||!runLive())return;try{storage?.setItem(game.mission?MISSION_RUN_KEY:RUN_KEY,JSON.stringify({...game.snapshot(),telemetryContext:{...telemetryRun,speed:{...session.time}}}));lastSave=performance.now();}catch{}}
  function clearRun(key=RUN_KEY){try{storage?.removeItem(key);}catch{}}
  function loadRun(key=RUN_KEY){try{const raw=storage?.getItem(key);if(!raw||raw.length>4*1024*1024)return null;const save=JSON.parse(raw);if(!save||(key===MISSION_RUN_KEY)!==!!save.missionId||!createEngine(1,save.state?.initialMode,save.state?.mapId,save.missionId).restore(save))return null;return save;}catch{return null;}}
  window.addEventListener("pagehide",saveRun);
- function continueRun(key=RUN_KEY){const save=loadRun(key);if(!save){renderTitle();return;}const resumed=createEngine(1,save.state.initialMode,save.state.mapId,save.missionId);if(!resumed.restore(save)){notice("Saved battle could not be restored. Your saved data was retained.",true);renderTitle();return;}sfx.unlock();game=resumed;useMap();fx.reset();fx.sync(game);$("waveBanner").hidden=true;$("endScreen").hidden=true;seenWaves=game.state.waveHistory.length;runXp=0;renderHudLevel();selected=null;selectedCard=null;rallying=false;moving=false;schoolOpen=false;preview=null;heroKey="";lastEvent=-1;handKey="";contributionKey="";$("padSelect").value="";$("mode").value=game.state.mode;closeDialogs();$("titleScreen").hidden=true;sfx.music(true);const mid=game.state.phase==="active";setSpeed(mid?0:1);notice(mid?"Run restored, paused mid-wave. Press play to resume.":"Run restored. Send the next wave when ready.",true);renderHud();}
+ function continueRun(key=RUN_KEY){const save=loadRun(key);if(!save){renderTitle();return;}const resumed=createEngine(1,save.state.initialMode,save.state.mapId,save.missionId);if(!resumed.restore(save)){notice("Saved battle could not be restored. Your saved data was retained.",true);renderTitle();return;}sfx.unlock();game=resumed;telemetryRun=save.telemetryContext?.id?{...save.telemetryContext}:newTelemetryRun();telemetryRun.rulesVersion||=VERSION;if(save.version!==VERSION&&!telemetryRun.rulesVersion.includes("-mixed-"))telemetryRun.rulesVersion=save.version+"-mixed-"+VERSION;session.time={...telemetryRun.speed};useMap();fx.reset();fx.sync(game);$("waveBanner").hidden=true;$("endScreen").hidden=true;seenWaves=game.state.waveHistory.length;runXp=0;renderHudLevel();selected=null;selectedCard=null;rallying=false;moving=false;schoolOpen=false;preview=null;heroKey="";lastEvent=-1;handKey="";contributionKey="";$("padSelect").value="";$("mode").value=game.state.mode;closeDialogs();$("titleScreen").hidden=true;sfx.music(true);const mid=game.state.phase==="active";setSpeed(mid?0:1);notice(mid?"Run restored, paused mid-wave. Press play to resume.":"Run restored. Send the next wave when ready.",true);renderHud();}
  // Players can keep a tab open across releases. Check for a newer build and offer a reload.
  const label=v=>"Beta "+String(v).replace(/^0\.1\.0-beta\./,"");text($("buildVersion"),label(VERSION));
  $("updateReload").addEventListener("click",()=>location.reload());
@@ -948,7 +983,7 @@ function manaBump(tier){const el=$("mana").parentElement;el.classList.remove("ga
   if(mission&&!updateSeen)openAtlas(mission.mapId);
  });
  $("endRetry").addEventListener("click",()=>{const {difficulty}=game.state;if(game.mission){startMission(game.mission,{difficulty});return;}if(game.state.daily){const dc=todayDaily();if(dc.date===game.state.daily.date){restart("campaign",dc);return;}}startRun(game.state.daily?"campaign":game.state.mode,{difficulty});});
- $("endContinue").addEventListener("click",()=>{if(game.command({type:"continue"})){$("endScreen").hidden=true;notice("Endless continues. Start the next wave when ready.");renderHud();}});
+ $("endContinue").addEventListener("click",()=>{if(game.command({type:"continue"})){telemetryRun={...newTelemetryRun(),continuationWave:game.state.wave};session.time={};$("endScreen").hidden=true;notice("Endless continues. Start the next wave when ready.");renderHud();}});
  $("endCopy").addEventListener("click",async()=>{try{await navigator.clipboard.writeText(JSON.stringify(fullReport()));text($("endCopy"),"Copied ✓");sfx.play("coin");}catch{$("endScreen").hidden=true;$("statsOpen").click();$("copyStats").click();}});
  const toggleSound=()=>{sfx.setSound(!sfx.prefs.sound);if(sfx.prefs.sound){sfx.play("click");if(!$("titleScreen").hidden||game.state.wave>0)sfx.music(true);}renderSound();};
  $("soundToggle").addEventListener("click",toggleSound);$("titleSound").addEventListener("click",toggleSound);
@@ -1074,6 +1109,12 @@ function manaBump(tier){const el=$("mana").parentElement;el.classList.remove("ga
   box.hidden=false;
   highlightTutorial(target===$("ring")?null:target);
   placeTutorial(box,target);
+ }
+ const labBalanceLink=$("labBalanceLink");
+ if(labBalanceLink&&location.hostname==="deep-cuts-game-lab.pages.dev"){
+  fetch("/archemancy/api/balance-menu",{redirect:"error"})
+   .then(response=>{labBalanceLink.hidden=response.status!==204;})
+   .catch(()=>{});
  }
  {const hub=hubFor(location.hostname,document.querySelector('meta[name="archemancy-hub"]')?.content);for(const a of document.querySelectorAll(".hub-link")){a.href=hub.href;a.textContent="‹ "+hub.label;}}
  legendGallery=mountLegendGallery({doc:document,dialog:$("commanderDialog"),abilities:ABILITIES,tiles:document.querySelector(".title-icons"),read:()=>({definitions:game.commanders,unlocked:profile.unlocked,starter:profile.starter,last:profile.last,starterIds:progress.STARTERS,requirement:id=>progress.requirement(profile,id)}),getArt:name=>cardArt.get(name),colors,beforeOpen:()=>{closeDialogs();sfx.unlock();sfx.play("click");}});
