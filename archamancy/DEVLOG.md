@@ -687,3 +687,7 @@ Extended the five battlefields with map-specific woodland, wetlands, frozen bank
 ## 2026-11-29 — 13.69 commander library and deployment picker
 
 The Hall of Legends and the battlefield portrait share a swipeable commander library. Cards show combat stats, passives, active powers, cooldowns, and unlock conditions. Gauntlet, Endless, and missions with a flexible commander open the picker before creating a new run. Assigned commanders stay in Daily Challenges and commander trials. The portrait provides a Move commander button during battle, and players can still select their commander directly on the road.
+
+## 2026-11-30 — 13.70 painted battlefields and bigger characters
+
+First batch of the quality plan Logan approved. Every battlefield gets a painted finish that matches the title painting: the terrain is repainted with brush strokes that follow its shapes, richer pigment, a warm key light from the top-left, cool shade at the lower right, drifting-cloud shade and sunlit glades. Terrain props lose their hard black ink lines. Build spots are now hand-laid earth clearings ringed by fieldstones with grass creeping over the rim, each shaped a little differently, instead of identical grey stones. Units, commanders and bosses are drawn 16% larger on desktop and up to 40% larger on phones (collision and range unchanged), with sprites cached at the matching resolution. Engine rules, pad positions, balance and format 1 saves are unchanged. The painted finish is capped at about 145k brush dabs so phones repaint in a fraction of a second.
