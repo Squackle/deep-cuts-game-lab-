@@ -14,10 +14,9 @@ export function mountTelemetryWelcome({doc,orientation,hasChoice,setEnabled,enab
   dialog.setAttribute('aria-describedby','balanceWelcomeDescription');
   const hero=el('header',null,'balance-welcome-hero'),crest=el('div',null,'balance-welcome-crest');crest.setAttribute('aria-hidden','true');
   for(const color of ['white','blue','black','red','green'])crest.append(el('span',null,'balance-gem balance-gem-'+color));
-  const eyebrow=el('p','THE PLAYTEST PROJECT','balance-welcome-eyebrow');
   const h=el('h2','Help shape ARCHEMANCY');h.id='balanceWelcomeTitle';
   const description=el('p','Your victories and defeats help us build a fairer, more rewarding game. Share your run statistics to help us refine towers, commanders and difficulty.','balance-welcome-intro');description.id='balanceWelcomeDescription';
-  hero.append(crest,eyebrow,h);
+  hero.append(crest,h);
   const details=el('div',null,'balance-welcome-details');
   for(const [kind,label,copy] of [['battle','Gameplay only','Battle results, towers, spells, difficulty and timing.'],['privacy','Privacy first','Broad device category; no names, emails or account details in reports.']]){
    const row=el('div',null,'balance-welcome-detail'),icon=el('span',null,'balance-welcome-symbol balance-symbol-'+kind);icon.setAttribute('aria-hidden','true');
