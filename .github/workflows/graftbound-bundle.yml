@@ -79,9 +79,14 @@ jobs:
           header = (f'REPOSITORY: {repo}\nBRANCH: {branch}\n'
                     f'COMMIT SHA: {sha}\n').encode('utf-8')
           max_size = 380_000  # Always below the ~400 KB upload limit, including metadata.
-          contents, omitted, private, included = [], [], [], []
+          # Built output is regenerated from graftbound/src by tools/build-client.mjs; list it, don't copy it.
+          generated_prefixes = ('graftbound/client/',)
+          contents, omitted, private, included, generated = [], [], [], [], []
           for path in paths:
               name = path.as_posix()
+              if name.startswith(generated_prefixes):
+                  generated.append(name)
+                  continue
               if path.name in private_names or path.name.startswith('.env.') or path.suffix.lower() in private_exts:
                   private.append(name)
                   continue
@@ -97,12 +102,22 @@ jobs:
               except UnicodeDecodeError:
                   omitted.append(name)
                   continue
-              block = (f'===== FILE: {name} =====\n'.encode('utf-8')
-                       + raw + (b'' if raw.endswith(b'\n') else b'\n')
-                       + b'===== END FILE =====\n\n')
-              if len(header) + 64 + len(block) > max_size:
-                  raise ValueError(f'{name} is too large for one text part; split this source before bundling')
-              contents.append((name, block))
+              body = raw + (b'' if raw.endswith(b'\n') else b'\n')
+              room = max_size - len(header) - 512  # part header and segment markers
+              segments, start = [], 0
+              while start < len(body):
+                  end = min(len(body), start + room)
+                  if end < len(body):
+                      cut = body.rfind(b'\n', start, end)
+                      end = cut + 1 if cut >= start else end
+                      while end > start and end < len(body) and (body[end] & 0xC0) == 0x80:
+                          end -= 1  # never split inside a UTF-8 character
+                  segments.append(body[start:end])
+                  start = end
+              for i, seg in enumerate(segments, 1):
+                  label = name if len(segments) == 1 else f'{name} (SEGMENT {i}/{len(segments)})'
+                  block = (f'===== FILE: {label} =====\n'.encode('utf-8') + seg + b'===== END FILE =====\n\n')
+                  contents.append((name, block))
               included.append((name, len(raw), hashlib.sha256(raw).hexdigest()))
 
           chunks = []
@@ -131,6 +146,8 @@ jobs:
                       f'PARTS: {len(chunks)}\nINCLUDED TEXT FILES: {len(included)}\n',
                       '\n===== INCLUDED FILES (path | bytes | SHA256) =====\n']
           manifest.extend(f'{p} | {n} | {digest}\n' for p, n, digest in included)
+          manifest.append('\n===== OMITTED GENERATED BUILD OUTPUT (rebuild with graftbound/tools/build-client.mjs) =====\n')
+          manifest.extend(f'{p}\n' for p in generated)
           manifest.append('\n===== OMITTED BINARY / NON-UTF8 PATHS =====\n')
           manifest.extend(f'{p}\n' for p in omitted)
           manifest.append('\n===== OMITTED PRIVATE-NAME PATHS =====\n')
