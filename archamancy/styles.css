@@ -1313,7 +1313,7 @@ dialog.balance-welcome{
  box-shadow:inset 0 0 0 4px #b99c6210,0 24px 90px #000b;text-align:center;
 }
 .balance-welcome::backdrop{background:#07110dd4;backdrop-filter:blur(5px)}
-.balance-welcome-hero{display:grid;justify-items:center;gap:8px}
+.balance-welcome-hero{display:grid;min-width:0;justify-items:center;gap:8px}
 .balance-welcome-crest{position:relative;display:flex;align-items:center;justify-content:center;gap:11px;width:176px;height:60px;margin:0 auto 1px}
 .balance-welcome-crest::before{content:"";position:absolute;inset:8px 15px 1px;border:1px solid #d0b16f66;border-radius:50% 50% 10% 10%;border-bottom:0}
 .balance-welcome-crest::after{content:"";position:absolute;bottom:4px;left:14px;right:14px;height:1px;background:linear-gradient(90deg,transparent,#d0b16f80,transparent)}
@@ -1325,8 +1325,7 @@ dialog.balance-welcome{
 .balance-gem-black{--light:#be9bd4;--dark:#64477f;--glow:#a37bc455}
 .balance-gem-red{--light:#f2ab83;--dark:#a64e3d;--glow:#e7816355}
 .balance-gem-green{--light:#b1d99c;--dark:#507b4a;--glow:#9bc88955}
-.balance-welcome .balance-welcome-eyebrow{margin:0;color:#d5b978;font:750 .63rem/1.3 system-ui;letter-spacing:.23em}
-.balance-welcome h2{margin:0;color:#ffe8b8;font:700 clamp(1.55rem,4vw,2.35rem)/1.12 Georgia,serif;letter-spacing:-.035em;text-shadow:0 2px 12px #e7bf6920}
+.balance-welcome h2{margin:0;max-width:100%;min-width:0;white-space:normal;overflow-wrap:anywhere;color:#ffe8b8;font:700 clamp(1.55rem,4vw,2.35rem)/1.12 Georgia,serif;letter-spacing:-.035em;text-shadow:0 2px 12px #e7bf6920}
 .balance-welcome .balance-welcome-intro{color:#dce6d8;font:400 .88rem/1.65 system-ui;max-width:37ch;margin:13px auto 17px}
 .balance-welcome-details{display:grid;gap:0;text-align:left;padding:2px 13px;border:1px solid #a7ae852b;border-radius:11px;background:#0e1e1766}
 .balance-welcome-detail{display:grid;grid-template-columns:29px minmax(0,1fr);align-items:start;gap:11px;padding:10px 0}
@@ -1345,7 +1344,7 @@ dialog.balance-welcome{
 .balance-welcome-actions button:focus-visible{outline:2px solid #f7dfa0;outline-offset:3px}
 .balance-welcome .balance-welcome-note{color:#aebfae;font:400 .69rem/1.4 system-ui;margin:12px 0 0}
 @media(max-height:440px) and (orientation:landscape){
- dialog.balance-welcome{width:min(94vw,650px);padding:12px 20px;display:grid;grid-template-columns:1fr 1fr;gap:8px 17px;text-align:left}
+ dialog.balance-welcome{width:min(94vw,650px);padding:12px 20px;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px 17px;text-align:left}
  dialog.balance-welcome:not([open]){display:none}
  .balance-welcome-hero{grid-column:1;grid-row:1;justify-items:start;gap:4px}
  .balance-welcome-crest{margin:0;width:143px;height:39px;gap:8px}
