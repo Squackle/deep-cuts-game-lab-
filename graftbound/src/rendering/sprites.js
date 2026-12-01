@@ -5,10 +5,19 @@ import { installHd2dArtPack } from './hd2d-art-pack.js';
 import { installRasterBenchmarks, installCreatureArt } from './raster-benchmarks.js';
 import { installSpriteBounds } from './creature-scale.js';
 // Asset loading: sprite sheets + manifest, evolution layers, terrain atlas (+ pre-filtered blur atlas), foliage, card art.
-const BASE = new URL('../../assets/', import.meta.url).href;
+// Source modules live in src/rendering/. The browser bundle lives in client/ and must still reach graftbound/assets/.
+const BASE = (new URL(import.meta.url).pathname.includes('/client/') ? new URL('../assets/', import.meta.url) : new URL('../../assets/', import.meta.url)).href;
 function img(src) { return new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error('Failed to load ' + src)); i.src = BASE + src; }); }
 async function json(src) { const r = await fetch(BASE + src); if (!r.ok) throw new Error('Failed to load ' + src); return r.json(); }
-export async function loadAssets(onProgress = () => {}) {
+
+async function loadImageJobs(jobs, onProgress) {
+  let done = 0;
+  jobs.forEach(j => j.then(() => onProgress(++done / jobs.length), () => onProgress(++done / jobs.length)));
+  await Promise.all(jobs);
+}
+
+/** Sprites, parts, terrain and the Blank benchmarks the title hero is drawn from. Creature sheets stay deferred. */
+export async function loadCoreAssets(onProgress = () => {}) {
   const manifest = await json('sprites/manifest.json');
   const jobs = []; const images = {}, parts = {};
   for (const [k, s] of Object.entries(manifest.sprites)) {
@@ -22,18 +31,32 @@ export async function loadAssets(onProgress = () => {}) {
   jobs.push(img('sprites/foliage.png').then(i => (images.foliage = i)));
   // Original 48px two-frame bone drop derived from the current Skeleton pose sheet.
   jobs.push(img('hd2d/creatures/skeleton-bone-pile.png').then(i => (images.skeletonBones = i)));
-  let done = 0; jobs.forEach(j => j.then(() => onProgress(++done / jobs.length)));
-  await Promise.all(jobs);
+  await loadImageJobs(jobs, onProgress);
   installRealCreatureModels(images,manifest);
   installPremiumModels(images,manifest);
   installLegendaryBosses(images,manifest);
-  // Install the three approved original raster pose studies into the actual runtime atlas.
   await installRasterBenchmarks(images,manifest,img);
-  // Native authored sheets replace matching runtime identities only after all frames validate.
-  // An empty art-pack manifest preserves every existing model and save/replay rule.
-  // v1.8.0: painted creature sheets replace generated placeholder models wherever art exists.
+  return { manifest, images, parts, base: BASE, artReady: false };
+}
+
+/** Painted creature sheets and the HD-2D pack. Not needed to draw the title Blank. */
+export async function installExtendedArt(assets) {
+  const { images, manifest } = assets;
   await installCreatureArt(images, manifest, img, () => json('hd2d/creatures/index.json'));
-  await installHd2dArtPack(images,manifest,()=>json('hd2d/manifest.json'),img);
-  installSpriteBounds(images, manifest);   // v1.7.0 measured art bounds -> central scale + feet/centre anchors
-  return { manifest, images, parts, base: BASE };
+  await installHd2dArtPack(images, manifest, () => json('hd2d/manifest.json'), img);
+  installSpriteBounds(images, manifest);
+  assets.artReady = true;
+  return assets;
+}
+
+/** Start the heavy art download without blocking the title button. Safe to call once. */
+export function beginExtendedArt(assets) {
+  if (!assets.extended) assets.extended = installExtendedArt(assets);
+  return assets.extended;
+}
+
+export async function loadAssets(onProgress = () => {}) {
+  const assets = await loadCoreAssets(onProgress);
+  await beginExtendedArt(assets);
+  return assets;
 }

@@ -716,7 +716,7 @@ function manaBump(tier){const el=$("mana").parentElement;el.classList.remove("ga
  const worldNodes=progress.REGIONS.map((r,i)=>{const b=document.createElement("button");b.type="button";b.className="world-node";b.style.left=NODES[i][0]*100+"%";b.style.top=NODES[i][1]*100+"%";
   b.innerHTML='<span class="node-num">'+(i+1)+'</span><span class="node-name"></span><span class="node-stars" aria-hidden="true"></span>';b.querySelector(".node-name").textContent=r.name;
   b.addEventListener("click",()=>openAtlas(r.map));world.append(b);return b;});
- $("mapChoices").before(world);try{paintWorld(world.querySelector("canvas").getContext("2d"),1000,300);}catch{}
+ $("mapChoices").before(world);
  // Campaign deckbuilding (campaign.mjs): Treasure, Shop and Deck on the world map; a spell draft after each Gauntlet battle.
  // Gauntlet runs (not the Daily) play the campaign deck; Endless, Daily and the Proving Grounds keep the 30-spell list.
  let camp=campaignLib.sanitize(profile.camp,game.cards);
@@ -823,8 +823,8 @@ function manaBump(tier){const el=$("mana").parentElement;el.classList.remove("ga
  $("draftSkip").addEventListener("click",()=>{if(campaignLib.pickDraft(camp,null)){saveCamp();sfx.play("coin");notice("+2 Treasure.");closeDialogs();renderWorld();$("endCamp").querySelector(".reward-draft")?.remove();}});
  $("campReroll").addEventListener("click",()=>{if(campaignLib.reroll(camp,game.cards)){saveCamp();sfx.play("coin");renderCampShop();renderWorld();}});
  $("pickCancel").addEventListener("click",()=>{if(camp.pack){renderPack();showDialog("packDialog");return;}showDialog("campShopDialog");renderCampShop();});
- const campBar=document.createElement("div");campBar.className="camp-bar";campBar.innerHTML='<span class="camp-gold" aria-label="Treasure"></span><button type="button" class="stone-btn camp-deck">🂠 Deck</button><button type="button" class="stone-btn camp-shop">⚖ Shop</button><button type="button" class="stone-btn camp-draft" hidden>✦ Pick a spell</button>';
- world.after(campBar);
+ const campBar=document.querySelector(".field-orders .camp-bar")||document.createElement("div");
+ if(!campBar.isConnected){campBar.className="camp-bar";campBar.innerHTML='<span class="camp-gold" aria-label="Treasure"></span><button type="button" class="stone-btn camp-deck">🂠 Deck</button><button type="button" class="stone-btn camp-shop">⚖ Shop</button><button type="button" class="stone-btn camp-draft" hidden>✦ Pick a spell</button>';world.after(campBar);}
  campBar.querySelector(".camp-deck").addEventListener("click",()=>{sfx.unlock();sfx.play("click");renderCampDeck();showDialog("campDeckDialog");});
  campBar.querySelector(".camp-shop").addEventListener("click",()=>{sfx.unlock();sfx.play("click");if(camp.pack){renderPack();showDialog("packDialog");return;}renderCampShop();showDialog("campShopDialog");});
  campBar.querySelector(".camp-draft").addEventListener("click",()=>{sfx.unlock();sfx.play("click");renderDraft();showDialog("draftDialog");});
@@ -895,14 +895,16 @@ function manaBump(tier){const el=$("mana").parentElement;el.classList.remove("ga
   onNavigate:()=>{sfx.unlock();sfx.play("click");}
  });
  document.querySelector(".game-shell").append(atlas.dialog);
- const atlasButton=btn("Campaign Map",()=>openAtlas());
- atlasButton.className="stone-btn campaign-map-btn";
- $("playGauntlet").before(atlasButton);
+ const atlasButton=document.getElementById("campaignMapButton")||btn("Campaign Map",()=>openAtlas());
+ if(!atlasButton.isConnected){atlasButton.className="stone-btn campaign-map-btn";$("playGauntlet").before(atlasButton);}
+ else atlasButton.addEventListener("click",()=>openAtlas());
  const titleMenu=createTitleMenu({
   title:$("titleScreen"),
   campaignBar:campBar,
   openBattlefields:()=>{
    sfx.unlock();sfx.play("click");
+   const plate=document.querySelector("#battlefieldDialog .world-map canvas");
+   if(plate&&!plate.dataset.atlasArt){try{paintWorld(plate.getContext("2d"),1000,300);}catch{}}
    showDialog("battlefieldDialog");titleMenu.revealSelected();
   },
   orders:()=>({
