@@ -3,7 +3,7 @@ import { Scene } from './rendering/scene.js';
 import { graphicsQuality, adaptiveEnabled, lowerQuality } from './rendering/quality-policy.js';
 import { cameraFacingDirection } from './rendering/hd2d-art-pack.js';
 import { duplicatePreview } from './cards/graft-levels.js';
-import { loadAssets } from './rendering/sprites.js';
+import { loadCoreAssets, beginExtendedArt } from './rendering/sprites.js';
 import { composePlayerSheet } from './rendering/evolution-visuals.js';
 import { composeEquippedSheet } from './rendering/equipment-visuals.js';
 import { Audio } from './audio/audio.js';
@@ -55,8 +55,10 @@ class App {
     const loaded = this.store.loadRun(); this.run = loaded.run; this.loadInfo = loaded;
     this.audio = new Audio();
     this.live = CONFIG.LIVE_SCRYFALL && new URLSearchParams(location.search).get('live') !== '0' ? createLiveCards({ storage }) : null;
-    try { this.assets = await loadAssets(p => { $('loadbar').style.width = Math.round(p * 100) + '%'; }); }
+    try { this.assets = await loadCoreAssets(p => { $('loadbar').style.width = Math.round(p * 100) + '%'; }); }
     catch (err) { $('loading').innerHTML = `<p>Could not load game art: ${esc(err.message)}</p>`; throw err; }
+    // Painted creature sheets are most of the download. The title Blank does not need them.
+    this.extendedArt = beginExtendedArt(this.assets);
     try { this.scene = new Scene($('gl'), this.assets); } catch (err) { $('loading').hidden = true; $('nogl').hidden = false; throw err; }
     this.scene.reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
     $('loading').classList.add('done'); setTimeout(() => ($('loading').hidden = true), 600);
@@ -323,7 +325,15 @@ class App {
     if (this.run.phase === 'reward') return this.reward();
     return this.goMap();
   }
+  async ensureExtendedArt() {
+    const job = this.extendedArt;
+    if (!job) return;
+    this.extendedArt = null;
+    try { await job; }
+    catch (err) { this.toast(`<b>Some creature art did not load</b><small>${esc(err.message)}</small>`); }
+  }
   async runBattle(fresh) {
+    await this.ensureExtendedArt();
     UI.hideScreen(); this.setMode('battle');
     await this.battle.start(this.run, this.run.battle, { fresh });
     const attacks = this.run.battle.stats.attacks; const act = this.run.act;

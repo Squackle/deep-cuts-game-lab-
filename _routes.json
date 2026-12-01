@@ -1,0 +1,32 @@
+{
+  "version": 1,
+  "include": ["/*"],
+  "exclude": [
+    "/",
+    "/index.html",
+    "/404.html",
+    "/robots.txt",
+    "/styles.css",
+    "/archamancy/*",
+    "/graftbound",
+    "/graftbound/*",
+    "/hive-run",
+    "/hive-run/*",
+    "/src/*",
+    "/assets/*",
+    "/lab/*",
+    "/stackbreaker",
+    "/stackbreaker/*",
+    "/mana-heist",
+    "/mana-heist/*",
+    "/animation-lab",
+    "/animation-lab/*",
+    "/archemancy",
+    "/archemancy/",
+    "/archemancy/index.html",
+    "/director/*",
+    "/living-card",
+    "/living-card/*",
+    "/profile-preview.html"
+  ]
+}

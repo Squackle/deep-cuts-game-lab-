@@ -86,8 +86,8 @@ export function createCampaignAtlas({profile, paintRegion, lockReason, savedMiss
  const viewport = element("div", "atlas-viewport");
  const footer = element("footer", "atlas-footer");
  const worldArt = canvas("atlas-world-art", 1200, 480);
- paintWorld(worldArt.getContext("2d"), worldArt.width, worldArt.height);
  const regionArt = canvas("atlas-region-art", 1000, 600);
+ let worldPainted = false;
  dialog.append(header, viewport, footer);
  let regionIndex = null;
  let zoom;
@@ -106,6 +106,10 @@ export function createCampaignAtlas({profile, paintRegion, lockReason, savedMiss
  }
 
  function showWorld(focusIndex = null) {
+  if (!worldPainted) {
+   worldPainted = true;
+   paintWorld(worldArt.getContext("2d"), worldArt.width, worldArt.height);
+  }
   zoom?.cancel();
   zoom = null;
   regionIndex = null;
