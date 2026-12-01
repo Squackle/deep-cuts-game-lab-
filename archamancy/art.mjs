@@ -76,7 +76,8 @@ export function createArt(ctx,{res:startRes=1,portrait=null}={}){
  function frameKey(f){return f?(f.stride?"s"+f.stride:"")+(f.swing?"w"+f.swing:"")+(f.flap?"f"+f.flap:""):"";}
  // Leave headroom on pads at the top of the map so taller upgrades keep their silhouettes.
  // shot (0..1, from pose()) is how far into a shot the tower is: it squashes down, springs up and flashes its crystal.
- function tower(t,p,shot=0){const s=makeSprite("tower:"+t.kind+":"+t.tier+":"+(t.branch||"-"),a=>paintTowerModel(a,t.kind,t.tier,t.branch),96,120);const scale=Math.max(.55,Math.min(1,(p.y-3)/70)),big=scale*1.1;softShadow(p.x+3,p.y+9,34*scale,13*scale,.55);
+ const calm=typeof matchMedia==="function"&&matchMedia("(prefers-reduced-motion: reduce)").matches;
+ function tower(t,p,shot=t.id!==undefined&&t.next!==undefined&&!calm?pose("t"+t.id,t.next,1).atk:0){const s=makeSprite("tower:"+t.kind+":"+t.tier+":"+(t.branch||"-"),a=>paintTowerModel(a,t.kind,t.tier,t.branch),96,120);const scale=Math.max(.55,Math.min(1,(p.y-3)/70)),big=scale*1.1;softShadow(p.x+3,p.y+9,34*scale,13*scale,.55);
   const kick=shot>0&&shot<1?Math.sin(Math.PI*shot)*(shot<.35?-1:.6):0,sx=1-kick*.05,sy=1+kick*.07;
   ctx.drawImage(s,p.x-42*big*sx,p.y-78.75*big*sy,84*big*sx,105*big*sy);idle(t,p,big);
   if(shot>0&&shot<.6){const c=schoolGlow[towerSchools[t.kind]]||gold,top=IDLE[t.kind]?.[0];glow(p.x+(top?top[1]:0)*.875*big,p.y+(top?top[2]:-50)*.875*big,14+shot*20,c,(1-shot/.6)*.85);}}

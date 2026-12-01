@@ -442,7 +442,7 @@ document.addEventListener("keydown",e=>{if(!portrait.matches&&e.key==="Escape"&&
   for(const [id,a] of padAnim)if(now-a.at>=ANIM[a.type])padAnim.delete(id);}
  const around=(p,sx,sy)=>{ctx.translate(p.x,p.y);ctx.scale(sx,sy);ctx.translate(-p.x,-p.y);};
  function glowTower(t,p,alpha){if(alpha<=0)return;ctx.save();ctx.globalCompositeOperation="lighter";ctx.globalAlpha=Math.min(1,alpha);art.tower(t,p);ctx.restore();}
- function drawTower(t,p){const a=padAnim.get(t.id);if(!a||a.type==="sell"){art.tower(t,p,calmMotion?0:art.pose("t"+t.id,t.next,1).atk);return;}const k=Math.min(1,(performance.now()-a.at)/ANIM[a.type]);
+ function drawTower(t,p){const a=padAnim.get(t.id);if(!a||a.type==="sell"){art.tower(t,p);return;}const k=Math.min(1,(performance.now()-a.at)/ANIM[a.type]);
   if(a.type==="build"){
    // Scaffolding goes up, the tower rises out of the ground inside it, settles with a small bounce, and the scaffolding fades.
    ctx.save();ctx.globalAlpha=k<.75?1:Math.max(0,1-(k-.75)/.25);art.scaffold(p.x,p.y,Math.min(1,k/.35));ctx.restore();
