@@ -18,7 +18,18 @@ export function createArt(ctx,{res:startRes=1,portrait=null}={}){
  function makeSprite(key,draw,w=96,h=96){if(cache.has(key))return cache.get(key);const c=document.createElement("canvas");c.width=Math.round(w*res);c.height=Math.round(h*res);const a=c.getContext("2d");a.save();if(res!==1)a.scale(res,res);a.translate(w/2,h*.75);draw(a);a.restore();finish(c,a,w,h);cache.set(key,c);return c;}
  // Art pass (painted look): every cached sprite gets a top-left key light, a darker base for weight,
  // a warm rim on the lit edge and a thick ink outline so it reads against the busy map, Kingdom Rush style.
- let scratch=null;
+ let scratch=null,edge=null;
+ // Rim light and core shadow (13.83): a warm band along every top-left edge and a cool shade along the bottom-right
+ // give each model a rounded, sculpted read instead of flat fills. Done once per cached sprite.
+ function edgeLight(c,a,W,H,k){
+  if(!edge)edge=document.createElement("canvas");
+  edge.width=W;edge.height=H;const e=edge.getContext("2d"),r=2.1*k;
+  for(const [dx,dy,color,alpha] of [[r,r,"#fff1c8",.62],[-r*1.3,-r*1.3,"#0c1a2a",.38]]){
+   e.save();e.globalCompositeOperation="copy";e.drawImage(c,0,0);e.globalCompositeOperation="destination-out";e.drawImage(c,dx,dy);
+   e.globalCompositeOperation="source-in";e.fillStyle=color;e.fillRect(0,0,W,H);e.restore();
+   a.save();a.setTransform(1,0,0,1,0,0);a.globalCompositeOperation="source-atop";a.globalAlpha=alpha;a.drawImage(edge,0,0);a.restore();
+  }
+ }
  function hitSprite(key,source){
   const id="hit:"+key,existing=cache.get(id);
   if(existing)return existing;
@@ -35,6 +46,7 @@ export function createArt(ctx,{res:startRes=1,portrait=null}={}){
   a.save();a.globalCompositeOperation="source-atop";
   const light=a.createLinearGradient(0,0,W*.55,H);light.addColorStop(0,"#fff6dc55");light.addColorStop(.45,"#fff6dc00");light.addColorStop(.62,"#0a141000");light.addColorStop(1,"#0a141070");
   a.fillStyle=light;a.fillRect(0,0,W,H);a.restore();
+  edgeLight(c,a,W,H,k);
   if(!scratch)scratch=document.createElement("canvas");const s=scratch;s.width=W;s.height=H;const b=s.getContext("2d");
   b.save();b.clearRect(0,0,W,H);b.shadowColor=ink;b.shadowBlur=0;const o=1.6*k;
   for(const [dx,dy] of [[o,0],[-o,0],[0,o],[0,-o],[o*.7,o*.7],[-o*.7,o*.7],[o*.7,-o*.7],[-o*.7,-o*.7]]){b.shadowOffsetX=dx;b.shadowOffsetY=dy;b.drawImage(c,0,0);}
@@ -42,12 +54,34 @@ export function createArt(ctx,{res:startRes=1,portrait=null}={}){
   a.save();a.setTransform(1,0,0,1,0,0);a.clearRect(0,0,W,H);a.drawImage(s,0,0);a.restore();
  }
  const bossKeys=new Set(["titan","grimgut","matron","colossus","hierophant","tyrant","lorthos","isu","kazuul","infernotitan"]);
- function creature(a,k){
-  if(enemyKeys.includes(k))paintEnemyModel(a,k);
-  else paintAllyModel(a,k);
+ function creature(a,k,pose){
+  if(enemyKeys.includes(k))paintEnemyModel(a,k,pose);
+  else paintAllyModel(a,k,pose);
  }
+ // Animation frames (13.83): each model is also cached in a few rigged poses so legs step, weapon arms wind up and
+ // strike, and wings beat, instead of one frozen picture sliding around. A cycle has 4 steps, so 3 stride sprites.
+ const STRIDE=[0,.85,0,-.85];
+ function frameOf(opt){
+  if(opt.die)return null;
+  const atk=opt.atk||0;
+  if(atk>0&&atk<.78)return atk<.3?{swing:-1}:{swing:1,stride:.35};
+  if(opt.casting)return {swing:-.8};
+  if(!opt.animate||!opt.gait)return null;
+  const g=opt.gait,cycle=opt.time*(.3+(g.speed||0)*.036)+(opt.id||0);
+  if(opt.flying){const f=Math.sin(opt.time*(1.3+(g.speed||0)*.02)+(opt.id||0));return Math.abs(f)<.33?null:{flap:f>0?1:-1};}
+  if(!g.moving)return null;
+  const step=STRIDE[((Math.floor(cycle/(Math.PI/2))%4)+4)%4];
+  return step?{stride:step}:null;
+ }
+ function frameKey(f){return f?(f.stride?"s"+f.stride:"")+(f.swing?"w"+f.swing:"")+(f.flap?"f"+f.flap:""):"";}
  // Leave headroom on pads at the top of the map so taller upgrades keep their silhouettes.
- function tower(t,p){const s=makeSprite("tower:"+t.kind+":"+t.tier+":"+(t.branch||"-"),a=>paintTowerModel(a,t.kind,t.tier,t.branch),96,120);const scale=Math.max(.55,Math.min(1,(p.y-3)/70));softShadow(p.x+3,p.y+9,32*scale,12*scale,.55);ctx.drawImage(s,p.x-42*scale,p.y-78.75*scale,84*scale,105*scale);idle(t,p,scale);}
+ // shot (0..1, from pose()) is how far into a shot the tower is: it squashes down, springs up and flashes its crystal.
+ const calm=typeof matchMedia==="function"&&matchMedia("(prefers-reduced-motion: reduce)").matches;
+ function tower(t,p,shot=t.id!==undefined&&t.next!==undefined&&!calm?pose("t"+t.id,t.next,1).atk:0){const s=makeSprite("tower:"+t.kind+":"+t.tier+":"+(t.branch||"-"),a=>paintTowerModel(a,t.kind,t.tier,t.branch),96,120);const scale=Math.max(.55,Math.min(1,(p.y-3)/70)),big=scale*1.1;softShadow(p.x+3,p.y+9,34*scale,13*scale,.55);
+  const kick=shot>0&&shot<1?Math.sin(Math.PI*shot)*(shot<.35?-1:.6):0,sx=1-kick*.05,sy=1+kick*.07;
+  ctx.drawImage(s,p.x-42*big*sx,p.y-78.75*big*sy,84*big*sx,105*big*sy);idle(t,p,big);
+  if(shot>0&&shot<.6){const c=schoolGlow[towerSchools[t.kind]]||gold,top=IDLE[t.kind]?.[0];glow(p.x+(top?top[1]:0)*.875*big,p.y+(top?top[2]:-50)*.875*big,14+shot*20,c,(1-shot/.6)*.85);}}
+ const schoolGlow={W:gold,U:ice,B:violet,R:fire,G:leaf};
  // Idle life on built towers: glowing crystals and eyes, forge smoke, flame flicker, crackling storm coils.
  // Anchors are model coordinates from paintTowerModel(); the sprite maps them at 0.875 × scale (plus tier growth).
  const IDLE={legion:[["glint",-10,-10,gold]],chapel:[["glow",0,-54,gold]],judgment:[["glow",0,-59,gold]],arcanum:[["glow",0,-39,ice],["orbit",0,-39,ice]],library:[["glow",0,-38,ice]],mirror:[["glow",0,-59,ice],["glint",-5,-38,"#e6fbff"]],
@@ -107,8 +141,9 @@ export function createArt(ctx,{res:startRes=1,portrait=null}={}){
   if(now-poseSweep>4000){poseSweep=now;for(const [k,v] of poses)if(now-v.seen>3000)poses.delete(k);}
   const a=(now-p.atk)/280,h=(now-p.hurt)/220;return {atk:a>=0&&a<1?a:0,hurt:h>=0&&h<1?h:0,engaged:now-p.atk<1400};}
  function unit(k,x,y,opt={}){
-  const w=76,h=80,size=sizeOf(k),top=barTop(k),unitScale=size/68;
-  const s=makeSprite("unit:"+k,a=>creature(a,k),w,h);const dir=(opt.dir<0?-1:1)*(opt.ally&&opt.engaged&&(!opt.gait?.moving||opt.atk)?-1:1),flip=dir,atk=opt.atk||0,hurt=opt.hurt||0;
+  const w=76,h=80,size=sizeOf(k),top=barTop(k),unitScale=size/68*(opt.id&&!bossKeys.has(k)?1+(((opt.id*37)%11)-5)*.012:1);
+  const frame=frameOf(opt),fk=frameKey(frame);
+  const s=makeSprite("unit:"+k+(fk?":"+fk:""),a=>creature(a,k,frame||undefined),w,h);const dir=(opt.dir<0?-1:1)*(opt.ally&&opt.engaged&&(!opt.gait?.moving||opt.atk)?-1:1),flip=dir,atk=opt.atk||0,hurt=opt.hurt||0;
   const casting=opt.casting||0,lift=casting?Math.sin(casting*Math.PI):0;
   const lunge=atk?Math.sin(Math.PI*Math.min(1,atk*1.4))*size*.2:0,recoil=hurt?Math.sin(Math.PI*hurt)*-3.5:0,lean=atk?Math.sin(Math.PI*Math.min(1,atk*1.4))*.22:0;
   x+=(lunge+recoil)*dir;
@@ -137,7 +172,7 @@ export function createArt(ctx,{res:startRes=1,portrait=null}={}){
   bob-=lift*3;squash-=lift*.045;
   if(lean)ctx.rotate(lean*dir);if(rock)ctx.rotate(rock*dir);ctx.scale(flip*(1+squash*.5-flap*.3),1-squash+flap);
   const flashed=(hurt&&hurt<.6)||(die&&die<.18);
-  ctx.drawImage(flashed?hitSprite(k,s):s,-w*unitScale/2,-h*unitScale*.75+bob,w*unitScale,h*unitScale);
+  ctx.drawImage(flashed?hitSprite(k+(fk?":"+fk:""),s):s,-w*unitScale/2,-h*unitScale*.75+bob,w*unitScale,h*unitScale);
   ctx.restore();
   if(die){ctx.restore();return;}
   // Swing arc: a quick bright crescent sweeping in front of the attacker.
