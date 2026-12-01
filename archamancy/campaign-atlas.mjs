@@ -1,8 +1,17 @@
 import {CHAPTERS, CHALLENGES, COMMANDER_TRIALS} from "./missions.mjs";
 import {REGIONS, missionOpen, missionStars, mapOpen} from "./progress.mjs";
 import {NODES, paintWorld} from "./worldmap.mjs";
+import {atlasIllustration, drawAtlasIllustration, paintAtlasFrame} from "./atlas-art.mjs";
+import {difficultyNames, difficultyImpact} from "./mission-briefing.mjs";
 
-const roadHeights = [.65, .34, .59, .28, .52];
+// Each route follows its landscape and leaves space below its pins for wrapped labels.
+const roadHeights = {
+ hollow: [.55,.32,.52,.28,.51],
+ confluence: [.38,.55,.38,.27,.48],
+ frostfen: [.55,.44,.28,.38,.55],
+ pass: [.48,.40,.23,.33,.55],
+ caldera: [.41,.55,.34,.55,.40]
+};
 const categoryNames = ["Mission road", "Challenges", "Commander trials"];
 
 function element(tag, className, content) {
@@ -45,18 +54,18 @@ function paintRoad(canvas, points, entries, profile) {
   ctx.beginPath();
   ctx.moveTo(px, py);
   ctx.bezierCurveTo(middle, py, middle, y, x, y);
-  ctx.setLineDash([]);
-  ctx.strokeStyle = "#142017e8";
-  ctx.lineWidth = 15;
-  ctx.stroke();
-  ctx.strokeStyle = open ? "#d6aa60" : "#9e9b85";
-  ctx.lineWidth = 7;
-  ctx.setLineDash(open ? [] : [12, 11]);
-  ctx.stroke();
+  for (const [color, width, dash] of [["#16201782", 18, []], ["#4c392c", 11, []],
+   [open ? "#c59757" : "#797162", 6.5, []], [open ? "#fae4a8" : "#cec4a9", 3, open ? [] : [8, 12]]]) {
+   ctx.strokeStyle = color;
+   ctx.lineWidth = width;
+   ctx.setLineDash(dash);
+   ctx.stroke();
+  }
  }
+ paintAtlasFrame(ctx, width, height);
 }
 
-export function createCampaignAtlas({profile, paintRegion, lockReason, savedMission, onResume, onLaunch, onNavigate}) {
+export function createCampaignAtlas({profile, paintRegion, lockReason, savedMission, savedFor, scout, onResume, onLaunch, onNavigate}) {
  const dialog = element("dialog", "campaign-atlas");
  dialog.setAttribute("aria-labelledby", "atlas-title");
  const header = element("header", "atlas-header");
@@ -82,18 +91,25 @@ export function createCampaignAtlas({profile, paintRegion, lockReason, savedMiss
  dialog.append(header, viewport, footer);
  let regionIndex = null;
  let zoom;
+ let chosenDifficulty;
 
  function updateFooter() {
   const save = savedMission();
   footer.replaceChildren();
   footer.hidden = !save;
-  if (save) footer.append(button("atlas-resume", "Continue " + save.name + " · Wave " + save.wave, onResume));
+  if (save) {
+   const label = "Continue " + save.name + " · Wave " + save.wave + " · " + difficultyNames[save.difficulty];
+   const resume = button("atlas-resume", label, onResume);
+   resume.title = label;
+   footer.append(resume);
+  }
  }
 
  function showWorld(focusIndex = null) {
   zoom?.cancel();
   zoom = null;
   regionIndex = null;
+  delete dialog.dataset.biome;
   back.hidden = true;
   title.textContent = "Campaign Map";
   const missions = Object.values(CHAPTERS).flat();
@@ -126,12 +142,13 @@ export function createCampaignAtlas({profile, paintRegion, lockReason, savedMiss
   if (focusIndex !== null) pins[focusIndex]?.focus({preventScroll:true});
  }
 
- function enterRegion(index, animate = true) {
+ function enterRegion(index, animate = true, mission = null) {
   if (zoom) return;
   onNavigate();
+  atlasIllustration(REGIONS[index].map);
   const scene = viewport.querySelector(".atlas-world-scene");
   if (!animate || !scene || matchMedia("(prefers-reduced-motion: reduce)").matches) {
-   showRegion(index);
+   showRegion(index, mission);
    return;
   }
   const [x, y] = NODES[index].map(value => value * 100);
@@ -144,19 +161,35 @@ export function createCampaignAtlas({profile, paintRegion, lockReason, savedMiss
   animation.onfinish = () => {
    if (zoom !== animation) return;
    zoom = null;
-   if (dialog.open) showRegion(index);
+   if (dialog.open) showRegion(index, mission);
   };
  }
 
- function showRegion(index) {
+ function showRegion(index, selectedMission) {
   regionIndex = index;
   const region = REGIONS[index];
   const map = region.map;
+  dialog.dataset.biome = map;
+  dialog.style.setProperty("--atlas-plate", `url("${new URL(`./assets/atlas/${map}.webp`, import.meta.url).href}")`);
   const chapter = CHAPTERS[map];
   const groups = [chapter, CHALLENGES.filter(m => m.mapId === map), COMMANDER_TRIALS.filter(m => m.mapId === map)];
   title.textContent = region.name;
   back.hidden = false;
-  paintRegion(regionArt.getContext("2d"), map);
+  const context = regionArt.getContext("2d");
+  const illustration = atlasIllustration(map);
+  const draw = image => {
+   if (regionIndex !== index) return;
+   drawAtlasIllustration(context, image, regionArt.width, regionArt.height);
+   regionArt.style.filter = "none";
+   regionArt.dataset.atlasArt = map;
+  };
+  if (illustration.image) draw(illustration.image);
+  else {
+   delete regionArt.dataset.atlasArt;
+   regionArt.style.removeProperty("filter");
+   paintRegion(context, map);
+   illustration.ready.then(image => {if (image) draw(image);});
+  }
   const categories = element("nav", "atlas-categories");
   categories.setAttribute("aria-label", "Mission categories");
   const toolbar = element("div", "atlas-toolbar");
@@ -172,7 +205,7 @@ export function createCampaignAtlas({profile, paintRegion, lockReason, savedMiss
    return categoryButton;
   });
 
-  function showGroup(groupIndex) {
+  function showGroup(groupIndex, selectedMission = null) {
    const entries = groups[groupIndex];
    const cleared = entries.filter(mission => missionStars(profile, mission)).length;
    subtitle.textContent = mapOpen(profile, map) ? cleared + " of " + entries.length + " " + (groupIndex ? "cleared" : "campaign missions cleared") : lockReason(map);
@@ -185,7 +218,7 @@ export function createCampaignAtlas({profile, paintRegion, lockReason, savedMiss
    if (road) {
     board.append(regionArt);
     const roadArt = canvas("atlas-road-art", 1000, 460);
-    const points = entries.map((_, i) => [.13 + .74 * i / (entries.length - 1), roadHeights[i]]);
+    const points = entries.map((_, i) => [.13 + .74 * i / (entries.length - 1), roadHeights[map][i]]);
     paintRoad(roadArt, points, entries, profile);
     board.append(roadArt);
     regionBody.replaceChildren(board, detail);
@@ -220,8 +253,9 @@ export function createCampaignAtlas({profile, paintRegion, lockReason, savedMiss
      board.append(pin);
      return pin;
     });
+    const selected = entries.indexOf(selectedMission);
     const next = entries.findIndex(mission => missionOpen(profile, mission) && !missionStars(profile, mission));
-    inspect(next >= 0 ? next : 0);
+    inspect(selected >= 0 ? selected : Math.max(0, next));
 
     function inspect(i) {
      const mission = entries[i];
@@ -231,19 +265,71 @@ export function createCampaignAtlas({profile, paintRegion, lockReason, savedMiss
       : mission.category === "challenge" ? "Clear the Regional Gauntlet to unlock."
       : "Clear " + chapter[i - 1].name + " to unlock.";
      pins.forEach((pin, position) => pin.setAttribute("aria-pressed", String(position === i)));
-     const meta = (mission.finale ? 25 : mission.waves.length) + " waves" + (stars ? " · " + "★".repeat(stars) + "☆".repeat(3 - stars) : "");
-     const launch = button("atlas-launch", open ? stars ? "Replay mission" : "Deploy" : "Locked", () => onLaunch(mission));
+     const save = open ? savedFor(mission) : null;
+     const waves = mission.finale ? 25 : mission.waves.length;
+     let difficulty = chosenDifficulty ?? save?.difficulty ?? profile.difficulty;
+     const banner = element("header", "atlas-mission-banner");
+     const badge = element("span", `atlas-mission-meta${stars ? " is-cleared" : ""}`, stars ? "★".repeat(stars) + "☆".repeat(3 - stars) : open ? "Ready" : "Locked");
+     if (stars) badge.setAttribute("aria-label", `Best clear: ${stars} of 3 stars`);
+     banner.append(badge, element("h3", "", mission.name), element("span", "atlas-wave-count", `${waves} waves`));
+     const brief = element("div", "atlas-mission-copy");
+     brief.append(element("p", "", description));
+     const intel = open ? scout(mission) : [];
+     if (intel.length) {
+      brief.tabIndex = 0;
+      brief.setAttribute("role", "group");
+      brief.setAttribute("aria-label", "Mission intel");
+      const list = element("dl", "atlas-intel");
+      for (const [name, note] of intel) {
+       const entry = element("div");
+       entry.append(element("dt", "", name), element("dd", "", note));
+       list.append(entry);
+      }
+      brief.append(list);
+     }
+     const orders = element("div", "atlas-orders");
+     const impact = element("p", "atlas-difficulty-impact");
+     impact.id = "atlas-difficulty-impact";
+     impact.setAttribute("aria-live", "polite");
+     const launch = button("atlas-launch", "", () => onLaunch(mission, difficulty));
      launch.disabled = !open;
-     detail.replaceChildren(
-      element("span", "atlas-mission-meta", meta),
-      element("h3", "", mission.name),
-      element("p", "", description),
-      launch
-     );
+     if (open) {
+      const levels = element("fieldset", "atlas-difficulty");
+      levels.setAttribute("aria-describedby", impact.id);
+      levels.append(element("legend", "", "Difficulty"));
+      const choices = element("div", "atlas-difficulty-choices");
+      for (const [id, name] of Object.entries(difficultyNames)) {
+       const label = element("label");
+       const input = element("input");
+       input.type = "radio";
+       input.name = "atlas-difficulty";
+       input.value = id;
+       input.checked = difficulty === id;
+       input.addEventListener("change", () => {
+        difficulty = chosenDifficulty = id;
+        onNavigate();
+        updateOrders();
+       });
+       label.append(input, element("span", "", name));
+       choices.append(label);
+      }
+      levels.append(choices);
+      orders.append(levels, impact);
+      if (save && mission.finale) orders.append(element("p", "atlas-saved-difficulty", `Saved run · ${difficultyNames[save.difficulty]} · Wave ${save.wave}`));
+     }
+     orders.append(launch);
+     detail.replaceChildren(banner, brief, orders);
+     updateOrders();
+
+     function updateOrders() {
+      impact.textContent = difficultyImpact(difficulty);
+      launch.textContent = !open ? "Locked" : save ? save.difficulty === difficulty ? "Resume mission" : "Start new run" : stars ? "Replay mission" : "Deploy";
+     }
     }
    }
   }
-  showGroup(0);
+  const group = groups.findIndex(entries => entries.includes(selectedMission));
+  showGroup(Math.max(0, group), selectedMission);
   dialog.scrollTop = 0;
   back.focus({preventScroll:true});
  }
@@ -260,13 +346,14 @@ export function createCampaignAtlas({profile, paintRegion, lockReason, savedMiss
   showWorld(regionIndex);
  });
 
- function open(map) {
+ function open(map, {mission, difficulty} = {}) {
+  chosenDifficulty = difficulty;
   showWorld();
   updateFooter();
   dialog.showModal();
   title.focus({preventScroll:true});
   const index = REGIONS.findIndex(region => region.map === map);
-  if (index >= 0) enterRegion(index);
+  if (index >= 0) enterRegion(index, !mission, mission);
  }
 
  return {dialog, open};

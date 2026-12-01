@@ -679,3 +679,56 @@ Increased the banner's fabric movement and made the watchtower beacon flicker an
 ## 2026-11-27 — 13.68 painted title motion
 
 Animate the original painting in the valley river, foreground rapids, fog and watchtower flame. Feathered masks keep the banks, trees and stonework fixed, and the existing flags continue to wave. The scene respects reduced motion and stays aligned when the menu scrolls. This release updates presentation only.
+
+## Full-screen battlefield environments (review)
+
+Extended the five battlefields with map-specific woodland, wetlands, frozen banks, foothills, and basalt scenery. The existing seasonal paints, shoreline geometry, and brushwork carry across the edge. The environment is a cached, pointer-transparent layer beneath the playable terrain and combat. Compact HUD labels and card art use localized contrast treatments. The gameplay engine and save format are unchanged.
+
+## 2026-11-29 — 13.69 commander library and deployment picker
+
+The Hall of Legends and the battlefield portrait share a swipeable commander library. Cards show combat stats, passives, active powers, cooldowns, and unlock conditions. Gauntlet, Endless, and missions with a flexible commander open the picker before creating a new run. Assigned commanders stay in Daily Challenges and commander trials. The portrait provides a Move commander button during battle, and players can still select their commander directly on the road.
+
+## 2026-11-30 — 13.70 painted battlefields and bigger characters
+
+First batch of the quality plan Logan approved. Every battlefield gets a painted finish that matches the title painting: the terrain is repainted with brush strokes that follow its shapes, richer pigment, a warm key light from the top-left, cool shade at the lower right, drifting-cloud shade and sunlit glades. Terrain props lose their hard black ink lines. Build spots are now hand-laid earth clearings ringed by fieldstones with grass creeping over the rim, each shaped a little differently, instead of identical grey stones. Units, commanders and bosses are drawn 16% larger on desktop and up to 40% larger on phones (collision and range unchanged), with sprites cached at the matching resolution. Engine rules, pad positions, balance and format 1 saves are unchanged. The painted finish is capped at about 145k brush dabs so phones repaint in a fraction of a second.
+
+## 2026-11-30 — 13.71 a smoother first ten minutes
+
+Second batch of the quality plan. A brand-new player's title screen shows only the Campaign Map, Play Gauntlet and Proving Grounds (plus Sound and Legends). Daily Challenge, Codex and Star Upgrades appear at level 2; Trials and Endless at level 3, and the level-up banner names what just appeared. Nothing is locked by this and veterans see everything. Tips use plainer words: early calls say enemies from earlier waves are still on the road, and players who have not met Trials yet get ordinary anti-air advice instead of trial rules. Presentation only; engine rules and saves unchanged.
+
+## 2026-11-30 — 13.72 celebrations and stand-in art
+
+Fourth batch of the quality plan (sound is waiting on the owner's OK to fetch free sound packs). Winning now rains confetti in the five mana colours, and each earned star slams in with a burst of gold sparks (archamancy/celebrate.mjs; nothing under reduced motion). When real card art has not loaded, the commander portrait shows the commander's own battlefield model instead of a letter, and spells show a painted school-colour wash with their sigil instead of a blank box. Presentation only; engine rules and saves unchanged.
+
+## 2026-11-30 — 13.73 smooth crowded waves on phones
+
+Fifth batch of the quality plan. Profiling a stress battle (about 180 enemies, landscape phone at 3x) showed the game logic costs well under 2% of each frame; the time goes into painting a very large battlefield canvas. The battlefield now renders at no more than 2x the screen's CSS pixels (3x phones were painting 2.25 times as many pixels for almost no visible gain), which doubled the frame rate in that test. A new frame-rate governor (archamancy/perf-governor.mjs) lowers the battlefield resolution in small steps, down to 1x, if a device stays under about 30 frames per second for several seconds; it never steps back up mid-session, so the picture does not flicker. Not yet measured on a physical iPhone. Presentation only; engine rules and saves unchanged.
+
+## 2026-11-30 — 13.74 real recorded sound effects
+
+Third batch of the quality plan. Builds, sword and claw strikes, kills, coins, upgrades, leaks, the boss bell and booster pack card flips now play real recordings layered under the existing synth sounds (archamancy/sfx-samples.mjs). The 50 clips come from Kenney's Impact Sounds and RPG Audio packs (CC0, credited in archamancy/assets/sfx/LICENSE.md), converted to small mono MP3s so iPhone Safari plays them (about 320 KB in all, loaded in the background after the first tap). Each play picks a random take with a slight pitch change so repeated hits do not sound identical. Spell shots, music and voices stay synthesized. If a clip has not loaded or cannot be decoded, the synth sound plays on its own as before. Presentation only; engine rules and saves unchanged.
+
+## 2026-11-30 — 13.80 cards that explain themselves (UI upgrade, batch 1 of "deeper and easier to read")
+
+Owner asked for deeper systems that are easy to understand plus a big UI upgrade. First batch is the UI, modeled on how Kingdom Rush, Bloons TD 6, Balatro and Slay the Spire make numbers readable. The tower panel used to be one long sentence of stats. It is now a card (archamancy/tower-card.mjs): up to six icon stat chips (damage, hits per second instead of "attack interval", range, targets, blast, burn and so on); when you preview an upgrade or a Tier III path, every stat that improves shows a green + change and comes first; tappable keyword chips (Ground only, Splash, Burn, Poison, Curse, Ward, Blocks...) that open a one-sentence explanation; a Bloons-style record of what the tower has done this run (damage, kills, mana, healing); and one short tip line. Spell cards in hand get a cost gem and a how-to-cast icon (tower, road or instant); the spell detail shows the type line, the effect, a highlighted "Tap a tower / Tap the road / Instant" step, keyword chips and the artist credit. Sideways phones use a two-column chip grid in the left gutter. No rules or balance changes.
+
+## 2026-11-30 — 13.81 Guild Bonds, Veteran towers and Storm (batch 2 of "deeper and easier to read")
+
+Three depth systems, each shown on screen in plain words.
+- Guild Bonds: every attacking or troop tower links to its nearest attacking tower of another color within 200 (support towers such as Grove, Library, Foundry and Chapel don't bond). Both towers get the two-color guild's bonus: +10% damage (Dimir, Gruul, Orzhov), +10% attack speed (Rakdos, Selesnya, Izzet, Boros) or +10% range (Azorius, Golgari, Simic); for troop towers range becomes +15% troop health and speed becomes faster respawns. A tower counts at most two bonds (its closest). Bonds draw as a two-color rope on the map with a label on the selected tower; the build preview shows the bond a new tower would form, or suggests building near another color.
+- Veteran towers: 20 / 60 / 150 kills earn Veteran / Elite / Legend, each +8% damage (towers and their troops), shown as gold chevrons on the tower and a progress line on its card.
+- Storm (built on the existing per-wave spell count): each spell already cast this wave makes the next one deal 5% more damage, up to +25%. A Storm chip above the hand shows the current bonus.
+Balance: the 25-wave benchmark finishes at 12 health (was 11). Engine only computes bonds when the set of towers changes.
+
+## 2026-11-30 — 13.82 campaign briefing and difficulty
+
+Region-themed mission briefs use atlas art, wave counts, clear marks, and terrain and enemy intel. Choose Easy, Normal, or Hard in the atlas before deploying. The selected difficulty carries into commander selection, the battle, and its save. A matching save resumes at its recorded difficulty. Replacing it requires confirmation and leaves it available until the new run launches.
+
+## 2026-12-01 — 13.83 living models
+
+Logan: "the models are a bit lacking". Before this, every tower, troop and enemy was one frozen picture that only bobbed and slid. Now:
+- Rigged animation frames (art.mjs frameOf, actor-paint.mjs leg/arm/wing): legs step through a 4-beat walk cycle, weapon arms wind up and strike (swords, axes, hammers, staffs, claws, bites), and wings beat on fliers (Carrion Crow, Oona, Iona, drakes, angels, demons, dragons). Frames are cached per model and shared by every unit of that kind, so a crowd costs no more than one unit.
+- Sculpted shading: every model gets a warm rim light on its top-left edges and a cool core shadow on the bottom-right, on top of the existing key light and ink outline.
+- Crowds read as crowds: each unit is up to ±6% in size and steps on its own beat, so a wave of Goblin Raiders no longer looks like one stamp repeated.
+- Towers are drawn 10% larger and kick when they fire: a squash, a spring back and a flash of their school color at the crystal or flame. Reduced-motion players get no kick.
+Visual only: no stats, targeting or saves change.

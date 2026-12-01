@@ -1,12 +1,20 @@
+import {createTelemetry} from "./telemetry/client.mjs";
 import {MISSIONS,MISSION_RUN_KEY} from "./missions.mjs";
-import {createEngine,VERSION,MAPS,PERKS,PERK_COSTS,TARGET_MODES,AIMED,FLIGHT_TARGET_MODES,FLIGHT_CAPABLE,ABILITIES,IMMUNE_BOSS_HOLD_TICKS,IMMUNE_BOSS_WARN_TICKS,BOSS_BLAST,ANTE_STEP,ANTE_MAX} from './engine.mjs';
+import {createEngine,vetRank,VET_KILLS,VET_NAMES,BOND_PCT,stormBonus,VERSION,MAPS,PERKS,PERK_COSTS,TARGET_MODES,AIMED,FLIGHT_TARGET_MODES,FLIGHT_CAPABLE,ABILITIES,IMMUNE_BOSS_HOLD_TICKS,IMMUNE_BOSS_WARN_TICKS,BOSS_BLAST,ANTE_STEP,ANTE_MAX} from './engine.mjs';
 import {createArt} from './art.mjs';
-import {firstFlyerWarning,bossOverlapWarning,earlyOverlapWarning,counterplayWarning,troopCardHint,handCycleHint} from './wave-guidance.mjs';
-import {paintTerrain as paintMapArt} from './terrain.mjs';
+import {chipList,towerKeywords,recordLine,paintChips,paintKeywords,paintRecord,spellKeywords,castHow,bondLines,vetLine,mountCardParts} from './tower-card.mjs';
+import {firstFlyerWarning as flyerTip,bossOverlapWarning,earlyOverlapWarning,counterplayWarning as counterTip,troopCardHint,handCycleHint} from './wave-guidance.mjs';
+import {paintTerrain as paintMapArt,seasonOf} from './terrain.mjs';
+import {paintify} from './paint-filter.mjs';
+import {starBurst,confetti} from './celebrate.mjs';
+import {createGovernor} from './perf-governor.mjs';
+import {applyTitleReveal,revealedAt,TRIAL_TIPS_LEVEL} from './onboarding.mjs';
+import {mountEnvironment} from './environment.mjs';
 import * as progress from './progress.mjs';
 import {resetGameProgress} from './game-reset.mjs';
 import {createTitleMenu} from "./title-menu.mjs";
 import {createCampaignAtlas} from "./campaign-atlas.mjs";
+import {difficultyNames as levelName, missionIntel} from "./mission-briefing.mjs";
 import {mountLegendGallery} from "./legend-gallery.mjs";
 import {paintWorld,NODES} from './worldmap.mjs';
 import {createCardArt} from './cardart.mjs';
@@ -28,7 +36,8 @@ function boot(createEngine){
  // Troop towers show the real Magic token their troops stand in for (art looked up on Scryfall by token type and color).
  const TROOP_TOKENS={legion:"Soldier",necropolis:"Zombie",goblin:"Goblin",beast:"Beast"};
  const colors={W:"#e5d4a2",U:"#77b9e6",B:"#ac8ac3",R:"#ed8b65",G:"#9bc889",C:"#c5c9cc"};
- let game=createEngine(1), selected=null, schoolOpen=false, preview=null, heroKey="", speed=1, rallying=false, moving=false, accumulator=0,last=null,lastEvent=-1, selectedCard=null, handKey="", deckCountKey="", contributionKey="";
+ const ui=mountCardParts();
+ let game=createEngine(1), selected=null, schoolOpen=false, preview=null, heroKey="", speed=1, rallying=false, moving=false, accumulator=0,last=null,lastEvent=-1, selectedCard=null, handKey="", towerCardKey="", kwOpen=null, kwSel="", cardKwOpen=null, cardTipKey="", deckCountKey="", contributionKey="";
  const buttons=[], choices={}, statEls={};
  const portrait=matchMedia("(orientation: portrait)");
  const labels={returns:"Troops returned",sacrifices:"Troops sacrificed",damage:"Damage dealt",towerDamage:"Direct tower damage",troopDamage:"Troop damage",deathDamage:"Death-trigger damage",spellDamage:"Spell damage",manaEarned:"Mana earned",farmMana:"Farm income",killMana:"Kill income",waveMana:"Wave rewards",earlyMana:"Early-call mana",earlyCalls:"Early calls",spent:"Mana spent",refunds:"Resale refunds",kills:"Enemies defeated",leaks:"Enemies escaped",summoned:"Troops summoned",fallen:"Troops fallen",casts:"Spells cast",draws:"Cards drawn",triggers:"Combo triggers",healing:"Healing restored",control:"Control applications",soulMana:"Soul income",spellMana:"Spell income",sandboxMana:"Sandbox grants",commanderMana:"Commander mana",commanderDamage:"Commander damage",commanderArmyDamage:"Commander token damage",blockedEnemyTicks:"Enemy delay (enemy-seconds)",bossBlockedTicks:"Boss delay (enemy-seconds)",commanderBlockedTicks:"Commander delay (enemy-seconds)",commanderArmyBlockedTicks:"Commander token delay (enemy-seconds)",immuneHits:"Immune hits",immuneDamage:"Damage stopped by immunity",resistedDamage:"Damage resisted"};
@@ -47,6 +56,38 @@ function boot(createEngine){
  const allCommanders=Object.keys(game.commanders);let storage=null;try{storage=window.localStorage;}catch{}
  let profile=progress.load(storage,allCommanders),seenWaves=0,runXp=0;
  const session={time:{},errors:[],started:Date.now()};
+ const telemetry=createTelemetry({storage});
+ const newTelemetryRun=()=>({id:globalThis.crypto?.randomUUID?.()??null,started:Date.now(),rulesVersion:VERSION});
+ let telemetryRun=newTelemetryRun();
+ addEventListener("online",()=>void telemetry.flush());
+ void telemetry.flush();
+ const telemetryCheck=$("balanceTelemetry");
+ telemetryCheck.checked=telemetry.enabled();
+ telemetryCheck.addEventListener("change",()=>{telemetry.setEnabled(telemetryCheck.checked);telemetryCheck.checked=telemetry.enabled();});
+ function recordTelemetry(outcome,battle=game,run=telemetryRun,time=session.time){
+  if(!telemetry.enabled()||battle.state.wave<1)return;
+  try{
+   const report=battle.playtestReport();
+   report.rulesVersion=run.rulesVersion||report.version;
+   report.telemetry={...report.telemetry,occurredAt:new Date().toISOString(),realSeconds:Math.max(0,Math.floor((Date.now()-run.started)/1000)),
+    device:navigator.maxTouchPoints>0&&Math.min(screen.width,screen.height)<600?"phone":navigator.maxTouchPoints>0?"touch":"desktop",
+    speedSeconds:Object.fromEntries(Object.entries(time).map(([k,v])=>[k,Math.round(v/1000)])),
+    ...(run.continuationWave?{continuationWave:run.continuationWave}:{})};
+   telemetry.record(run.id,outcome,report);
+  }catch{/* Telemetry must not interrupt gameplay. */}
+ }
+ function recordReplacement(key){
+  if(!telemetry.enabled())return;
+  const currentKey=game.mission?MISSION_RUN_KEY:RUN_KEY;
+  const saved=loadRun(key);
+  if(key===currentKey&&runLive()&&(!saved||saved.telemetryContext?.id===telemetryRun.id)){
+   recordTelemetry("abandoned");return;
+  }
+  if(!saved?.telemetryContext?.id)return;
+  const prior=createEngine(1,saved.state.initialMode,saved.state.mapId,saved.missionId);
+  if(prior.restore(saved))recordTelemetry("abandoned",prior,{...saved.telemetryContext,rulesVersion:saved.telemetryContext.rulesVersion||saved.version},saved.telemetryContext.speed||{});
+ }
+
  // Player level chip in the battle HUD: ring shows progress to the next level; tap for details; "+XP" floats up when a wave clears.
  function levelInfo(){const lv=progress.level(profile),max=lv>=progress.MAX_LEVEL,from=progress.xpToReach(lv),to=progress.xpToReach(lv+1),next=max?null:progress.LEVEL_UNLOCKS[lv+1]||{};
   const names=next?[...(next.towers||[]).map(k=>game.roster[k]?.name||k),...(next.maps||[]).map(m=>MAPS[m]?.name||m),...(next.modes||[]).map(m=>({endless:"Endless Siege",onslaught:"Onslaught"})[m]||m)]:[];
@@ -54,18 +95,50 @@ function boot(createEngine){
  function renderHudLevel(){const i=levelInfo(),b=$("hudLevel");text($("hudLv"),String(i.lv));$("hudRing").style.setProperty("--p",i.pct.toFixed(1)+"%");b.setAttribute("aria-label","Level "+i.lv+(i.max?", max level":", "+i.have+" of "+i.need+" XP to level "+(i.lv+1)));b.classList.toggle("max",i.max);}
  function xpPop(n){const b=$("hudLevel"),el=document.createElement("span");el.className="xp-pop";el.textContent="+"+n+" XP";b.append(el);setTimeout(()=>el.remove(),1700);renderHudLevel();}
  let bossArtKey="",legendGallery=null;
- const cardArt=createCardArt({storage,onUpdate:name=>{legendGallery?.refreshArt(name);handKey="";bossArtKey="";if($("commanderDialog").open)renderCommanders();if($("campDeckDialog").open)renderCampDeck();if($("battleDeckDialog").open)renderBattleDeck();if($("campShopDialog").open)renderCampShop();if($("draftDialog").open)renderDraft();if($("packDialog").open)renderPack();if($("codexDialog").open)renderCodex();}});
+ const cardArt=createCardArt({storage,onUpdate:name=>{legendGallery?.refreshArt(name);handKey="";bossArtKey="";if($("campDeckDialog").open)renderCampDeck();if($("battleDeckDialog").open)renderBattleDeck();if($("campShopDialog").open)renderCampShop();if($("draftDialog").open)renderDraft();if($("packDialog").open)renderPack();if($("codexDialog").open)renderCodex();}});
  // On-map enemies show their card's art crop once it has loaded (CORS-enabled so icons can still be exported).
  const portraits={};function enemyPortrait(k){const t=game?.types?.[k];if(!t)return null;let p=portraits[k];if(!p){const a=cardArt.get(t.name);if(!a)return null;const img=new Image();img.crossOrigin="anonymous";p=portraits[k]={img,ok:false};img.onload=()=>{p.ok=true;delete enemyIcons[k];peekKey="";};img.onerror=()=>{};img.src=a.art;}return p.ok?p.img:null;}
+ const modelFaces={};
+ function modelFace(id){if(!(id in modelFaces)){let url=null;try{const c=document.createElement("canvas");c.width=c.height=192;const x=c.getContext("2d");if(x){x.scale(6,6);createArt(x,{res:6}).unit(id,16,id==="urdragon"?48:41,{ally:true,flying:id==="urdragon",hp:1,showHealth:false,time:0,id:0,animate:false});url=c.toDataURL();}}catch{}modelFaces[id]=url;}return modelFaces[id];}
  function paintArt(el,name){const a=cardArt.get(name);el.classList.toggle("has-art",!!a);if(a)el.style.setProperty("--art",'url("'+a.art+'")');return a;}
  function applyDefaultCommander(){if(game.state.mode==="sandbox"||!profile.last)return;game.command({type:"commander",id:profile.last});}
- function renderCommanders(){const s=game.state,c=s.commander,pane=$("commanderChoices"),starter=!game.mission?.commander&&!profile.starter&&s.mode!=="sandbox"&&!s.daily,pick=!game.mission?.commander&&!s.daily&&(starter||(s.wave===0&&s.phase==="ready")),open=progress.available(profile,s.mode,allCommanders);pane.replaceChildren();pane.hidden=!pick;$("commanderMove").hidden=true;
-  text($("commanderTitle"),starter?"Choose your first commander":"Commander");
-  text($("commanderStatus"),starter?"Pick a starter. It leads every run from now on, and you unlock more legends by playing Gauntlet or Endless.":pick?"Choose a commander before wave 1. Commanders fight on the road, block one ground enemy and return 20 seconds after falling. Passives work only while your commander is alive. Best wave: "+profile.bestWave+".":c?game.commanders[c.id].name+" · "+(c.dead?"Fallen, returns in "+Math.max(0,Math.ceil((c.respawnAt-s.tick)/10))+"s":"Health "+c.hp+"/"+c.maxHp)+" · Attack "+(c.attack+c.growth)+" · Kills "+c.kills+". "+game.commanders[c.id].desc:"No commander this run. Commanders are chosen before wave 1.");
-  if(!pick)return;const ids=starter?progress.STARTERS:allCommanders;for(const id of [...ids,...(starter?[]:[null])]){const d=id?game.commanders[id]:{name:"No commander",archetype:"",desc:"Fight without a hero.",color:"C",hp:0,damage:0},locked=!!id&&!starter&&!open.includes(id),b=document.createElement("button"),name=document.createElement("strong"),desc=document.createElement("span"),tag=document.createElement("small");b.type="button";b.style.borderColor=colors[d.color];b.disabled=locked;b.setAttribute("aria-pressed",String(!starter&&(c?.id??null)===id));name.textContent=(locked?"🔒 ":"")+d.name;desc.textContent=d.desc;tag.textContent=locked?progress.requirement(profile,id):id?d.colors+" · "+d.archetype+" · "+d.hp+" health · "+(id==="urdragon"?"flying":d.damage+" attack"):"";if(id){const a=paintArt(b,d.name);if(a){const credit=document.createElement("small");credit.className="credit";credit.textContent="Art: "+a.artist;b.append(name,desc,tag,credit);}else b.append(name,desc,tag);}else b.append(name,desc,tag);
-   b.addEventListener("click",()=>{if(starter){if(!progress.chooseStarter(profile,id))return;progress.save(storage,profile);if(s.wave===0&&s.phase==="ready")game.command({type:"commander",id});closeDialogs();notice(d.name+" is your first commander. Play to unlock more legends.");renderHud();return;}if(game.command({type:"commander",id})){if(s.mode!=="sandbox"){profile.last=id;progress.save(storage,profile);}notice(id?d.name+" leads your defense.":"No commander selected.");renderCommanders();renderHud();}});pane.append(b);}}
- function checkUnlocks(){if(game.mission)return;const s=game.state;if(s.waveHistory.length===seenWaves)return;const lastWave=s.waveHistory.at(-1);if(!lastWave){seenWaves=0;return;}const cleared=s.waveHistory.slice(seenWaves).map(w=>w.wave);seenWaves=s.waveHistory.length;if(s.mode!=="sandbox"&&s.mana>=500&&Object.values(s.towers).some(t=>{const c=game.upgradeCost(t);return c!==null&&c<=s.mana;}))notice("Spare mana: towers with a gold ▲ can be upgraded. Tap one.");const xp0=profile.xp,ups=progress.gainXp(profile,cleared,s.mode),gained=profile.xp-xp0;if(gained>0){runXp+=gained;xpPop(gained);}if(!s.daily)for(const u of ups)for(const k of u.towers||[])game.command({type:"unlock",kind:k});if(ups.length){const top=ups.at(-1),opened=ups.flatMap(u=>[...(u.towers||[]).map(k=>game.roster[k].name),...(u.maps||[]).map(m=>MAPS[m].name),...(u.modes||[]).map(m=>({endless:"Endless Siege",onslaught:"Onslaught"})[m])]);setTimeout(()=>{banner("Level "+top.level+"!",opened.length?"Unlocked: "+opened.join(", "):"","win");notice("Level "+top.level+"! "+(opened.length?"Unlocked: "+opened.join(", ")+".":""),true);$("hudLevel").classList.add("leveled");setTimeout(()=>$("hudLevel").classList.remove("leveled"),2600);},900);sfx.play("star");}const fresh=progress.recordRun(profile,{wave:lastWave.wave,mode:s.mode,difficulty:s.difficulty,fallen:s.stats.fallen,returns:s.stats.returns,sacrifices:s.stats.sacrifices,won:s.phase==="won",colors:Object.values(s.towers).map(t=>game.roster[t.kind].color)});progress.save(storage,profile);if(fresh.length)notice("New commander unlocked: "+fresh.map(id=>game.commanders[id].name).join(", ")+". Choose them before wave 1 of your next run.");}
- $("commanderOpen").addEventListener("click",()=>{const c=game.state.commander;if(!c||c.dead||moving){moving=false;renderCommanders();showDialog("commanderDialog");renderHud();return;}selectCommander();});
+ function selectableCommanders(mode,starter){
+  return starter?progress.STARTERS:[...progress.available(profile,mode,allCommanders),null];
+ }
+ function rememberCommander(id,mode,starter){
+  if(mode==="sandbox")return;
+  if(starter)progress.chooseStarter(profile,id);
+  else profile.last=id;
+  progress.save(storage,profile);
+ }
+ function openBattleCommanders(){
+  const s=game.state,c=s.commander,activeId=c?.id??null;
+  const canChoose=!s.daily&&!game.mission?.commander&&s.wave===0&&s.phase==="ready";
+  const starter=canChoose&&!profile.starter&&s.mode!=="sandbox"&&!game.mission?.category;
+  const liveStatus=c?c.dead?"Returns in "+Math.max(0,Math.ceil((c.respawnAt-s.tick)/10))+"s"
+   :`${c.hp} / ${c.maxHp} HP · ${c.attack+c.growth} ATK · ${c.kills} kills`:"No commander assigned";
+  moving=false;renderHud();
+  legendGallery.open({title:"Commander library",context:canChoose?"Choose before wave 1":s.daily||game.mission?.commander?"Commander assigned for this battle":"Commander selection closes after wave 1 starts",
+   activeId,defaultId:starter?progress.STARTERS[0]:activeId,liveStatus,
+   selectable:canChoose?selectableCommanders(s.mode,starter):null,
+   onMove:c&&!c.dead?selectCommander:null,
+   onConfirm:canChoose?id=>{
+    if(!game.command({type:"commander",id}))return;
+    rememberCommander(id,s.mode,starter);closeDialogs();saveRun();renderHud();
+    notice(id?game.commanders[id].name+" leads your defense.":"No commander selected.");
+   }:null
+  });
+ }
+ function chooseBeforeBattle(mode,context,launch,onCancel,allowStarter=true){
+  const starter=!profile.starter&&mode!=="sandbox"&&allowStarter;
+  legendGallery.open({title:starter?"Choose your first commander":"Choose a commander",context,deploy:true,
+   selectable:selectableCommanders(mode,starter),defaultId:starter?progress.STARTERS[0]:profile.last,
+   onConfirm:id=>{rememberCommander(id,mode,starter);launch(id);},onCancel
+  });
+ }
+ function checkUnlocks(){if(game.mission)return;const s=game.state;if(s.waveHistory.length===seenWaves)return;const lastWave=s.waveHistory.at(-1);if(!lastWave){seenWaves=0;return;}const cleared=s.waveHistory.slice(seenWaves).map(w=>w.wave);seenWaves=s.waveHistory.length;if(s.mode!=="sandbox"&&s.mana>=500&&Object.values(s.towers).some(t=>{const c=game.upgradeCost(t);return c!==null&&c<=s.mana;}))notice("Spare mana: towers with a gold ▲ can be upgraded. Tap one.");const xp0=profile.xp,ups=progress.gainXp(profile,cleared,s.mode),gained=profile.xp-xp0;if(gained>0){runXp+=gained;xpPop(gained);}if(!s.daily)for(const u of ups)for(const k of u.towers||[])game.command({type:"unlock",kind:k});if(ups.length){const top=ups.at(-1),opened=ups.flatMap(u=>[...(u.towers||[]).map(k=>game.roster[k].name),...(u.maps||[]).map(m=>MAPS[m].name),...(u.modes||[]).map(m=>({endless:"Endless Siege",onslaught:"Onslaught"})[m]),...revealedAt(u.level)]).filter((x,i,a)=>a.indexOf(x)===i);setTimeout(()=>{banner("Level "+top.level+"!",opened.length?"Unlocked: "+opened.join(", "):"","win");notice("Level "+top.level+"! "+(opened.length?"Unlocked: "+opened.join(", ")+".":""),true);$("hudLevel").classList.add("leveled");setTimeout(()=>$("hudLevel").classList.remove("leveled"),2600);},900);sfx.play("star");}const fresh=progress.recordRun(profile,{wave:lastWave.wave,mode:s.mode,difficulty:s.difficulty,fallen:s.stats.fallen,returns:s.stats.returns,sacrifices:s.stats.sacrifices,won:s.phase==="won",colors:Object.values(s.towers).map(t=>game.roster[t.kind].color)});progress.save(storage,profile);if(fresh.length)notice("New commander unlocked: "+fresh.map(id=>game.commanders[id].name).join(", ")+". Choose them before wave 1 of your next run.");}
+ $("commanderOpen").setAttribute("aria-haspopup","dialog");
+ $("commanderOpen").addEventListener("click",openBattleCommanders);
 // Voice barks: towers speak in their school's voice (deeper as they rank up); commanders have their own.
  function towerSay(pad,kind){const t=game.state.towers[pad],p=game.map.pads[pad];if(!t||!p)return;sfx.say({color:game.roster[t.kind]?.color,tier:t.tier},kind,{pan:(p.x/game.map.width*2-1)*.7});}
  function commanderSay(kind){const c=game.state.commander;if(c&&!c.dead)sfx.say({commander:c.id},kind);}
@@ -75,7 +148,6 @@ let moveMark=null,movedOnce=false;const heroWalk={actor:null,p:0,casts:0,castAt:
 function commanderAt(x,y){const c=game.state.commander;if(!c||c.dead)return false;const q=game.pointAt(heroWalk.actor===c?heroWalk.p:c.progress);return Math.hypot(x-q.x,y-(q.y-10))<=30;}
 function onRoad(x,y){const q=game.pointAt(game.nearestPath(x,y));return Math.hypot(x-q.x,y-q.y)<=46;}
 document.addEventListener("keydown",e=>{if(!portrait.matches&&e.key==="Escape"&&cancelMove())e.preventDefault();});
- $("commanderMove").addEventListener("click",()=>{closeDialogs();selectedCard=null;rallying=false;moving=true;notice("Tap a road location to move your commander.");renderHud();});
  for(const b of document.querySelectorAll("[data-close]"))b.addEventListener("click",closeDialogs);
  $("clearSelection").addEventListener("click",()=>{if(schoolOpen&&!game.state.towers[selected]){schoolOpen=false;preview=null;renderHud();}else selectPad(null);});
  for(const b of document.querySelectorAll("[data-school]"))b.addEventListener("click",()=>{$("colorFilter").value=b.dataset.school;schoolOpen=true;preview=null;renderHud();});
@@ -112,9 +184,6 @@ document.addEventListener("keydown",e=>{if(!portrait.matches&&e.key==="Escape"&&
   if(kind==="storm")return "Hits flyers; magic-immune enemies resist its lightning.";
   return ["splash","root","troops"].includes(game.roster[kind]?.kind)?"Ground only.":["arcane","strike","chain","hex","mirror"].includes(game.roster[kind]?.kind)?"Hits fliers.":"";
  }
- const STAT_LABELS={hitDamage:"Hit damage",range:"Range",attackSeconds:"Attack interval (s)",armorPenetration:"Armor penetration (%)",targets:"Targets",jumpRadius:"Jump radius",splashRadius:"Blast radius",burnSeconds:"Burn (s)",slowSeconds:"Slow (s)",rootSeconds:"Root (s)",curseSeconds:"Curse (s)",curseRadius:"Curse radius",poisonStacks:"Poison stack cap",poisonSeconds:"Poison (s)",rootRadius:"Root radius",troopHealth:"New troop HP",troopDamage:"New troop damage",troopCapacity:"Troop cap",reinforceSeconds:"Reinforce (s)",rallyRange:"Rally range",meleeSeconds:"Melee interval (s)",reach:"Reach",heal:"Heal per troop",ward:"Ward",pulseSeconds:"Pulse (s)",smite:"Smite damage",cardsPerPulse:"Cards per pulse",auraRange:"Aura range",cooldownReductionSeconds:"Cooldown cut (s)",recycle:"Recycle",manaPerWave:"Mana cap / wave",maxManaPerPulse:"Max mana / pulse",sacrificeRange:"Sacrifice range",deathIncomeRange:"Death income range",manaPerDeath:"Base mana / death",deathBlast:"Sacrifice blast",innateDeathBlast:"Death blast"};
- function statValue(v){return typeof v==="boolean"?(v?"Yes":"No"):Number.isFinite(v)?String(Math.round(v*100)/100):"—";}
- function towerStatText(now,next=null){return Object.entries(next||now).filter(([k,v])=>next?v!==now[k]:v!==0&&v!==false).map(([k,v])=>STAT_LABELS[k]+" "+(next?statValue(now[k]??(typeof v==="boolean"?false:0))+" → ":"")+statValue(v)).join(" · ");}
  function towerPlacementHint(p,d,t=null){
   if(!p||!d)return "";
   if(d.kind==="troops"){const hints=[];if(game.map.tunnel.length)hints.push("Mountain tunnel: ground enemies cannot be blocked inside; set the rally outside.");if(game.map.entrances.length>1)hints.push("Use a shared-road rally to cover both approaches.");if(t&&game.state.wave>=Math.max(3,(t.builtWave||0)+2)&&!t.damage&&!(t.blockTicks>0))hints.push("No recorded combat contribution yet; check this rally point against the active road.");return hints.join(" ");}
@@ -157,6 +226,7 @@ document.addEventListener("keydown",e=>{if(!portrait.matches&&e.key==="Escape"&&
  for(const [key,d] of Object.entries(game.cards)){const o=document.createElement("option");o.value=key;o.textContent=d.name;$("sandboxCard").append(o);}
  for(const key of Object.keys(game.types)){const o=document.createElement("option");o.value=key;o.textContent=key;$("sandboxEnemy").append(o);}
  for(const [id,fn] of Object.entries({addMana:()=>({type:"sandboxMana",amount:10000}),healBase:()=>({type:"sandboxHeal"}),clearEnemies:()=>({type:"sandboxClear"}),addCard:()=>({type:"sandboxCard",card:$("sandboxCard").value}),spawn:()=>({type:"sandboxEnemy",enemy:$("sandboxEnemy").value,count:10})}))$(id).addEventListener("click",()=>{notice(game.command(fn())?"Sandbox action applied.":"Sandbox action unavailable (hand or battlefield capacity may be full).");renderHud();});
+ ui.stormChip.addEventListener("click",()=>notice("Storm: every spell you cast this wave makes the next one 5% stronger, up to +25%. It resets when a new wave starts."));
  $("cancelCard").addEventListener("click",()=>{selectedCard=null;renderHud();});
  $("discard").addEventListener("click",()=>{if(selectedCard!==null&&game.command({type:"discard",index:selectedCard})){selectedCard=null;notice("Card discarded.");renderHud();}});
  function makeDeckEditor(){const list=$("deckList");list.replaceChildren();for(const [id,d] of Object.entries(game.cards)){const l=document.createElement("label"),s=document.createElement("select"),pic=document.createElement("span"),info=document.createElement("span"),name=document.createElement("strong"),detail=document.createElement("small");l.className="spellbook-entry";l.style.setProperty("--school",colors[d.color]||colors.C);pic.className="spellbook-art";pic.setAttribute("aria-hidden","true");const a=paintArt(pic,d.name);if(!a)pic.textContent="✦";name.textContent=d.name;detail.textContent=d.type+" · "+game.castCost(id)+" mana"+(a?" · Art: "+a.artist:"");info.append(name,detail);l.append(pic,info);s.setAttribute("aria-label",d.name+" copies");s.dataset.card=id;for(let i=0;i<=3;i++){const o=document.createElement("option");o.value=i;o.textContent=i;s.append(o);}s.value=game.state.deck.filter(k=>k===id).length;s.addEventListener("change",updateDeckCount);l.append(s);list.append(l);}updateDeckCount();}
@@ -165,7 +235,7 @@ document.addEventListener("keydown",e=>{if(!portrait.matches&&e.key==="Escape"&&
  $("deckToggle").addEventListener("click",()=>{if(game.state.kit){notice(game.mission?.deck?"This mission uses a fixed spellbook.":"Gauntlet battles use your campaign deck. Change it from the world map: Deck and Shop.",true);return;}makeDeckEditor();showDialog("deckDialog");});
  $("applyDeck").addEventListener("click",()=>{if(game.command({type:"deck",deck:configuredDeck()})){selectedCard=null;closeDialogs();notice("Spellbook applied.");renderHud();}});
  $("start").addEventListener("click",()=>{if(game.command({type:game.state.phase==="won"?"continue":game.state.phase==="active"?"early":"wave"})){notice(game.state.phase==="ready"?"Endless continuation unlocked. Start the next wave.":"Wave "+game.state.wave+" begins."+(game.state.waveCalls.at(-1)?.early?" Early bonus +"+game.state.waveCalls.at(-1).bonus+" mana.":""));if(speed===0)setSpeed(1);selected=null;renderHud();}});
- $("upgrade").addEventListener("click",()=>{const t=game.state.towers[selected];if(!t)return;if(preview!=="upgrade"&&t.tier!==2){preview="upgrade";renderHud();return;}preview=null;if(t.tier===2){const pane=$("branchChoices");pane.replaceChildren();text($("branchTitle"),game.roster[t.kind].name+" · Choose specialization");for(const option of game.branchOptions(t)){const b=document.createElement("button"),name=document.createElement("strong"),desc=document.createElement("span"),ultimate=document.createElement("small"),price=document.createElement("em");b.type="button";b.dataset.branch=option.id;name.textContent=option.name;desc.textContent=option.description;ultimate.textContent="T4 · "+option.ultimate;price.textContent=game.upgradeCost(t).toLocaleString()+" mana";b.disabled=game.state.mana<game.upgradeCost(t);const stats=document.createElement("small");stats.className="upgrade-stat-line";stats.textContent=towerStatText(game.towerStats(t),game.upgradePreview(t,option.id));b.append(name,desc,stats,ultimate,price);b.addEventListener("click",()=>{if(game.command({type:"upgrade",pad:selected,branch:option.id})){towerSay(selected,"upgrade");closeDialogs();notice(game.branchName(game.state.towers[selected])+" unlocked.");renderHud();}});pane.append(b);}showDialog("branchDialog");return;}if(game.command({type:"upgrade",pad:selected})){towerSay(selected,"upgrade");notice(game.branchName(t)+" upgraded.");}renderHud();});
+ $("upgrade").addEventListener("click",()=>{const t=game.state.towers[selected];if(!t)return;if(preview!=="upgrade"&&t.tier!==2){preview="upgrade";renderHud();return;}preview=null;if(t.tier===2){const pane=$("branchChoices");pane.replaceChildren();text($("branchTitle"),game.roster[t.kind].name+" · Choose specialization");for(const option of game.branchOptions(t)){const b=document.createElement("button"),name=document.createElement("strong"),desc=document.createElement("span"),ultimate=document.createElement("small"),price=document.createElement("em");b.type="button";b.dataset.branch=option.id;name.textContent=option.name;desc.textContent=option.description;ultimate.textContent="T4 · "+option.ultimate;price.textContent=game.upgradeCost(t).toLocaleString()+" mana";b.disabled=game.state.mana<game.upgradeCost(t);const stats=document.createElement("div");stats.className="stat-chips upgrade-stat-line";paintChips(stats,chipList(game.towerStats(t),game.upgradePreview(t,option.id)));b.append(name,desc,stats,ultimate,price);b.addEventListener("click",()=>{if(game.command({type:"upgrade",pad:selected,branch:option.id})){towerSay(selected,"upgrade");closeDialogs();notice(game.branchName(game.state.towers[selected])+" unlocked.");renderHud();}});pane.append(b);}showDialog("branchDialog");return;}if(game.command({type:"upgrade",pad:selected})){towerSay(selected,"upgrade");notice(game.branchName(t)+" upgraded.");}renderHud();});
  $("sell").addEventListener("click",()=>{if(preview!=="sell"){preview="sell";renderHud();return;}preview=null;if(game.command({type:"sell",pad:selected})){rallying=false;selected=null;notice("Tower sold.");}renderHud();});
  const TARGET_NAMES={first:"First",last:"Last",strong:"Strongest",close:"Closest"},TARGET_ICONS={first:"⇥",last:"⇤",strong:"♛",close:"◎"},TARGET_TIPS={first:"the enemy closest to your keep",last:"the enemy furthest back",strong:"the enemy with the most health",close:"the enemy nearest this tower"};
  const FLIGHT_NAMES={both:"Both",flying:"Flying first",ground:"Ground first"},FLIGHT_ICONS={both:"◎",flying:"✈",ground:"◆"};
@@ -187,8 +257,10 @@ document.addEventListener("keydown",e=>{if(!portrait.matches&&e.key==="Escape"&&
  const mapLook=()=>game.map.id+":"+game.map.season;
  let mapKey=mapLook();
  function useMap(){if(mapLook()===mapKey)return;mapKey=mapLook();buildPads();paintTerrain();placeStart();}
- function restart(mode,dc=null,from=null,mission=null){
+ function restart(mode,dc=null,from=null,mission=null,commanderId,difficulty=profile.difficulty){
+  recordReplacement(mission?MISSION_RUN_KEY:RUN_KEY);
   clearRun(mission?MISSION_RUN_KEY:RUN_KEY);
+  telemetryRun=newTelemetryRun();
   game=dc?createEngine(dc.seed,"campaign",dc.map):createEngine(from?.seed??1,mode,mission?.mapId||from?.mapId||mapPick(),mission?.id);
   if(dc){mode="campaign";game.state.daily={date:dc.date,commander:dc.commander,twist:dc.twist};}
   game.command({type:"season",season:dc?dc.season:from?.season||(mission?thumbSeason(mission.mapId):seasonPick())});
@@ -200,13 +272,14 @@ document.addEventListener("keydown",e=>{if(!portrait.matches&&e.key==="Escape"&&
    game.command({type:"locks",towers:daily.dailyLocks(dc,game.roster)});
    game.command({type:"commander",id:dc.commander});
   }else if(mode!=="sandbox"){
-   game.command({type:"difficulty",level:from?.difficulty||profile.difficulty});
+   game.command({type:"difficulty",level:from?.difficulty||difficulty});
    if(!mission?.category)game.command({type:"perks",perks:from?.perks||profile.perks});
    if(!mission&&mode==="campaign"&&(from?!!from.onslaught:profile.onslaught&&progress.isOpen(profile,"modes","onslaught")))game.command({type:"onslaught",on:true});
    if(!mission?.category)game.command({type:"locks",towers:Array.isArray(from?.locked)?from.locked:progress.lockedTowers(profile)});
   }
   if(!dc&&!mission?.commander){
-   if(from?.commander?.id)game.command({type:"commander",id:from.commander.id});
+   if(commanderId!==undefined)game.command({type:"commander",id:commanderId});
+   else if(from)game.command({type:"commander",id:from.commander?.id??null});
    else applyDefaultCommander();
   }
   if(!dc&&mode==="campaign"&&!mission?.deck){
@@ -250,7 +323,7 @@ document.addEventListener("keydown",e=>{if(!portrait.matches&&e.key==="Escape"&&
   notice(mission?mission.name+" restarted at wave 1.":"Run restarted at wave 1. Your previous run was replaced.",true);
  });
  $("restart").addEventListener("click",()=>askRestart("menu"));
- $("newMode").addEventListener("click",()=>{if(!game.mission)restart($("mode").value);});
+ $("newMode").addEventListener("click",()=>{if(!game.mission)startRun($("mode").value,{onCancel:()=>showDialog("menuDialog")});});
  function waveText(n){return game.waveSpec(n).map(x=>{const [k,c]=x.split(":"),d=game.types[k];return (d.boss&&k!=="titan"?"BOSS ":"")+d.name+" × "+c;}).join(" · ");}
  function traitText(n){const seen=new Set();return game.waveSpec(n).map(x=>x.split(":")[0]).filter(k=>game.types[k].trait&&!seen.has(k)&&seen.add(k)).map(k=>game.types[k].name+": "+game.types[k].trait).join(" ");}
  function ringLabel(b,icon,price,label){const k=icon+"|"+price;if(b.dataset.k!==k){b.dataset.k=k;const i=document.createElement("span"),c=document.createElement("span");i.className="ring-icon";i.textContent=icon;c.className="price";c.textContent=price;b.replaceChildren(i,c);}b.setAttribute("aria-label",label);b.title=label;}
@@ -277,11 +350,13 @@ document.addEventListener("keydown",e=>{if(!portrait.matches&&e.key==="Escape"&&
   if(heroKey!==key){
    heroKey=key;
    face.classList.toggle("has-art",!!art);
-   if(art)face.style.setProperty("--art",'url("'+art.art+'")');else face.style.removeProperty("--art");
-   text(face,def?(art?"":def.name[0]):"♛");
+   // No card art yet (offline, blocked or still loading): show the commander's own battlefield model instead of a letter.
+   const stand=def&&!art?modelFace(c.id):null;face.classList.toggle("has-art",!!(art||stand));
+   if(art||stand)face.style.setProperty("--art",'url("'+(art?art.art:stand)+'")');else face.style.removeProperty("--art");
+   text(face,def?(art||stand?"":def.name[0]):"♛");
    if(def)$("commanderOpen").style.setProperty("--school",colors[def.color]);else $("commanderOpen").style.removeProperty("--school");
   }
-  const hp=c?(c.dead?0:c.hp/c.maxHp):0;$("heroHp").style.width=Math.round(hp*100)+"%";$("commanderOpen").classList.toggle("fallen",!!c&&c.dead);{const btn=$("commanderOpen"),down=!!c&&c.dead;if(down&&moving)moving=false;const left=down?Math.max(0,c.respawnAt-s.tick):0;btn.style.setProperty("--respawn",down?(1-left/game.commanderRespawn).toFixed(3):"0");const tm=$("heroTimer"),txt=down?String(Math.ceil(left/10)):"";if(tm.textContent!==txt)tm.textContent=txt;tm.hidden=!down;}$("commanderOpen").classList.toggle("selected",moving);$("commanderOpen").setAttribute("aria-label",c?game.commanders[c.id].name+(c.dead?", fallen, returns in "+Math.ceil(Math.max(0,c.respawnAt-s.tick)/10)+" seconds":", health "+c.hp+" of "+c.maxHp):"Choose a commander");}
+  const hp=c?(c.dead?0:c.hp/c.maxHp):0;$("heroHp").style.width=Math.round(hp*100)+"%";$("commanderOpen").classList.toggle("fallen",!!c&&c.dead);{const btn=$("commanderOpen"),down=!!c&&c.dead;if(down&&moving)moving=false;const left=down?Math.max(0,c.respawnAt-s.tick):0;btn.style.setProperty("--respawn",down?(1-left/game.commanderRespawn).toFixed(3):"0");const tm=$("heroTimer"),txt=down?String(Math.ceil(left/10)):"";if(tm.textContent!==txt)tm.textContent=txt;tm.hidden=!down;}$("commanderOpen").classList.toggle("selected",moving);$("commanderOpen").setAttribute("aria-label",c?"Commander library · "+game.commanders[c.id].name+(c.dead?", fallen, returns in "+Math.ceil(Math.max(0,c.respawnAt-s.tick)/10)+" seconds":", health "+c.hp+" of "+c.maxHp):"Open commander library");}
  // Next-wave preview beside the wave button: who is coming, how many, and what each one shrugs off.
  const enemyIcons={},PEEK="archemancy.peek.v1";let peekKey="",peekOpen=true;const smallScreen=()=>matchMedia("(max-width:900px),(max-height:500px)").matches;try{const v=storage?.getItem(PEEK);peekOpen=v==null?!smallScreen():v!=="0";}catch{peekOpen=!smallScreen();}
 
@@ -319,27 +394,34 @@ document.addEventListener("keydown",e=>{if(!portrait.matches&&e.key==="Escape"&&
   $("mode").disabled=$("newMode").disabled=$("replayTutorial").disabled=!!game.mission;
   text($("mode").options[0],game.mission?game.mission.name+" · "+game.waveLimit+" waves":"Gauntlet · 25 waves");
   $("sandbox").hidden=s.mode!=="sandbox";$("sandboxOpen").hidden=s.mode!=="sandbox";$("deckToggle").disabled=s.wave!==0||s.phase!=="ready";
-  const cycle=handCycleHint(game,s);text($("zones"),"Library "+s.library.length+" · Graveyard "+s.discard.length+(s.echo?" · Twincast armed":"")+(s.prism?" · Lithoform "+s.prism:"")+(cycle?" · "+cycle:""));
+  {const n=s.phase==="active"?s.storm||0:0,b=stormBonus(n);ui.stormChip.hidden=!n;if(n){const t="🌀 Storm "+n+" · next spell +"+Math.round(b*100)+"%";if(ui.stormChip.textContent!==t){text(ui.stormChip,t);ui.stormChip.setAttribute("aria-label","Storm "+n+": your next spell deals "+Math.round(b*100)+"% more damage. Each spell cast this wave adds 5%, up to 25%. Resets when the next wave starts.");}ui.stormChip.classList.toggle("max",b>=.25);}}const cycle=handCycleHint(game,s);text($("zones"),"Library "+s.library.length+" · Graveyard "+s.discard.length+(s.echo?" · Twincast armed":"")+(s.prism?" · Lithoform "+s.prism:"")+(cycle?" · "+cycle:""));
   const activeCard=selectedCard===null?null:game.cards[s.hand[selectedCard]];
-  $("cardTip").hidden=!activeCard;if(activeCard)text($("cardName"),activeCard.name+" · "+game.castCost(s.hand[selectedCard])+" ◈");text($("castHint"),activeCard?activeCard.type+". "+activeCard.desc+(cardArt.get(activeCard.name)?" Art: "+cardArt.get(activeCard.name).artist+".":"")+" "+(troopCardHint(game,s,s.hand[selectedCard])||(activeCard.target==="tower"?"Tap a tower.":activeCard.target==="ground"?"Tap the battlefield in combat.":"Tap Cast to resolve.")):"Select a card to inspect and cast.");
+  $("cardTip").hidden=!activeCard;if(activeCard)text($("cardName"),activeCard.name+" · "+game.castCost(s.hand[selectedCard])+" ◈");text($("castHint"),activeCard?activeCard.desc+(troopCardHint(game,s,s.hand[selectedCard])?" "+troopCardHint(game,s,s.hand[selectedCard]):""):"Select a card to inspect and cast.");
+  // Spell card (13.80): type line, how to cast in one step, tappable keywords, artist credit.
+  {const id=activeCard?s.hand[selectedCard]:null,how=activeCard?castHow(activeCard.target):null,kws=activeCard?spellKeywords(activeCard.desc):[],art=activeCard?cardArt.get(activeCard.name):null;const ck=JSON.stringify([id,activeCard?.type,kws,cardKwOpen,art?.artist]);if(ck!==cardTipKey){cardTipKey=ck;text(ui.cardType,activeCard?activeCard.type:"");ui.cardType.hidden=!activeCard?.type;ui.castHow.hidden=!how;if(how){text(ui.castHow,"");const i=document.createElement("span");i.className="how-ico";i.textContent=how.icon;ui.castHow.append(i,document.createTextNode(how.text+(activeCard.target==="ground"?" during a wave":"")));}paintKeywords(ui.cardKw,kws,cardKwOpen,k=>{cardKwOpen=k;renderHud();});text(ui.cardArtist,art?"Art: "+art.artist:"");ui.cardArtist.hidden=!art;}}
   $("castInstant").hidden=!activeCard||activeCard.target!=="none";$("castInstant").disabled=terminal||!activeCard||s.mana<game.castCost(s.hand[selectedCard]);
   $("discard").disabled=selectedCard===null||terminal;$("cancelCard").disabled=selectedCard===null;
-  const hk=JSON.stringify([s.hand,selectedCard,game.commanderAlive("quill")]);if(handKey!==hk){handKey=hk;const hand=$("hand");hand.replaceChildren();for(const [i,id] of s.hand.entries()){const d=game.cards[id],b=document.createElement("button");b.type="button";b.className="spell";b.style.setProperty("--school",colors[d.color]);b.draggable=true;b.title=d.desc;b.setAttribute("aria-label",d.name+", "+game.castCost(id)+" mana. "+d.desc);b.dataset.index=i;b.setAttribute("aria-pressed",String(i===selectedCard));const n=document.createElement("strong"),price=document.createElement("em"),desc=document.createElement("small");n.textContent=d.name;price.textContent=game.castCost(id)+" ◈";desc.textContent=d.desc;const art=paintArt(b,d.name);if(art)b.title=d.desc+" · Art: "+art.artist;b.append(n,price,desc);b.addEventListener("click",()=>{rallying=false;selected=null;selectedCard=selectedCard===i?null:i;renderHud();});b.addEventListener("dragstart",e=>{e.dataTransfer.setData("application/x-archamancy-card",String(i));});hand.append(b);}}for(const b of $("hand").children){b.disabled=terminal;b.classList.toggle("unaffordable",s.mana<game.castCost(s.hand[Number(b.dataset.index)]));}
+  const hk=JSON.stringify([s.hand,selectedCard,game.commanderAlive("quill")]);if(handKey!==hk){handKey=hk;const hand=$("hand");hand.replaceChildren();for(const [i,id] of s.hand.entries()){const d=game.cards[id],b=document.createElement("button");b.type="button";b.className="spell";b.style.setProperty("--school",colors[d.color]);b.dataset.sigil=({W:"☼",U:"≈",B:"◈",R:"✷",G:"❧",C:"✦"})[d.color]||"✦";b.draggable=true;b.title=d.desc;b.setAttribute("aria-label",d.name+", "+game.castCost(id)+" mana. "+d.desc);b.dataset.index=i;b.setAttribute("aria-pressed",String(i===selectedCard));const n=document.createElement("strong"),price=document.createElement("em"),desc=document.createElement("small");n.textContent=d.name;price.textContent=game.castCost(id)+" ◈";desc.textContent=d.desc;const art=paintArt(b,d.name);if(art)b.title=d.desc+" · Art: "+art.artist;const how=castHow(d.target),tg=document.createElement("i");tg.className="tgt";tg.textContent=how.icon;tg.title=how.text;tg.setAttribute("aria-hidden","true");price.textContent=String(game.castCost(id));b.append(tg,n,price,desc);b.addEventListener("click",()=>{rallying=false;selected=null;selectedCard=selectedCard===i?null:i;renderHud();});b.addEventListener("dragstart",e=>{e.dataTransfer.setData("application/x-archamancy-card",String(i));});hand.append(b);}}for(const b of $("hand").children){b.disabled=terminal;b.classList.toggle("unaffordable",s.mana<game.castCost(s.hand[Number(b.dataset.index)]));}
   for(const p of game.map.pads){const b=buttons[p.id],t=s.towers[p.id],def=t?game.roster[t.kind]:null;b.classList.toggle("built",!!t);const up=t?game.upgradeCost(t):null;b.classList.toggle("can-up",up!==null&&up<=s.mana&&s.mode!=="sandbox");b.classList.toggle("rubble",!!s.rubble?.[p.id]);b.style.backgroundColor="";b.style.setProperty("--tier-color",t?colors[def.color]:"transparent");b.setAttribute("aria-pressed",String(selected===p.id));b.setAttribute("aria-label","Pad "+(p.id+1)+(t?", "+game.branchName(t)+", tier "+t.tier:p.bonus?", "+p.bonus:", empty"));text(b,t?"":p.bonus==="spring"?"◆":p.bonus==="height"?"▲":"");}
   const pad=selected===null?null:game.map.pads[selected],t=pad?s.towers[selected]:null;
   const pv=preview&&game.roster[preview]?game.roster[preview]:null;
   const status=t&&!preview?game.towerStatus(t):"";
   text($("towerStatus"),status);$("towerStatus").hidden=!status;
   text($("selection"),pv?pv.name+" · "+pv.cost+" ◈":t?game.branchName(t)+" · Tier "+t.tier:pad?(schoolOpen?({W:"White",U:"Blue",B:"Black",R:"Red",G:"Green"})[$("colorFilter").value]+" towers":"Build a tower"):"");
-  text($("details"),pv?pv.role+" "+towerTargetHint(preview)+" Tap again to build.":t&&preview==="upgrade"?(game.upgradeCost(t)===null?"Fully upgraded.":"Upgrade for "+game.upgradeCost(t)+" mana. Tap again to confirm."):t&&preview==="sell"?"Sell for "+Math.floor(t.paid*.7)+" mana. Tap again to confirm.":t?(t.kind==="grove"?"Harvests "+game.farmLimit(t)+" mana per wave, paid steadily while the wave runs"+(s.phase==="active"?" ("+(s.farmPaid[t.id]||0)+"/"+game.farmBudget(t)+" so far)":"")+". Anything left is paid when the wave is cleared.":(t.branch?game.branchOptions(t).find(o=>o.id===t.branch).description:game.roster[t.kind].role)+(AIMED.includes(game.roster[t.kind].kind)?" · Target: "+TARGET_NAMES[t.target||"first"]:"")+(FLIGHT_CAPABLE.includes(game.roster[t.kind].kind)?" · Air/ground: "+FLIGHT_NAMES[t.flightTarget||"both"]:"")+" · "+towerTargetHint(t.kind,t)):pad?(pad.bonus==="spring"?"Mana spring: +35% farm yield.":pad.bonus==="height"?"High ground: +30 attack range.":(schoolOpen?"Tap a tower to see it.":"Choose a school of magic.")):"");
-  if(pad&&(pv||t)){const sample=t||{id:pad.id,kind:preview,tier:1,branch:null,growth:0};const current=game.towerStats(sample),next=preview==="upgrade"?game.upgradePreview(sample):null;const detail=towerStatText(current,next);if(detail)text($("details"),$("details").textContent+" · "+detail+(next?"":" (base; before target modifiers)"));}
-  if(pad&&(pv||t)){const advice=towerPlacementHint(pad,pv||game.roster[t.kind],t);if(advice)text($("details"),$("details").textContent+" · "+advice);}
+  text($("details"),pv?pv.role+" Tap again to build.":t&&preview==="upgrade"?(game.upgradeCost(t)===null?"Fully upgraded.":"Upgrade for "+game.upgradeCost(t)+" mana. Tap again to confirm."):t&&preview==="sell"?"Sell for "+Math.floor(t.paid*.7)+" mana. Tap again to confirm.":t?(t.kind==="grove"?"Harvests "+game.farmLimit(t)+" mana per wave, paid steadily while the wave runs"+(s.phase==="active"?" ("+(s.farmPaid[t.id]||0)+"/"+game.farmBudget(t)+" so far)":"")+". Anything left is paid when the wave is cleared.":(t.branch?game.branchOptions(t).find(o=>o.id===t.branch).description:game.roster[t.kind].role)):pad?(pad.bonus==="spring"?"Mana spring: +35% farm yield.":pad.bonus==="height"?"High ground: +30 attack range.":(schoolOpen?"Tap a tower to see it.":"Choose a school of magic.")):"");
+  const tips=[];
+  // Tower card (13.80): icon stats with green upgrade changes, tappable keywords, the tower's record and one short tip line.
+  {let chips=[],kws=[],rec=[],bondInfo=[];if(pad&&(pv||t)&&preview!=="sell"){const sample=t||{id:pad.id,kind:preview,tier:1,branch:null,growth:0},def=game.roster[sample.kind];const current=game.towerStats(sample),next=preview==="upgrade"?game.upgradePreview(sample):null;chips=chipList(current,next);const k=def.kind,reach=!!(next||current).reach;kws=towerKeywords(def,next||current,["arcane","strike","chain","hex","mirror"].includes(k)?"air":["splash","root","troops"].includes(k)&&!reach?"ground":null);if(t&&!preview)rec=recordLine(t);
+    // Guild Bonds and Veteran rank lines (13.81).
+    {const troops=k==="troops",nameOf=id=>{const o=s.towers[id];return o?game.branchName(o):preview&&game.roster[preview]?game.roster[preview].name:"a tower";};const bl=t?bondLines(game.bondsOf(t),t.id,nameOf,troops,{pct:BOND_PCT}):pv?bondLines(game.bondPreview(pad.id,preview),pad.id,nameOf,troops,{preview:true,pct:BOND_PCT}):[];if(bl.length)kws.push("bond");bondInfo=bl.map(x=>"🔗 "+x);if(pv&&!bl.length&&["arcane","strike","splash","chain","hex","root","mirror","troops"].includes(k))bondInfo=["🔗 No guild bond here. Build near a tower of another color to bond."];if(t&&!preview){const v=vetLine(t.kills,{thresholds:VET_KILLS,names:VET_NAMES});if(v)bondInfo.push("🎖 "+v);if(vetRank(t.kills))kws.push("veteran");}}tips.push(towerTargetHint(sample.kind,t));const advice=towerPlacementHint(pad,def,t);if(advice)tips.push(advice);}
+   const sel=selected+"|"+preview;if(sel!==kwSel){kwSel=sel;kwOpen=null;}const ck=JSON.stringify([chips,kws,rec,kwOpen,bondInfo]);if(ck!==towerCardKey){towerCardKey=ck;{const box=ui.towerBonds;box.replaceChildren(...bondInfo.map(x=>{const d=document.createElement("p");d.textContent=x;d.className=x.startsWith("🎖")?"vet-line":x.includes("No guild")?"bond-line none":"bond-line";return d;}));box.hidden=!bondInfo.length;}paintChips(ui.statChips,chips);paintKeywords(ui.kwChips,kws,kwOpen,k=>{kwOpen=k;renderHud();});paintRecord(ui.towerRecord,rec);}}
    // Show defensive contributions and wasted attacks only on selection, not on the battlefield.
   if(t&&!preview){const notes=[];
    if(game.roster[t.kind].kind==="troops")notes.push("Enemy delay: "+((t.blockTicks||0)/10).toFixed(1)+"s"+(t.bossBlockTicks?" (boss "+(t.bossBlockTicks/10).toFixed(1)+"s)":""));
    if(t.immuneHits)notes.push(t.immuneHits+" immune hits");
    if(t.tier===4&&AIMED.includes(game.roster[t.kind].kind))notes.push((t.shots||0)+" shots; "+(t.idle||0)+" idle checks");
-   if(notes.length)text($("details"),$("details").textContent+" · "+notes.join(" · "));}
+   if(notes.length)tips.push(notes.join(" · "));}
+  {const tip=tips.filter(Boolean).join(" ");text(ui.towerTip,tip);ui.towerTip.hidden=!tip;}
   {const td=pv||(t?game.roster[t.kind]:null);if(td)$("ringInfo").style.setProperty("--school",colors[td.color]);else $("ringInfo").style.removeProperty("--school");text($("typeLine"),td?"Tower — "+({W:"White",U:"Blue",B:"Black",R:"Red",G:"Green",C:"Colorless"})[td.color]+(td.kind==="troops"?" Barracks":""):"");if(t)$("towerActions").style.setProperty("--school",colors[game.roster[t.kind].color]);{const key=pv?preview:t?t.kind:null,tk=key&&TROOP_TOKENS[key],a=tk?cardArt.get("token:"+tk+":"+game.roster[key].color):null,el=$("infoArt");el.hidden=!a;if(a&&el.dataset.art!==a.art){el.dataset.art=a.art;el.style.setProperty("--art",'url("'+a.art+'")');text(el,tk+" token · art "+a.artist);}}}
   $("ring").hidden=!pad;text($("clearSelection"),schoolOpen&&!t?"‹":"×");$("clearSelection").setAttribute("aria-label",schoolOpen&&!t?"Back to schools":"Close tower menu");$("schools").hidden=!!t||schoolOpen;for(const b of document.querySelectorAll("[data-school]"))b.setAttribute("aria-pressed",String(b.dataset.school===$("colorFilter").value));
   $("buildMenu").hidden=!!t||!schoolOpen;$("towerActions").hidden=!t;{const rub=pad&&!t?s.rubble?.[pad.id]:0;if(pad&&!t&&!rub&&game.atTowerLimit())text($("details"),"Tower limit reached. Sell a tower to build another.");$("rubbleActions").hidden=!rub;if(rub){$("schools").hidden=true;$("buildMenu").hidden=true;ringLabel($("clearRubble"),"⛏",rub,"Clear the ruins for "+rub+" mana");$("clearRubble").classList.toggle("unaffordable",s.mana<rub);$("clearRubble").disabled=terminal;text($("selection"),"Ruins");text($("details"),"Old ruins block this spot. Clear them for "+rub+" mana to build here."+(pad.bonus==="height"?" High ground: +30 attack range.":pad.bonus==="spring"?" Mana spring.":""));}}
@@ -376,13 +458,27 @@ document.addEventListener("keydown",e=>{if(!portrait.matches&&e.key==="Escape"&&
  terrain.className="map-terrain";terrain.setAttribute("aria-hidden","true");
  terrain.width=1000;terrain.height=600;
  canvas.before(terrain);
- let viewScale=1;
- function paintTerrain(){const a=terrain.getContext("2d");a.setTransform(viewScale,0,0,viewScale,0,0);paintMapArt(a,game);}
- paintTerrain();
+ const paintEnvironment=mountEnvironment(canvas.parentElement);
+ let viewScale=1,terrainReady=false;
+ function paintTerrain(){const a=terrain.getContext("2d");a.setTransform(viewScale,0,0,viewScale,0,0);paintMapArt(a,game);paintify(a,{unit:viewScale,season:seasonOf(game),map:[game.map.width,game.map.height]});terrainReady=true;paintEnvironment(game,viewScale);}
  // Render at the real screen resolution: the battlefield keeps 1000×600 logical units but the canvas backing store
  // matches its on-screen size × devicePixelRatio, so terrain, sprites and text stay crisp at any size.
- function fitCanvas(){const rect=canvas.getBoundingClientRect();if(!rect.width)return;const dpr=Math.min(3,window.devicePixelRatio||1),k=Math.max(.5,Math.min(4,rect.width*dpr/game.map.width));const w=Math.round(game.map.width*k),h=Math.round(game.map.height*k);if(canvas.width===w&&canvas.height===h)return;viewScale=k;canvas.width=w;canvas.height=h;ctx.setTransform(k,0,0,k,0,0);ctx.imageSmoothingQuality="high";terrain.width=w;terrain.height=h;paintTerrain();art.setRes(Math.ceil(k*.85*2)/2);}
- fitCanvas();try{new ResizeObserver(()=>requestAnimationFrame(fitCanvas)).observe(canvas);}catch{addEventListener("resize",fitCanvas);}
+ // Trial rules only appear in tips once the player has met Trials on the title screen.
+ function firstFlyerWarning(g,s,n){return flyerTip(g,s,n,{trials:progress.level(profile)>=TRIAL_TIPS_LEVEL});}
+ function counterplayWarning(g,s,n){return counterTip(g,s,n,{trials:progress.level(profile)>=TRIAL_TIPS_LEVEL});}
+ // Phones that can't keep up in crowded waves get a slightly softer battlefield instead of a choppy one.
+ const governor=createGovernor({onChange:()=>fitCanvas()});
+ // Characters get bigger as the battlefield gets smaller on screen (phones), capped so crowds stay readable.
+ const unitZoom=h=>h<380?1.4:h<520?1.28:1.16;
+ function fitCanvas(){
+  const rect=canvas.getBoundingClientRect();if(!rect.width)return;
+  const dpr=Math.min(governor.cap,window.devicePixelRatio||1),k=Math.max(.5,Math.min(4,rect.width*dpr/game.map.width));
+  const w=Math.round(game.map.width*k),h=Math.round(game.map.height*k);
+  if(canvas.width===w&&canvas.height===h){if(terrainReady)paintEnvironment(game,k);else paintTerrain();return;}
+  viewScale=k;canvas.width=w;canvas.height=h;ctx.setTransform(k,0,0,k,0,0);ctx.imageSmoothingQuality="high";
+  terrain.width=w;terrain.height=h;paintTerrain();const z=unitZoom(rect.height);art.setZoom(z);art.setRes(Math.ceil(k*.85*z*2)/2);
+ }
+ fitCanvas();try{const observer=new ResizeObserver(fitCanvas);observer.observe(canvas);observer.observe(canvas.closest(".map-stage"));}catch{addEventListener("resize",fitCanvas);}
  matchMedia?.("(resolution: 1dppx)")?.addEventListener?.("change",fitCanvas);
  function placeStart(){const q=game.pointAt(60);for(const id of ["start","wavePeek"]){$(id).style.left=q.x/game.map.width*100+"%";$(id).style.top=q.y/game.map.height*100+"%";}$("wavePeek").classList.toggle("below",q.y>game.map.height/2);peekKey="";}placeStart();
  const actorMotion=createRoadMotion(),unitVisuals=new Map(),dying=[];
@@ -404,6 +500,7 @@ document.addEventListener("keydown",e=>{if(!portrait.matches&&e.key==="Escape"&&
    ctx.restore();
   }
   for(const t of Object.values(s.towers)){const p=pads[t.id],def=game.roster[t.kind];if(def.kind==="troops"&&selected===t.id){const r=game.pointAt(t.rally);ctx.strokeStyle=colors[def.color];ctx.lineWidth=2;ctx.setLineDash([5,5]);ctx.beginPath();ctx.moveTo(p.x,p.y);ctx.lineTo(r.x,r.y);ctx.stroke();ctx.setLineDash([]);ctx.fillStyle=colors[def.color];ctx.fillRect(r.x-1,r.y-18,3,18);ctx.beginPath();ctx.moveTo(r.x,r.y-18);ctx.lineTo(r.x+14,r.y-13);ctx.lineTo(r.x,r.y-8);ctx.fill();}}
+  drawBonds(s,pads);
   const actors=[];
   const animate=s.phase==="active"&&speed>0&&!document.querySelector("dialog[open]");
   const elapsedTick=Math.min(.99,accumulator/game.tickMs);
@@ -411,7 +508,7 @@ document.addEventListener("keydown",e=>{if(!portrait.matches&&e.key==="Escape"&&
   const facing=(progress)=>{const here=game.pointAt(progress),ahead=game.pointAt(progress+12);return ahead.x<here.x?-1:1;};
   for(const [id,cost] of Object.entries(s.rubble||{})){const p=pads[id];if(p)actors.push({y:p.y,draw:()=>art.rubble(p.x,p.y)});}
   watchTowers(s);for(const [id,a] of padAnim)if(a.type==="sell"&&!s.towers[id]&&pads[id])actors.push({y:pads[id].y,draw:()=>drawSold(a,pads[id])});
-  for(const t of Object.values(s.towers)){const p=pads[t.id];actors.push({y:p.y,draw:()=>{drawTower(t,p);if(t.kind==="grove"&&s.phase==="active")drawHarvest(t,p);const silenced=t.silencedUntil>s.tick,warn=t.silenceWarnUntil>s.tick;if(silenced||warn){ctx.strokeStyle=silenced?"#c48df0":"#c48df099";ctx.lineWidth=silenced?4:2;ctx.setLineDash(warn&&!silenced?[4,4]:[]);ctx.beginPath();ctx.ellipse(p.x,p.y,32,20,0,0,Math.PI*2);ctx.stroke();ctx.setLineDash([]);}}});}
+  for(const t of Object.values(s.towers)){const p=pads[t.id];actors.push({y:p.y,draw:()=>{drawTower(t,p);drawVeteran(t,p);if(t.kind==="grove"&&s.phase==="active")drawHarvest(t,p);const silenced=t.silencedUntil>s.tick,warn=t.silenceWarnUntil>s.tick;if(silenced||warn){ctx.strokeStyle=silenced?"#c48df0":"#c48df099";ctx.lineWidth=silenced?4:2;ctx.setLineDash(warn&&!silenced?[4,4]:[]);ctx.beginPath();ctx.ellipse(p.x,p.y,32,20,0,0,Math.PI*2);ctx.stroke();ctx.setLineDash([]);}}});}
   const nowMs=performance.now(),frameId=++actorFrame;
   if(actorState!==s){
    actorState=s;
@@ -550,6 +647,10 @@ document.addEventListener("keydown",e=>{if(!portrait.matches&&e.key==="Escape"&&
  // Mana Grove payouts: a green gem rises from the grove and flies into the mana counter, which pops and chimes on arrival.
  let gemsInFlight=0;const calmMotion=matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
  // Harvest meter under a Mana Grove during a wave: fills as the grove pays out this wave's budget, so its limit is visible.
+// Guild Bonds: a soft two-color rope between bonded towers, brighter for the selected tower; a dashed preview while choosing a tower to build.
+function drawBonds(s,pads){const sel=selected,pv=preview&&game.roster[preview]&&sel!==null&&!s.towers[sel]?game.bondPreview(sel,preview):[];const list=game.bonds().map(b=>({...b,hot:b.a===sel||b.b===sel}));for(const b of pv)list.push({...b,hot:true,preview:true});if(!list.length)return;ctx.save();ctx.lineCap="round";for(const b of list){const A=pads[b.a],B=pads[b.b];if(!A||!B)continue;const ka=s.towers[b.a]?.kind||(b.a===sel?preview:null),kb=s.towers[b.b]?.kind||(b.b===sel?preview:null);if(!ka||!kb)continue;const g=ctx.createLinearGradient(A.x,A.y,B.x,B.y);g.addColorStop(0,colors[game.roster[ka].color]);g.addColorStop(1,colors[game.roster[kb].color]);ctx.globalAlpha=b.hot?.95:.45;ctx.strokeStyle="#0b1510";ctx.lineWidth=b.hot?7:5;ctx.setLineDash(b.preview?[8,7]:[]);ctx.beginPath();ctx.moveTo(A.x,A.y);ctx.lineTo(B.x,B.y);ctx.stroke();ctx.strokeStyle=g;ctx.lineWidth=b.hot?4:2.5;ctx.stroke();if(b.hot){const mx=(A.x+B.x)/2,my=(A.y+B.y)/2;ctx.setLineDash([]);ctx.globalAlpha=1;ctx.font="800 12px system-ui";const label=b.name+" +"+Math.round(BOND_PCT*100)+"% "+b.stat,w=ctx.measureText(label).width+12;ctx.fillStyle="#0f1c16e6";ctx.beginPath();ctx.roundRect(mx-w/2,my-9,w,18,9);ctx.fill();ctx.strokeStyle="#f2cf6b";ctx.lineWidth=1;ctx.stroke();ctx.fillStyle="#fff3d2";ctx.textAlign="center";ctx.textBaseline="middle";ctx.fillText(label,mx,my+.5);}}ctx.restore();}
+// Veteran ranks: gold chevrons above a tower that has earned them.
+function drawVeteran(t,p){const r=vetRank(t.kills);if(!r)return;ctx.save();const y=p.y-46,x=p.x+24;ctx.fillStyle="#0f1c16cc";ctx.beginPath();ctx.roundRect(x-9,y-4-r*4,18,10+r*5,5);ctx.fill();ctx.strokeStyle=r>=3?"#ffe27a":r===2?"#f2cf6b":"#d8b46a";ctx.lineWidth=2.4;ctx.lineJoin="round";for(let i=0;i<r;i++){const yy=y+2-i*5;ctx.beginPath();ctx.moveTo(x-6,yy-3);ctx.lineTo(x,yy+2);ctx.lineTo(x+6,yy-3);ctx.stroke();}ctx.restore();}
 function drawHarvest(t,p){const budget=game.farmBudget(t);if(!budget)return;const f=Math.min(1,(game.state.farmPaid[t.id]||0)/budget),w=44,x=p.x-w/2,y=p.y+22;ctx.fillStyle="#0b1a0ccc";ctx.fillRect(x-1,y-1,w+2,6);ctx.fillStyle=f>=1?"#f2db6b":"#8ee07a";ctx.fillRect(x,y,w*f,4);}
 function manaBump(tier){const el=$("mana").parentElement;el.classList.remove("gain","gain-big");void el.offsetWidth;el.classList.add(tier>=3?"gain-big":"gain");sfx.play(tier>=3?"harvestBig":"harvest");}
  function flyGem(c){if(!$("titleScreen").hidden)return;if(calmMotion||gemsInFlight>=8||!document.body.animate){manaBump(c.tier);return;}
@@ -559,7 +660,7 @@ function manaBump(tier){const el=$("mana").parentElement;el.classList.remove("ga
   const lift=-26-c.tier*4,side=(Math.random()-.5)*30;
   const a=g.animate([{transform:"translate(-50%,-50%) translate(0,0) scale(.3) rotate(45deg)",opacity:0},{offset:.22,transform:"translate(-50%,-50%) translate("+side+"px,"+lift+"px) scale(1.15) rotate(45deg)",opacity:1},{offset:.38,transform:"translate(-50%,-50%) translate("+side*1.2+"px,"+(lift-6)+"px) scale(1) rotate(45deg)",opacity:1},{transform:"translate(-50%,-50%) translate("+dx+"px,"+dy+"px) scale(.45) rotate(45deg)",opacity:.9}],{duration:900+Math.min(400,Math.hypot(dx,dy)*.25),easing:"cubic-bezier(.45,0,.4,1)"});
   a.onfinish=a.oncancel=()=>{g.remove();gemsInFlight--;manaBump(c.tier);};}
- function handleCues(cues){for(const c of cues){if(c.type==="sound"){sfx.play(c.name,c.x!=null?{pan:(c.x/game.map.width*2-1)*.7}:undefined);if(c.name.startsWith("shot_")&&c.x!=null&&sfx.attackDue()){const pad=game.map.pads.findIndex((p,i)=>p.x===c.x&&game.state.towers[i]);if(pad>=0)towerSay(pad,"attack");}}else if(c.type==="harvest")flyGem(c);else if(c.type==="gameOver"){clearRun(game.mission?MISSION_RUN_KEY:RUN_KEY);}if(c.type==="gameOver")setTimeout(()=>showEnd(c.won,c.stars),c.won?900:600);else if(c.type==="banner")banner(c.title,c.sub,c.tone);else if(c.type==="toast")notice(c.text);else if(c.type==="leak"){const el=$("health").parentElement;el.classList.remove("hit");void el.offsetWidth;el.classList.add("hit");}}}
+ function handleCues(cues){for(const c of cues){if(c.type==="sound"){sfx.play(c.name,c.x!=null?{pan:(c.x/game.map.width*2-1)*.7}:undefined);if(c.name.startsWith("shot_")&&c.x!=null&&sfx.attackDue()){const pad=game.map.pads.findIndex((p,i)=>p.x===c.x&&game.state.towers[i]);if(pad>=0)towerSay(pad,"attack");}}else if(c.type==="harvest")flyGem(c);else if(c.type==="gameOver"){recordTelemetry(c.won?"victory":game.state.mode==="endless"?"endless-complete":"defeat");clearRun(game.mission?MISSION_RUN_KEY:RUN_KEY);}if(c.type==="gameOver")setTimeout(()=>showEnd(c.won,c.stars),c.won?900:600);else if(c.type==="banner")banner(c.title,c.sub,c.tone);else if(c.type==="toast")notice(c.text);else if(c.type==="leak"){const el=$("health").parentElement;el.classList.remove("hit");void el.offsetWidth;el.classList.add("hit");}}}
  // Copied battle stats: the engine report plus the device, game speed and pause time, and any errors this session.
  const noteError=m=>{if(session.errors.length<12)session.errors.push(String(m).slice(0,240));};
  addEventListener("error",e=>noteError((e.message||"error")+" @"+(e.filename||"").split("/").pop()+":"+(e.lineno||0)));
@@ -570,6 +671,7 @@ function manaBump(tier){const el=$("mana").parentElement;el.classList.remove("ga
  function frame(now){
   if(portrait.matches)return;
   const elapsed=last===null?0:Math.min(250,Math.max(0,now-last));last=now;
+  if(speed&&game.state.phase==="active")governor.sample(elapsed);
   if(game.state.phase==="active"&&$("titleScreen").hidden){const k=document.querySelector("dialog[open]")?"menu":speed?"x"+speed:"paused";session.time[k]=(session.time[k]||0)+elapsed;}
   // Between Onslaught waves the clock keeps running too (clock.mjs), so the next wave arrives on time.
   if(speed&&clockRunning(game)&&!document.querySelector("dialog[open]")){accumulator=advance(game,accumulator+elapsed*speed);if(!clockRunning(game)){notice(game.state.phase==="won"?game.mission?"Victory! "+game.mission.name+" is clear.":"Victory! All 25 Gauntlet waves completed. Continue into endless survival.":game.state.phase==="lost"?"Defeat. Open the menu to restart.":"Wave complete. Prepare your next defense.",game.state.phase!=="ready");}}
@@ -589,17 +691,17 @@ function manaBump(tier){const el=$("mana").parentElement;el.classList.remove("ga
  // Continue: the current run is saved in this browser every few seconds, when the tab is hidden or closed, and when leaving to the menu.
  const RUN_KEY="archemancy.run.v1";let lastSave=0,resettingGame=false;
  function runLive(){const s=game.state;return s.mode!=="sandbox"&&(s.phase==="ready"||s.phase==="active")&&(!!game.mission||s.wave>0||Object.keys(s.towers).length>0);}
- function saveRun(){if(resettingGame||!runLive())return;try{storage?.setItem(game.mission?MISSION_RUN_KEY:RUN_KEY,JSON.stringify(game.snapshot()));lastSave=performance.now();}catch{}}
+ function saveRun(){if(resettingGame||!runLive())return;try{storage?.setItem(game.mission?MISSION_RUN_KEY:RUN_KEY,JSON.stringify({...game.snapshot(),telemetryContext:{...telemetryRun,speed:{...session.time}}}));lastSave=performance.now();}catch{}}
  function clearRun(key=RUN_KEY){try{storage?.removeItem(key);}catch{}}
  function loadRun(key=RUN_KEY){try{const raw=storage?.getItem(key);if(!raw||raw.length>4*1024*1024)return null;const save=JSON.parse(raw);if(!save||(key===MISSION_RUN_KEY)!==!!save.missionId||!createEngine(1,save.state?.initialMode,save.state?.mapId,save.missionId).restore(save))return null;return save;}catch{return null;}}
  window.addEventListener("pagehide",saveRun);
- function continueRun(key=RUN_KEY){const save=loadRun(key);if(!save){renderTitle();return;}const resumed=createEngine(1,save.state.initialMode,save.state.mapId,save.missionId);if(!resumed.restore(save)){notice("Saved battle could not be restored. Your saved data was retained.",true);renderTitle();return;}sfx.unlock();game=resumed;useMap();fx.reset();fx.sync(game);$("waveBanner").hidden=true;$("endScreen").hidden=true;seenWaves=game.state.waveHistory.length;runXp=0;renderHudLevel();selected=null;selectedCard=null;rallying=false;moving=false;schoolOpen=false;preview=null;heroKey="";lastEvent=-1;handKey="";contributionKey="";$("padSelect").value="";$("mode").value=game.state.mode;closeDialogs();$("titleScreen").hidden=true;sfx.music(true);const mid=game.state.phase==="active";setSpeed(mid?0:1);notice(mid?"Run restored, paused mid-wave. Press play to resume.":"Run restored. Send the next wave when ready.",true);renderHud();}
+ function continueRun(key=RUN_KEY){const save=loadRun(key);if(!save){renderTitle();return;}const resumed=createEngine(1,save.state.initialMode,save.state.mapId,save.missionId);if(!resumed.restore(save)){notice("Saved battle could not be restored. Your saved data was retained.",true);renderTitle();return;}sfx.unlock();game=resumed;telemetryRun=save.telemetryContext?.id?{...save.telemetryContext}:newTelemetryRun();telemetryRun.rulesVersion||=VERSION;if(save.version!==VERSION&&!telemetryRun.rulesVersion.includes("-mixed-"))telemetryRun.rulesVersion=save.version+"-mixed-"+VERSION;session.time={...telemetryRun.speed};useMap();fx.reset();fx.sync(game);$("waveBanner").hidden=true;$("endScreen").hidden=true;seenWaves=game.state.waveHistory.length;runXp=0;renderHudLevel();selected=null;selectedCard=null;rallying=false;moving=false;schoolOpen=false;preview=null;heroKey="";lastEvent=-1;handKey="";contributionKey="";$("padSelect").value="";$("mode").value=game.state.mode;closeDialogs();$("titleScreen").hidden=true;sfx.music(true);const mid=game.state.phase==="active";setSpeed(mid?0:1);notice(mid?"Run restored, paused mid-wave. Press play to resume.":"Run restored. Send the next wave when ready.",true);renderHud();}
  // Players can keep a tab open across releases. Check for a newer build and offer a reload.
  const label=v=>"Beta "+String(v).replace(/^0\.1\.0-beta\./,"");text($("buildVersion"),label(VERSION));
  $("updateReload").addEventListener("click",()=>location.reload());
  fx.sync(game);
  // Title screen, end screen, sound and first-run tips (Beta 12 drop 3).
- const sfx=createSfx(storage);const levelName={easy:"Easy",normal:"Normal",hard:"Hard"};
+ const sfx=createSfx(storage);
  const mapPick=()=>MAP_LOOKS.includes(profile.map)&&progress.mapOpen(profile,profile.map)?profile.map:"hollow";
  // Maps the art can draw (terrain.mjs). A new map stays off the title screen until its terrain lands.
  const MAP_LOOKS=["hollow","confluence","frostfen","pass","caldera"];
@@ -775,7 +877,7 @@ function manaBump(tier){const el=$("mana").parentElement;el.classList.remove("ga
    const n=progress.bestStars(profile,profile.difficulty||"normal",id),st=b.querySelector(".map-stars");st.textContent="★".repeat(n)+"☆".repeat(3-n);st.title=n+" of 3 stars on "+(levelName[profile.difficulty]||"Normal");}
   const eOpen=progress.isOpen(profile,"modes","endless");$("playEndless").disabled=!eOpen;$("playEndless").textContent=eOpen?"Endless Siege":"Endless · Level "+progress.unlockLevel("modes","endless");
   const oOpen=progress.isOpen(profile,"modes","onslaught");$("onslaughtToggle").disabled=!oOpen;$("onslaughtToggle").lastChild.textContent=oOpen?ONS_TEXT:"Opens at level "+progress.unlockLevel("modes","onslaught");}
- function renderTitle(){renderLevel();renderWorld();renderDaily();titleMenu.render();legendGallery?.updateBadge();{const b=$("onslaughtToggle");b.setAttribute("aria-pressed",String(!!profile.onslaught));b.firstChild.textContent="Onslaught: "+(profile.onslaught&&progress.isOpen(profile,"modes","onslaught")?"on":"off");b.setAttribute("aria-pressed",String(!!profile.onslaught&&progress.isOpen(profile,"modes","onslaught")));const got=trialRows().filter(r=>profile.badges[r[0]]).length;text($("trialsBadge"),got+" of "+trialRows().length);{const all=Object.keys(game.types).length+Object.keys(game.roster).length+Object.keys(game.cards).length,seen=profile.seen.e.length+profile.seen.t.length+profile.seen.c.length;text($("codexBadge"),Math.min(seen,all)+" of "+all);}}{const free=progress.freeStars(profile);text($("perksBadge"),free>0?free+" to spend":"");}for(const b of document.querySelectorAll("[data-map]"))b.setAttribute("aria-pressed",String(b.dataset.map===mapPick()));for(const b of document.querySelectorAll("[data-difficulty]"))b.setAttribute("aria-pressed",String(b.dataset.difficulty===profile.difficulty));{const row=$("seasonChoices");const ok=mapSeasons();row.hidden=ok.length<2;for(const b of row.children){b.hidden=!ok.includes(b.dataset.season);b.setAttribute("aria-pressed",String(b.dataset.season===seasonPick()));}}text($("titleStars"),"Best Gauntlet on "+MAPS[mapPick()].name+": "+["easy","normal","hard"].map(l=>{const n=progress.bestStars(profile,l,mapPick());return levelName[l]+" "+(n?"★".repeat(n)+"☆".repeat(3-n):"—");}).join(" · "));text($("titleVersion"),label(VERSION));{const save=loadRun(),b=$("continueRun");b.hidden=!save;$("titleRestart").hidden=!save;if(save){const st=save.state;text($("continueLabel"),(MAPS[st.mapId]&&st.mapId!=="hollow"?MAPS[st.mapId].name+" · ":"")+(st.mode==="endless"?"Endless Siege":"Gauntlet")+" · Wave "+Math.max(1,st.phase==="active"?st.wave:st.wave+1)+(st.mode==="endless"?"":" of 25")+" · "+(levelName[st.difficulty]||"Normal"));}$("playGauntlet").classList.toggle("primary",!save);}renderSound();paintThumbs();{const row=$("mapChoices"),c=row.querySelector(".map-card[aria-pressed=true]");if(c&&row.scrollWidth>row.clientWidth){const cr=c.getBoundingClientRect(),rr=row.getBoundingClientRect();row.scrollLeft+=cr.left-rr.left-(rr.width-cr.width)/2;}}}
+ function renderTitle(){applyTitleReveal(progress.level(profile),$);document.querySelector('.title-screen')?.classList.toggle('first-steps',progress.level(profile)<2);renderLevel();renderWorld();renderDaily();titleMenu.render();legendGallery?.updateBadge();{const b=$("onslaughtToggle");b.setAttribute("aria-pressed",String(!!profile.onslaught));b.firstChild.textContent="Onslaught: "+(profile.onslaught&&progress.isOpen(profile,"modes","onslaught")?"on":"off");b.setAttribute("aria-pressed",String(!!profile.onslaught&&progress.isOpen(profile,"modes","onslaught")));const got=trialRows().filter(r=>profile.badges[r[0]]).length;text($("trialsBadge"),got+" of "+trialRows().length);{const all=Object.keys(game.types).length+Object.keys(game.roster).length+Object.keys(game.cards).length,seen=profile.seen.e.length+profile.seen.t.length+profile.seen.c.length;text($("codexBadge"),Math.min(seen,all)+" of "+all);}}{const free=progress.freeStars(profile);text($("perksBadge"),free>0?free+" to spend":"");}for(const b of document.querySelectorAll("[data-map]"))b.setAttribute("aria-pressed",String(b.dataset.map===mapPick()));for(const b of document.querySelectorAll("[data-difficulty]"))b.setAttribute("aria-pressed",String(b.dataset.difficulty===profile.difficulty));{const row=$("seasonChoices");const ok=mapSeasons();row.hidden=ok.length<2;for(const b of row.children){b.hidden=!ok.includes(b.dataset.season);b.setAttribute("aria-pressed",String(b.dataset.season===seasonPick()));}}text($("titleStars"),"Best Gauntlet on "+MAPS[mapPick()].name+": "+["easy","normal","hard"].map(l=>{const n=progress.bestStars(profile,l,mapPick());return levelName[l]+" "+(n?"★".repeat(n)+"☆".repeat(3-n):"—");}).join(" · "));text($("titleVersion"),label(VERSION));{const save=loadRun(),b=$("continueRun");b.hidden=!save;$("titleRestart").hidden=!save;if(save){const st=save.state;text($("continueLabel"),(MAPS[st.mapId]&&st.mapId!=="hollow"?MAPS[st.mapId].name+" · ":"")+(st.mode==="endless"?"Endless Siege":"Gauntlet")+" · Wave "+Math.max(1,st.phase==="active"?st.wave:st.wave+1)+(st.mode==="endless"?"":" of 25")+" · "+(levelName[st.difficulty]||"Normal"));}$("playGauntlet").classList.toggle("primary",!save);}renderSound();paintThumbs();{const row=$("mapChoices"),c=row.querySelector(".map-card[aria-pressed=true]");if(c&&row.scrollWidth>row.clientWidth){const cr=c.getBoundingClientRect(),rr=row.getBoundingClientRect();row.scrollLeft+=cr.left-rr.left-(rr.width-cr.width)/2;}}}
  function renderSound(){const p=sfx.prefs;$("soundToggle").innerHTML=p.sound?ICONS.sound:ICONS.mute;$("soundToggle").setAttribute("aria-label",p.sound?"Sound on":"Sound off");text($("titleSound").querySelector(".tile-label"),"Sound: "+(p.sound?"on":"off"));text($("musicToggle"),"Music: "+(p.music?"on":"off"));text($("voiceToggle"),"Voices: "+(p.voice?"on":"off"));}
  function showTitle(){saveRun();if(updateSeen){location.reload();return;}closeDialogs();$("endScreen").hidden=true;$("titleScreen").hidden=false;setSpeed(0);renderTitle();}
  function todayDaily(){return daily.dailyFor(daily.dateKey(),MAPS);}
@@ -785,7 +887,9 @@ function manaBump(tier){const el=$("mana").parentElement;el.classList.remove("ga
   profile,
   paintRegion:(ctx,map)=>{const region=createEngine(1,"campaign",map);region.state.season=thumbSeason(map);paintMapArt(ctx,region,{still:true});},
   lockReason:map=>"Reach level "+progress.unlockLevel("maps",map)+lockHint(map)+" to unlock.",
-  savedMission:()=>{const saved=loadRun(MISSION_RUN_KEY);return saved?{name:MISSIONS[saved.missionId].name,wave:Math.max(1,saved.state.wave)}:null;},
+  savedMission:()=>{const saved=loadRun(MISSION_RUN_KEY);return saved?{name:MISSIONS[saved.missionId].name,...savedOrders(saved)}:null;},
+  savedFor:mission=>{const save=loadRun(mission.finale?RUN_KEY:MISSION_RUN_KEY);return matchesMission(save,mission)?savedOrders(save):null;},
+  scout:mission=>missionIntel(mission,MAPS[mission.mapId],game.types),
   onResume:()=>continueRun(MISSION_RUN_KEY),
   onLaunch:selectMission,
   onNavigate:()=>{sfx.unlock();sfx.play("click");}
@@ -818,36 +922,46 @@ function manaBump(tier){const el=$("mana").parentElement;el.classList.remove("ga
   if(!oldRow.children.length)oldRow.remove();
  }
 
- function openAtlas(map){
+ function openAtlas(map,selection){
   closeDialogs();
   if(!map){sfx.unlock();sfx.play("click");}
-  atlas.open(map);
+  atlas.open(map,selection);
  }
 
- function selectMission(mission){
-  if(mission.finale){
-   const saved=loadRun();
-   if(saved?.state.mapId===mission.mapId&&saved.state.mode==="campaign"&&!saved.state.daily){continueRun();return;}
-   if(saved&&!window.confirm("Replace your saved battle and start this Regional Gauntlet?"))return;
-   profile.map=mission.mapId;progress.save(storage,profile);
-   startRun("campaign");return;
-  }
-  const save=loadRun(MISSION_RUN_KEY);
-  if(save?.missionId===mission.id){continueRun(MISSION_RUN_KEY);return;}
-  if(save&&!window.confirm("Replace your saved "+MISSIONS[save.missionId].name+" mission?"))return;
-  startMission(mission);
+ function savedOrders(save){return {wave:Math.max(1,save.state.wave),difficulty:save.state.difficulty};}
+ function matchesMission(save,mission){
+  if(!save)return false;
+  if(!mission.finale)return save.missionId===mission.id;
+  return save.state.mapId===mission.mapId&&save.state.mode==="campaign"&&!save.state.daily;
  }
 
- function startMission(mission){
-  sfx.unlock();
-  restart("campaign",null,null,mission);
-  $("titleScreen").hidden=true;
-  sfx.music(true);
-  saveRun();
-  notice(mission.briefing,true);
-  if(!profile.starter&&!mission.category){renderCommanders();showDialog("commanderDialog");}
+ function selectMission(mission,difficulty){
+  const key=mission.finale?RUN_KEY:MISSION_RUN_KEY, save=loadRun(key);
+  if(matchesMission(save,mission)&&save.state.difficulty===difficulty){continueRun(key);return;}
+  const savedName=mission.finale?"battle":MISSIONS[save?.missionId]?.name;
+  if(save&&!window.confirm(`Replace your saved ${savedName} run and start ${mission.name} on ${levelName[difficulty]}?`))return;
+  const onCancel=()=>openAtlas(mission.mapId,{mission,difficulty});
+  if(mission.finale)startRun("campaign",{map:mission.mapId,difficulty,onCancel});
+  else startMission(mission,{difficulty,onCancel});
  }
- function startRun(mode){sfx.unlock();restart(mode);$("titleScreen").hidden=true;sfx.music(true);if(!profile.starter&&mode!=="sandbox"){renderCommanders();showDialog("commanderDialog");}else notice(mode==="sandbox"?"Proving Grounds: open the menu for sandbox tools.":"Tap a stone to build your first tower.");}
+
+ function startMission(mission,{difficulty=profile.difficulty,onCancel}={}){
+  const launch=id=>{
+   restart("campaign",null,null,mission,id,difficulty);$("titleScreen").hidden=true;sfx.music(true);
+   saveRun();notice(mission.briefing,true);
+  };
+  if(mission.commander){sfx.unlock();launch();}
+  else chooseBeforeBattle("campaign",mission.name+" · "+levelName[difficulty],launch,onCancel,!mission.category);
+ }
+ function startRun(mode,{map,difficulty=profile.difficulty,onCancel}={}){
+  const launch=id=>{
+   if(map){profile.map=map;progress.save(storage,profile);}
+   restart(mode,null,null,null,id,difficulty);$("titleScreen").hidden=true;sfx.music(true);
+   notice(mode==="sandbox"?"Proving Grounds: open the menu for sandbox tools.":"Tap a building spot to build your first tower.");
+  };
+  if(mode==="sandbox"){sfx.unlock();launch();}
+  else chooseBeforeBattle(mode,(mode==="endless"?"Endless Siege":"Gauntlet")+" · "+MAPS[map||mapPick()].name+" · "+levelName[difficulty],launch,onCancel);
+ }
  for(const b of document.querySelectorAll("[data-season]"))b.addEventListener("click",()=>{profile.season=b.dataset.season;progress.save(storage,profile);sfx.unlock();sfx.play("click");renderTitle();});
  for(const b of document.querySelectorAll("[data-difficulty]"))b.addEventListener("click",()=>{profile.difficulty=b.dataset.difficulty;progress.save(storage,profile);sfx.unlock();sfx.play("click");renderTitle();});
  $("titleRestart").addEventListener("click",()=>askRestart("title"));
@@ -868,8 +982,8 @@ function manaBump(tier){const el=$("mana").parentElement;el.classList.remove("ga
   showTitle();
   if(mission&&!updateSeen)openAtlas(mission.mapId);
  });
- $("endRetry").addEventListener("click",()=>{if(game.mission){startMission(game.mission);return;}if(game.state.daily){const dc=todayDaily();if(dc.date===game.state.daily.date){restart("campaign",dc);return;}}startRun(game.state.daily?"campaign":game.state.mode);});
- $("endContinue").addEventListener("click",()=>{if(game.command({type:"continue"})){$("endScreen").hidden=true;notice("Endless continues. Start the next wave when ready.");renderHud();}});
+ $("endRetry").addEventListener("click",()=>{const {difficulty}=game.state;if(game.mission){startMission(game.mission,{difficulty});return;}if(game.state.daily){const dc=todayDaily();if(dc.date===game.state.daily.date){restart("campaign",dc);return;}}startRun(game.state.daily?"campaign":game.state.mode,{difficulty});});
+ $("endContinue").addEventListener("click",()=>{if(game.command({type:"continue"})){telemetryRun={...newTelemetryRun(),continuationWave:game.state.wave};session.time={};$("endScreen").hidden=true;notice("Endless continues. Start the next wave when ready.");renderHud();}});
  $("endCopy").addEventListener("click",async()=>{try{await navigator.clipboard.writeText(JSON.stringify(fullReport()));text($("endCopy"),"Copied ✓");sfx.play("coin");}catch{$("endScreen").hidden=true;$("statsOpen").click();$("copyStats").click();}});
  const toggleSound=()=>{sfx.setSound(!sfx.prefs.sound);if(sfx.prefs.sound){sfx.play("click");if(!$("titleScreen").hidden||game.state.wave>0)sfx.music(true);}renderSound();};
  $("soundToggle").addEventListener("click",toggleSound);$("titleSound").addEventListener("click",toggleSound);
@@ -909,7 +1023,7 @@ function manaBump(tier){const el=$("mana").parentElement;el.classList.remove("ga
   $("endScreen").scrollTop=0;
   text($("endTitle"),won?"Victory!":campaign?"Defeat":"The siege broke through");$("endScreen").dataset.result=won?"win":"loss";
   text($("endSummary"),game.mission?(won?game.mission.name+" cleared with "+s.health+" fortress left.":"The fortress fell on wave "+s.wave+" of "+game.waveLimit+"."):won?(levelName[s.difficulty]||"Normal")+" Gauntlet cleared with "+s.health+" fortress left.":campaign?"The fortress fell on wave "+s.wave+" of 25 ("+(levelName[s.difficulty]||"Normal")+").":"You held until wave "+s.wave+".");
-  const spans=[...$("endStars").children];$("endStars").hidden=!won;spans.forEach(sp=>sp.classList.remove("on"));if(won){spans.forEach((sp,i)=>{if(i<stars)setTimeout(()=>{sp.classList.add("on");sfx.play("star");},500+i*350);});if(!game.mission&&progress.recordStars(profile,s.difficulty,stars,game.map.id)){progress.save(storage,profile);}{const colors=[...s.towerHistory,...Object.values(s.towers)].map(t=>game.roster[t.kind].color),fresh=game.mission?[]:progress.trialBadges({won,mode:s.mode,onslaught:s.onslaught,map:game.map.id,colors}).filter(k=>progress.awardBadge(profile,k));if(fresh.length){progress.save(storage,profile);const names=Object.fromEntries(trialRows().map(r=>[r[0],r[1]]));setTimeout(()=>notice("Trial complete: "+fresh.map(k=>names[k]).join(", ")+"!",true),1800);}}}
+  const spans=[...$("endStars").children];$("endStars").hidden=!won;spans.forEach(sp=>sp.classList.remove("on"));if(won){confetti($("endScreen"));spans.forEach((sp,i)=>{if(i<stars)setTimeout(()=>{sp.classList.add("on");starBurst(sp,i+1);sfx.play("star");},500+i*350);});if(!game.mission&&progress.recordStars(profile,s.difficulty,stars,game.map.id)){progress.save(storage,profile);}{const colors=[...s.towerHistory,...Object.values(s.towers)].map(t=>game.roster[t.kind].color),fresh=game.mission?[]:progress.trialBadges({won,mode:s.mode,onslaught:s.onslaught,map:game.map.id,colors}).filter(k=>progress.awardBadge(profile,k));if(fresh.length){progress.save(storage,profile);const names=Object.fromEntries(trialRows().map(r=>[r[0],r[1]]));setTimeout(()=>notice("Trial complete: "+fresh.map(k=>names[k]).join(", ")+"!",true),1800);}}}
   const towers=[...s.towerHistory,...Object.values(s.towers)].sort((a,b)=>b.damage-a.damage),best=towers[0];
   const rows=[["Wave reached",s.wave],["Enemies defeated",s.stats.kills.toLocaleString("en-US")],["Damage",s.stats.damage.toLocaleString("en-US")],["Mana earned",s.stats.manaEarned.toLocaleString("en-US")],["Time",Math.floor(s.tick/600)+"m "+Math.floor(s.tick/10)%60+"s"],["Best tower",best?game.branchName(best):"—"]];
   if(s.commander)rows.push([game.commanders[s.commander.id].name.split(",")[0],(s.commander.damage+(s.stats.commanderArmyDamage||0)).toLocaleString("en-US")+" damage"]);
@@ -982,9 +1096,9 @@ function manaBump(tier){const el=$("mana").parentElement;el.classList.remove("ga
   const step=tutStep(s);if(TUT_STEPS.every(k=>tut.done.has(k))){endTips(true);return;}if(s.wave>=6){endTips(false);return;}
   if(!step){highlightTutorial(null);box.hidden=true;return;}
   let msg,target;const firstTower=Object.values(s.towers)[0],upTower=Object.values(s.towers).find(t=>{const u=game.upgradeCost(t);return u!==null&&u<=s.mana;});
-  if(step==="build"){if(selected===null){msg="Tap a glowing stone to build your first tower.";target=buttons[4];}else if(!schoolOpen){msg="Pick a school of magic. Each color plays differently.";target=$("ring");}else{msg="Tap a tower to read about it, then tap it again to build.";target=$("ring");}}
+  if(step==="build"){if(selected===null){msg="Tap a glowing building spot to build your first tower.";target=buttons[4];}else if(!schoolOpen){msg="Pick a school of magic. Each color plays differently.";target=$("ring");}else{msg="Tap a tower to read about it, then tap it again to build.";target=$("ring");}}
   else if(step==="wave"){msg="Start wave 1 with the swords button at the road entrance.";target=$("start");}
-  else if(step==="move"){msg=moving?"Now tap a spot on the road to send them there.":"Tap your commander, then tap the road to move them.";target=$("commanderOpen");}
+  else if(step==="move"){msg=moving?"Now tap a spot on the road to send them there.":"Tap your commander on the road to move them, or open the portrait and choose Move commander.";target=$("commanderOpen");}
   else if(step==="power"){msg="Your commander has a power. Tap it to use it, then it recharges.";target=$("abilityBtn");}
   else if(step==="spell"){msg=selectedCard===null?"Your cards are spells. Tap one to read it, then cast it.":"Follow the card: tap Cast, or tap the tower or road spot it asks for.";target=selectedCard===null||$("cardTip").hidden?$("hand"):$("cardTip");}
   else if(step==="upgrade"){if(selected!==null&&s.towers[selected]){msg="Tap Upgrade to make this tower stronger.";target=$("upgrade");}else{msg="You have mana to spare. Tap a tower to upgrade it.";target=buttons[(upTower||firstTower).id];}}
@@ -996,8 +1110,14 @@ function manaBump(tier){const el=$("mana").parentElement;el.classList.remove("ga
   highlightTutorial(target===$("ring")?null:target);
   placeTutorial(box,target);
  }
+ const labBalanceLink=$("labBalanceLink");
+ if(labBalanceLink&&location.hostname==="deep-cuts-game-lab.pages.dev"){
+  fetch("/archemancy/api/balance-menu",{redirect:"error"})
+   .then(response=>{labBalanceLink.hidden=response.status!==204;})
+   .catch(()=>{});
+ }
  {const hub=hubFor(location.hostname,document.querySelector('meta[name="archemancy-hub"]')?.content);for(const a of document.querySelectorAll(".hub-link")){a.href=hub.href;a.textContent="‹ "+hub.label;}}
- legendGallery=mountLegendGallery({doc:document,host:document.querySelector(".game-shell"),tiles:document.querySelector(".title-icons"),read:()=>({definitions:game.commanders,unlocked:profile.unlocked,starter:profile.starter,last:profile.last,starterIds:progress.STARTERS,requirement:id=>progress.requirement(profile,id)}),getArt:name=>cardArt.get(name),colors,beforeOpen:()=>{closeDialogs();sfx.unlock();sfx.play("click");}});
+ legendGallery=mountLegendGallery({doc:document,dialog:$("commanderDialog"),abilities:ABILITIES,tiles:document.querySelector(".title-icons"),read:()=>({definitions:game.commanders,unlocked:profile.unlocked,starter:profile.starter,last:profile.last,starterIds:progress.STARTERS,requirement:id=>progress.requirement(profile,id)}),getArt:name=>cardArt.get(name),colors,beforeOpen:()=>{closeDialogs();sfx.unlock();sfx.play("click");}});
  renderTitle();
  document.querySelector(".game-shell").addEventListener("pointerdown",()=>{sfx.unlock();sfx.music(true);},{once:true});
  let rotatedDialog=null,resumeMusic=false;

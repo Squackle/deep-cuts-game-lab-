@@ -35,8 +35,8 @@ test('confirming restart resets only the active run, retaining previous difficul
  const confirmation=code(' $("restartConfirm").addEventListener',' $("restart").addEventListener');
  assert.match(confirmation,/restart\(run\.mode,challenge,run,mission\)/);
  assert.match(confirmation,/daily\.dailyFor\(run\.daily\.date,MAPS\)/);
- const restartBody=code(' function restart(mode,dc=null,from=null,mission=null){',' let restartSource=null');
- for(const span of ['from?.seed','from?.mapId','from?.season','from?.difficulty','from?.perks','from?.locked','from?.commander?.id','from?.kit','clearRun(mission?MISSION_RUN_KEY:RUN_KEY)'])
+ const restartBody=code(' function restart(',' let restartSource=null');
+ for(const span of ['from?.seed','from?.mapId','from?.season','from?.difficulty','from?.perks','from?.locked','from.commander?.id??null','from?.kit','clearRun(mission?MISSION_RUN_KEY:RUN_KEY)'])
   assert.ok(restartBody.includes(span),'retains '+span);
  assert.match(restartBody,/from\?!!from\.onslaught/,'saved Onslaught setting is preserved');
  assert.match(restartBody,/clearRun\(mission\?MISSION_RUN_KEY:RUN_KEY\)/);

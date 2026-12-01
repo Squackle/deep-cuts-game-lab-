@@ -6,6 +6,7 @@ import { TACTICS } from '../data/tactics.js';
 import { getLegalPlayerActions, shouldAutoEnd } from '../engine/legal.js';
 import { describeTile, pathWarning } from '../engine/describe.js';
 import { bossPhaseOf, bossPhaseName } from '../engine/ai.js';
+import { tacticalThreat, slimeEndStepWarning, slimeEndStepRisk } from './tactical-threats.js';
 import { castBlockReason, spellCost, rangeLabel, formatSpellText } from '../engine/spells.js';
 import { reachable, pathTo, key, unitAt, T, tileAt } from '../core/grid.js';
 import { ENEMIES } from '../data/enemies.js';
@@ -23,6 +24,9 @@ import { castSpellVisual, withTimeout } from '../rendering/casting.js';
 import { ICON } from './icons.js';
 import { esc, cardHTML, backHTML } from './cards.js';
 import { CardAnimationDirector } from './card-animation-director.js';
+import { coachAdvice } from './turn-coach.js';
+import { affinityState } from '../engine/affinity.js';
+import { linkKeywords } from './glossary.js';
 import { terrainInspectPlacement, TileInspectLatch } from './terrain-inspect.js';
 import { exileZone, discardRequirement } from '../engine/zones.js';
 import { exilePortalCanvas } from './exile-portal.js';
@@ -86,6 +90,7 @@ export class BattleUI {
   }
   wait(ms) { return new Promise(r => setTimeout(r, ms / this.app.animFactor())); }
   async start(run, s, { fresh }) {
+    this.cancelAutoEnd(); this.autoEnds = 0;
     this.resetTileInspectLock();
     this._comboShowing=false;this.victoryPlayed=false;this.ending=false;this.cardAnimations.stop(); this.concealedDraws.clear();this.initialHandConcealed=!!fresh&&!!s.deck;this.run = run; this.s = s; this.spell = null; this.spellMode = null; this.hover = null; this.pendingTap = null;
     $('labels').innerHTML = ''; this.labels.clear(); this.disp.clear();
@@ -122,7 +127,7 @@ export class BattleUI {
     const duration=this.app.animFactor()>1.5?550:1000;overlay.style.setProperty('--gb-shuffle-ms',duration+'ms');
     try{await new Promise(res=>setTimeout(res,duration+50));}finally{overlay.remove();}
   }
-  stop() { this.resetTileInspectLock();this._comboShowing=false;this.cardAnimations.stop(); this.hideHandPreview(); $('hud').classList.add('hidden'); $('labels').innerHTML = ''; this.labels.clear(); this.s = null; }
+  stop() { this.cancelAutoEnd(); this.resetTileInspectLock();this._comboShowing=false;this.cardAnimations.stop(); this.hideHandPreview(); $('hud').classList.add('hidden'); $('labels').innerHTML = ''; this.labels.clear(); this.s = null; }
   addUnitView(u) {
     let v;
     if (u.hero) {
@@ -149,17 +154,25 @@ export class BattleUI {
         v.hover = u.defId === 'golemFly' && u.keywords?.flying ? 0.14 : 0;
         v.style = { ...(v.style || {}), flying: !!(u.defId === 'golemFly' && u.keywords?.flying), armored: true };
       }
-      { const key = friend ? tokenKey : ENEMIES[u.defId].sprite, img = this.app.assets.images[key];   // v1.7.0 wolf coats / pack leader
-        const coat = LEADER_KEYS.has(key) ? LEADER_COAT : WOLF_KEYS.has(key) ? wolfCoatFor(this.run?.seed || 0, u.uid, THEME_BIOME[this.scene?.theme] || 'temperate') : null;
-        if (coat && coat.hue != null && img) this.scene.setUnitTexture(u.uid, recoatSheet(img, coat, key)); }
-      if (friend && tokenKey === 'mtg_friendlySoldier') {
-        const src=this.app.assets.images.mtg_friendlySoldier, mask=this.app.assets.images['mtg_friendlySoldier:skinMask'];
-        this.scene.setUnitTexture(u.uid,composeAllyAttachments(recolorSkin(src,mask,skinToneForSeed(this.run.seed,u.uid)),v.fw,u.equipment||[],u.auras||[]));
-      }
+      const base = this.unitAttachmentBase(u.uid, v.key);
+      if (base && (base !== this.app.assets.images[v.key] || u.equipment?.length || u.auras?.length))
+        this.scene.setUnitTexture(u.uid, this.composeUnitAttachments(base, v, u));
     }
     if(u.auras?.length) this.applyAuraLight(u);
     const el = document.createElement('div'); el.className = 'ulabel ' + (u.side === 'player' ? 'player' : 'enemy'); $('labels').appendChild(el); this.labels.set(u.uid, el);
     return v;
+  }
+  // One deterministic source path for initial load and attachment repaint.
+  unitAttachmentBase(uid, key) {
+    const base = this.app.assets.images[key]; if (!base) return null;
+    if (key === 'mtg_friendlySoldier') return recolorSkin(base, this.app.assets.images[key + ':skinMask'], skinToneForSeed(this.run.seed, uid));
+    const coat = LEADER_KEYS.has(key) ? LEADER_COAT : WOLF_KEYS.has(key) ? wolfCoatFor(this.run?.seed || 0, uid, THEME_BIOME[this.scene?.theme] || 'temperate') : null;
+    return coat && coat.hue != null ? recoatSheet(base, coat, key) : base;
+  }
+  composeUnitAttachments(base, v, unit) {
+    const meta = this.app.assets.manifest.sprites[v.key], manifest = this.app.assets.manifest;
+    return composeAllyAttachments(base, v.fw, unit.equipment || [], unit.auras || [], meta.cols || manifest.cols,
+      { height: v.fh, views: meta.views || manifest.views, animations: meta.anims || manifest.anims });
   }
   /** Repaint the exact unit that changed, never silently update only the hero.
    * Cosmetic transitions are derived from saved battle state; no gameplay RNG. */
@@ -170,9 +183,8 @@ export class BattleUI {
       const app=deriveAppearance(this.run.evo,visualForRun(this.run));
       { const bm=this.app.assets.manifest.sprites.blank; this.scene.setUnitTexture(uid,composeEquippedSheet(this.app.assets,app,unit.equipment||[],unit.auras||[]),visualScale('blank',bm,bm.bounds,{heroSize:app.size})); }
     }else{
-      let base=this.app.assets.images[v.key];if(!base)return;
-      if(v.key==='mtg_friendlySoldier')base=recolorSkin(base,this.app.assets.images['mtg_friendlySoldier:skinMask'],skinToneForSeed(this.run.seed,uid));
-      this.scene.setUnitTexture(uid,composeAllyAttachments(base,v.fw,unit.equipment||[],unit.auras||[],this.app.assets.manifest.cols));
+      const base = this.unitAttachmentBase(uid, v.key); if (!base) return;
+      this.scene.setUnitTexture(uid, this.composeUnitAttachments(base, v, unit));
     }
     this.applyAuraLight(unit);
   }
@@ -213,8 +225,9 @@ export class BattleUI {
     let intent = '';
     if (it && this.s.phase === 'player') {
       const ic = { attack: ICON.sword, spit: ICON.spit, hex: ICON.stun, harpoon: ICON.hook, aim: ICON.aim, fire: ICON.aim, slam: ICON.slam, summon: ICON.summon, support: ICON.shield, guard: ICON.guard, stunned: ICON.stun, move: ICON.move }[it.kind] || ICON.move;
+      const threat = tacticalThreat(this.s, it);
       const cls = it.kind === 'fire' || it.kind === 'slam' ? 'locked' : (it.damage ? 'threat' : 'calm');
-      intent = `<div class="intent ${cls}" title="${esc(this.intentText(it))}">${ic}${it.damage ? `<b>${it.damage}</b>` : ''}${it.extra ? `<span class="xtra">+${ICON.sword}${it.extra}</span>` : ''}${it.poison ? `<span class="psn">${ICON.poison}${it.poison}</span>` : ''}${it.weaken ? `<span class="wk">−${it.weaken}⚔</span>` : ''}</div>`;
+      intent = `<div class="intent ${cls}" title="${esc(this.intentText(it, threat))}">${ic}${it.damage ? `<b>${it.damage}${threat.hits > 1 ? '×' + threat.hits : ''}</b>` : ''}${it.extra ? `<span class="xtra">+${ICON.sword}${it.extra}</span>` : ''}${it.poison ? `<span class="psn">${ICON.poison}${it.poison}</span>` : ''}${it.weaken ? `<span class="wk">−${it.weaken}⚔</span>` : ''}</div>`;
     }
     const u = this.s.units.find(x => x.uid === uid);
     const armor = u && u.keywords && u.keywords.armor ? `<span class="st ar">▣${u.keywords.armor}</span>` : '';
@@ -225,19 +238,20 @@ export class BattleUI {
     el._h = el.offsetHeight || 24;
     { const view = this.scene.units.get(uid); if (view) view.statusFx = statusVisuals(d, view.statusFx); }
   }
-  intentText(it) {
+  intentText(it, threat = tacticalThreat(this.s, it)) {
     const tgt = it.target && this.s.units.find(u => u.uid === it.target);
     const who = tgt && !tgt.hero ? ' your ' + tgt.name : ' you';
-    return (({ attack: `Will strike${who} for ${it.damage}`, spit: `Will spit for ${it.damage} and poison ${it.poison}`, hex: `Will curse you: ${it.damage} damage and −${it.weaken} power on your next turn`,
+    return (({ attack: `Plans to strike${who} for ${it.damage}${threat.hits > 1 ? ' per hit' : ''}`, spit: `Will spit for ${it.damage} and poison ${it.poison}`, hex: `Will curse you: ${it.damage} damage and −${it.weaken} power on your next turn`,
       harpoon: `Harpoon: ${it.damage} damage${it.ground ? ' and Grounds you (no flying next turn)' : ''}`, aim: 'Will take aim along a line', fire: `Fires ${it.damage} along the red line`,
       slam: `${it.damage} to every red tile${it.extra ? ` (and strikes for ${it.extra} if adjacent)` : ''}`, summon: 'Will summon reinforcements', smash: 'Will smash through the rock (uses its whole turn)', support: 'Will empower its Saprolings', guard: 'Will shield adjacent allies', stunned: 'Stunned — loses its next action' })[it.kind] || 'Will move')
       + (it.quick ? ` · then a quick shot for ${it.quick.damage} at ${(t => !t || t.hero ? 'you' : 'your ' + t.name)(this.s.units.find(u => u.uid === it.quick.target))}` : '')
       + (it.guarded ? ` · Blocks ${it.guarded}` : '') + (it.silence ? ` · Silences your ${getCard(it.silence).name} next turn` : '')
-      + (it.redact ? ` · Redaction: your ${KEYWORDS[it.redact].name} is suppressed during your next turn (it returns after)` : '') + (it.briars ? ' · Briars will sprout around you (fire burns them)' : '') + (it.mirror ? ` · Will copy your ${KEYWORDS[it.mirror].name}` : '');
+      + (it.redact ? ` · Redaction: your ${KEYWORDS[it.redact].name} is suppressed during your next turn (it returns after)` : '') + (it.briars ? ' · Briars will sprout around you (fire burns them)' : '') + (it.mirror ? ` · Will copy your ${KEYWORDS[it.mirror].name}` : '') + (threat.notes.length ? ' · ' + threat.notes.join(' · ') : '');
   }
   renderHUD() {
     const s = this.s; const p = player(s); const d = this.disp.get(p.uid) || { hp: p.hp, maxHp: p.maxHp, shield: 0 };
     const ap = deriveAppearance(this.run.evo, visualForRun(this.run));
+    const slimeWarning = slimeEndStepWarning(s), slimeRisk = slimeEndStepRisk(s);
     d.guardShield = p.statuses.guardShield || 0;
     $('plate').innerHTML = `
       <div class="pl-top"><div><div class="pl-name">${esc(this.run.name)}</div><div class="pl-stage">${STAGE[ap.stage]} · ${this.run.evo.absorbed.length} graft${this.run.evo.absorbed.length === 1 ? '' : 's'}</div></div>
@@ -247,7 +261,7 @@ export class BattleUI {
       <div class="pl-res"><span class="mana" tabindex="0" data-tip="Mana ${this.dispMana}/${s.p.maxMana}. Spells cost gems. You regain ${s.p.regen} each turn${s.p.arcane ? `; Arcane adds +${s.p.arcane} to spell numbers` : ''}.">${Array.from({ length: Math.max(s.p.maxMana, this.dispMana) }, (_, i) => `<i class="${i < this.dispMana ? 'on' : ''}">${ICON.gem}</i>`).join('')}</span>
 </div>
       <div class="pl-act" role="group" aria-label="Movement, attacks and banked mana"></div>
-      <div class="pl-kw">${kwChips(p.keywords)}${d.poison ? `<span class="chip bad" tabindex="0" data-tip="Poison: lose ${d.poison} health at the start of your turn, then it drops by 1.">${ICON.poison}Poison ${d.poison}</span>` : ''}${p.slime ? `<span class="chip bad" tabindex="0" data-tip="Toxrill adds one slime counter at each end step. Each counter gives −1/−1 while Toxrill is alive.">☣ Slime ${p.slime}</span>` : ''}${d.grounded ? `<span class="chip bad" tabindex="0" data-tip="Grounded: no flying and −1 movement this turn.">${ICON.hook}Grounded</span>` : ''}${p.suppressed ? `<span class="chip bad" tabindex="0" data-tip="Redacted by the Unwritten for this turn only. It returns when your turn ends.">✖ ${esc(Object.keys(p.suppressed).map(k => KEYWORDS[k].name).join(', '))}</span>` : ''}</div>`;
+      <div class="pl-kw">${affinityState(this.run.evo).filter(a => a.tier).map(a => `<span class="chip gb-aff-chip-mini aff-${a.id}" tabindex="0" data-tip="${esc(a.name + ' (' + a.color + ' ' + a.count + '): ' + a.active)}"><em>${a.glyph}</em>${esc(a.name)}${a.tier > 1 ? ' II' : ''}</span>`).join('')}${kwChips(p.keywords)}${slimeRisk ? `<span class="chip bad" tabindex="0" data-tip="${esc(slimeWarning)}">☣ ${slimeRisk === 1 ? 'Fatal end step' : 'Fatal slime risk'}</span>` : ''}${d.poison ? `<span class="chip bad" tabindex="0" data-tip="Poison: lose ${d.poison} health at the start of your turn, then it drops by 1.">${ICON.poison}Poison ${d.poison}</span>` : ''}${p.slime ? `<span class="chip bad" tabindex="0" data-tip="Toxrill adds one slime counter at each end step. Each counter gives −1/−1 while Toxrill is alive.">☣ Slime ${p.slime}</span>` : ''}${d.grounded ? `<span class="chip bad" tabindex="0" data-tip="Grounded: no flying and −1 movement this turn.">${ICON.hook}Grounded</span>` : ''}${p.suppressed ? `<span class="chip bad" tabindex="0" data-tip="Redacted by the Unwritten for this turn only. It returns when your turn ends.">✖ ${esc(Object.keys(p.suppressed).map(k => KEYWORDS[k].name).join(', '))}</span>` : ''}</div>`;
     // v1.5.0 compact HUD: movement and attacks live in the hero plate's action strip (one coordinated panel).
     $('gb-action-counters').innerHTML = '';
     const strip = $('plate').querySelector('.pl-act');
@@ -264,8 +278,35 @@ export class BattleUI {
     this.renderStances(s);
     const skill=$('graftPowers'), options=comboActiveOptions(s);
     if(skill){skill.hidden=!options.length&&!s.traits?.includes('skeleton');skill.disabled=this.busy||s.phase!=='player'||hasComboChoices(s)||!options.length;skill.textContent='✦';skill.setAttribute('aria-label',`Open ${options.length} available Graft Powers`);skill.title=`Graft Powers (${options.length})`;  if(!options.length&&s.traits?.includes('skeleton'))skill.title=reassembleReason(s)||'Reassemble available';}
+    this.renderCoach(s);
+    $('endTurn').title = slimeWarning;
+    $('endTurn').setAttribute('aria-label', slimeWarning ? 'End turn. ' + slimeWarning : 'End turn');
     $('endTurn').disabled = this.busy || s.phase !== 'player';
     $('endTurn').classList.toggle('glow', s.phase === 'player' && !this.busy && !getLegalPlayerActions(s).any);
+  }
+  /** v1.9 Turn Coach: one plain-words line (exact End Turn forecast + best next step) and an End Turn damage badge. */
+  renderCoach(s) {
+    let el = $('gb-coach');
+    if (!el) { el = document.createElement('div'); el.id = 'gb-coach'; el.className = 'gb-coach'; el.setAttribute('role', 'status'); el.setAttribute('aria-live', 'polite'); $('hud').appendChild(el); }
+    const key = this.busy ? 'busy' : `${s.phase}|${s.turn}|${s.p.moveLeft}|${s.p.attacksLeft}|${s.p.mana}|${!!this.spell}|${s.units.map(u => u.uid + ':' + u.hp + ':' + u.x + ',' + u.y).join(';')}|${(s.spellbook || []).map(e => e.id).join(',')}`;
+    if (key !== this.coachKey) { this.coachKey = key; this.coach = coachAdvice(s, { busy: this.busy, targeting: !!this.spell }); }
+    const a = this.coach;
+    { const ph = $('plate')?.offsetHeight; if (ph) document.documentElement.style.setProperty('--gb-plate-h', ph + 'px'); }
+    const off = this.app.meta?.settings?.coach === false;
+    el.hidden = off || !a || a.tone === 'idle' && !this.busy && s.phase === 'player';
+    if (a && !off) {
+      el.className = `gb-coach tone-${a.tone}`;
+      const inc = a.incoming > 0 ? `<span class="gb-coach-inc" data-tip="Exact damage you take if you end your turn now (shields already counted).">${ICON.heart}−${a.incoming}</span>` : (a.forecast ? `<span class="gb-coach-inc safe" data-tip="No damage if you end your turn now.">${ICON.shield}Safe</span>` : '');
+      el.innerHTML = `<b class="gb-coach-head">${esc(a.head)}</b>${a.text ? `<span class="gb-coach-text">${esc(a.text)}</span>` : ''}${inc}`;
+    }
+    const btn = $('endTurn'); if (!btn) return;
+    let badge = btn.querySelector('.gb-end-forecast');
+    const fc = s.phase === 'player' && !this.busy ? a?.forecast : null;
+    if (!fc) { badge?.remove(); btn.classList.remove('lethal'); return; }
+    if (!badge) { badge = document.createElement('span'); badge.className = 'gb-end-forecast'; btn.appendChild(badge); }
+    badge.textContent = fc.lethal ? 'Lethal!' : fc.taken ? `−${fc.taken} health` : 'Safe';
+    badge.classList.toggle('safe', !fc.taken && !fc.lethal);
+    btn.classList.toggle('lethal', !!fc.lethal);
   }
   /** Original illustrated card back and the top face of the graveyard, not hidden deck contents. */
   renderZones(s) {
@@ -322,6 +363,14 @@ export class BattleUI {
     // A very short viewport may have no free dock. Never paint over card piles.
     el.classList.toggle('gb-dock-no-room',!found);
     if(found){el.style.setProperty('--gb-actions-left',found.left+'px');el.style.setProperty('--gb-actions-top',found.top+'px');}
+  }
+  /** Phone inspector: the one number that matters, in words (dies / damage dealt / damage taken / its plan). */
+  briefOutcome(pv, it) {
+    if (pv) {
+      const kill = pv.dealt.some(d => d.dead), dmg = pv.dealt.reduce((n, d) => n + d.dmg, 0);
+      return `<span class="gb-brief-out ${kill ? 'kill' : ''}">${kill ? 'Dies' : dmg ? '−' + dmg : 'No dmg'}${pv.taken > 0 ? ` · you −${pv.taken}` : ''}</span>`;
+    }
+    return it && it.damage ? `<span class="gb-brief-out foe">Hits ${it.damage}</span>` : '';
   }
   /** Mobile compactness is a rendering rule, not just a CSS breakpoint. On a
    * touch phone, a stale viewport width must never expose the full rules panel. */
@@ -426,7 +475,7 @@ export class BattleUI {
     const e = this.s.spellbook.find(sp => sp.id === id), c = getCard(id);
     const why = castBlockReason(this.s, id);
     el.innerHTML = `<small>Spellbook · level ${e.level}</small><b>${esc(c.name)}</b>
-      <p>${esc(formatSpellText(id, e.level, this.s.p.arcane))}</p>
+      <p>${linkKeywords(formatSpellText(id, e.level, this.s.p.arcane))}</p>
       <span>${ICON.gem}${spellCost(this.s, id)} mana · ${esc(rangeLabel(id, e.level))} · ${id === 'mtg:healing-salve' ? 'Choose one of two modes' : c.target === 'ally' ? 'Choose a friendly creature' : c.target === 'enemy' ? 'Choose a foe' : c.target === 'self' ? 'Self' : 'Choose a tile'}</span>
       <em>${why ? esc(why) : 'Ready to cast'}</em>`;
     el.classList.add('show');
@@ -434,9 +483,9 @@ export class BattleUI {
   hideHandPreview() { const el = $('hand-readout'); if (el) el.classList.remove('show'); }
   /** Guard requires the full unspent movement budget; Channel requires one movement point. */
   renderStances(s) {
-    let el = $('stances'); if (!el) { el = document.createElement('div'); el.id = 'stances'; el.className = 'stances'; $('hud').appendChild(el); }
+    let el = $('stances'); if (!el) { el = document.createElement('div'); el.id = 'stances'; el.className = 'stances'; const dock = $('gb-dock'); if (dock) dock.prepend(el); else $('hud').appendChild(el); }
     const p = player(s); const gv = guardValue(p);
-    const b = (kind, label, tip, key) => { const why = this.busy ? 'Wait…' : stanceBlockReason(s, kind); return `<button type="button" class="stance ${why ? 'off' : ''} ${p.statuses[kind] || (kind === 'channel' && s.p.channel) ? 'on' : ''}" data-stance="${kind}" data-tip="${esc(tip + (why ? ' — ' + why : ''))}" aria-label="${esc(label + '. ' + tip + (why ? '. ' + why : ''))}"><b>${label}</b><span class="stance-cost">${ICON.move}${kind === 'guard' ? 'ALL ' + stanceMovementCost(s, 'guard') : TACTICS[kind].moveCost} · ${ICON.sword}1</span><kbd>${key}</kbd></button>`; };
+    const b = (kind, label, tip, key) => { const why = this.busy ? 'Wait…' : stanceBlockReason(s, kind); return `<button type="button" class="stance ${why ? 'off' : ''} ${p.statuses[kind] || (kind === 'channel' && s.p.channel) ? 'on' : ''}" data-stance="${kind}" data-tip="${esc(tip + (why ? ' — ' + why : ''))}" aria-label="${esc(label + '. ' + tip + (why ? '. ' + why : ''))}"><b>${label}</b><span class="stance-cost">${kind === 'guard' ? `+${gv} shield · ends your moves` : `Bank +${TACTICS.channel.mana} mana · costs ${TACTICS.channel.moveCost} move`}</span><kbd>${key}</kbd></button>`; };
     el.innerHTML = b('guard', `${ICON.shield} Guard ${gv}`, `Spend ALL ${stanceMovementCost(s, 'guard')} movement and your attack before moving. Gain ${gv} temporary Shield (2 + toughness ÷ ${TACTICS.guard.perToughness}, max ${TACTICS.guard.max}); it absorbs ${gv} total damage, then expires at the start of your next turn. It does not reduce every hit.`, 'G')
       + b('channel', `${ICON.gem} Channel`, `Spend ${TACTICS.channel.moveCost} movement and your attack: bank up to 2 reserve mana and 2 spell charges. Both persist across turns until spent.`, 'H');
   }
@@ -451,7 +500,7 @@ export class BattleUI {
     const tiles = [];
     const danger = this.intents.flatMap(i => (i.kind === 'fire' || i.kind === 'slam') ? i.tiles : []);
     this.scene.setDanger(danger); this.scene.setHazard(s.phase === 'player' ? hazardPreview(s) : []);
-    if (danger.length) this.app.hint('danger', 'Red tiles will be struck on the enemy turn. Step out of them — foes standing there get hit too.');
+    if (danger.length) this.app.hint('danger', 'Red tiles indicate incoming attacks. Leave the marked tiles; arrows stop at the first opposing creature, while some area attacks also hit foes.');
     if (hazardPreview(s).length) this.app.hint('rift', 'Violet rifts pulse for 3 damage at the end of this round. Do not end your turn on them.');
     for (const v of this.scene.units.values()) v.outline = 0;
     if (this.busy || s.phase !== 'player') { this.scene.setOverlay(this.cursorTiles([])); return; }
@@ -549,13 +598,13 @@ export class BattleUI {
       ${Object.keys(u.keywords || {}).length ? `<div class="in-kw">${kwChips(u.keywords)}</div>` : ''}
       ${statuses || u.slime ? `<div class="in-status">${statuses}${u.slime ? `<span class="chip bad">☣ Slime ${u.slime} · −${u.slime}/−${u.slime} while Toxrill lives</span>` : ''}</div>` : ''}
       ${def?.affinity ? `<div class="in-affinity"><span>Resists ${esc(def.affinity.resist)} spells −1 damage</span><span>Weak to ${esc(def.affinity.weak)} spells +1 damage</span></div>` : ''}
-      <p>${esc(friendly ? (u.hero ? 'Your evolving graftbound form.' : `${u.name} ally. It acts automatically when your turn ends. Friendly-target spells can enhance or shield it.`) : (def?.blurb || ''))}</p>
-      ${it ? `<p class="in-intent">${esc(this.intentText(it))}</p>` : ''}${this.previewHTML(preview)}`;
+      <p>${linkKeywords(friendly ? (u.hero ? 'Your evolving graftbound form.' : `${u.name} ally. It acts automatically when your turn ends. Friendly-target spells can enhance or shield it.`) : (def?.blurb || ''))}</p>
+      ${it ? `<p class="in-intent">${linkKeywords(this.intentText(it))}</p>` : ''}${this.previewHTML(preview)}`;
     this.unitDetailsHTML = `<h2>${esc(u.name)} · Creature details</h2><div class="gb-unit-full">${full}</div><div class="modal-actions"><button type="button" class="btn primary" data-close>Close</button></div>`;
     // The battlefield shows ONLY name, power/toughness, and Details on phones.
     // The complete description, intent, statuses and combat preview live in the modal.
     const brief = `<div class="gb-unit-brief" style="display:flex;align-items:center;height:100%;min-width:0" aria-label="${esc(u.name)} summary">
-      <div class="gb-unit-brief-row"><strong>${esc(u.name)}</strong><span class="gb-unit-vitals">${currentPower}/${u.toughness}</span><button type="button" class="gb-unit-details" data-unit-details aria-label="Full details for ${esc(u.name)}">Details</button></div></div>`;
+      <div class="gb-unit-brief-row"><strong>${esc(u.name)}</strong><span class="gb-unit-vitals">${currentPower}/${u.toughness}</span>${this.briefOutcome(preview, it)}<button type="button" class="gb-unit-details" data-unit-details aria-label="Full details for ${esc(u.name)}">Details</button></div></div>`;
     el.innerHTML = compact ? brief : `<div class="gb-unit-rich">${full}</div>`;
     if (compact) el.classList.add('unit-compact');
     // Inline caps are a fail-safe if Safari serves an older stylesheet.
@@ -714,15 +763,26 @@ export class BattleUI {
       el.setAttribute?.('data-tile-pinned', `${t.x},${t.y}`);
     });
   }
+  cancelAutoEnd() {
+    if (this.autoEndTimer != null) clearTimeout(this.autoEndTimer);
+    this.autoEndTimer = null;
+    if (this.autoEnding) this.app.status('');
+    this.autoEnding = false;
+  }
+  canAutoEnd(s) {
+    return this.s === s && this.app.mode === 'battle' && !this.app.modalOpen() &&
+      !document.hidden && !this.ending && !discardRequirement(s).need &&
+      shouldAutoEnd(s, { busy: this.busy, targeting: !!this.spell, enabled: this.app.meta.settings.autoEnd !== false });
+  }
   maybeAutoEnd() {
     const s = this.s;
-    const enabled = this.app.meta.settings.autoEnd !== false;
-    if (this.autoEnding || !shouldAutoEnd(s, { busy: this.busy, targeting: !!this.spell, enabled })) return;
+    if (this.autoEnding || !this.canAutoEnd(s)) return;
     if ((this.autoEnds || 0) >= 25) return;   // safety valve: a long stun-lock never loops unattended
+    const turn = s.turn;
     this.autoEnding = true; this.app.status('No actions left — your turn ends');
-    setTimeout(async () => {
-      this.autoEnding = false;
-      if (!this.s || !shouldAutoEnd(this.s, { busy: this.busy, targeting: !!this.spell, enabled: this.app.meta.settings.autoEnd !== false })) { this.app.status(''); return; }
+    this.autoEndTimer = setTimeout(async () => {
+      this.autoEndTimer = null; this.autoEnding = false;
+      if (!this.canAutoEnd(s) || s.turn !== turn) { this.app.status(''); return; }
       this.autoEnds = (this.autoEnds || 0) + 1; await this.doEndTurn();
     }, 520 / Math.min(this.app.animFactor(), 10));
   }
@@ -858,7 +918,7 @@ export class BattleUI {
   async act(fn) {
     if (this.busy) return;
     if (this.inputClosed()) { this.audio.play('nope'); return; }
-    this.busy = true; this.pendingTap = null; this.showInspect(null); this.scene.setOverlay([]); this.syncDisp();
+    this.cancelAutoEnd(); this.busy = true; this.pendingTap = null; this.showInspect(null); this.scene.setOverlay([]); this.syncDisp();
     let ev;
     try { ev = await fn(); } catch (err) { this.busy = false; this.reject(err.message || 'Not allowed'); this.refresh(); this.maybeAutoEnd(); return; }
     // Keep newly drawn cards concealed until their flights from the library finish.

@@ -154,7 +154,7 @@ test("all mono colors receive their own air and immunity advice, including sold 
  const cases=[["W","legion","Judgment Spire"],["B","necropolis","Hex Sanctum"],["R","goblin","Storm Engine"],["G","grove","Beast Pack"],["U","library","Arcanum"]];
  for(const [color,kind,word] of cases){
   const g=start();g.state.mana=10000;assert.ok(g.command({type:"build",pad:0,kind}));
-  const hint=firstFlyerWarning(g,g.state,4);assert.ok(hint.includes(word));assert.match(hint,/Other tower colors invalidate/);
+  const hint=firstFlyerWarning(g,g.state,4);assert.ok(hint.includes(word));assert.match(hint,/Building another color ends the trial/);
   assert.equal(g.playtestReport().monoColor,color);assert.deepEqual(g.playtestReport().towerColors,[color]);
   assert.ok(g.command({type:"sell",pad:0}));assert.equal(g.playtestReport().monoColor,color);
   assert.ok(firstFlyerWarning(g,g.state,4).includes(word));
