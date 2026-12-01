@@ -19,6 +19,7 @@ test('the title screen is already in its illustrated layout before JavaScript ru
   for (const id of ['playDaily', 'playEndless', 'openPerks', 'openTrials', 'openCodex', 'resetGameProgress']) {
     assert.match(title, new RegExp('id="' + id + '"[^>]*hidden'));
   }
-  assert.match(title, /id="titleVersion">Beta 13\.82</);
-  assert.equal('Beta ' + String(VERSION).replace(/^0\.1\.0-beta\./, ''), 'Beta 13.82');
+  // The pre-painted label must match the engine version so a release bump never shows a stale number.
+  const label = 'Beta ' + String(VERSION).replace(/^0\.1\.0-beta\./, '');
+  assert.ok(title.includes('id="titleVersion">' + label + '<'), 'title version label should read ' + label);
 });
