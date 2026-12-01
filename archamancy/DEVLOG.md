@@ -723,3 +723,12 @@ Balance: the 25-wave benchmark finishes at 12 health (was 11). Engine only compu
 ## 2026-11-30 — 13.82 campaign briefing and difficulty
 
 Region-themed mission briefs use atlas art, wave counts, clear marks, and terrain and enemy intel. Choose Easy, Normal, or Hard in the atlas before deploying. The selected difficulty carries into commander selection, the battle, and its save. A matching save resumes at its recorded difficulty. Replacing it requires confirmation and leaves it available until the new run launches.
+
+## 2026-12-01 — 13.83 living models
+
+Logan: "the models are a bit lacking". Before this, every tower, troop and enemy was one frozen picture that only bobbed and slid. Now:
+- Rigged animation frames (art.mjs frameOf, actor-paint.mjs leg/arm/wing): legs step through a 4-beat walk cycle, weapon arms wind up and strike (swords, axes, hammers, staffs, claws, bites), and wings beat on fliers (Carrion Crow, Oona, Iona, drakes, angels, demons, dragons). Frames are cached per model and shared by every unit of that kind, so a crowd costs no more than one unit.
+- Sculpted shading: every model gets a warm rim light on its top-left edges and a cool core shadow on the bottom-right, on top of the existing key light and ink outline.
+- Crowds read as crowds: each unit is up to ±6% in size and steps on its own beat, so a wave of Goblin Raiders no longer looks like one stamp repeated.
+- Towers are drawn 10% larger and kick when they fire: a squash, a spring back and a flash of their school color at the crystal or flame. Reduced-motion players get no kick.
+Visual only: no stats, targeting or saves change.
