@@ -1,3 +1,4 @@
+import {mountTelemetryWelcome} from './welcome.mjs';
 const PREFERENCE='archemancy.telemetry.optIn';
 const QUEUE='archemancy.telemetry.queue.v1';
 const MAX_QUEUE_BYTES=1024*1024, MAX_QUEUE=16, MAX_AGE=7*24*3600000;
@@ -36,7 +37,7 @@ export function createTelemetry({storage,send=fetch,now=Date.now,endpoint='/arch
    }
   }finally{sending=false;nextAttempt();}
  }
- return {enabled,flush,
+ const client={enabled,flush,
   setEnabled(value){
    write(PREFERENCE,value?'yes':'no');
    if(value){void flush();return;}
@@ -48,4 +49,9 @@ export function createTelemetry({storage,send=fetch,now=Date.now,endpoint='/arch
    items.push({at:now(),next:now(),tries:0,payload:{id,outcome,report}});save(items.slice(-MAX_QUEUE));nextAttempt();
   }
  };
+ // Run after synchronous game boot, so the settings control is initialized first.
+ if(storage&&globalThis.document&&typeof globalThis.queueMicrotask==='function')queueMicrotask(()=>{
+  try{mountTelemetryWelcome({doc:globalThis.document,orientation:globalThis.matchMedia?.('(orientation: portrait)'),hasChoice:()=>['yes','no'].includes(read(PREFERENCE)),setEnabled:client.setEnabled,enabled});}catch{/* Consent UI must not interrupt gameplay. */}
+ });
+ return client;
 }
