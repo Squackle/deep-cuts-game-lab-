@@ -1304,17 +1304,58 @@ button.big{font-size:1.15rem;min-height:52px;border-radius:999px;box-shadow:0 0 
 @media (prefers-reduced-motion:reduce){.storm-chip{animation:none}}
 @media (orientation:landscape) and (max-height:500px){.ring .ring-info{max-height:calc(100dvh - var(--st,0px) - var(--sb,0px) - 96px);overflow-y:auto;overscroll-behavior:contain}.tower-bonds p{font-size:.54rem;padding:2px 5px}.storm-chip{align-self:stretch;font-size:.58rem;padding:2px 6px}}
 
-/* First-visit balance sharing invitation. Uses the native modal focus trap. */
-dialog.balance-welcome{width:min(92vw,500px);max-height:calc(100dvh - 24px);padding:clamp(16px,3vw,28px);background:radial-gradient(ellipse at 0 0,#354b35 0%,#21372b 42%,#13251d 100%);border:1px solid #b59a65;border-radius:15px;box-shadow:inset 0 0 0 3px #c9ab6b12,0 20px 65px #000b}
-.balance-welcome::backdrop{background:#08130ee0}
-.balance-welcome .balance-welcome-eyebrow{font-size:.68rem;letter-spacing:.16em;font-weight:750;color:#d5b978;margin:0 0 8px}
-.balance-welcome h2{margin:0;color:#ffe8b8;font:700 clamp(1.5rem,3.8vw,2.15rem)/1.12 Georgia,serif}
-.balance-welcome .balance-welcome-intro{color:#eef1de;font-size:.93rem;line-height:1.5;margin:12px 0}
-.balance-welcome-details{padding:11px 13px;border:1px solid #78846580;border-radius:8px;background:#10251b80}
-.balance-welcome-details strong{color:#e8d4a4;font-size:.79rem}
-.balance-welcome-details p{margin:4px 0 0;line-height:1.45;color:#c9d7c8;font-size:.79rem}
-.balance-welcome-actions{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-top:15px}
-.balance-welcome-actions button{min-height:44px;font-weight:700;font-size:.87rem;white-space:normal}
-.balance-welcome .balance-welcome-note{margin:9px 0 0;font-size:.72rem;color:#b8c8b7;line-height:1.4}
-@media(max-height:420px) and (orientation:landscape){dialog.balance-welcome{padding:13px 17px}.balance-welcome h2{font-size:1.5rem}.balance-welcome .balance-welcome-intro{margin:7px 0;font-size:.82rem}.balance-welcome-actions{margin-top:9px}.balance-welcome-actions button{min-height:36px}}
-@media(max-width:340px){.balance-welcome-actions{grid-template-columns:1fr}}
+/* First-visit balance sharing invitation. Native dialog with an isolated visual treatment. */
+dialog.balance-welcome{
+ width:min(92vw,490px);max-height:calc(100dvh - 24px);box-sizing:border-box;overflow:auto;
+ padding:26px 28px 20px;margin:auto;
+ background:radial-gradient(ellipse at 50% -18%,#385442 0%,transparent 65%),linear-gradient(150deg,#21372b,#14261e 78%);
+ color:#e9ebdc;border:1px solid #b79c65;border-radius:19px;
+ box-shadow:inset 0 0 0 4px #b99c6210,0 24px 90px #000b;text-align:center;
+}
+.balance-welcome::backdrop{background:#07110dd4;backdrop-filter:blur(5px)}
+.balance-welcome-hero{display:grid;justify-items:center;gap:8px}
+.balance-welcome-crest{position:relative;display:flex;align-items:center;justify-content:center;gap:11px;width:176px;height:60px;margin:0 auto 1px}
+.balance-welcome-crest::before{content:"";position:absolute;inset:8px 15px 1px;border:1px solid #d0b16f66;border-radius:50% 50% 10% 10%;border-bottom:0}
+.balance-welcome-crest::after{content:"";position:absolute;bottom:4px;left:14px;right:14px;height:1px;background:linear-gradient(90deg,transparent,#d0b16f80,transparent)}
+.balance-welcome .balance-gem{position:relative;z-index:1;width:17px;height:17px;flex:none;border-radius:5px;transform:translateY(10px) rotate(45deg);border:1px solid #f4e6bb9c;box-shadow:0 0 13px var(--glow),inset 0 0 6px #ffffff30;background:linear-gradient(140deg,var(--light),var(--dark))}
+.balance-welcome .balance-gem:nth-child(2),.balance-welcome .balance-gem:nth-child(4){transform:translateY(-1px) rotate(45deg)}
+.balance-welcome .balance-gem:nth-child(3){width:21px;height:21px;transform:translateY(-7px) rotate(45deg)}
+.balance-gem-white{--light:#f7ebca;--dark:#b3a275;--glow:#e9d8ab44}
+.balance-gem-blue{--light:#9ad4f0;--dark:#347ca7;--glow:#6abbe955}
+.balance-gem-black{--light:#be9bd4;--dark:#64477f;--glow:#a37bc455}
+.balance-gem-red{--light:#f2ab83;--dark:#a64e3d;--glow:#e7816355}
+.balance-gem-green{--light:#b1d99c;--dark:#507b4a;--glow:#9bc88955}
+.balance-welcome .balance-welcome-eyebrow{margin:0;color:#d5b978;font:750 .63rem/1.3 system-ui;letter-spacing:.23em}
+.balance-welcome h2{margin:0;color:#ffe8b8;font:700 clamp(1.55rem,4vw,2.35rem)/1.12 Georgia,serif;letter-spacing:-.035em;text-shadow:0 2px 12px #e7bf6920}
+.balance-welcome .balance-welcome-intro{color:#dce6d8;font:400 .88rem/1.65 system-ui;max-width:37ch;margin:13px auto 17px}
+.balance-welcome-details{display:grid;gap:0;text-align:left;padding:2px 13px;border:1px solid #a7ae852b;border-radius:11px;background:#0e1e1766}
+.balance-welcome-detail{display:grid;grid-template-columns:29px minmax(0,1fr);align-items:start;gap:11px;padding:10px 0}
+.balance-welcome-detail+.balance-welcome-detail{border-top:1px solid #b4bc9424}
+.balance-welcome-details strong{color:#f0dfb7;font:700 .78rem/1.3 system-ui}
+.balance-welcome-details p{margin:3px 0 0;color:#bdcdbd;font:400 .75rem/1.45 system-ui}
+.balance-welcome-symbol{position:relative;display:grid;place-items:center;width:29px;height:29px;border-radius:7px;border:1px solid #bd9f684f;background:#b79c6512;color:#e0c488}
+.balance-symbol-battle::before{content:"";width:13px;height:13px;border-left:1.5px solid currentColor;border-bottom:1.5px solid currentColor;background:linear-gradient(to top,currentColor,currentColor) 3px 100%/2px 5px no-repeat,linear-gradient(to top,currentColor,currentColor) 7px 100%/2px 9px no-repeat,linear-gradient(to top,currentColor,currentColor) 11px 100%/2px 13px no-repeat}
+.balance-symbol-privacy::before{content:"";width:13px;height:10px;border:1.5px solid currentColor;border-radius:2px;transform:translateY(3px)}
+.balance-symbol-privacy::after{content:"";position:absolute;top:5px;width:7px;height:8px;border:1.5px solid currentColor;border-bottom:0;border-radius:6px 6px 0 0}
+.balance-welcome-actions{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:17px}
+.balance-welcome-actions button{min-height:46px;padding:10px 8px;border-radius:9px;font:700 .84rem/1.25 system-ui;white-space:normal}
+.balance-welcome-actions button.primary{color:#20261c;background:linear-gradient(#f6deb0,#dabc7c);border:1px solid #f9e6bb;box-shadow:0 3px 9px #0003}
+.balance-welcome-actions button:not(.primary){color:#e6e9da;background:#273d30;border:1px solid #7e927e}
+.balance-welcome-actions button:hover{filter:brightness(1.1)}
+.balance-welcome-actions button:focus-visible{outline:2px solid #f7dfa0;outline-offset:3px}
+.balance-welcome .balance-welcome-note{color:#aebfae;font:400 .69rem/1.4 system-ui;margin:12px 0 0}
+@media(max-height:440px) and (orientation:landscape){
+ dialog.balance-welcome{width:min(94vw,650px);padding:12px 20px;display:grid;grid-template-columns:1fr 1fr;gap:8px 17px;text-align:left}
+ dialog.balance-welcome:not([open]){display:none}
+ .balance-welcome-hero{grid-column:1;grid-row:1;justify-items:start;gap:4px}
+ .balance-welcome-crest{margin:0;width:143px;height:39px;gap:8px}
+ .balance-welcome .balance-gem{width:13px;height:13px}.balance-welcome .balance-gem:nth-child(3){width:15px;height:15px}
+ .balance-welcome h2{font-size:1.75rem}
+ .balance-welcome .balance-welcome-intro{grid-column:1;grid-row:2;margin:0;font-size:.8rem;line-height:1.45}
+ .balance-welcome-details{grid-column:2;grid-row:1 / span 2;align-self:stretch;padding:0 10px}
+ .balance-welcome-detail{padding:8px 0;gap:7px}
+ .balance-welcome-actions{grid-column:1 / -1;margin:1px 0 0}
+ .balance-welcome-actions button{min-height:40px;padding:6px}
+ .balance-welcome .balance-welcome-note{grid-column:1 / -1;text-align:center;margin:0}
+}
+@media(max-width:340px){dialog.balance-welcome{padding:18px}.balance-welcome-actions{grid-template-columns:1fr}}
