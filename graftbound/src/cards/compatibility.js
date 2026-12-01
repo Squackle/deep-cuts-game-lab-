@@ -16,7 +16,7 @@ export const TYPE_PARTS = {
   Snake: ['tail', 'venom'], Zombie: ['tendrils'], Elemental: ['aura', 'eyes'], Spirit: ['aura'], Sable: ['claws'],
   Vampire: ['tendrils', 'eyes'], Aetherborn: ['aura'], Goblin: ['claws'], Elf: ['moss'], Merfolk: ['eyes'], Wizard: ['eyes'], Centaur: ['armor'],
   Cleric: ['aura'], Pegasus: ['wings'], Horse: ['bulk'], Illusion: ['aura'], Crocodile: ['claws', 'tail'], Scorpion: ['venom', 'tail'], Minotaur: ['horns'],
-  Kraken: ['tendrils', 'bulk'], Wall: ['armor'], Dwarf: ['armor'], Insect: ['wings'], Skeleton: ['armor'], Rogue: ['claws'], Noble: ['crown'], Druid: ['moss'], Ally: ['armor'],
+  Kraken: ['tendrils', 'bulk'], Wall: ['armor'], Dwarf: ['armor'], Insect: ['wings'], Skeleton: ['armor'], Sphinx: ['wings', 'aura'], Faerie: ['wings'], Bat: ['wings'], Dog: ['claws', 'tail'], Gorgon: ['venom'], Assassin: ['venom'], Monk: [], Weasel: ['claws', 'tail'], Rogue: ['claws'], Noble: ['crown'], Druid: ['moss'], Ally: ['armor'],
   Human: [], Soldier: ['armor'], Knight: ['armor', 'crown'], Kithkin: [], Warrior: ['armor'], Berserker: ['claws'], Shaman: ['eyes'],
 };
 const COLOR_MAP = { W: 'radiant', U: 'tide', B: 'umbral', R: 'ember', G: 'verdant' };
@@ -66,6 +66,23 @@ export const SPELL_ADAPTATIONS = {
   'Murder':             { effect: 'ember_dart', bonus: 3, cost: 3, vfx: 'murder', note: 'Adapted: 5 void damage, not unrestricted destroy (Legendary Vitality still applies).' },
   'Revitalize':         { effect: 'mending_rain', bonus: -1, cost: 2, vfx: 'revitalize', note: 'Adapted: heal 3, cleanse, and draw one card from the encounter library.' },
   'Divination':         { effect: 'page_draw', cost: 3, vfx: 'divination', note: 'Adapted: draw two cards from your encounter library; has no effect outside deck mode.' },
+  // r34 expansion batch 2: each reuses a reviewed template; differences from the printed card are stated.
+  'Searing Spear':      { effect: 'ember_dart', bonus: 1, cost: 2, vfx: 'b2SearingSpear', note: 'Adapted: 3 damage to one target anywhere.' },
+  'Volcanic Hammer':    { effect: 'ember_dart', bonus: 1, cost: 2, vfx: 'b2VolcanicHammer', note: 'Adapted: 3 damage to one target anywhere.' },
+  'Incinerate':         { effect: 'ember_dart', bonus: 1, cost: 2, vfx: 'b2Incinerate', note: 'Adapted: 3 damage to one target anywhere. The no-regeneration clause is not modeled.' },
+  "Chandra's Outrage":  { effect: 'ember_dart', bonus: 2, cost: 3, vfx: 'b2ChandrasOutrage', note: "Adapted: 4 damage to target creature. Foes have no separate player, so the 2 damage to its controller is not modeled." },
+  'Stoke the Flames':   { effect: 'ember_dart', bonus: 2, cost: 3, vfx: 'b2StokeTheFlames', note: 'Adapted: 4 damage to one target anywhere. Convoke is not modeled.' },
+  "Hero's Downfall":    { effect: 'ember_dart', bonus: 3, cost: 3, vfx: 'b2HerosDownfall', note: 'Adapted like Murder: 5 void damage, not unrestricted destroy (Legendary Vitality still applies).' },
+  'Eviscerate':         { effect: 'ember_dart', bonus: 3, cost: 3, vfx: 'b2Eviscerate', note: 'Adapted like Murder: 5 void damage, not unrestricted destroy (Legendary Vitality still applies).' },
+  'Terminate':          { effect: 'ember_dart', bonus: 3, cost: 3, vfx: 'b2Terminate', note: 'Adapted like Murder: 5 void damage, not unrestricted destroy. The no-regeneration clause is not modeled.' },
+  'Dreadbore':          { effect: 'ember_dart', bonus: 3, cost: 3, vfx: 'b2Dreadbore', note: 'Adapted like Murder: 5 void damage, not unrestricted destroy (Legendary Vitality still applies).' },
+  'Putrefy':            { effect: 'ember_dart', bonus: 3, cost: 3, vfx: 'b2Putrefy', note: 'Adapted like Murder: 5 void damage to a creature. Artifact targets and the no-regeneration clause are not modeled.' },
+  'Mortify':            { effect: 'ember_dart', bonus: 3, cost: 3, vfx: 'b2Mortify', note: 'Adapted like Murder: 5 void damage to a creature. Enchantment targets are not modeled.' },
+  'Last Gasp':          { effect: 'wither', bonus: 1, cost: 2, vfx: 'b2LastGasp', note: 'Adapted like Disfigure, one step stronger: −3/−3 becomes damage plus Weaken.' },
+  'Brute Force':        { effect: 'sap_surge', cost: 1, vfx: 'b2BruteForce', note: 'Adapted: give target creature exactly +3/+3 until end of turn, following printed numbers.' },
+  'Inspiration':        { effect: 'page_draw', cost: 3, vfx: 'b2Inspiration', note: 'Adapted: you draw two cards from your encounter library; has no effect outside deck mode.' },
+  'Counsel of the Soratami': { effect: 'page_draw', cost: 3, vfx: 'b2Counsel', note: 'Adapted: draw two cards from your encounter library; has no effect outside deck mode.' },
+  'Reviving Dose':      { effect: 'mending_rain', bonus: -1, cost: 2, vfx: 'b2RevivingDose', note: 'Adapted: heal 3, cleanse, and draw one card from the encounter library.' },
 };
 
 export const slug = name => String(name).toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
@@ -118,5 +135,5 @@ export function toGameCard(sf) {
   const ad = SPELL_ADAPTATIONS[sf.name];
   if (!ad) return { ok: false, reasons: ['spell has no reviewed adaptation'] };
   const eff = getCard(ad.template||ad.effect);
-  return { ok: true, card: { ...base, kind: 'spell', effect: ad.effect, bonus: ad.bonus || 0, cost: ad.cost ?? eff.cost, target: ad.target || (sf.name === 'Healing Salve' ? 'creature' : ['Giant Growth','Titanic Growth','Shock','Lightning Bolt','Flame Slash','Arc Lightning','Frost Breath','Disfigure','Lightning Strike','Murder','Drain Life'].includes(sf.name)?'creature':eff.target), range: eff.range, category: eff.category, text: ['Shock','Lightning Bolt','Flame Slash','Arc Lightning','Frost Breath','Disfigure','Lightning Strike','Murder','Drain Life'].includes(sf.name) ? (ad.text||eff.text).replace('a foe','target creature').replace('one foe','target creature') : (ad.text||eff.text), art: eff.art, vfx: ad.vfx, adaptationNote: ad.note } };
+  return { ok: true, card: { ...base, kind: 'spell', effect: ad.effect, bonus: ad.bonus || 0, cost: ad.cost ?? eff.cost, target: ad.target || (sf.name === 'Healing Salve' ? 'creature' : ['Giant Growth','Titanic Growth','Shock','Lightning Bolt','Flame Slash','Arc Lightning','Frost Breath','Disfigure','Lightning Strike','Murder','Drain Life','Brute Force','Searing Spear','Volcanic Hammer','Incinerate',"Chandra's Outrage",'Stoke the Flames',"Hero's Downfall",'Eviscerate','Terminate','Dreadbore','Putrefy','Mortify','Last Gasp'].includes(sf.name)?'creature':eff.target), range: eff.range, category: eff.category, text: ['Shock','Lightning Bolt','Flame Slash','Arc Lightning','Frost Breath','Disfigure','Lightning Strike','Murder','Drain Life','Searing Spear','Volcanic Hammer','Incinerate',"Chandra's Outrage",'Stoke the Flames',"Hero's Downfall",'Eviscerate','Terminate','Dreadbore','Putrefy','Mortify','Last Gasp'].includes(sf.name) ? (ad.text||eff.text).replace('a foe','target creature').replace('one foe','target creature') : (ad.text||eff.text), art: eff.art, vfx: ad.vfx, adaptationNote: ad.note } };
 }

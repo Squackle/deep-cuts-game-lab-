@@ -12,7 +12,7 @@ const card=id=>({id:'mtg:'+id,level:1});
 const make=(ids=[],spells=[])=>{const s=arena(['P....','.....','....g'],{g:'grub'},{evo:evoWith(...ids.map(x=>'mtg:'+x)),spellbook:spells.map(card)});s.deck={library:[],hand:spells.map(card),graveyard:[],exile:[],capacity:7};s.spellbook=s.deck.hand;s.p.mana=20;const e=enemies(s)[0];e.hp=e.maxHp=60;return s;};
 const ids=['inspiring-overseer','cloudkin-seer','pitiless-plunderer','vindictive-vampire','monastery-swiftspear','krenko-tin-street-kingpin'];
 test('r33 exactly six new fixed-level creature grafts; prior pilot retained, encounter Krenko excluded',()=>{
- assert.equal(rewardCards().length,151);for(const id of ids){const c=resolveCard('mtg:'+id);assert.ok(c?.fixedLevel&&c.kind==='creature'&&c.trait,id);}
+ assert.equal(rewardCards().length,200);for(const id of ids){const c=resolveCard('mtg:'+id);assert.ok(c?.fixedLevel&&c.kind==='creature'&&c.trait,id);}
  assert.ok(!rewardCards().some(c=>c.id==='mtg:krenko-mob-boss'));
  const evo=evoWith('mtg:cloudkin-seer');assert.ok(!cardPool({step:20,tier:'elite',evo}).some(c=>c.id==='mtg:cloudkin-seer'));
 });

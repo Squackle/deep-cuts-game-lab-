@@ -73,7 +73,7 @@ test('concealed reward fronts and deferred hand drawings have runtime hooks',()=
 });
 
 test('rules change gets new ranked revision without changing score API',()=>{
- assert.equal(RULES_VERSION,'graftbound-rules-1.10.0-beta');
- assert.equal(RANKED_CHALLENGES['gb-expedition-01'].revision,33);
+ assert.equal(RULES_VERSION,'graftbound-rules-1.11.0-beta');
+ assert.equal(RANKED_CHALLENGES['gb-expedition-01'].revision,34);
  assert.equal(resolveCard('mtg:shock').target,'creature');
 });
