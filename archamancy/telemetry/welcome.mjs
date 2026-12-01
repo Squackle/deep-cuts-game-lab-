@@ -12,11 +12,17 @@ export function mountTelemetryWelcome({doc,orientation,hasChoice,setEnabled,enab
   if(typeof dialog.showModal!=='function')return;
   dialog.setAttribute('aria-labelledby','balanceWelcomeTitle');
   dialog.setAttribute('aria-describedby','balanceWelcomeDescription');
-  const eyebrow=el('p','ARCHEMANCY · PLAYTEST','balance-welcome-eyebrow');
+  const hero=el('header',null,'balance-welcome-hero'),crest=el('div',null,'balance-welcome-crest');crest.setAttribute('aria-hidden','true');
+  for(const color of ['white','blue','black','red','green'])crest.append(el('span',null,'balance-gem balance-gem-'+color));
+  const eyebrow=el('p','THE PLAYTEST PROJECT','balance-welcome-eyebrow');
   const h=el('h2','Help shape ARCHEMANCY');h.id='balanceWelcomeTitle';
-  const description=el('p','Every battle helps us fine-tune towers, commanders and difficulty. Would you like to share your gameplay statistics automatically?','balance-welcome-intro');description.id='balanceWelcomeDescription';
+  const description=el('p','Your victories and defeats help us build a fairer, more rewarding game. Share your run statistics to help us refine towers, commanders and difficulty.','balance-welcome-intro');description.id='balanceWelcomeDescription';
+  hero.append(crest,eyebrow,h);
   const details=el('div',null,'balance-welcome-details');
-  details.append(el('strong','What is shared'),el('p','Battle results, tower and spell performance, difficulty, timing and broad device category. Your name, email and account details are not included in the gameplay report.'));
+  for(const [kind,label,copy] of [['battle','Gameplay only','Battle results, towers, spells, difficulty and timing.'],['privacy','Privacy first','Broad device category; no names, emails or account details in reports.']]){
+   const row=el('div',null,'balance-welcome-detail'),icon=el('span',null,'balance-welcome-symbol balance-symbol-'+kind);icon.setAttribute('aria-hidden','true');
+   const body=el('div');body.append(el('strong',label),el('p',copy));row.append(icon,body);details.append(row);
+  }
   const actions=el('div',null,'balance-welcome-actions'),accept=el('button','Share run data','primary'),decline=el('button','No thanks');
   accept.type=decline.type='button';decline.autofocus=true;
   const choose=value=>{
@@ -26,7 +32,7 @@ export function mountTelemetryWelcome({doc,orientation,hasChoice,setEnabled,enab
   decline.addEventListener('click',()=>choose(false));
   dialog.addEventListener('cancel',event=>{event.preventDefault();choose(false);});
   actions.append(accept,decline);
-  dialog.append(eyebrow,h,description,details,actions,el('p','Optional. You can change your choice any time in the in-game settings.','balance-welcome-note'));
+  dialog.append(hero,description,details,actions,el('p','Always optional. Change your choice any time in Settings.','balance-welcome-note'));
   doc.body.append(dialog);
   try{dialog.showModal();}catch{dialog.remove();}
  };
