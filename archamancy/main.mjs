@@ -883,7 +883,7 @@ function manaBump(tier){const el=$("mana").parentElement;el.classList.remove("ga
   $("musicHud").innerHTML=p.music?ICONS.music:ICONS.musicOff;$("musicHud").setAttribute("aria-label",p.music?"Music on":"Music off");$("musicHud").title=p.music?"Music: on":"Music: off";
   text($("titleSound").querySelector(".tile-label"),"Sound: "+(p.sound?"on":"off"));text($("titleMusic").querySelector(".tile-label"),"Music: "+(p.music?"on":"off"));
   $("titleSound").classList.toggle("off",!p.sound);$("titleMusic").classList.toggle("off",!p.music);
-  text($("musicToggle"),"Music: "+(p.music?"on":"off"));text($("voiceToggle"),"Voices: "+(p.voice?"on":"off"));}
+  text($("soundMenuToggle"),"Sound: "+(p.sound?"on":"off"));text($("musicToggle"),"Music: "+(p.music?"on":"off"));text($("voiceToggle"),"Voices: "+(p.voice?"on":"off"));}
  function showTitle(){saveRun();if(updateSeen){location.reload();return;}closeDialogs();$("endScreen").hidden=true;$("titleScreen").hidden=false;setSpeed(0);renderTitle();}
  function todayDaily(){return daily.dailyFor(daily.dateKey(),MAPS);}
  function startDaily(){const dc=todayDaily();sfx.unlock();restart("campaign",dc);$("titleScreen").hidden=true;sfx.music(true);notice("Daily Challenge · "+game.commanders[dc.commander].name.split(",")[0]+" leads today. "+dc.detail,true);}
@@ -995,7 +995,7 @@ function manaBump(tier){const el=$("mana").parentElement;el.classList.remove("ga
  const toggleSound=()=>{sfx.unlock();sfx.setSound(!sfx.prefs.sound);if(sfx.prefs.sound)sfx.play("click");renderSound();};
  // Music plays on the title screen and once a run has started; switching it on elsewhere waits until then.
  const toggleMusic=()=>{sfx.unlock();sfx.setMusic(!sfx.prefs.music);if(sfx.prefs.music&&(!$("titleScreen").hidden||game.state.wave>0))sfx.music(true);renderSound();};
- $("soundToggle").addEventListener("click",toggleSound);$("titleSound").addEventListener("click",toggleSound);
+ for(const id of ["soundToggle","titleSound","soundMenuToggle"])$(id).addEventListener("click",toggleSound);
  for(const id of ["musicToggle","musicHud","titleMusic"])$(id).addEventListener("click",toggleMusic);
  let lastStars=0,cardBlob=null,cardUrl="";
  function battlefieldImage(){
