@@ -1358,3 +1358,7 @@ dialog.balance-welcome{
  .balance-welcome .balance-welcome-note{grid-column:1 / -1;text-align:center;margin:0}
 }
 @media(max-width:340px){dialog.balance-welcome{padding:18px}.balance-welcome-actions{grid-template-columns:1fr}}
+
+/* Optional report delivery confirmation on end screen and settings. */
+.balance-delivery{display:flex;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap;padding:7px 10px;margin:5px 0;border:1px solid #a6b48b40;border-radius:7px;background:#12251b;color:#d3e0cd;font:500 .72rem/1.4 system-ui}
+.balance-delivery p{margin:0}.balance-delivery button,#balanceSettingsStatus+button{min-height:28px;padding:4px 9px;font-size:.7rem}.balance-delivery button[hidden],#balanceSettingsStatus+button[hidden]{display:none}#balanceSettingsStatus{display:block;margin:4px 0;color:#c0d2be}
