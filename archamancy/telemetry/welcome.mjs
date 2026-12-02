@@ -1,12 +1,14 @@
-// Optional, first-visit invitation. This module never sends or reads battle data.
-export function mountTelemetryWelcome({doc,orientation,hasChoice,setEnabled,enabled}){
- if(!doc?.body||hasChoice())return;
+// Optional invitation on each game launch while sharing is disabled.
+// A decline dismisses it for this document; no reminder interrupts gameplay.
+const prompted=new WeakSet();
+export function mountTelemetryWelcome({doc,orientation,setEnabled,enabled}){
+ if(!doc?.body||enabled()||prompted.has(doc))return;
  const checkbox=doc.getElementById('balanceTelemetry'),title=doc.getElementById('titleScreen');
  if(!checkbox||!title||doc.getElementById('balanceWelcome'))return;
  const show=()=>{
   if(orientation?.matches)return;
   orientation?.removeEventListener('change',show);
-  if(hasChoice()||title.hidden||doc.querySelector('dialog[open]'))return;
+  if(enabled()||prompted.has(doc)||title.hidden||doc.querySelector('dialog[open]'))return;
   const el=(tag,text,className)=>{const node=doc.createElement(tag);if(text)node.textContent=text;if(className)node.className=className;return node;};
   const dialog=el('dialog',null,'balance-welcome');dialog.id='balanceWelcome';
   if(typeof dialog.showModal!=='function')return;
@@ -33,7 +35,7 @@ export function mountTelemetryWelcome({doc,orientation,hasChoice,setEnabled,enab
   actions.append(accept,decline);
   dialog.append(hero,description,details,actions,el('p','Always optional. Change your choice any time in Settings.','balance-welcome-note'));
   doc.body.append(dialog);
-  try{dialog.showModal();}catch{dialog.remove();}
+  try{dialog.showModal();prompted.add(doc);}catch{dialog.remove();}
  };
  if(orientation?.matches)orientation.addEventListener('change',show);
  else show();
