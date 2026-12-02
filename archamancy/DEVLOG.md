@@ -732,3 +732,11 @@ Logan: "the models are a bit lacking". Before this, every tower, troop and enemy
 - Crowds read as crowds: each unit is up to ±6% in size and steps on its own beat, so a wave of Goblin Raiders no longer looks like one stamp repeated.
 - Towers are drawn 10% larger and kick when they fire: a squash, a spring back and a flash of their school color at the crystal or flame. Reduced-motion players get no kick.
 Visual only: no stats, targeting or saves change.
+
+## 2026-12-02 — 13.84 separate Sound and Music, calmer score
+
+Logan: "we need a seperate sound and music button, also will need a rework of the music its quite annoying".
+- Two switches: the HUD has a speaker button (sound effects and voices) and a new note button (music); the title screen has a Sound tile and a Music tile. Each is saved on its own, so muting effects keeps the music and muting music keeps the effects. Players who had muted everything before keep silence until they turn music back on.
+- Calmer music (sfx.mjs): the score now uses its own softer instruments (rounder waves, lower filters, slower attacks, less vibrato) instead of the bright effect instruments. Music sits lower in the mix (0.24, was 0.40) and tempos are slower (title 72, build 84, battle 116, boss 96 bpm). The 16th-note snare roll, cymbal crashes and boss tremolo are gone.
+- Less repetition: each theme now loops through 32 bars instead of 8 — the main tune, a second slower tune, a rest pass with no tune, and the main tune on another instrument — and notes vary slightly in loudness. Changing mood crossfades over about a second and a half, and each theme resumes where it left off, so the build theme does not restart from the top after every wave.
+Audio only: no stats, saves or rules change.

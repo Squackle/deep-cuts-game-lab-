@@ -621,7 +621,7 @@ button.big{font-size:1.15rem;min-height:52px;border-radius:999px;box-shadow:0 0 
 .boss-bar #bossName{font-size:.62rem;white-space:normal;text-align:center;padding:1px 4px;border-radius:6px}
 .boss-bar .boss-tag{font-size:.58rem;padding:1px 4px}
 /* Right gutter: menu buttons on top, the wave preview chip, then the hand of cards at the bottom. */
-.top-right{display:grid;grid-template-columns:repeat(2,auto);gap:4px;top:var(--edge-t);right:var(--edge-r)}
+.top-right{display:grid;grid-template-columns:repeat(3,auto);gap:4px;top:var(--edge-t);right:var(--edge-r)}
 .top-right .round{width:30px;height:30px}.top-right .round .ico{width:16px;height:16px}
 .wave-peek{position:fixed;top:calc(var(--edge-t) + 72px)!important;left:auto!important;right:var(--edge-r);max-width:var(--side);max-height:calc(100dvh - var(--edge-t) - var(--edge-b) - 80px);font-size:.7rem;z-index:7}
 .wave-peek-head{font-size:.6rem;padding:4px 7px}.wave-peek li{grid-template-columns:18px 1fr auto;column-gap:4px}.wave-peek li img{width:18px;height:18px}
@@ -1303,3 +1303,9 @@ button.big{font-size:1.15rem;min-height:52px;border-radius:999px;box-shadow:0 0 
 @keyframes storm-pulse{50%{box-shadow:0 0 16px #6aa8ffaa}}
 @media (prefers-reduced-motion:reduce){.storm-chip{animation:none}}
 @media (orientation:landscape) and (max-height:500px){.ring .ring-info{max-height:calc(100dvh - var(--st,0px) - var(--sb,0px) - 96px);overflow-y:auto;overscroll-behavior:contain}.tower-bonds p{font-size:.54rem;padding:2px 5px}.storm-chip{align-self:stretch;font-size:.58rem;padding:2px 6px}}
+
+/* Sound effects and music have separate tiles; tiles that are still locked stay hidden, so the row sizes itself. */
+.title-icons{grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);width:min(440px,100%)}
+.illustrated-title .title-icons{width:min(100%,440px)}
+.icon-tile .tile-ico .ico{width:1.2em;height:1.2em}
+.icon-tile.off .tile-ico{opacity:.45}
