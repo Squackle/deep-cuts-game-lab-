@@ -5,11 +5,11 @@ const QUEUE='archemancy.telemetry.queue.v1';
 const MAX_QUEUE_BYTES=1024*1024, MAX_QUEUE=16, MAX_AGE=7*24*3600000;
 const RETRY_MAX=3600000;
 export function createTelemetry({storage,send=fetch,now=Date.now,endpoint='/archemancy/api/telemetry',schedule=setTimeout,cancel=clearTimeout,doc=globalThis.document}={}) {
- let sending=null,timer=null,timerDue=Infinity,memory=null,last=null,epoch=0,storageWarning=false;
+ let sending=null,timer=null,timerDue=Infinity,memory=null,last=null,epoch=0,storageWarning=false,locallyDisabled=false;
  const listeners=new Set();
  const read=key=>{try{return storage?.getItem(key);}catch{return null;}};
  const write=(key,value)=>{try{storage?.setItem(key,value);return storage?.getItem(key)===value;}catch{return false;}};
- const enabled=()=>read(PREFERENCE)==='yes';
+ const enabled=()=>!locallyDisabled&&read(PREFERENCE)==='yes';
  const queue=()=>{try{const data=memory??JSON.parse(read(QUEUE));return Array.isArray(data)?data.filter(entry=>entry?.payload?.id&&Number.isFinite(entry.at)&&Number.isFinite(entry.next)&&Number.isInteger(entry.tries)&&entry.at>now()-MAX_AGE).slice(-MAX_QUEUE):[];}catch{return [];}};
  function status(){
   const items=queue(),waiting=items.filter(e=>!e.blocked).length,blocked=items.length-waiting;
@@ -78,9 +78,10 @@ export function createTelemetry({storage,send=fetch,now=Date.now,endpoint='/arch
    save(items);clearTimer();return flush();
   },
   setEnabled(value){
-   epoch++;const saved=write(PREFERENCE,value?'yes':'no');
+   epoch++;locallyDisabled=!value;const saved=write(PREFERENCE,value?'yes':'no');
    if(!saved)storageWarning=true;
    if(value){publish();void flush();return;}
+   if(!saved)try{storage?.removeItem(PREFERENCE);}catch{/* stay disabled in memory */}
    memory=[];write(QUEUE,'[]');last=null;clearTimer();publish();
   },
   record(id,outcome,report){
@@ -101,7 +102,7 @@ export function createTelemetry({storage,send=fetch,now=Date.now,endpoint='/arch
  // Mount after synchronous game boot; never fail gameplay because of a status control.
  if(doc&&typeof globalThis.queueMicrotask==='function')queueMicrotask(()=>{
   try{mountTelemetryStatus({doc,client});}catch{/* optional */}
-  try{mountTelemetryWelcome({doc,orientation:globalThis.matchMedia?.('(orientation: portrait)'),hasChoice:()=>['yes','no'].includes(read(PREFERENCE)),setEnabled:client.setEnabled,enabled});}catch{/* consent UI is optional */}
+  try{mountTelemetryWelcome({doc,orientation:globalThis.matchMedia?.('(orientation: portrait)'),setEnabled:client.setEnabled,enabled});}catch{/* consent UI is optional */}
  });
  if(doc&&typeof doc.addEventListener==='function'){
   doc.addEventListener('visibilitychange',()=>{if(enabled())void flush();});
