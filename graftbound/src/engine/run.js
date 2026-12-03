@@ -19,6 +19,7 @@ import { combatSpellbook, refreshLoadout, BASE_HAND_CAPACITY } from './loadout.j
 import { newWorldThreat, settleWorldThreat, applyWorldThreat, effectiveThreatLevel, threatModifiers, reduceWorldThreat, threatTactics } from './world-threat.js';
 import { giveEquipment, attachRunEquipment } from './attachments.js';
 import { skinToneForSeed, skinPatternForSeed } from './visual-identity.js';
+import { runMods, TWISTS } from './mods.js';
 
 export const RUN_VERSION = 9;
 export const TUTORIAL_CARD = 'mtg:typhoid-rats';  // real 1/1 Deathtouch: Blank 1/1 -> 2/2 Deathtouch
@@ -31,10 +32,12 @@ export const CHALLENGES = {
 export const RECOVERY = 0.5;
 /** Graft capacity per act (explicit v0.5 rule). When full, grafting a new creature requires releasing one. */
 export const GRAFT_CAPACITY = [4, 6, 8];
-export const graftCapacity = run => GRAFT_CAPACITY[Math.min(run.act || 0, GRAFT_CAPACITY.length - 1)];
+export const graftCapacity = run => Math.max(2, GRAFT_CAPACITY[Math.min(run.act || 0, GRAFT_CAPACITY.length - 1)] + runMods(run).graftCap);
+/** Recovery after a won non-boss battle; Daily twists (and later Depth) may change it. */
+export const recoveryOf = run => runMods(run).recovery ?? RECOVERY;
 export const graftsFull = run => run.evo.absorbed.length >= graftCapacity(run);
 
-export function newRun({ seed, unlocks = {}, challenges = [], tutorial = false }) {
+export function newRun({ seed, unlocks = {}, challenges = [], tutorial = false, daily = null }) {
   const run = {
     v: RUN_VERSION, seed: seed >>> 0, name: STARTING_NAME, visual: {skinTone: skinToneForSeed(seed), skinPattern: skinPatternForSeed(seed)}, evo: newEvolution(), spellbook: [], equipmentInventory:[],equippedEquipment:[null,null], handCapacity: BASE_HAND_CAPACITY, equippedSpellIds: [], sparkBonus: 0, manaBonus: 0, sparkFonts: 0,
     act: 0, map: generateMap(seed, { act: 0, tutorial }), current: null, visited: [], phase: 'map', battle: null, pending: null, shrine: null,
@@ -43,19 +46,36 @@ export function newRun({ seed, unlocks = {}, challenges = [], tutorial = false }
     stats: { battlesWon: 0, kills: 0, damageDealt: 0, damageTaken: 0, spellsCast: 0, turns: 0, cardsAbsorbed: 0, spellsLearned: 0, elitesDefeated: 0, bossesDefeated: 0, flawless: 0 },
     startedAt: Date.now(),
   };
+  // v1.12 Daily Graft: a fixed date seed, one shared twist and one gifted real card. Only set on daily runs.
+  if (daily) {
+    if (!TWISTS[daily.twist]) throw new Error('Unknown daily twist');
+    run.daily = { date: daily.date }; run.twist = daily.twist;
+    if (daily.gift) grantStartingCard(run, daily.gift);
+  }
+  const mods = runMods(run);
+  if (mods.threat) run.worldThreat.level += mods.threat;
   run.hp = runStats(run).maxHealth;
   return run;
+}
+/** Give a real reward card before the first battle (Daily gift). Spells are inscribed, gear goes to the inventory. */
+export function grantStartingCard(run, id) {
+  const card = resolveCard(id);
+  if (!card || !card.reference || card.kind === 'creature' || card.kind === 'aura') throw new Error('Not a giftable card ' + id);
+  if (card.kind === 'equipment') giveEquipment(run, id);
+  else { run.spellbook.push({ id, level: 1 }); (run.equippedSpellIds ||= []).push(id); }
+  run.gift = id;
 }
 export const runStats = run => {
   const st = deriveStats(run.evo, { sparkBonus: run.sparkBonus, baseSpark: run.challenges.includes('paperThin') ? 2 : 6, manaBonus: run.manaBonus || 0, spellCount: run.spellbook.length });
   // v1.9 Color Affinities: stat bonuses from 2+ / 4+ grafts of one color (see data/affinities.js).
   const a = affinityBonus(run.evo);
-  return { ...st, power: st.power + a.power, maxHealth: st.maxHealth + a.maxHealth, maxMana: st.maxMana + a.maxMana, manaRegen: st.manaRegen + a.manaRegen, move: st.move + a.move };
+  const m = runMods(run);
+  return { ...st, power: st.power + a.power + m.power, maxHealth: Math.max(1, st.maxHealth + a.maxHealth + m.maxHealth), maxMana: st.maxMana + a.maxMana, manaRegen: st.manaRegen + a.manaRegen, move: st.move + a.move };
 };
 export const maxHpOf = run => runStats(run).maxHealth;
 export const woundsOf = run => Math.max(0, maxHpOf(run) - (run.hp == null ? maxHpOf(run) : run.hp));
 export const stepOfRun = run => stepOf(run.act, run.current != null ? nodeById(run.map, run.current).depth : 0);
-const packOpts = run => ({ equipmentInventory:run.equipmentInventory, spellbook: run.spellbook, noRares: run.challenges.includes('pauper'), evo: run.evo, step: stepOfRun(run), minSpells: run.spellbook.length < 2 && (run.act || 0) === 0 ? 2 : 1 });
+const packOpts = run => ({ equipmentInventory:run.equipmentInventory, spellbook: run.spellbook, noRares: run.challenges.includes('pauper') || runMods(run).noRares, evo: run.evo, step: stepOfRun(run), minSpells: run.spellbook.length < 2 && (run.act || 0) === 0 ? 2 : 1 });
 function setHp(run, hp) { run.hp = Math.max(1, Math.min(maxHpOf(run), hp)); }
 
 export function enterNode(run, nodeId) {
@@ -97,6 +117,14 @@ export function enterNode(run, nodeId) {
   }
   if (run.wardNext) { const h = battle.units.find(u => u.hero); h.statuses.shield = (h.statuses.shield || 0) + run.wardNext; run.wardNext = 0; }
   if (run.challenges.includes('feral')) for (const u of battle.units) if (u.side === 'enemy') u.power += 1;
+  { // v1.12 run modifiers (Daily twist). Zero for normal adventures and ranked runs.
+    const m = runMods(run), big = node.type === 'elite' || node.type === 'boss';
+    for (const u of battle.units) if (u.side === 'enemy') {
+      const hp = m.enemyHp + (node.type === 'boss' ? m.bossHp : 0), pw = m.enemyPower + (big ? m.elitePower : 0);
+      if (hp) { u.hp += hp; u.maxHp += hp; u.toughness += hp; }
+      if (pw) u.power += pw;
+    }
+  }
   battle.nodeType = node.type; battle.reinforced = extra.length; battle.nodeId = nodeId;
   // Snapshot the applied pressure for the battle UI and save. Never mutate the
   // run's stored baseline by merely inspecting a stronger character.
@@ -126,7 +154,7 @@ export function concludeBattle(run) {
   if (b.nodeType === 'elite') run.stats.elitesDefeated++;
   const isBoss = b.nodeType === 'boss';
   if (isBoss) { run.stats.bossesDefeated++; setHp(run, max); journalNote(run, 'boss', { name: b.name }); }                 // act boss: full recovery
-  else setHp(run, hero.hp + Math.ceil((max - hero.hp) * RECOVERY));          // otherwise: half the missing health returns
+  else setHp(run, hero.hp + Math.ceil((max - hero.hp) * recoveryOf(run)));          // otherwise: half the missing health returns
   // A recorded paid Equip action persists the hero's selected inventory slots.
   if(b.heroEquipmentSlots)run.equippedEquipment=b.heroEquipmentSlots.map(id=>id&&(b.destroyedEquipment||[]).includes(id)?null:id);
   // An enemy with an actual destroy-artifact ability can remove persistent Gear.
