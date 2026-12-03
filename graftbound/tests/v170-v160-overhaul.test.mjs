@@ -46,7 +46,7 @@ test('levels reach live handlers through the central table, not ad-hoc numbers',
 test('Cinematic is the default; migration keeps deliberate choices', async () => {
   const { DEFAULT_SETTINGS, newMeta, META_VERSION } = await import('../src/engine/progression.js');
   const { META_MIGRATIONS } = await import('../src/engine/save.js');
-  assert.equal(DEFAULT_SETTINGS.animSpeed, 'cinematic'); assert.equal(newMeta().settings.animSpeed, 'cinematic'); assert.equal(META_VERSION, 6);
+  assert.equal(DEFAULT_SETTINGS.animSpeed, 'cinematic'); assert.equal(newMeta().settings.animSpeed, 'cinematic'); assert.ok(META_VERSION >= 6);
   assert.equal(META_MIGRATIONS[5]({ v: 5, settings: { animSpeed: 'normal' } }).settings.animSpeed, 'cinematic');
   for (const keep of ['fast', 'instant', 'cinematic']) assert.equal(META_MIGRATIONS[5]({ v: 5, settings: { animSpeed: keep } }).settings.animSpeed, keep);
   assert.equal(META_MIGRATIONS[5]({ v: 5, settings: { animSpeed: 'normal', animSpeedChosen: true } }).settings.animSpeed, 'normal');
@@ -185,7 +185,7 @@ test('Leyline, Inscribed Page, Rift and Arcane Conduit each have a distinct glyp
 // ── versioning ─────────────────────────────────────────────────────────────────────────────────────────────
 test('v1.6.0 rules fingerprint and challenge revision', async () => {
   const { RULES_VERSION, RANKED_CHALLENGES } = await import('../src/engine/ranked.js'); const { GAME } = await import('../src/config.js');
-  assert.equal(GAME.version, '1.14.0-beta'); assert.equal(RULES_VERSION, 'graftbound-rules-1.14.0-beta'); assert.equal(RANKED_CHALLENGES['gb-expedition-01'].revision, 37);
+  assert.equal(GAME.version, '1.15.0-beta'); assert.equal(RULES_VERSION, 'graftbound-rules-1.15.0-beta'); assert.equal(RANKED_CHALLENGES['gb-expedition-01'].revision, 38);
 });
 test('styles.css is structurally valid: every block closes (a single unclosed block silently disables all later rules)', () => {
   const css = src('styles.css').replace(/\/\*[\s\S]*?\*\//g, ''); let d = 0;

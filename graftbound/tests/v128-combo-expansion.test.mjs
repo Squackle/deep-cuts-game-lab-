@@ -44,8 +44,8 @@ test('exactly the 23 owner-selected identities are new: 200 total real reward ca
  assert.equal(buildReferenceSet().rejected.length,0);assert.equal(buildReferenceSet().cards.length,200);
  for(const name of picks){const t=GRAFT_TRAITS[name];assert.ok(t&&t.id&&t.trigger&&t.note,name);}
  assert.equal(BATTLE_VERSION,11);assert.equal(RUN_VERSION,9);
- assert.equal(RANKED_CHALLENGES['gb-expedition-01'].revision,37);
- assert.equal(RULES_VERSION,'graftbound-rules-1.14.0-beta');assert.equal(CARD_POOL_VERSION,'real-pool-200-v10');
+ assert.equal(RANKED_CHALLENGES['gb-expedition-01'].revision,38);
+ assert.equal(RULES_VERSION,'graftbound-rules-1.15.0-beta');assert.equal(CARD_POOL_VERSION,'real-pool-200-v10');
 });
 
 test('Soul Warden + Ajani + Vito: summoning heals/grows/bolts even at full health, across chained events',()=>{

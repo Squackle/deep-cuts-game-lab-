@@ -2,6 +2,7 @@
 // Pure + DOM-free. A run with no daily/depth/keepsake gets ZERO modifiers, so normal adventures and
 // Ranked Expedition replays behave exactly as before.
 import { hashSeed } from '../core/rng.js';
+import { HEROES } from '../data/heroes.js';
 
 /** Daily twists: one per day, the same for everyone. Each is a small, readable rule change. */
 export const TWISTS = {
@@ -70,7 +71,7 @@ export const keepsakeUnlocked = (meta, id) => !!(KEEPSAKES[id] && meta?.achievem
 export function inkwellSpell(seed) { const spells = DAILY_GIFTS.filter(id => !GIFT_GEAR.has(id)); return spells[(seed >>> 0) % spells.length]; }
 const GIFT_GEAR = new Set(['mtg:bonesplitter', 'mtg:accorder-s-shield', 'mtg:vulshok-morningstar']);
 
-const ZERO = Object.freeze({ enemyHp: 0, enemyPower: 0, elitePower: 0, bossHp: 0, recovery: null, recoveryBonus: 0, maxHealth: 0, power: 0, graftCap: 0, threat: 0, noRares: false });
+const ZERO = Object.freeze({ enemyHp: 0, enemyPower: 0, elitePower: 0, bossHp: 0, recovery: null, recoveryBonus: 0, maxHealth: 0, power: 0, graftCap: 0, threat: 0, noRares: false, maxMana: 0, battleShield: 0 });
 function add(into, m) {
   for (const [k, v] of Object.entries(m || {})) {
     if (k === 'recovery') into.recovery = into.recovery == null ? v : Math.min(into.recovery, v);
@@ -86,6 +87,8 @@ export function runMods(run) {
   if (run.twist && TWISTS[run.twist]) add(out, TWISTS[run.twist].mods);
   for (let i = 0; i < clampDepth(run.depth); i++) add(out, DEPTHS[i].mods);
   if (run.keepsake && KEEPSAKES[run.keepsake]) add(out, KEEPSAKES[run.keepsake].mods);
+  // v1.15 starting hero (the Blank has none, so Blank runs are unchanged).
+  if (run.hero && Object.hasOwn(HEROES, run.hero)) add(out, HEROES[run.hero].mods);
   return out;
 }
-export const hasMods = run => !!(run && !run.ranked && (run.twist || run.depth || run.keepsake));
+export const hasMods = run => !!(run && !run.ranked && (run.twist || run.depth || run.keepsake || (run.hero && run.hero !== 'blank')));

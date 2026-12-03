@@ -18,7 +18,8 @@ import { affinityPreview, affinityState } from '../engine/affinity.js';
 import { AFFINITIES } from '../data/affinities.js';
 import { deriveAppearance } from '../engine/appearance.js';
 import { visualForRun } from '../engine/visual-identity.js';
-import { ACHIEVEMENTS, liveStreak, depthBook } from '../engine/progression.js';
+import { ACHIEVEMENTS, liveStreak, depthBook, heroRecord, newlyUnlockedHeroes } from '../engine/progression.js';
+import { HEROES, HERO_ORDER, heroUnlockProgress, heroOf } from '../data/heroes.js';
 import { TWISTS, DEPTHS, KEEPSAKES, keepsakeUnlocked, clampDepth, dailySetup, dailyDate, prevDate } from '../engine/mods.js';
 import { formatSpellText, rangeLabel } from '../engine/spells.js';
 import { availableMana } from '../engine/mana.js';
@@ -56,7 +57,7 @@ export function showScreen(html, cls = '') { const el = $('screen'); el.classNam
 export function hideScreen() { const el = $('screen'); el.className = 'screen'; el.innerHTML = ''; }
 
 export function titleScreen(app) {
-  const { meta } = app; const hasRun = !!app.run;
+  const { meta } = app; const hasRun = !!app.run; const newHeroes = newlyUnlockedHeroes(meta).length;
   const el = showScreen(`
     <div class="title-wrap">
       <a class="lab-home-link" href="/lab/" aria-label="Back to Game Lab home">← Back to Game Lab</a>
@@ -65,17 +66,16 @@ export function titleScreen(app) {
       <p class="tagline">${GAME.tagline}</p>
       <nav class="menu">
         ${hasRun ? `<button type="button" class="btn primary" data-a="continue">Continue Adventure${app.run.act ? ` <small>· Act ${ACT_ROMAN[app.run.act]}</small>` : ''}</button>` : ''}
-        <button type="button" class="btn ${hasRun ? '' : 'primary'}" data-a="new">${hasRun ? 'Begin a New Adventure' : 'Begin Adventure'}</button>
+        <button type="button" class="btn ${hasRun ? '' : 'primary'}" data-a="new">${hasRun ? 'Begin a New Adventure' : 'Begin Adventure'}${newHeroes ? ` <small class="gb-new-chip">${newHeroes} new hero${newHeroes > 1 ? 'es' : ''}</small>` : ''}</button>
         ${dailyButtonHTML(app)}
         <button type="button" class="btn" data-a="ranked">Ranked Expedition <small>· preview</small></button>
-        <button type="button" class="btn" data-a="challenges">Challenges &amp; Depth${meta.unlocks.firstVictory ? (depthBook(meta).best ? ` <small>· best Depth ${depthBook(meta).best}</small>` : '') : ' <small>· locked</small>'}</button>
         <div class="menu-row"><button type="button" class="btn small" data-a="codex">Codex</button><button type="button" class="btn small" data-a="ach">Achievements</button><button type="button" class="btn small" data-a="stats">Records</button><button type="button" class="btn small" data-a="settings">Settings</button></div>
       </nav>
       <p class="fine">Rewards are real Magic: The Gathering cards (data via Scryfall), adapted to GRAFTBOUND's own rules. ${GAME.title} is unofficial fan content — not approved or endorsed by Wizards of the Coast. v${GAME.version}</p>
     </div>`, 'title');
   el.querySelector('.menu').addEventListener('click', e => {
     const a = e.target.closest('[data-a]'); if (!a) return; app.audio.unlock(); app.audio.play('click');
-    ({ daily: () => dailyModal(app), ranked: () => rankedModal(app), continue: () => app.resume(), new: () => { const start = () => pickKeepsake(app, keepsake => app.newRun([], { keepsake })); hasRun ? app.confirm('Abandon your current adventure? It will count as a loss.', 'Abandon', start) : start(); }, challenges: () => challengesModal(app), codex: () => codexModal(app), ach: () => achievementsModal(app), stats: () => statsModal(app), settings: () => settingsModal(app) })[a.dataset.a]();
+    ({ daily: () => dailyModal(app), ranked: () => rankedModal(app), continue: () => app.resume(), new: () => app.heroSelect(), codex: () => codexModal(app), ach: () => achievementsModal(app), stats: () => statsModal(app), settings: () => settingsModal(app) })[a.dataset.a]();
   });
 }
 function revealLines(el, app) {
@@ -90,12 +90,29 @@ function waitGo(el, timers) {
   });
 }
 export function introScreen(app, { first }) {
+  const run = app.run, hero = run && run.hero && HEROES[run.hero];
+  if (hero) return heroIntro(app, run, hero);
   const lines = first ? [ACT_LORE[0], 'You are <b>The Blank</b> — a 1/1 scrap of living parchment. No claws. No wings. No name.',
     'Win a battle and three real cards are offered. <b>Graft</b> a creature into yourself and take its strength and gifts. Inscribe a spell and it is yours to cast.',
-    'Three acts lie ahead. Your body can hold only so many grafts — choose what you become.', 'Begin as nothing.'] : ['The Hollow stirs. A new Blank wakes in the moss.'];
+    'Three acts lie ahead. Your body can hold only so many grafts — choose what you become.', 'Finish this adventure, win or lose, and another hero wakes.', 'Begin as nothing.'] : ['The Hollow stirs. A new Blank wakes in the moss.'];
   const el = showScreen(`<div class="intro ${first ? 'first' : ''}">${LOGO}
       <div class="intro-text">${lines.map((l, i) => `<p class="pending" data-d="${i}">${l}</p>`).join('')}<p class="intro-last pending" data-d="${lines.length}">${first ? 'Become everything.' : GAME.tagline}</p></div>
       <div class="intro-pt"><span>1/1</span><small>The Blank · no abilities · empty spellbook</small></div>
+      <button type="button" class="btn primary big" data-go>Enter the Hollow</button></div>`, 'introscr' + (app.animFactor() > 1.5 ? ' fast' : ''));
+  app.audio.play('intro');
+  return waitGo(el, revealLines(el, app));
+}
+/** v1.15 a hero's wake-up card: who they are, their real starting graft and kit, and their two rules. */
+function heroIntro(app, run, h) {
+  const kw = Object.keys(run.evo.keywords).map(k => KEYWORDS[k]?.name || k);
+  const kit = (run.heroKit || []).map(id => esc(getCard(id)?.name || id));
+  const lines = [ACT_LORE[0], `You are <b>${esc(h.name)}</b>, ${esc(h.epithet.toLowerCase())}. ${esc(h.flavor)}`,
+    `<b>${esc(getCard(h.graft)?.name || '')}</b> is already grafted into you.${kit.length ? ` You carry <b>${kit.join('</b> and <b>')}</b>.` : ''}`,
+    `<b>${esc(h.signature.name)}</b>: ${esc(h.signature.text)}${h.weakness ? ` <b>${esc(h.weakness.name)}</b>: ${esc(h.weakness.text)}` : ''}`];
+  const st = runStats(run);
+  const el = showScreen(`<div class="intro hero-intro">${LOGO}
+      <div class="intro-text">${lines.map((l, i) => `<p class="pending" data-d="${i}">${l}</p>`).join('')}<p class="intro-last pending" data-d="${lines.length}">${GAME.tagline}</p></div>
+      <div class="intro-pt"><span>${st.power}/${run.evo.toughness}</span><small>${esc(h.name)}${kw.length ? ' · ' + esc(kw.join(', ')) : ''} · ${st.maxHealth} health</small></div>
       <button type="button" class="btn primary big" data-go>Enter the Hollow</button></div>`, 'introscr' + (app.animFactor() > 1.5 ? ' fast' : ''));
   app.audio.play('intro');
   return waitGo(el, revealLines(el, app));
@@ -137,48 +154,29 @@ export function dailyModal(app) {
 }
 /** v1.14 Keepsakes: pick one unlocked starting perk (or none). Skipped entirely until one is unlocked. */
 const unlockedKeepsakes = app => Object.keys(KEEPSAKES).filter(id => keepsakeUnlocked(app.meta, id));
-function keepsakeSelectHTML(app) {
-  const ids = unlockedKeepsakes(app), last = ids.includes(app.meta.lastKeepsake) ? app.meta.lastKeepsake : '';
-  return `<label class="row gb-depth-pick"><span>Keepsake</span><select data-keepsake ${ids.length ? '' : 'disabled'}><option value="">None</option>${ids.map(id => `<option value="${id}" ${id === last ? 'selected' : ''}>${esc(KEEPSAKES[id].name)} · ${esc(KEEPSAKES[id].text)}</option>`).join('')}</select></label>`;
-}
 function keepsakeListHTML(app) {
   const ach = Object.fromEntries(ACHIEVEMENTS.map(a => [a.id, a.name]));
   return `<ul class="gb-keepsakes">${Object.entries(KEEPSAKES).map(([id, k]) => { const on = keepsakeUnlocked(app.meta, id);
     return `<li class="${on ? '' : 'locked'}"><label><input type="radio" name="ks" value="${id}" ${on ? '' : 'disabled'} ${on && app.meta.lastKeepsake === id ? 'checked' : ''}><b>${esc(k.name)}</b><span>${on ? esc(k.text) : 'Locked: earn the achievement ' + esc(ach[k.unlock] || k.unlock) + '.'}</span></label></li>`; }).join('')}
     <li><label><input type="radio" name="ks" value="" ${app.meta.lastKeepsake ? '' : 'checked'}><b>None</b><span>Begin as a plain Blank.</span></label></li></ul>`;
 }
-export function pickKeepsake(app, go) {
+export function pickKeepsake(app, go, { confirm = 'Begin Adventure' } = {}) {
   if (!unlockedKeepsakes(app).length) return go(null);
   const m = app.openModal(`<h2>Choose a Keepsake</h2><p class="small muted">One small perk you carry into this adventure. Earn achievements to unlock more.</p>${keepsakeListHTML(app)}
-    <div class="modal-actions"><button type="button" class="btn" data-close>Back</button><button type="button" class="btn primary" data-go>Begin Adventure</button></div>`, 'wide');
+    <div class="modal-actions"><button type="button" class="btn" data-close>Back</button><button type="button" class="btn primary" data-go>${esc(confirm)}</button></div>`, 'wide');
   if (!m.querySelector('input[name=ks]:checked')) m.querySelector('input[name=ks][value=""]').checked = true;
   m.querySelector('[data-go]').addEventListener('click', () => { const v = m.querySelector('input[name=ks]:checked')?.value || null; app.meta.lastKeepsake = v || ''; app.saveMeta(); app.closeModal(); go(v); });
 }
 /** Character sheet line for any active run rules (Daily twist and gift). */
 function runRulesHTML(run) {
   const parts = [];
+  if (run.hero && HEROES[run.hero]) { const h = HEROES[run.hero]; parts.push(`Hero: <b>${esc(h.name)}</b> · ${esc(h.signature.name)}: ${esc(h.signature.text)}${h.weakness ? ` ${esc(h.weakness.name)}: ${esc(h.weakness.text)}` : ''}`); }
   if (run.daily) parts.push(`Daily Graft ${esc(run.daily.date)}`);
   if (run.twist && TWISTS[run.twist]) parts.push(`<b>${esc(TWISTS[run.twist].name)}</b>: ${esc(TWISTS[run.twist].text)}`);
   if (run.gift) parts.push(`Gift: ${esc(giftName(run.gift))}`);
   if (run.keepsake && KEEPSAKES[run.keepsake]) parts.push(`Keepsake: <b>${esc(KEEPSAKES[run.keepsake].name)}</b>${run.keepsakeCard ? ' (' + esc(giftName(run.keepsakeCard)) + ')' : ''}`);
   if (run.depth) parts.push(`<b>Depth ${run.depth}</b>: ${DEPTHS.slice(0, run.depth).map(d => esc(d.text)).join(' ')}`);
   return parts.length ? `<dt>☼ Run rules</dt><dd>${parts.join(' · ')}</dd>` : '';
-}
-function challengesModal(app) {
-  const unlocked = !!app.meta.unlocks.firstVictory, book = depthBook(app.meta);
-  const depthRows = DEPTHS.map((d, i) => `<li class="${i < book.unlocked ? '' : 'locked'}" data-depth-row="${i + 1}"><b>${i + 1} · ${esc(d.name)}</b><span>${i < book.unlocked ? esc(d.text) : 'Locked: win at Depth ' + i + ' to open.'}</span></li>`).join('');
-  const m = app.openModal(`<h2>Challenges &amp; Depth</h2>${unlocked ? '' : '<p class="muted">Finish an adventure (defeat the final legendary boss) to unlock challenges and Depth.</p>'}
-    <div class="chal">${Object.entries(CHALLENGES).map(([id, c]) => `<label class="${unlocked ? '' : 'locked'}"><input type="checkbox" value="${id}" ${unlocked ? '' : 'disabled'}><b>${c.name}</b><span>${c.text}</span></label>`).join('')}</div>
-    <h3>Depth <small>${book.best ? `best won: ${book.best}` : 'none won yet'} · ${book.unlocked}/${DEPTHS.length} open</small></h3>
-    <p class="small muted">Each Depth adds one rule and keeps every rule above it. Win at your deepest level to open the next.</p>
-    <label class="row gb-depth-pick"><span>Descend to</span><select data-depth ${book.unlocked ? '' : 'disabled'}>${Array.from({ length: book.unlocked + 1 }, (_, i) => `<option value="${i}" ${i === book.unlocked ? 'selected' : ''}>${i ? 'Depth ' + i + ' · ' + esc(DEPTHS[i - 1].name) : 'Surface (no Depth)'}</option>`).join('')}</select></label>
-    <ol class="gb-depths">${depthRows}</ol>
-    ${keepsakeSelectHTML(app)}
-    <div class="modal-actions"><button type="button" class="btn" data-close>Back</button><button type="button" class="btn primary" data-go ${unlocked ? '' : 'disabled'}>Begin Run</button></div>`, 'wide');
-  const sel = m.querySelector('[data-depth]');
-  const mark = () => { const d = clampDepth(sel.value); m.querySelectorAll('[data-depth-row]').forEach(li => li.classList.toggle('on', +li.dataset.depthRow <= d)); };
-  sel.addEventListener('change', mark); mark();
-  m.querySelector('[data-go]').addEventListener('click', () => { const ch = [...m.querySelectorAll('input:checked')].map(i => i.value), depth = clampDepth(sel.value), keepsake = m.querySelector('[data-keepsake]').value || null; app.meta.lastKeepsake = keepsake || ''; app.saveMeta(); app.closeModal(); const go = () => app.newRun(ch, { depth, keepsake }); if (app.run) app.confirm('Abandon your current adventure? It will count as a loss.', 'Abandon', go); else go(); });
 }
 function codexModal(app) {
   const seen = app.meta.seen; const all = rewardCards();
@@ -226,7 +224,9 @@ function achievementsModal(app) {
 function statsModal(app) {
   const s = app.meta.stats;
   const rows = [['Adventures begun', s.runs], ['Adventures completed', s.wins], ['Grafts unraveled', s.losses], ['Furthest act reached', ACT_ROMAN[s.bestAct || 0]], ['Battles won', s.battlesWon], ['Creatures grafted', s.cardsAbsorbed], ['Spells cast', s.spellsCast], ['Foes defeated', s.kills], ['Greatest power', s.highestPower], ['Greatest toughness', s.highestToughness]];
+  const heroRows = HERO_ORDER.filter(id => heroUnlockProgress(app.meta, id).unlocked).map(id => { const r = heroRecord(app.meta, id), b = depthBook(app.meta, id); return `<tr><td>${esc(HEROES[id].name)}</td><td>${r.runs}</td><td>${r.wins}</td><td>${b.best || '—'}</td><td>${b.unlocked}</td></tr>`; }).join('');
   app.openModal(`<h2>Records</h2><table class="stats">${rows.map(r => `<tr><td>${r[0]}</td><td>${r[1]}</td></tr>`).join('')}</table>
+    <h3>Heroes <small>since v1.15</small></h3><table class="stats lb"><tr><th>Hero</th><th>Runs</th><th>Wins</th><th>Best Depth won</th><th>Depth open</th></tr>${heroRows}</table>
     ${recordsHTML(app)}
     <div class="modal-actions"><button type="button" class="btn" data-close>Close</button></div>`, 'wide');
 }
@@ -971,7 +971,8 @@ export function endScreen(app, { won, earned = [], extra = {} }) {
     <h1>${won ? 'The Last Page Turns' : 'The Graft Unravels'}</h1>
     <div class="gb-copy-row"><button type="button" class="btn primary gb-copy-stats" data-a="copy" aria-describedby="gb-copy-status">Copy Run Stats</button><span id="gb-copy-status" class="gb-copy-status" role="status" aria-live="polite"></span></div>
     ${run.daily ? dailyEndHTML(app, run) : ''}
-    ${run.depth ? `<p class="gb-daily-end"><b>Depth ${run.depth}</b>${won && app.depthOpened ? ` · Depth ${app.depthOpened} is now open` : ''}</p>` : won && app.depthOpened ? `<p class="gb-daily-end"><b>Depth 1 is open</b> · find it under Challenges &amp; Depth</p>` : ''}
+    ${run.depth ? `<p class="gb-daily-end"><b>Depth ${run.depth}</b>${won && app.depthOpened ? ` · Depth ${app.depthOpened} is now open` : ''}</p>` : won && app.depthOpened ? `<p class="gb-daily-end"><b>Depth 1 is open</b> for ${esc(HEROES[heroOf(run)].name)} · choose it beside Embark</p>` : ''}
+    ${(app.heroesAwakened || []).map(id => `<p class="gb-daily-end gb-hero-awake"><b>New hero awakened</b> · ${esc(HEROES[id].name)}: ${esc(HEROES[id].line)}</p>`).join('')}
     <p class="rw-sub">${won ? 'You began as nothing. The final guardian could not stop what you became.' : `You fell in Act ${ACT_ROMAN[run.act]} · ${esc(ACTS[run.act].name)}. Every card you held is remembered in the Codex.`}</p>
     <header class="end-head">
       <div class="end-high"><span><b>${run.evo.power}/${run.evo.toughness}</b><small>Final form</small></span><span><b>${run.worldThreat?.level ?? 0}/24</b><small>Global Threat</small></span><span><b>${expeditionTotals(run).total.toLocaleString()}</b><small>Score</small></span></div>
