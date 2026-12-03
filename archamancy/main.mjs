@@ -271,6 +271,7 @@ document.addEventListener("keydown",e=>{if(!portrait.matches&&e.key==="Escape"&&
    if(dc.onslaught)game.command({type:"onslaught",on:true});
    game.command({type:"locks",towers:daily.dailyLocks(dc,game.roster)});
    game.command({type:"commander",id:dc.commander});
+   const dk=daily.dailyKit(dc,game.state.deck);if(dk)game.command({type:"kit",...dk});
   }else if(mode!=="sandbox"){
    game.command({type:"difficulty",level:from?.difficulty||difficulty});
    if(!mission?.category)game.command({type:"perks",perks:from?.perks||profile.perks});
@@ -316,7 +317,7 @@ document.addEventListener("keydown",e=>{if(!portrait.matches&&e.key==="Escape"&&
   const run=source==="title"?loadRun()?.state:game.state;
   restartSource=null;
   if(!run){$("restartConfirmDialog").close();return;}
-  const challenge=run.daily?daily.dailyFor(run.daily.date,MAPS):null;
+  const challenge=run.daily?dailyOf(run.daily.date):null;
   const mission=source==="menu"?game.mission:null;
   restart(run.mode,challenge,run,mission);
   if(source==="title"){$("titleScreen").hidden=true;sfx.unlock();sfx.music(true);}
@@ -885,9 +886,11 @@ function manaBump(tier){const el=$("mana").parentElement;el.classList.remove("ga
   $("titleSound").classList.toggle("off",!p.sound);$("titleMusic").classList.toggle("off",!p.music);
   text($("soundMenuToggle"),"Sound: "+(p.sound?"on":"off"));text($("musicToggle"),"Music: "+(p.music?"on":"off"));text($("voiceToggle"),"Voices: "+(p.voice?"on":"off"));}
  function showTitle(){saveRun();if(updateSeen){location.reload();return;}closeDialogs();$("endScreen").hidden=true;$("titleScreen").hidden=false;setSpeed(0);renderTitle();}
- function todayDaily(){return daily.dailyFor(daily.dateKey(),MAPS);}
- function startDaily(){const dc=todayDaily();sfx.unlock();restart("campaign",dc);$("titleScreen").hidden=true;sfx.music(true);notice("Daily Challenge · "+game.commanders[dc.commander].name.split(",")[0]+" leads today. "+dc.detail,true);}
- function renderDaily(){const dc=todayDaily(),book=daily.load(storage),day=book.days[dc.date],st=daily.streak(book,dc.date),best=day?.best;text($("dailyLabel"),daily.prettyDate(dc.date)+" · "+MAPS[dc.map].name+" · "+game.commanders[dc.commander].name.split(",")[0]+" · "+dc.twistName+(best?" · Best: "+(best.won?"★".repeat(best.stars):"wave "+best.wave):"")+(st>1?" · "+st+"-day streak":""));}
+ function dailyOf(date){return daily.dailyFor(date,MAPS,BY_ID);}
+ function todayDaily(){return dailyOf(daily.dateKey());}
+ const relicNames=dc=>(dc.relics||[]).map(id=>BY_ID[id]?.name).filter(Boolean);
+ function startDaily(){const dc=todayDaily();sfx.unlock();restart("campaign",dc);$("titleScreen").hidden=true;sfx.music(true);notice("Daily Challenge · "+game.commanders[dc.commander].name.split(",")[0]+" leads today. "+dc.detail+(dc.relics?.length?" Lent relics: "+relicNames(dc).join(" and ")+".":""),true);}
+ function renderDaily(){const dc=todayDaily(),book=daily.load(storage),day=book.days[dc.date],st=daily.streak(book,dc.date),best=day?.best;text($("dailyLabel"),daily.prettyDate(dc.date)+" · "+MAPS[dc.map].name+" · "+game.commanders[dc.commander].name.split(",")[0]+" · "+dc.twistName+(dc.relics?.length?" · Relics: "+relicNames(dc).join(" & "):"")+(best?" · Best: "+(best.won?"★".repeat(best.stars):"wave "+best.wave):"")+(st>1?" · "+st+"-day streak":""));}
  const atlas=createCampaignAtlas({
   profile,
   paintRegion:(ctx,map)=>{const region=createEngine(1,"campaign",map);region.state.season=thumbSeason(map);paintMapArt(ctx,region,{still:true});},
@@ -1009,7 +1012,7 @@ function manaBump(tier){const el=$("mana").parentElement;el.classList.remove("ga
   }catch{}
   return picture;
  }
- function cardInfo(){const s=game.state,dc=s.daily?daily.dailyFor(s.daily.date,MAPS):null;return cardData(game,{daily:dc&&{...dc,pretty:daily.prettyDate(dc.date)},levelName,stars:lastStars,url:location.origin+"/archemancy/"});}
+ function cardInfo(){const s=game.state,dc=s.daily?dailyOf(s.daily.date):null;return cardData(game,{daily:dc&&{...dc,pretty:daily.prettyDate(dc.date)},levelName,stars:lastStars,url:location.origin+"/archemancy/"});}
  function openRunCard(){const c=document.createElement("canvas");c.width=CARD_W;c.height=CARD_H;const d=cardInfo();drawRunCard(c.getContext("2d"),d,battlefieldImage());$("cardStatus").textContent="";if(cardUrl)URL.revokeObjectURL(cardUrl);cardBlob=null;cardUrl="";
   c.toBlob(b=>{if(!b){$("cardStatus").textContent="This browser could not make the picture.";return;}cardBlob=b;cardUrl=URL.createObjectURL(b);$("runCardImg").src=cardUrl;},"image/png");$("runCardImg").alt=shareText(d);showDialog("cardDialog");}
  function cardFile(){return new File([cardBlob],"archemancy-run.png",{type:"image/png"});}
@@ -1039,7 +1042,7 @@ function manaBump(tier){const el=$("mana").parentElement;el.classList.remove("ga
   $("endStats").replaceChildren(...rows.map(([k,v])=>{const d=document.createElement("div"),a=document.createElement("span"),b=document.createElement("strong");a.textContent=k;b.textContent=v;d.append(a,b);return d;}));
   {const i=levelInfo(),x=$("endXp");x.hidden=s.mode==="sandbox"||!!game.mission?.category;if(!x.hidden){text($("endXpLine"),"+"+runXp+" XP this run · Level "+i.lv);$("endXpFill").style.width=i.pct.toFixed(1)+"%";text($("endXpNext"),i.max?"Max level: everything is open.":(i.need-i.have)+" XP to level "+(i.lv+1)+(i.names.length?": "+i.names.join(", "):""));}}
   $("endContinue").hidden=!won||!!game.mission;text($("endCopy"),"Copy battle stats");text($("endKicker"),game.map.name+" · "+(game.mission?game.mission.name:campaign?(s.onslaught?"Onslaught ":"")+"Gauntlet":"Endless Siege")+" · "+(levelName[s.difficulty]||"Normal"));lastStars=won?stars:0;$("endShare").hidden=s.mode==="sandbox"||!!game.mission;$("endDaily").hidden=true;
-  if(s.daily&&campaign){const dc=daily.dailyFor(s.daily.date,MAPS),book=daily.load(storage),r=daily.record(book,s.daily.date,{won,stars:won?stars:0,health:s.health,wave:s.wave,kills:s.stats.kills});daily.save(storage,book);text($("endKicker"),"Daily Challenge · "+daily.prettyDate(dc.date)+" · "+dc.twistName);const st=daily.streak(book,dc.date);text($("endDaily"),(r.improved&&r.tries>1?"New best for today! ":r.improved?"":"Today's best: "+(r.best.won?"★".repeat(r.best.stars)+" with "+r.best.health+" fortress left":"wave "+r.best.wave)+". ")+(st>1?st+"-day streak. ":"")+"A new challenge arrives tomorrow.");$("endDaily").hidden=false;}
+  if(s.daily&&campaign){const dc=dailyOf(s.daily.date),book=daily.load(storage),r=daily.record(book,s.daily.date,{won,stars:won?stars:0,health:s.health,wave:s.wave,kills:s.stats.kills});daily.save(storage,book);text($("endKicker"),"Daily Challenge · "+daily.prettyDate(dc.date)+" · "+dc.twistName);const st=daily.streak(book,dc.date);text($("endDaily"),(r.improved&&r.tries>1?"New best for today! ":r.improved?"":"Today's best: "+(r.best.won?"★".repeat(r.best.stars)+" with "+r.best.health+" fortress left":"wave "+r.best.wave)+". ")+(st>1?st+"-day streak. ":"")+(r.first?"+"+daily.dailyPay(won,st)+" ◆ Treasure sent to your campaign. ":"")+"A new challenge arrives tomorrow.");if(r.first){camp.treasure+=daily.dailyPay(won,st);saveCamp();renderCampBar();}$("endDaily").hidden=false;}
   const pay=campaignPayout(won,stars,firstMissionWin),reward=$("endCamp");
   reward.hidden=!pay;
   text($("endMenu"),mission?"Mission road":s.kit&&!s.daily?"World map":"Main menu");

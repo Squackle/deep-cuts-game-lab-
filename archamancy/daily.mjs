@@ -3,6 +3,17 @@
 export const DAILY_KEY="archemancy.daily.v1";
 export const DAILY_MAPS=["hollow","confluence","frostfen","pass"];
 export const DAILY_COMMANDERS=["krenko","talrand","omnath","edgar","lightpaws","meren","teysa","korvold","atraxa","toxrill","torbran","urza","urdragon"];
+// From V2_FROM on, the daily also draws from the Ember Wastes and the newer commanders, and lends two relics.
+// Earlier dates keep the original pools so past (and today's) challenges never change after a release.
+export const V2_FROM="2026-12-04";
+export const DAILY_MAPS_V2=[...DAILY_MAPS,"caldera"];
+export const DAILY_COMMANDERS_V2=[...DAILY_COMMANDERS,"heliod","wilhelt","kaalia"];
+// Relics a daily can lend (ids from pool.mjs). One from the common/uncommon list, one from the rare list.
+// Fixed lists: adding a relic to the shop pool must not reshuffle future dailies.
+export const DAILY_RELICS=["bonesplitter","anthem","tremors","bombardment","honor","winds","badmoon","fires","gaea","spear","coat","door","ascension","crusade","dictate","violence","giantkiller","archer","slime","signet","tithe","revel","plunderer","scepter","rhystic","clamp","prison"];
+export const DAILY_RARES=["sofi","norn","furnace","emancipation","shadow","storm","embercleave","memorial","reflection","doubling"];
+// Treasure the first finished try of each day pays into the campaign: finishing, winning, and keeping a streak.
+export const DAILY_PAY={finish:2,win:2,streak:1,streakFrom:3};
 const SCHOOLS=["W","U","B","R","G"];
 const SCHOOL_NAMES={W:"White",U:"Blue",B:"Black",R:"Red",G:"Green"};
 // Each twist uses only existing engine commands (difficulty, onslaught, tower locks), so runs stay deterministic.
@@ -20,18 +31,31 @@ function rng(seed){let x=seed||1;return ()=>{x^=x<<13;x^=x>>>17;x^=x<<5;x>>>=0;r
 const pick=(r,list)=>list[Math.floor(r()*list.length)];
 
 // maps: {id:{name,seasons?}} from the engine's MAPS.
-export function dailyFor(date,maps){
- const seed=hash("archemancy-daily:"+date)||1,r=rng(seed);
- const ids=DAILY_MAPS.filter(id=>maps?.[id]);const map=pick(r,ids.length?ids:["hollow"]);
+export const isV2=date=>date>=V2_FROM;
+// Colors a relic's effect cares about (empty = works with any tower color).
+export function relicColors(fx){const out=new Set();for(const k of ["color","xColor","towerFlat","spellFlat"])for(const c of Object.keys(fx?.[k]||{}))out.add(c);return [...out];}
+
+// maps: {id:{name,seasons?}} from the engine's MAPS. relics: optional {id:{fx}} (pool.mjs BY_ID) so relics that only help a
+// banned color are skipped; without it every listed relic can be picked.
+export function dailyFor(date,maps,relics=null){
+ const v2=isV2(date),seed=hash("archemancy-daily:"+date)||1,r=rng(seed);
+ const ids=(v2?DAILY_MAPS_V2:DAILY_MAPS).filter(id=>maps?.[id]);const map=pick(r,ids.length?ids:["hollow"]);
  const season=pick(r,maps?.[map]?.seasons||["summer","autumn","winter"]);
- const commander=pick(r,DAILY_COMMANDERS);
+ const commander=pick(r,v2?DAILY_COMMANDERS_V2:DAILY_COMMANDERS);
  const twist=pick(r,Object.keys(TWISTS));
  const order=SCHOOLS.slice();for(let i=order.length-1;i>0;i--){const j=Math.floor(r()*(i+1));[order[i],order[j]]=[order[j],order[i]];}
  const colors=twist==="mono"?[order[0]]:twist==="duo"?order.slice(0,2).sort((a,b)=>SCHOOLS.indexOf(a)-SCHOOLS.indexOf(b)):twist==="banned"?SCHOOLS.filter(c=>c!==order[0]):SCHOOLS.slice();
  const t=TWISTS[twist];
  const detail=twist==="mono"?"Only "+SCHOOL_NAMES[colors[0]]+" towers, on Easy.":twist==="duo"?"Only "+colors.map(c=>SCHOOL_NAMES[c]).join(" and ")+" towers.":twist==="banned"?"No "+SCHOOL_NAMES[order[0]]+" towers, on Hard.":t.desc;
- return {date,seed,map,season,commander,twist,twistName:t.name,detail,difficulty:t.difficulty,onslaught:twist==="onslaught",colors};
+ const out={date,seed,map,season,commander,twist,twistName:t.name,detail,difficulty:t.difficulty,onslaught:twist==="onslaught",colors,relics:[]};
+ if(v2){const fits=id=>!relics||(relics[id]&&relicColors(relics[id].fx).every(c=>colors.includes(c))),rr=rng(hash("archemancy-daily-relics:"+date)||1);
+  const a=DAILY_RELICS.filter(fits),b=DAILY_RARES.filter(fits);if(a.length)out.relics.push(pick(rr,a));if(b.length)out.relics.push(pick(rr,b));}
+ return out;
 }
+// Engine kit for a daily with relics: every spell in the default book plus the lent relics. Null for days without relics.
+export function dailyKit(daily,deck){return daily.relics?.length?{deck:deck.slice(),relics:daily.relics.slice(),boons:[],lands:{},up:{},ante:0}:null;}
+// Treasure for a finished daily try. Only the first finished try of a day pays. streak counts today.
+export function dailyPay(won,streak){return DAILY_PAY.finish+(won?DAILY_PAY.win:0)+(streak>=DAILY_PAY.streakFrom?DAILY_PAY.streak:0);}
 // Tower ids to lock for this challenge. roster: engine roster {id:{color}}.
 export function dailyLocks(daily,roster){return Object.keys(roster).filter(k=>!daily.colors.includes(roster[k].color));}
 
@@ -43,7 +67,8 @@ export function save(storage,book){try{storage?.setItem(DAILY_KEY,JSON.stringify
 export function record(book,date,result){
  const day=book.days[date]||{best:null,tries:0};day.tries++;const improved=score(result)>score(day.best);if(improved)day.best=result;book.days[date]=day;
  const keys=Object.keys(book.days).sort();while(keys.length>60)delete book.days[keys.shift()];
- return {best:day.best,improved,tries:day.tries};
+ const first=!day.paid;day.paid=true;
+ return {best:day.best,improved,tries:day.tries,first};
 }
 // Days in a row with a finished daily run, ending today (or yesterday if today is not played yet).
 export function streak(book,today){

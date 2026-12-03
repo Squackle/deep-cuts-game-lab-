@@ -741,3 +741,11 @@ Logan: "we need a seperate sound and music button, also will need a rework of th
 - Less repetition: each theme now loops through 32 bars instead of 8 — the main tune, a second slower tune, a rest pass with no tune, and the main tune on another instrument — and notes vary slightly in loudness. Changing mood crossfades over about a second and a half, and each theme resumes where it left off, so the build theme does not restart from the top after every wave.
 Audio only: no stats, saves or rules change.
 - Logan, same day: "the switches need to be on main menu not just battle". The title screen has the Sound and Music tiles, and the in-game Game menu now has Sound, Music and Voices buttons side by side.
+
+## 2026-12-03 — 13.85 Daily Challenge: lent relics and Treasure
+
+First of the replay-hook updates (Logan asked for ways to make each run feel different and give reasons to come back).
+- From Dec 4 every Daily Challenge lends two relics on top of its commander and twist: one common/uncommon relic and one rare, the same for everyone that day. Relics that only help a color the twist bans are skipped. The run plays with the full 30-spell book plus those relics (engine `kit` command, ante 0).
+- From Dec 4 the rotation also includes the Ember Wastes and Heliod, Wilhelt and Kaalia. Earlier dates keep the old pools (`V2_FROM`), so today's challenge and past results never change after a release. Relic lists are fixed in daily.mjs, so new shop relics do not reshuffle future days.
+- The first finished try of each day pays campaign Treasure: 2 for finishing, +2 for a win, +1 on a 3-day streak or longer. Retries never pay again.
+
