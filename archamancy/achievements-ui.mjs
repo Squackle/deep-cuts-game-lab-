@@ -110,7 +110,7 @@ export function mountAchievements({ doc, dialog, trigger, read, relic, cardArt, 
   for (const p of rewardParts(a, relic.name)) rw.append(el("span", "ach-chip " + p.kind, hide && p.kind !== "gold" ? "Secret reward" : p.text));
   txt.append(rw);
   b.append(badge, txt);
-  if (s.fresh) b.append(el("span", "ach-new", "New"));
+  if (s.fresh) { b.append(el("span", "ach-new", "New")); b.classList.add("is-new"); }
   b.setAttribute("aria-label", (hide ? "Secret achievement. Hint: " + a.hint : a.name + ". " + a.text) + ". " + (s.earned ? "Earned." : hide ? "Locked." : "Locked, " + s.have + " of " + s.goal + ".") + " Reward: " + rewardParts(a, relic.name).map(p => p.text).join(", "));
   b.addEventListener("click", () => { sound(); select(b, true); });
   return b;
