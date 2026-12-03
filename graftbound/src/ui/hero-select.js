@@ -33,7 +33,38 @@ function kitItemHTML(id, role) {
     <span class="gbh-kit-text"><b>${esc(c.name)} <span class="pips">${manaPips(c.sourceInfo?.manaCost)}</span></b><small><em>${role}</em> · ${what}</small></span>
     <span class="gbh-kit-go" aria-hidden="true">›</span></button></li>`;
 }
-function difficultyHTML(n) { return `<span class="gbh-diff" role="img" tabindex="0" data-tip="Difficulty ${n} of 3: ${['', 'straightforward', 'needs care', 'for experienced players'][n]}." aria-label="Difficulty ${n} of 3">${[1, 2, 3].map(i => `<i class="${i <= n ? 'on' : ''}"></i>`).join('')}</span>`; }
+const DIFF = ['', 'Easy', 'Medium', 'Hard'];
+function difficultyHTML(n) { return `<span class="gbh-diff" role="img" aria-label="Difficulty: ${DIFF[n]}"><small>Difficulty</small><span>${[1, 2, 3].map(i => `<i class="${i <= n ? 'on' : ''}"></i>`).join('')}</span><b>${DIFF[n]}</b></span>`; }
+
+/** Original crest glyphs, one per color of mana (drawn here, not Wizards' symbols). */
+const CREST = {
+  W: '<circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>',
+  U: '<path d="M12 3c3.2 4.6 5.6 7.6 5.6 11a5.6 5.6 0 01-11.2 0C6.4 10.6 8.8 7.6 12 3z"/>',
+  B: '<path d="M12 3.5c-4.4 0-7 3-7 6.6 0 2.4 1.2 3.7 2.6 4.4V18h2.2v-2h1.3v2h1.8v-2h1.3v2h2.2v-3.5c1.4-.7 2.6-2 2.6-4.4 0-3.6-2.6-6.6-7-6.6zM9 9.4a1.7 1.7 0 110 3.4 1.7 1.7 0 010-3.4zm6 0a1.7 1.7 0 110 3.4 1.7 1.7 0 010-3.4z" fill-rule="evenodd"/>',
+  R: '<path d="M12 21c-3.9 0-6.4-2.7-6.4-6.1 0-3.2 2.1-5 3.4-7.6.6 1.6 1.4 2.4 2.4 2.8-.2-2.8.9-5.4 3-7.1-.3 2.7.7 4.5 2.2 6.3 1.2 1.5 1.8 3 1.8 4.9 0 4-2.7 6.8-6.4 6.8z"/>',
+  G: '<path d="M12 2.8l5.4 7.4h-3l3.8 5.2H13v5.8h-2v-5.8H5.8l3.8-5.2h-3z"/>',
+  C: '<path d="M12 3l7 9-7 9-7-9z" fill="none" stroke="currentColor" stroke-width="2"/>',
+};
+const crestHTML = mana => `<span class="gbh-sigil gbh-crest-${mana}" aria-hidden="true"><svg viewBox="0 0 24 24" fill="currentColor">${CREST[mana]}</svg></span>`;
+
+/** Where each starting number comes from, so a delta never looks wrong next to the rule text. */
+function breakdownHTML(id, prev, base) {
+  const h = HEROES[id]; if (!h.graft) return '';
+  const g = getCard(h.graft), m = h.mods || {}, name = n => esc(n);
+  const src = v => (v > 0 ? h.signature.name : h.weakness?.name || h.signature.name);
+  const sign = v => (v > 0 ? '+' : '−') + Math.abs(v);
+  const rows = [];
+  const pw = [`Blank ${base.power}`, g.power ? `${name(g.name)} ${sign(g.power)}` : '', m.power ? `${name(src(m.power))} ${sign(m.power)}` : ''].filter(Boolean);
+  rows.push(['Power', prev.power, pw]);
+  const hp = [`Blank ${base.health}`, g.toughness ? `${name(g.name)} ${sign(g.toughness)}` : '', m.maxHealth ? `${name(src(m.maxHealth))} ${sign(m.maxHealth)}` : ''].filter(Boolean);
+  const gear = (prev.run.equippedEquipment || []).filter(Boolean).map(getCard).filter(c => c && c.toughness > 0);
+  rows.push(['Health', prev.health, hp, gear.map(c => `${name(c.name)} adds +${c.toughness} more in battle`).join(' · ')]);
+  if (m.maxMana) rows.push(['Mana', prev.mana, [`Blank ${base.mana}`, `${name(src(m.maxMana))} ${sign(m.maxMana)}`]]);
+  const extra = (m.graftCap || 0) - 1;
+  if (extra) rows.push(['Free grafts', prev.freeGrafts, [`Blank ${base.freeGrafts}`, extra > 0 ? `${name(h.signature.name)} +${extra}` : `${name(g.name)} uses a slot −${-extra}`]]);
+  return `<details class="gbh-breakdown"><summary>Where these numbers come from</summary><ul>${rows.map(([k, v, parts, note]) =>
+    `<li><b>${k} ${v}</b><span>${parts.join(' · ')}${note ? `<em>${note}</em>` : ''}</span></li>`).join('')}</ul></details>`;
+}
 
 function depthChipsHTML(book) {
   return `<ol class="gbh-depth-chips" aria-hidden="true">${DEPTHS.map((_, i) => { const n = i + 1;
@@ -46,7 +77,7 @@ function infoHTML(app, id, prev) {
   const kit = [h.graft ? kitItemHTML(h.graft, 'Grafted') : '', ...h.kit.map(k => kitItemHTML(k, getCard(k)?.kind === 'equipment' ? 'Gear' : 'Spell'))].join('');
   const sticker = book.best ? `<span class="gbh-sticker" title="Best Depth won">Depth ${book.best}</span>` : rec.wins ? '<span class="gbh-sticker">Won</span>' : '';
   return `<div class="gbh-name-row">
-      <span class="gbh-sigil pip-${h.mana === 'C' ? 'N' : h.mana}" aria-hidden="true">${h.mana === 'C' ? '◇' : ''}</span>
+      ${crestHTML(h.mana)}
       <div class="gbh-name"><h2 id="gbh-name">${esc(h.name)}</h2><small>${esc(h.epithet)} · ${MANA_WORD[h.mana]}</small></div>
       ${difficultyHTML(h.difficulty)}
     </div>
@@ -59,6 +90,7 @@ function infoHTML(app, id, prev) {
       ${statHTML('Mana', prev.mana, base.mana, 'Maximum mana for casting spells.')}
       ${statHTML('Free grafts', prev.freeGrafts, base.freeGrafts, 'Open graft slots in Act I. More open in later acts.')}
     </dl>
+    ${breakdownHTML(id, prev, base)}
     <div class="gbh-rules">
       <p class="gbh-sig"><span class="gbh-tag">Signature</span><b>${esc(h.signature.name)}</b> ${esc(h.signature.text)}</p>
       ${h.weakness ? `<p class="gbh-weak"><span class="gbh-tag">Weakness</span><b>${esc(h.weakness.name)}</b> ${esc(h.weakness.text)}</p>` : ''}
@@ -77,7 +109,7 @@ function portraitTileHTML(app, id, sel, fresh) {
     ${u.unlocked ? '' : `<span class="gbh-pad" aria-hidden="true">${ICON.lock}</span>`}
     ${fresh.includes(id) ? '<span class="gbh-new">NEW</span>' : ''}
     ${book.best ? `<span class="gbh-tile-depth" title="Best Depth won">${book.best}</span>` : ''}
-    <span class="gbh-tile-name">${u.unlocked ? esc(h.name.replace(/^The /, '')) : '???'}</span></button>`;
+    <span class="gbh-tile-name">${esc(h.name.replace(/^The /, ''))}</span></button>`;
 }
 
 /** Draw a hero's idle front frame into a tile canvas. Locked heroes are drawn as a dark silhouette. */
@@ -116,6 +148,7 @@ export function heroSelectScreen(app, { challenges = [] } = {}) {
           <button type="button" class="gbh-step" data-step="-1" aria-label="Less Depth">‹</button>
           <div class="gbh-depth-label" aria-live="polite"></div>
           <button type="button" class="gbh-step" data-step="1" aria-label="More Depth">›</button>
+          <p class="gbh-depth-why" hidden></p>
         </div>
         ${anyKeepsake ? '<button type="button" class="gbh-pill" data-a="keepsake"></button>' : ''}
         ${chalOpen ? `<button type="button" class="gbh-pill" data-a="challenges"></button>` : ''}
@@ -124,16 +157,18 @@ export function heroSelectScreen(app, { challenges = [] } = {}) {
     </footer></div>`, 'heroselect');
   const el = screen.querySelector('.gb-heroes');   // listeners live on this root, so they disappear with the screen
   const info = el.querySelector('.gbh-info'), go = el.querySelector('.gbh-go');
-  const depthBox = el.querySelector('.gbh-depth'), depthLabel = el.querySelector('.gbh-depth-label');
+  const depthBox = el.querySelector('.gbh-depth'), depthLabel = el.querySelector('.gbh-depth-label'), depthWhy = el.querySelector('.gbh-depth-why');
 
   const chosenDepth = id => { const book = depthBook(meta, id); const want = depthFor[id] ?? meta.heroes.lastDepth?.[id] ?? book.unlocked; return Math.max(0, Math.min(book.unlocked, want)); };
   const paintDepth = () => {
     const u = heroUnlockProgress(meta, sel), book = depthBook(meta, sel), d = chosenDepth(sel);
     depthBox.hidden = !u.unlocked || book.unlocked < 1;
     if (depthBox.hidden) return;
-    depthLabel.innerHTML = `<b>${d ? 'Depth ' + d : 'Surface'}</b><small>${d ? esc(DEPTHS[d - 1].name) + ': ' + esc(DEPTHS[d - 1].text) + (d > 1 ? ` <em>+ ${d - 1} rule${d > 2 ? 's' : ''} above</em>` : '') : 'No Depth rules'}</small>${depthChipsHTML(book)}`;
+    depthLabel.innerHTML = `<b>${d ? 'Depth ' + d : 'Surface'}</b><small>${d ? esc(DEPTHS[d - 1].name) + ': ' + esc(DEPTHS[d - 1].text) : 'No Depth rules: the normal adventure.'}</small>${d ? `<button type="button" class="gbh-earlier" data-a="depthrules">${d > 1 ? `+ ${d - 1} earlier rule${d > 2 ? 's' : ''} · see all ${d}` : 'See this rule'}</button>` : ''}${depthChipsHTML(book)}`;
     depthBox.querySelector('[data-step="-1"]').disabled = d <= 0;
     depthBox.querySelector('[data-step="1"]').disabled = d >= book.unlocked;
+    depthWhy.textContent = d < book.unlocked ? '' : book.unlocked >= DEPTHS.length ? 'Depth 10 is the deepest level.' : `Win at Depth ${book.unlocked} to open Depth ${book.unlocked + 1}.`;
+    depthWhy.hidden = !depthWhy.textContent;
   };
   const paintPills = () => {
     const kp = el.querySelector('[data-a="keepsake"]'); if (kp) kp.innerHTML = `<small>Keepsake</small><b>${keepsake ? esc(KEEPSAKES[keepsake].name) : 'None'}</b>`;
@@ -180,6 +215,8 @@ export function heroSelectScreen(app, { challenges = [] } = {}) {
     else if (a.dataset.a === 'back') back();
     else if (a.dataset.a === 'keepsake') pickKeepsake(app, v => { keepsake = v; paintPills(); }, { confirm: 'Choose' });
     else if (a.dataset.a === 'challenges') chooseChallenges();
+    else if (a.dataset.a === 'depthrules') { const d = chosenDepth(sel);
+      app.openModal(`<h2>Depth ${d} rules</h2><p class="small muted">Every level keeps all the rules above it.</p><ol class="gbh-rule-list">${DEPTHS.slice(0, d).map(r => `<li><b>${esc(r.name)}</b> ${esc(r.text)}</li>`).join('')}</ol><div class="modal-actions"><button type="button" class="btn primary" data-close>Close</button></div>`); }
   });
   const key = e => {
     if (e.defaultPrevented || app.modalOpen() || !el.isConnected) return;   // Escape that just closed a modal must not also leave
@@ -190,6 +227,9 @@ export function heroSelectScreen(app, { challenges = [] } = {}) {
   };
   window.addEventListener('keydown', key);
   function cleanup() { window.removeEventListener('keydown', key); }
-  paintPills(); select(sel);
+  // Phone: the fixed footer's real height is reserved under the panel, so every line scrolls clear of it.
+  const foot = el.querySelector('.gbh-embark'), reserve = () => el.style.setProperty('--gbh-foot', Math.ceil(foot.getBoundingClientRect().height) + 'px');
+  if (typeof ResizeObserver === 'function') new ResizeObserver(reserve).observe(foot);
+  paintPills(); select(sel); reserve();
   el.querySelector('.gbh-tile.sel')?.focus({ preventScroll: true });
 }

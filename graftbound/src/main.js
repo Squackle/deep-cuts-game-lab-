@@ -274,7 +274,7 @@ class App {
   /** v1.15 hero select: the composed sprite sheet a hero starts with (cached per hero). */
   heroSheet(id) {
     this._heroSheets = this._heroSheets || new Map();
-    if (!this._heroSheets.has(id)) { const p = heroPreview(id); this._heroSheets.set(id, composeEquippedSheet(this.assets, deriveAppearance(p.evo, visualForRun(p.run)), [])); }
+    if (!this._heroSheets.has(id)) { const p = heroPreview(id); this._heroSheets.set(id, composeEquippedSheet(this.assets, deriveAppearance(p.evo, visualForRun(p.run)), (p.run.equippedEquipment || []).filter(Boolean))); }
     return this._heroSheets.get(id);
   }
   /** Swap the title showcase to a hero (locked heroes stand as a dark silhouette). */
@@ -292,7 +292,7 @@ class App {
     }
     const v = this.scene.units.get(1); if (!v) return;
     this.scene.setUnitTexture(1, sheet, Math.min(0.94, ap.size * 0.76));
-    v.aura = !locked && ap.effects.includes('aura') ? ap.glow : null;
+    v.aura = !locked && id !== 'blank' ? ap.glow : null;   // each hero stands in a column of its own color
     // Frame the hero in the open stage area: above the portrait row on phones, above roster + Embark on tablets.
     const [zoom, y] = innerWidth <= 760 ? [2.45, -2.3] : innerWidth <= 1100 ? [1.35, -0.45] : [1.9, 0.35];
     this.scene.zoom = zoom; this.scene.focusTarget = [0.5, y, 0.5]; this.scene.dof = 1.4;
@@ -504,7 +504,7 @@ class App {
     this.meta.tutorialDone = true; this.saveMeta();
     // v1.15: heroes unlocked by this run (stats or achievements) get a toast after the achievement toasts and a line on the end screen.
     this.heroesAwakened = HERO_ORDER.filter(id => heroUnlocked(this.meta, id) && !heroesBefore.includes(id));
-    this.heroesAwakened.forEach((id, i) => setTimeout(() => { this.audio.play('achievement'); this.toast(`<b>New hero awakened</b> ${esc(HEROES[id].name)}<small>Choose them when you begin your next adventure.</small>`); }, ((this.earnedThisRun || []).length + i) * 2200 + 400));
+    if (this.heroesAwakened.length) setTimeout(() => this.audio.play('achievement'), ((this.earnedThisRun || []).length) * 2200 + 400);   // shown as a banner on the end screen (no toast over its title)
     this.setMode('end'); this.showcase();
     const all = (this.earnedThisRun || []).slice();
     // Keep the completed run available on disk until the player actually leaves statistics.

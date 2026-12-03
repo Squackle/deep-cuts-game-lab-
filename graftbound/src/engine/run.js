@@ -58,7 +58,7 @@ export function newRun({ seed, unlocks = {}, challenges = [], tutorial = false, 
     if (!isHero(hero)) throw new Error('Unknown hero');
     const h = HEROES[hero];
     run.hero = hero; run.name = h.name;
-    if (h.skinTone != null) run.visual = { skinTone: h.skinTone, skinPattern: { mode: 'single', tones: [h.skinTone] } };
+    if (h.skinTone != null) run.visual = { skinTone: h.skinTone, skinPattern: { mode: 'single', tones: [h.skinTone] }, tintFloor: 0.9 };
     if (h.graft) run.evo = absorb(run.evo, h.graft).evo;
     run.heroKit = h.kit.slice();
     for (const id of h.kit) grantStartingCard(run, id, 'heroCard');
