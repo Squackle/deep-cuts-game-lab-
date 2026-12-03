@@ -772,3 +772,11 @@ Fourth replay-hook update: opt-in run modifiers, unlocked by feats.
 - Each active Omen adds 25% to the Gauntlet Treasure payout (rounded up) and +1 Treasure to each Endless Frontier payout.
 - Engine: `OMENS` and the `omens` command (once, before wave 1); state.omens is saved with the run and listed in the playtest report.
 
+
+## 2026-12-03 — Beta 13.89 Achievements
+
+- `achievements.mjs`: 84 achievements in six categories (Campaign 16, Towers & Spells 18, Commanders 12, Challenges 21, Daily & Endless 9, Secrets 8). The old Trials badges and the nine Feats are now part of the list (same saves, same rewards).
+- Every achievement is worked out from the profile plus `profile.life` (lifetime sums, single-battle bests, sets and secret flags banked after each cleared wave and at the end of each battle; Proving Grounds never counts). Old saves back-fill whatever their data proves on first load, with one summary toast.
+- Rewards: Treasure paid into the campaign, six new achievement relics (Benalish Marshal, Sword of War and Peace, Sword of Light and Shadow, Library of Leng, Massacre Wurm, Commander's Plate; gated with `feat` like the feat relics), and wearable titles shown under the level on the title screen.
+- `achievements-ui.mjs` + `achievements.css`: the menu (category tabs with counts, badge tiles with drawn medallions, progress bars, locked/secret states with hints, NEW markers until viewed, detail panel with relic card art and credit, Wear title), reachable from the title screen (row under the level) and the game menu. Toasts slide in at the top edge one at a time from a queue and never take input.
+- The Trials dialog is gone; its entry moved to level 2 and is now Achievements.

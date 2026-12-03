@@ -5,10 +5,11 @@ import * as progress from "../progress.mjs";
 import * as camp from "../campaign.mjs";
 import {BY_ID,RELICS} from "../pool.mjs";
 import {createEngine} from "../engine.mjs";
+import {BY_ID as ACH} from "../achievements.mjs";
 
 test("every feat unlocks a real feat relic, and every feat relic has a feat",()=>{
  for(const f of feats.FEATS){assert.ok(!!f.relic!==!!f.omen,f.id+" has exactly one reward");if(f.omen){assert.ok(feats.OMEN_CARDS[f.omen],f.id);continue;}const r=BY_ID[f.relic];assert.equal(r?.kind,"relic",f.id);assert.equal(r.feat,f.id);}
- for(const r of RELICS.filter(x=>x.feat))assert.equal(feats.BY_FEAT[r.feat]?.relic,r.id,r.id);
+ for(const r of RELICS.filter(x=>x.feat))assert.equal(feats.BY_FEAT[r.feat]?.relic??ACH[r.feat]?.reward.relic,r.id,r.id);
 });
 
 test("feats are earned once, from the runs that match, never in the Proving Grounds",()=>{

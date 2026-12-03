@@ -92,7 +92,14 @@ export const RELICS = [
  { ...R("cryptolith", "Cryptolith Rite", "G", "Enchantment", "Add one mana of any color", "econ", "uncommon", { waveMana: 15 }, "+15 mana whenever a wave starts (grows in later waves)."), feat: "devotee" },
  { ...R("purphoros", "Purphoros, God of the Forge", "R", "Enchantment Creature", "deals 2 damage to each opponent", "chips", "rare", { summonZap: 35 }, "Whenever a troop is summoned, it zaps the leading enemy in reach for 35."), feat: "frontier" },
  { ...R("procession", "Anointed Procession", "W", "Enchantment", "twice that many", "retrigger", "rare", { tokenTwice: true, troopHp: .1 }, "Your commander's token makers create two tokens instead of one, and troops have +10% health."), feat: "untouched" },
- { ...R("feastfamine", "Sword of Feast and Famine", "", "Equipment", "+2/+2", "chips", "rare", { towerFlat: { B: 4, G: 4 } }, "Black and green towers deal +4 damage per hit (more as they level up)."), feat: "arsenal" }
+ { ...R("feastfamine", "Sword of Feast and Famine", "", "Equipment", "+2/+2", "chips", "rare", { towerFlat: { B: 4, G: 4 } }, "Black and green towers deal +4 damage per hit (more as they level up)."), feat: "arsenal" },
+ // Achievement relics (achievements.mjs): `feat` names the achievement that opens them in shops and packs.
+ { ...R("marshal", "Benalish Marshal", "W", "Creature", "Other creatures you control get +1/+1", "chips", "uncommon", { troopFlat: 4, troopHp: .15 }, "Troops deal +4 damage per hit and have +15% health."), feat: "challengesall" },
+ { ...R("warpeace", "Sword of War and Peace", "", "Equipment", "+2/+2", "chips", "rare", { towerFlat: { R: 4, W: 4 } }, "Red and white towers deal +4 damage per hit (more as they level up)."), feat: "branches" },
+ { ...R("lightshadow", "Sword of Light and Shadow", "", "Equipment", "+2/+2", "chips", "rare", { towerFlat: { W: 4, B: 4 } }, "White and black towers deal +4 damage per hit (more as they level up)."), feat: "hardmono" },
+ { ...R("leng", "Library of Leng", "", "Artifact", "no maximum hand size", "utility", "uncommon", { hand: 2 }, "Hold 7 spells in hand instead of 5."), feat: "spells" },
+ { ...R("wurm", "Massacre Wurm", "B", "Creature", "that player loses 2 life", "econ", "rare", { killMana: 1, perKill: .002 }, "+1 mana for every enemy defeated (up to 40 a wave), and troops deal +1% damage for every 5 enemies defeated (up to +30%)."), feat: "kills25k" },
+ { ...R("plate", "Commander's Plate", "", "Equipment", "+3/+3", "xmult", "rare", { cmdHp: .5, xCommander: 1.5 }, "Your commander has +50% health and deals x1.5 damage."), feat: "cmdwinsall" }
 ];
 
 const B = (id, name, ci, type, has, fx, text) => ({ id, name, ci, type, has, kind: "boon", rarity: "uncommon", fx, text });
