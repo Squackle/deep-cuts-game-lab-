@@ -33,5 +33,7 @@ export function visualForRun(run) {
   const skinTone = Number.isInteger(n) && n >= 0 && n < SKIN_PALETTES.length ? n : skinToneForSeed(run?.seed || 0);
   // Saves from before v1.6.0 have no pattern: they keep their original single tone forever.
   const p = run?.visual?.skinPattern;
-  return { skinTone, skinPattern: validSkinPattern(p) && p.tones[0] === skinTone ? p : { mode: 'single', tones: [skinTone] } };
+  // v1.15 heroes carry a stronger color-lineage tint so each one reads as its own color at a glance.
+  const tf = run?.visual?.tintFloor, tintFloor = typeof tf === 'number' && tf > 0 && tf <= 1 ? tf : 0;
+  return { skinTone, skinPattern: validSkinPattern(p) && p.tones[0] === skinTone ? p : { mode: 'single', tones: [skinTone] }, ...(tintFloor ? { tintFloor } : {}) };
 }

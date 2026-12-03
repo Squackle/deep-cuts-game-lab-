@@ -38,7 +38,10 @@ test('ladder: first win opens Depth 1, winning at N opens N+1, dailies never cou
   const meta = newMeta();
   assert.equal(depthBook(meta).unlocked, 0);
   meta.unlocks.firstVictory = true;
-  assert.equal(depthBook(meta).unlocked, 1);
+  // v1.15: a first victory opens Depth 1 for the hero who won it (recorded below); legacy saves keep theirs.
+  const legacy = newMeta(); delete legacy.heroes; legacy.unlocks.firstVictory = true;
+  assert.equal(depthBook(legacy).unlocked, 1);
+  recordDepthWin(meta, { depth: 0 }); assert.equal(depthBook(meta).unlocked, 1);
   recordDepthWin(meta, { depth: 1 }); assert.deepEqual(depthBook(meta), { unlocked: 2, best: 1 });
   recordDepthWin(meta, { depth: 0 }); assert.deepEqual(depthBook(meta), { unlocked: 2, best: 1 });
   recordDepthWin(meta, { depth: 2, daily: { date: 'x' } }); assert.equal(depthBook(meta).unlocked, 2);

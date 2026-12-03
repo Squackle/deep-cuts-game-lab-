@@ -20,6 +20,7 @@ import { newWorldThreat, settleWorldThreat, applyWorldThreat, effectiveThreatLev
 import { giveEquipment, attachRunEquipment } from './attachments.js';
 import { skinToneForSeed, skinPatternForSeed } from './visual-identity.js';
 import { runMods, TWISTS, clampDepth, KEEPSAKES, inkwellSpell } from './mods.js';
+import { HEROES, isHero } from '../data/heroes.js';
 
 export const RUN_VERSION = 9;
 export const TUTORIAL_CARD = 'mtg:typhoid-rats';  // real 1/1 Deathtouch: Blank 1/1 -> 2/2 Deathtouch
@@ -37,7 +38,7 @@ export const graftCapacity = run => Math.max(2, GRAFT_CAPACITY[Math.min(run.act 
 export const recoveryOf = run => { const m = runMods(run); return Math.min(0.9, (m.recovery ?? RECOVERY) + m.recoveryBonus); };
 export const graftsFull = run => run.evo.absorbed.length >= graftCapacity(run);
 
-export function newRun({ seed, unlocks = {}, challenges = [], tutorial = false, daily = null, depth = 0, keepsake = null }) {
+export function newRun({ seed, unlocks = {}, challenges = [], tutorial = false, daily = null, depth = 0, keepsake = null, hero = null }) {
   const run = {
     v: RUN_VERSION, seed: seed >>> 0, name: STARTING_NAME, visual: {skinTone: skinToneForSeed(seed), skinPattern: skinPatternForSeed(seed)}, evo: newEvolution(), spellbook: [], equipmentInventory:[],equippedEquipment:[null,null], handCapacity: BASE_HAND_CAPACITY, equippedSpellIds: [], sparkBonus: 0, manaBonus: 0, sparkFonts: 0,
     act: 0, map: generateMap(seed, { act: 0, tutorial }), current: null, visited: [], phase: 'map', battle: null, pending: null, shrine: null,
@@ -51,6 +52,17 @@ export function newRun({ seed, unlocks = {}, challenges = [], tutorial = false, 
     if (!TWISTS[daily.twist]) throw new Error('Unknown daily twist');
     run.daily = { date: daily.date }; run.twist = daily.twist;
     if (daily.gift) grantStartingCard(run, daily.gift);
+  }
+  // v1.15 Starting hero (never on dailies; ranked never passes one). The Blank sets nothing, so its runs are unchanged.
+  if (!daily && hero && hero !== 'blank') {
+    if (!isHero(hero)) throw new Error('Unknown hero');
+    const h = HEROES[hero];
+    run.hero = hero; run.name = h.name;
+    if (h.skinTone != null) run.visual = { skinTone: h.skinTone, skinPattern: { mode: 'single', tones: [h.skinTone] }, tintFloor: 0.9 };
+    if (h.graft) run.evo = absorb(run.evo, h.graft).evo;
+    run.heroKit = h.kit.slice();
+    for (const id of h.kit) grantStartingCard(run, id, 'heroCard');
+    delete run.heroCard;
   }
   // v1.13 Depth ladder (never on dailies).
   if (!daily && clampDepth(depth)) run.depth = clampDepth(depth);
@@ -79,7 +91,7 @@ export const runStats = run => {
   // v1.9 Color Affinities: stat bonuses from 2+ / 4+ grafts of one color (see data/affinities.js).
   const a = affinityBonus(run.evo);
   const m = runMods(run);
-  return { ...st, power: st.power + a.power + m.power, maxHealth: Math.max(1, st.maxHealth + a.maxHealth + m.maxHealth), maxMana: st.maxMana + a.maxMana, manaRegen: st.manaRegen + a.manaRegen, move: st.move + a.move };
+  return { ...st, power: Math.max(0, st.power + a.power + m.power), maxHealth: Math.max(1, st.maxHealth + a.maxHealth + m.maxHealth), maxMana: Math.max(1, st.maxMana + a.maxMana + m.maxMana), manaRegen: st.manaRegen + a.manaRegen, move: st.move + a.move };
 };
 export const maxHpOf = run => runStats(run).maxHealth;
 export const woundsOf = run => Math.max(0, maxHpOf(run) - (run.hp == null ? maxHpOf(run) : run.hp));
@@ -124,6 +136,7 @@ export function enterNode(run, nodeId) {
     if (a.shield) h.statuses.shield = (h.statuses.shield || 0) + a.shield;
     if (a.spines) h.keywords.spines = Math.min(KEYWORDS.spines.cap, (h.keywords.spines || 0) + a.spines);
   }
+  { const bs = runMods(run).battleShield; if (bs) { const h = battle.units.find(u => u.hero); h.statuses.shield = (h.statuses.shield || 0) + bs; } }   // v1.15 Warden
   if (run.wardNext) { const h = battle.units.find(u => u.hero); h.statuses.shield = (h.statuses.shield || 0) + run.wardNext; run.wardNext = 0; }
   if (run.challenges.includes('feral')) for (const u of battle.units) if (u.side === 'enemy') u.power += 1;
   { // v1.12 run modifiers (Daily twist). Zero for normal adventures and ranked runs.

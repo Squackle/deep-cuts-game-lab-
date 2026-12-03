@@ -20,6 +20,6 @@ test('showcase hero faces the camera at every quarter orbit and in between', () 
 
 test('title mode follows moving camera and initial showcase is front-facing', () => {
   assert.match(source, /v\.dir = cameraFacingDirection\(this\.scene\.yaw\)/);
-  assert.match(source, /if \(this\.mode === 'title'\) \{\s*const titleHero = this\.scene\.units\.get\(1\);\s*if \(titleHero\?\.side === 'player'\) titleHero\.dir = cameraFacingDirection\(this\.scene\.yaw\)/);
-  assert.match(source, /if \(this\.mode === 'title' \|\| this\.mode === 'intro'\) \{\s*this\.scene\.yawTarget \+= dt \* 0\.1/);
+  assert.match(source, /if \(this\.mode === 'title'(?: \|\| this\.mode === 'heroes')?\) \{\s*const titleHero = this\.scene\.units\.get\(1\);\s*if \(titleHero\?\.side === 'player'\) titleHero\.dir = cameraFacingDirection\(this\.scene\.yaw\)/);
+  assert.match(source, /if \(this\.mode === 'title' \|\| this\.mode === 'intro'(?: \|\| this\.mode === 'heroes')?\) \{\s*this\.scene\.yawTarget \+= dt \* 0\.1/);
 });

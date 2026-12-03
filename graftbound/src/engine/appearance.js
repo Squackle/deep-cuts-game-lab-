@@ -31,7 +31,7 @@ export function deriveAppearance(evo, visual = null) {
   }
   const effects = EFFECTS.filter(x => p[x]).sort((a, b) => p[b] - p[a] || EFFECTS.indexOf(a) - EFFECTS.indexOf(b));
   dormant.push(...effects.slice(MAX_EFFECTS));
-  const mix = total ? Math.min(0.7, 0.3 + total * 0.05) : 0;
+  const mix = total ? Math.max(Math.min(0.7, 0.3 + total * 0.05), visual?.tintFloor || 0) : 0;
   const tint = dom ? PALETTE[dom] : PALETTE.parchment;
   const body = PALETTE.parchment.map((b, i) => b * (1 - mix) + tint[i] * mix);
   const size = +Math.min(1.9, 1 + 0.06 * (evo.toughness - 1) + 0.12 * Math.min(2, p.bulk || 0)).toFixed(3);

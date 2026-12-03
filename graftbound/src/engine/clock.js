@@ -22,5 +22,5 @@ export function formatDuration(ms) {
 
 /** Decides whether this frame counts as active play. */
 export function clockActive({ hasRun, mode, paused, hidden, ended }) {
-  return !!hasRun && !paused && !hidden && !ended && mode !== 'title' && mode !== 'end';
+  return !!hasRun && !paused && !hidden && !ended && mode !== 'title' && mode !== 'heroes' && mode !== 'end';
 }
