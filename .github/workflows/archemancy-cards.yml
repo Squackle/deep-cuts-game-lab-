@@ -6,6 +6,7 @@ on:
       - "archamancy/pool.mjs"
       - "archamancy/engine.mjs"
       - "archamancy/tools/verify-cards.mjs"
+      - "archamancy/feats.mjs"
       - ".github/workflows/archemancy-cards.yml"
   workflow_dispatch:
 permissions:

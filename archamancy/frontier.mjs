@@ -13,4 +13,5 @@ export const best=(p,map)=>p.frontier?.[map]||0;
 export function recordBest(p,map,wave){if(!/^[a-z]+$/.test(map)||!Number.isInteger(wave)||wave<=best(p,map))return false;p.frontier={...(p.frontier||{}),[map]:wave};return true;}
 export function sanitize(raw){const out={};if(raw&&typeof raw==="object")for(const [k,v] of Object.entries(raw))if(/^[a-z]+$/.test(k)&&Number.isInteger(v)&&v>0)out[k]=Math.min(v,1e4);return out;}
 // Treasure owed for newly cleared waves, given the highest wave already paid. Returns {gold, paidTo}.
-export function payout(cleared,paidTo=0){let gold=0,top=paidTo;for(const w of cleared)if(Number.isInteger(w)&&w>top){gold+=payFor(w);top=w;}return {gold,paidTo:top};}
+// bonus: extra Treasure on each paying wave (one per active omen).
+export function payout(cleared,paidTo=0,bonus=0){let gold=0,top=paidTo;for(const w of cleared)if(Number.isInteger(w)&&w>top){const g=payFor(w);gold+=g?g+bonus:0;top=w;}return {gold,paidTo:top};}

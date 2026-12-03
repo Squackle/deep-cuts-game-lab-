@@ -764,3 +764,11 @@ Third replay-hook update: run-based unlocks.
 - Each feat opens a new relic for campaign shops, Relic Packs and free rare picks (`camp.open`, `campaign.relicPool`): Cryptolith Rite, Guttersnipe, Blood Artist, Anointed Procession, Sword of Feast and Famine, Purphoros, God of the Forge. Names, color identity, type line and rules phrase checked against Scryfall (and by the archemancy-cards CI check). They only use existing relic effects.
 - Feat relics are extras on top of the Balatro-weighted base pool, so the pool-share check counts the base pool only. Daily relic lists are unchanged.
 
+## 2026-12-03 — 13.88 Omens
+
+Fourth replay-hook update: opt-in run modifiers, unlocked by feats.
+- Three more feats, each unlocking an Omen: Stampede (win an Onslaught Gauntlet) → Concordant Crossroads, enemies move 15% faster; The Hard Road (win on Hard) → Unnatural Growth, enemies have 25% more health; Last Stand (win with 5 fortress or less) → Sulfuric Vortex, fortress starts 5 lower. Omens are named after real cards and checked by verify-cards.mjs (134 cards, 0 problems).
+- Turn Omens on under Onslaught in Gauntlet setup (`profile.omens`; only unlocked ones apply). They apply to Gauntlet battles and Endless Frontier, never missions, dailies or the Proving Grounds. Gauntlet setup shows the active count.
+- Each active Omen adds 25% to the Gauntlet Treasure payout (rounded up) and +1 Treasure to each Endless Frontier payout.
+- Engine: `OMENS` and the `omens` command (once, before wave 1); state.omens is saved with the run and listed in the playtest report.
+

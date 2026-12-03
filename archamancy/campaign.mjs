@@ -1,6 +1,7 @@
 // Campaign deck, shop and drafts (pure data; main.mjs draws it, engine.mjs plays the kit). Saved in the profile as profile.camp.
 // You start with a small singleton deck. Each Gauntlet battle pays Treasure and offers a spell draft; between battles the world map
 // has a Shop (relics, boons, rituals, lands, forbidden cards and spells) and a Deck view (upgrade or exile spells).
+import { omenGold } from "./feats.mjs";
 import { POOL, BY_ID, RELICS, BOONS, RITUALS, FORBIDDEN, LANDS, RARITY, spellKind, LAND_MAX, LAND_STEP, SPELL_DAMAGE_STEP, spellManaCost, DAMAGE_UPGRADE_SPELLS } from "./pool.mjs";
 
 export const STARTER_DECK = ["meteor", "flame", "legion", "ward", "inquiry", "freeze", "root", "offering"];
@@ -211,7 +212,8 @@ export function sellRelic(c, id) { if (!c.relics.includes(id)) return false; c.r
 // After a Gauntlet battle: Treasure, a fresh shop and (if you cleared 5 or more waves) a spell draft.
 export function finishBattle(c, run, cards) {
  const won = !!run.won, stars = won ? Math.max(1, Math.min(3, run.stars | 0)) : 0, waves = Math.max(0, run.wave | 0);
- const gold = (won ? 8 + 2 * stars : Math.floor(waves / 5)) + (metaFx(c).payout || 0);
+ // run.omens: active omens this battle; each adds 25% (feats.mjs OMEN_BONUS).
+ const gold = omenGold((won ? 8 + 2 * stars : Math.floor(waves / 5)) + (metaFx(c).payout || 0), run.omens | 0);
  c.treasure += gold; c.battles++; if (won && run.advanceAnte !== false) c.wins++;
  rollShop(c, cards); c.shop.fresh = true; c.pack = null;
  c.draft = won || waves >= 5 ? draftOffer(c, cards) : null;
