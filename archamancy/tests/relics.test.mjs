@@ -66,6 +66,12 @@ const CHECKS = {
  greaves: () => { const r = rel => { const x = troopFight({ relics: rel }, { commander: "krenko", kind: null, patch: { attack: 1e6 }, steps: 30 }); const c = x.g.state.commander; assert.ok(c.dead, "commander fell"); return c.respawnAt - x.g.state.tick; }; up(r([]), r(["greaves"]), .4, .6, "returns twice as fast"); },
  mother: () => { const g = troopFight({ relics: ["mother"] }, { steps: 1 }).g; assert.ok(g.state.troops.every(u => u.ward >= 15)); },
  warden: () => { const g = kitGame({ relics: ["warden"] }); g.state.health = 15; g.state.wave = 4; g.command({ type: "wave" }); assert.equal(g.state.health, 16); },
+ bloodartist: () => { up(deaths([]).troopDamage + 1, deaths(["bloodartist"]).troopDamage, 1.5, 1e9, "dying troops drain"); const a = deaths([]).g.state.mana, b = deaths(["bloodartist"]).g.state.mana; assert.ok(b - a >= 1, "mana per dead troop " + (b - a)); },
+ guttersnipe: () => { up(spellDamage({}).damage, spellDamage({ relics: ["guttersnipe"] }).damage, 1.1, 1.5, "red spell"); },
+ cryptolith: () => assert.equal(waveMana(["cryptolith"]) - waveMana([]), 15),
+ purphoros: () => { const z = r => { const g = kitGame({ relics: r }); g.state.mana = 99999; g.command({ type: "build", pad: 4, kind: "legion" }); quiet(g); const at = g.state.towers[4].rally; dummy(g, at - 4); g.state.troops = []; for (let i = 0; i < 30; i++) g.step(); return g.state.stats.troopDamage; }; up(z([]) + 1, z(["purphoros"]), 1.5, 1e9, "summons zap"); up(z(["tremors"]), z(["purphoros"]), 1.05, 1e9, "harder than Impact Tremors"); },
+ procession: () => { const t = r => troopFight({ relics: r }, { commander: "krenko", kind: null, steps: 170 }).g.state.troops.filter(u => u.source === "cmd").length; assert.ok(t(["procession"]) > t([]), "more goblins"); const a = troop([]), b = troop(["procession"]); up(a.hp[0], b.hp[0], 1.09, 1.11, "troop health +10%"); },
+ feastfamine: () => { up(tower([], "hex"), tower(["feastfamine"], "hex"), 1.05, 2, "black tower"); up(tower([], "thorn"), tower(["feastfamine"], "thorn"), 1.05, 2, "green tower"); same(tower([], "judgment"), tower(["feastfamine"], "judgment"), "white tower"); },
  sylvan: () => { const g = kitGame({ relics: ["sylvan"] }); assert.equal(g.state.handMax, 6); assert.equal(g.state.hand.length, kitGame({}).state.hand.length + 1); }
 };
 

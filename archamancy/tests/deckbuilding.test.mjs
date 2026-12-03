@@ -11,7 +11,7 @@ test("the pool follows Balatro's category mix", () => {
  const s = poolShares();
  for (const [k, c] of Object.entries(CATEGORIES)) assert.ok(Math.abs(s[k].pct - c.share) <= 2.5, k + " is " + s[k].pct + "%, Balatro has " + c.share + "%");
  const r = relicShares();
- for (const [k, c] of Object.entries(SUBTYPES)) assert.ok(Math.abs(r[k] / RELICS.length * 100 - c.share) <= 3, k + " relics off the Joker mix");
+ for (const [k, c] of Object.entries(SUBTYPES)) assert.ok(Math.abs(r[k] / RELICS.filter(x => !x.feat).length * 100 - c.share) <= 3, k + " relics off the Joker mix");
  assert.equal(new Set(POOL.map(x => x.id)).size, POOL.length, "unique ids");
  assert.equal(new Set(POOL.map(x => x.name)).size, POOL.length, "unique cards");
  for (const x of POOL) { assert.ok(x.name && x.type && x.has && x.text, x.id + " has card data"); assert.match(x.ci, /^W?U?B?R?G?$/, x.id + " color identity"); for (const k of Object.keys(x.fx)) assert.ok(KNOWN.has(k), x.id + " uses unknown effect " + k); }

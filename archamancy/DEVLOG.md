@@ -757,3 +757,10 @@ Second replay-hook update: an endless mode after the campaign.
 - The best Frontier wave per battlefield is saved (`profile.frontier`) and shown on the title button and the end screen, with the Treasure earned that run.
 - New `frontier.mjs` holds the rules; tests in `tests/frontier.test.mjs`.
 
+## 2026-12-03 — 13.87 Feats unlock new relics
+
+Third replay-hook update: run-based unlocks.
+- Six Feats (feats.mjs), listed under Trials: Daily Devotee (dailies on 3 days), Spellslinger (40 spells in one battle), Graveyard Shift (100 troops lost and wave 15 cleared), Untouched (Gauntlet win with no leaks), Full Arsenal (Gauntlet win holding 5 relics), Frontier Warden (wave 30 in Endless Frontier). Checked after each cleared wave and at the end of every battle (never in the Proving Grounds); saved as `profile.feats`.
+- Each feat opens a new relic for campaign shops, Relic Packs and free rare picks (`camp.open`, `campaign.relicPool`): Cryptolith Rite, Guttersnipe, Blood Artist, Anointed Procession, Sword of Feast and Famine, Purphoros, God of the Forge. Names, color identity, type line and rules phrase checked against Scryfall (and by the archemancy-cards CI check). They only use existing relic effects.
+- Feat relics are extras on top of the Balatro-weighted base pool, so the pool-share check counts the base pool only. Daily relic lists are unchanged.
+
