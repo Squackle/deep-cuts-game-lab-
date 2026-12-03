@@ -15,7 +15,7 @@ import { newRun, enterNode, concludeBattle, chooseReward, skipReward, shrineChoi
 import { startRanked, replayRun, verifiedAchievements } from './engine/ranked.js';
 import { expeditionTotals } from './engine/scoring.js';
 import { evaluateAchievements, recordRunEnd, recordDaily, recordDepthWin, depthBook } from './engine/progression.js';
-import { dailySetup, dailyDate, prevDate } from './engine/mods.js';
+import { dailySetup, dailyDate, prevDate, keepsakeUnlocked } from './engine/mods.js';
 import { deriveAppearance } from './engine/appearance.js';
 import { visualForRun } from './engine/visual-identity.js';
 import { newEvolution } from './engine/evolution.js';
@@ -284,10 +284,10 @@ class App {
     this.toast(`<b>Daily Graft · ${date}</b><small>Same map, twist and gift for everyone today.</small>`);
     this.goMap();
   }
-  async newRun(challenges = [], { depth = 0 } = {}) {
+  async newRun(challenges = [], { depth = 0, keepsake = null } = {}) {
     if (this.run) { recordRunEnd(this.meta, this.run, false); this.saveMeta(); }
     depth = Math.min(depth, depthBook(this.meta).unlocked);
-    this.run = newRun({ seed: hashSeed(Date.now() + ':' + Math.random()), unlocks: this.meta.unlocks, challenges, tutorial: !this.meta.tutorialDone, depth });
+    this.run = newRun({ seed: hashSeed(Date.now() + ':' + Math.random()), unlocks: this.meta.unlocks, challenges, tutorial: !this.meta.tutorialDone, depth, keepsake: keepsakeUnlocked(this.meta, keepsake) ? keepsake : null });
     this.earnedThisRun = []; this.save();
     this.setMode('intro'); this.showcase('hollow'); this.scene.zoom = 2.4; this.scene.focusTarget = [0.5, 0.3, 0.5];
     await UI.introScreen(this, { first: !this.meta.introSeen });

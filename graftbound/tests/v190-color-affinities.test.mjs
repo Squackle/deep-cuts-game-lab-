@@ -62,6 +62,6 @@ test('reward preview names the tier that a pick would wake', () => {
 });
 
 test('rules change is versioned so older ranked replays are ineligible', () => {
-  assert.equal(RULES_VERSION, 'graftbound-rules-1.13.0-beta');
-  assert.equal(RANKED_CHALLENGES['gb-expedition-01'].revision, 36);
+  assert.equal(RULES_VERSION, 'graftbound-rules-1.14.0-beta');
+  assert.equal(RANKED_CHALLENGES['gb-expedition-01'].revision, 37);
 });

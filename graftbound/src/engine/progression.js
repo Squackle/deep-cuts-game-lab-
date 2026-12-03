@@ -10,6 +10,7 @@ export function newMeta() {
     finalizedRunKeys: [],  // bounded idempotence ledger for refresh/skip-safe victory statistics
     daily: newDailyBook(),  // v1.12 Daily Graft results (local)
     depth: { unlocked: 0, best: 0 },  // v1.13 Depth ladder: highest level open / won
+    lastKeepsake: '',  // v1.14 last chosen keepsake id
   };
 }
 export const ACHIEVEMENTS = [
