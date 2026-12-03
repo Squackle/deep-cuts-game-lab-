@@ -9,6 +9,7 @@ export function newMeta() {
     records: {},   // v0.6 LOCAL personal records (unverified; never uploaded)
     finalizedRunKeys: [],  // bounded idempotence ledger for refresh/skip-safe victory statistics
     daily: newDailyBook(),  // v1.12 Daily Graft results (local)
+    depth: { unlocked: 0, best: 0 },  // v1.13 Depth ladder: highest level open / won
   };
 }
 export const ACHIEVEMENTS = [
@@ -27,6 +28,9 @@ export const ACHIEVEMENTS = [
   { id: 'daily_first',   name: 'Daily Ink',          text: 'Finish a Daily Graft, win or lose.',            test: c => c.event === 'dailyDone' },
   { id: 'daily_win',     name: 'Daily Champion',     text: 'Win a Daily Graft.',                            test: c => c.event === 'dailyDone' && c.won },
   { id: 'daily_streak3', name: 'Three-Day Graft',    text: 'Finish the Daily Graft three days in a row.',   test: c => c.event === 'dailyDone' && c.streak >= 3 },
+  { id: 'depth_1',       name: 'Into the Deep',      text: 'Win an adventure at Depth 1 or deeper.',        test: c => c.event === 'runWon' && (c.run.depth || 0) >= 1 },
+  { id: 'depth_5',       name: 'Deep Graft',         text: 'Win an adventure at Depth 5 or deeper.',        test: c => c.event === 'runWon' && (c.run.depth || 0) >= 5 },
+  { id: 'depth_10',      name: 'Bottom of the Hollow', text: 'Win an adventure at Depth 10.',               test: c => c.event === 'runWon' && (c.run.depth || 0) >= 10 },
   { id: 'paper_crown',   name: 'Paper Crown',        text: 'Win a run on the Paper Thin challenge.',        test: c => c.event === 'runWon' && c.run.challenges.includes('paperThin') },
 ];
 export function evaluateAchievements(meta, ctx) {
@@ -71,3 +75,12 @@ export function recordDaily(meta, { date, prev, won, act, score }) {
 }
 /** The streak as the title screen should show it today: it survives until a whole day is missed. */
 export function liveStreak(meta, today, yesterday) { const b = meta.daily || {}; return b.last === today || b.last === yesterday ? b.streak || 0 : 0; }
+
+/** v1.13 Depth: the first full win opens Depth 1; winning at Depth N opens N+1 (up to 10). Dailies and ranked never count. */
+export function depthBook(meta) { const d = meta.depth || {}; const unlocked = Math.max(d.unlocked || 0, meta.unlocks?.firstVictory ? 1 : 0); return { unlocked: Math.min(10, unlocked), best: d.best || 0 }; }
+export function recordDepthWin(meta, run) {
+  if (!run || run.ranked || run.daily) return depthBook(meta);
+  const book = depthBook(meta), d = run.depth || 0;
+  meta.depth = { unlocked: Math.min(10, Math.max(book.unlocked, d + 1)), best: Math.max(book.best, d) };
+  return meta.depth;
+}

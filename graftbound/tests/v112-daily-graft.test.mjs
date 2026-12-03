@@ -80,4 +80,4 @@ test('daily book: first finish sets the result and streak; replays only raise th
   assert.deepEqual(got.sort(), ['daily_first', 'daily_streak3', 'daily_win']);
 });
 
-test('version', () => { assert.equal(GAME.version, '1.12.0-beta'); });
+test('version is current', () => { assert.match(GAME.version, /^1\.1[2-9]\./); });

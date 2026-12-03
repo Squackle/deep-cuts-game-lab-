@@ -18,8 +18,8 @@ import { affinityPreview, affinityState } from '../engine/affinity.js';
 import { AFFINITIES } from '../data/affinities.js';
 import { deriveAppearance } from '../engine/appearance.js';
 import { visualForRun } from '../engine/visual-identity.js';
-import { ACHIEVEMENTS, liveStreak } from '../engine/progression.js';
-import { TWISTS, dailySetup, dailyDate, prevDate } from '../engine/mods.js';
+import { ACHIEVEMENTS, liveStreak, depthBook } from '../engine/progression.js';
+import { TWISTS, DEPTHS, clampDepth, dailySetup, dailyDate, prevDate } from '../engine/mods.js';
 import { formatSpellText, rangeLabel } from '../engine/spells.js';
 import { availableMana } from '../engine/mana.js';
 import { rarityWeights } from '../engine/rewards.js';
@@ -68,7 +68,7 @@ export function titleScreen(app) {
         <button type="button" class="btn ${hasRun ? '' : 'primary'}" data-a="new">${hasRun ? 'Begin a New Adventure' : 'Begin Adventure'}</button>
         ${dailyButtonHTML(app)}
         <button type="button" class="btn" data-a="ranked">Ranked Expedition <small>· preview</small></button>
-        <button type="button" class="btn" data-a="challenges">Challenges${meta.unlocks.firstVictory ? '' : ' <small>· locked</small>'}</button>
+        <button type="button" class="btn" data-a="challenges">Challenges &amp; Depth${meta.unlocks.firstVictory ? (depthBook(meta).best ? ` <small>· best Depth ${depthBook(meta).best}</small>` : '') : ' <small>· locked</small>'}</button>
         <div class="menu-row"><button type="button" class="btn small" data-a="codex">Codex</button><button type="button" class="btn small" data-a="ach">Achievements</button><button type="button" class="btn small" data-a="stats">Records</button><button type="button" class="btn small" data-a="settings">Settings</button></div>
       </nav>
       <p class="fine">Rewards are real Magic: The Gathering cards (data via Scryfall), adapted to GRAFTBOUND's own rules. ${GAME.title} is unofficial fan content — not approved or endorsed by Wizards of the Coast. v${GAME.version}</p>
@@ -141,14 +141,23 @@ function runRulesHTML(run) {
   if (run.daily) parts.push(`Daily Graft ${esc(run.daily.date)}`);
   if (run.twist && TWISTS[run.twist]) parts.push(`<b>${esc(TWISTS[run.twist].name)}</b>: ${esc(TWISTS[run.twist].text)}`);
   if (run.gift) parts.push(`Gift: ${esc(giftName(run.gift))}`);
+  if (run.depth) parts.push(`<b>Depth ${run.depth}</b>: ${DEPTHS.slice(0, run.depth).map(d => esc(d.text)).join(' ')}`);
   return parts.length ? `<dt>☼ Run rules</dt><dd>${parts.join(' · ')}</dd>` : '';
 }
 function challengesModal(app) {
-  const unlocked = !!app.meta.unlocks.firstVictory;
-  const m = app.openModal(`<h2>Challenges</h2>${unlocked ? '' : '<p class="muted">Finish an adventure (defeat the final legendary boss) to unlock challenges.</p>'}
+  const unlocked = !!app.meta.unlocks.firstVictory, book = depthBook(app.meta);
+  const depthRows = DEPTHS.map((d, i) => `<li class="${i < book.unlocked ? '' : 'locked'}" data-depth-row="${i + 1}"><b>${i + 1} · ${esc(d.name)}</b><span>${i < book.unlocked ? esc(d.text) : 'Locked: win at Depth ' + i + ' to open.'}</span></li>`).join('');
+  const m = app.openModal(`<h2>Challenges &amp; Depth</h2>${unlocked ? '' : '<p class="muted">Finish an adventure (defeat the final legendary boss) to unlock challenges and Depth.</p>'}
     <div class="chal">${Object.entries(CHALLENGES).map(([id, c]) => `<label class="${unlocked ? '' : 'locked'}"><input type="checkbox" value="${id}" ${unlocked ? '' : 'disabled'}><b>${c.name}</b><span>${c.text}</span></label>`).join('')}</div>
-    <div class="modal-actions"><button type="button" class="btn" data-close>Back</button><button type="button" class="btn primary" data-go ${unlocked ? '' : 'disabled'}>Begin Challenge Run</button></div>`);
-  m.querySelector('[data-go]').addEventListener('click', () => { const ch = [...m.querySelectorAll('input:checked')].map(i => i.value); app.closeModal(); app.newRun(ch); });
+    <h3>Depth <small>${book.best ? `best won: ${book.best}` : 'none won yet'} · ${book.unlocked}/${DEPTHS.length} open</small></h3>
+    <p class="small muted">Each Depth adds one rule and keeps every rule above it. Win at your deepest level to open the next.</p>
+    <label class="row gb-depth-pick"><span>Descend to</span><select data-depth ${book.unlocked ? '' : 'disabled'}>${Array.from({ length: book.unlocked + 1 }, (_, i) => `<option value="${i}" ${i === book.unlocked ? 'selected' : ''}>${i ? 'Depth ' + i + ' · ' + esc(DEPTHS[i - 1].name) : 'Surface (no Depth)'}</option>`).join('')}</select></label>
+    <ol class="gb-depths">${depthRows}</ol>
+    <div class="modal-actions"><button type="button" class="btn" data-close>Back</button><button type="button" class="btn primary" data-go ${unlocked ? '' : 'disabled'}>Begin Run</button></div>`, 'wide');
+  const sel = m.querySelector('[data-depth]');
+  const mark = () => { const d = clampDepth(sel.value); m.querySelectorAll('[data-depth-row]').forEach(li => li.classList.toggle('on', +li.dataset.depthRow <= d)); };
+  sel.addEventListener('change', mark); mark();
+  m.querySelector('[data-go]').addEventListener('click', () => { const ch = [...m.querySelectorAll('input:checked')].map(i => i.value), depth = clampDepth(sel.value); app.closeModal(); const go = () => app.newRun(ch, { depth }); if (app.run) app.confirm('Abandon your current adventure? It will count as a loss.', 'Abandon', go); else go(); });
 }
 function codexModal(app) {
   const seen = app.meta.seen; const all = rewardCards();
@@ -941,6 +950,7 @@ export function endScreen(app, { won, earned = [], extra = {} }) {
     <h1>${won ? 'The Last Page Turns' : 'The Graft Unravels'}</h1>
     <div class="gb-copy-row"><button type="button" class="btn primary gb-copy-stats" data-a="copy" aria-describedby="gb-copy-status">Copy Run Stats</button><span id="gb-copy-status" class="gb-copy-status" role="status" aria-live="polite"></span></div>
     ${run.daily ? dailyEndHTML(app, run) : ''}
+    ${run.depth ? `<p class="gb-daily-end"><b>Depth ${run.depth}</b>${won && app.depthOpened ? ` · Depth ${app.depthOpened} is now open` : ''}</p>` : won && app.depthOpened ? `<p class="gb-daily-end"><b>Depth 1 is open</b> · find it under Challenges &amp; Depth</p>` : ''}
     <p class="rw-sub">${won ? 'You began as nothing. The final guardian could not stop what you became.' : `You fell in Act ${ACT_ROMAN[run.act]} · ${esc(ACTS[run.act].name)}. Every card you held is remembered in the Codex.`}</p>
     <header class="end-head">
       <div class="end-high"><span><b>${run.evo.power}/${run.evo.toughness}</b><small>Final form</small></span><span><b>${run.worldThreat?.level ?? 0}/24</b><small>Global Threat</small></span><span><b>${expeditionTotals(run).total.toLocaleString()}</b><small>Score</small></span></div>
