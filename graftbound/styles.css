@@ -1446,7 +1446,10 @@ body[data-mode="heroes"] #btn-rotl, body[data-mode="heroes"] #btn-rotr, body[dat
 .gbh-earlier { margin-top: 3px; padding: 4px 6px; min-height: 32px; border: 0; background: none; color: var(--gold2); font: 600 .88rem var(--sans); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 .gbh-depth-why { grid-column: 1 / -1; margin: 0; padding: 0 4px 2px; text-align: center; font: .88rem var(--sans); color: var(--parch2); }
 .gbh-rule-list { padding-left: 1.4em; display: grid; gap: 6px; } .gbh-rule-list b { margin-right: 6px; }
-.gbh-breakdown { margin: -4px 0 12px; font: .9rem var(--sans); } .gbh-breakdown summary { cursor: pointer; min-height: 32px; display: flex; align-items: center; color: var(--gold2); font-weight: 600; }
+.gbh-breakdown { margin: -4px 0 12px; font: .9rem var(--sans); } .gbh-breakdown summary { cursor: pointer; min-height: 44px; display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px; list-style: none; border-radius: 8px; border: 1px solid rgba(201,162,74,.45); background: rgba(9,20,14,.6); color: var(--gold2); font-weight: 600; transition: border-color .15s; }
+.gbh-breakdown summary::-webkit-details-marker { display: none; }
+.gbh-breakdown summary::before { content: "▸"; font-size: .9em; transition: transform .15s; } .gbh-breakdown[open] summary::before { transform: rotate(90deg); }
+.gbh-breakdown summary:hover, .gbh-breakdown summary:focus-visible { border-color: var(--gold2); outline: none; }
 .gbh-breakdown ul { list-style: none; margin: 4px 0 0; padding: 8px 10px; display: grid; gap: 6px; border-radius: 8px; background: rgba(236,223,191,.05); }
 .gbh-breakdown li { display: grid; grid-template-columns: 7.5em 1fr; gap: 8px; } .gbh-breakdown li span { color: var(--parch2); } .gbh-breakdown em { display: block; font-style: normal; color: var(--sky); } 
 .gbh-depth-chips { list-style: none; display: flex; justify-content: center; gap: 3px; margin: 5px 0 0; padding: 0; }
