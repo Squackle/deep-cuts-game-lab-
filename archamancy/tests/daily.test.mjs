@@ -46,3 +46,31 @@ test("run card summarizes a finished run",()=>{
  g.state.phase="lost";g.state.wave=14;
  const l=cardData(g,{levelName:{normal:"Normal"}});assert.equal(l.title,"DEFEAT");assert.equal(l.stars,0);assert.equal(l.sub,"Fell on wave 14 of 25");
 });
+
+test("dailies before the cut-over date never change; later ones add the Ember Wastes, new commanders and two relics",async()=>{
+ const {BY_ID}=await import("../pool.mjs");
+ // Pinned results from before 13.85, so a release can never change a past (or the current) day's challenge.
+ const old=daily.dailyFor("2026-11-23",MAPS,BY_ID);
+ assert.deepEqual(old.relics,[]);assert.equal(daily.dailyKit(old,["a"]),null);
+ assert.deepEqual({map:old.map,commander:old.commander,twist:old.twist},(({map,commander,twist})=>({map,commander,twist}))(daily.dailyFor("2026-11-23",MAPS)));
+ const maps=new Set(),cmds=new Set();
+ for(let i=0;i<200;i++){const d=new Date(2026,11,4+i),dc=daily.dailyFor(daily.dateKey(d),MAPS,BY_ID);maps.add(dc.map);cmds.add(dc.commander);
+  assert.equal(dc.relics.length,2,dc.date);
+  assert.ok(daily.DAILY_RELICS.includes(dc.relics[0])&&daily.DAILY_RARES.includes(dc.relics[1]));
+  for(const id of dc.relics){assert.equal(BY_ID[id]?.kind,"relic",id);assert.ok(daily.relicColors(BY_ID[id].fx).every(c=>dc.colors.includes(c)),"relic "+id+" helps a usable color on "+dc.date);}
+  const g=createEngine(dc.seed,"campaign",dc.map);
+  g.command({type:"difficulty",level:dc.difficulty});g.command({type:"locks",towers:daily.dailyLocks(dc,g.roster)});
+  assert.ok(g.command({type:"commander",id:dc.commander}),dc.commander);
+  const kit=daily.dailyKit(dc,g.state.deck);assert.equal(kit.deck.length,30);
+  assert.ok(g.command({type:"kit",...kit}),"engine accepts the daily kit");assert.deepEqual(g.state.kit.relics,dc.relics);
+ }
+ assert.ok(maps.has("caldera"),"the Ember Wastes joins the rotation");
+ for(const id of ["heliod","wilhelt","kaalia"])assert.ok(cmds.has(id),id+" joins the rotation");
+});
+
+test("the first finished daily try each day pays campaign Treasure",()=>{
+ const book={days:{}};
+ let r=daily.record(book,"2026-12-05",{won:false,wave:9,health:0});assert.equal(r.first,true);
+ r=daily.record(book,"2026-12-05",{won:true,stars:3,health:20,wave:25});assert.equal(r.first,false,"retries do not pay again");
+ assert.equal(daily.dailyPay(false,1),2);assert.equal(daily.dailyPay(true,1),4);assert.equal(daily.dailyPay(true,3),5);
+});
