@@ -737,7 +737,7 @@ function manaBump(tier){const el=$("mana").parentElement;el.classList.remove("ga
  // New ones pay their reward at once (Treasure into the campaign, a relic opened in shops and packs) and slide in as a toast.
  let achBank={},achWaves=0,achPeak={},achPeekAt=0,achMenu=null;
  const levelTitle=document.createElement("span");levelTitle.className="level-title";levelTitle.hidden=true;$("xpText").after(levelTitle);
- const achToasts=createToasts(document,{relicName:id=>BY_ID[id]?.name||id,sound:()=>sfx.play("star"),reduced:()=>matchMedia("(prefers-reduced-motion: reduce)").matches});
+ const achToasts=createToasts(document,{avoid:()=>$("notice"),corner:()=>!$("titleScreen").hidden,relicName:id=>BY_ID[id]?.name||id,sound:()=>sfx.play("star"),reduced:()=>matchMedia("(prefers-reduced-motion: reduce)").matches});
  function achCat(){return {towers:Object.keys(game.roster).length,branches:Object.keys(game.roster).length*2,spells:Object.keys(game.cards).length,enemies:Object.keys(game.types).length,codex:Object.keys(game.types).length+Object.keys(game.roster).length+Object.keys(game.cards).length,commanders:Object.keys(game.commanders).length};}
  function achCtx(){return achievements.context(profile,{camp,dailyBook:daily.load(storage),cat:achCat()});}
  function achPeek(){const s=game.state;if(s.mode==="sandbox"||s.phase!=="active")return;const troops=s.troops.filter(u=>u.hp>0).length,pending=(s.pendingWaves||[]).length;achPeak.troops=Math.max(achPeak.troops||0,troops);achPeak.pending=Math.max(achPeak.pending||0,pending);achPeak.storm=Math.max(achPeak.storm||0,s.storm||0);if(troops>=40||pending>=3)achTick(false);}
@@ -755,10 +755,10 @@ function manaBump(tier){const el=$("mana").parentElement;el.classList.remove("ga
   achMenu=mountAchievements({doc:document,dialog:$("achDialog"),trigger:$("openTrials"),read:achCtx,
    relic:{name:id=>BY_ID[id]?.name||id,card:id=>BY_ID[id],omen:id=>feats.OMEN_CARDS[id]},cardArt,
    onWear:t=>{profile.title=t;progress.save(storage,profile);renderLevel();},onSeen:ids=>{if(achievements.seen(profile,ids))progress.save(storage,profile);},
-   beforeOpen:()=>{closeDialogs();sfx.unlock();},sound:()=>sfx.play("click")});
+   beforeOpen:()=>{closeDialogs();sfx.unlock();achToasts.clearNotes();},sound:()=>sfx.play("click")});
   // Old saves: earn whatever the profile already proves, pay it out once, and say so in one line instead of a toast per achievement.
   const fresh=achievements.check(profile,achCtx());
-  if(fresh.length){progress.save(storage,profile);const gold=achGrant(fresh,true);setTimeout(()=>achToasts.note("Achievements are here",fresh.length+" already earned from past battles",gold?"+"+gold+" ◆ Treasure for your campaign":"Open Achievements under your level"),1200);}
+  if(fresh.length){progress.save(storage,profile);const gold=achGrant(fresh,true);setTimeout(()=>achToasts.note("Achievements are here",fresh.length+" earned from past battles",gold?"+"+gold+" ◆ Treasure for your campaign":"Open Achievements under your level"),1200);}
  }
 
  const KIND_NAMES={relic:"Relic",boon:"Boon",ritual:"Ritual",forbidden:"Forbidden",land:"Land",spell:"Spell"};

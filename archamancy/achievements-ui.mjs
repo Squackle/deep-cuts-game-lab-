@@ -62,22 +62,25 @@ export function mountAchievements({ doc, dialog, trigger, read, relic, cardArt, 
  const sum = el("p", "ach-sum"), meter = el("span", "ach-meter"), fill = el("span"); meter.append(fill); meter.setAttribute("aria-hidden", "true");
  const treasure = el("span", "ach-treasure");
  titles.append(h2, sum, meter);
- const close = el("button", "ach-close", "Close"); close.type = "button"; close.addEventListener("click", () => dialog.close());
+ const close = el("button", "ach-close"); close.type = "button"; close.setAttribute("aria-label", "Close achievements"); close.append(el("span", "ach-close-x", "✕"), el("span", "ach-close-word", "Close")); close.addEventListener("click", () => dialog.close());
  head.append(crest, titles, treasure, close);
  const tabs = el("nav", "ach-tabs"); tabs.setAttribute("role", "tablist"); tabs.setAttribute("aria-label", "Achievement categories");
  const body = el("div", "ach-body"), grid = el("div", "ach-grid"), detail = el("aside", "ach-detail");
  grid.setAttribute("role", "listbox"); grid.setAttribute("aria-label", "Achievements"); grid.tabIndex = -1;
  detail.setAttribute("aria-live", "polite");
  body.append(grid, detail);
- dialog.replaceChildren(head, tabs, body);
  let cat = "all", pick = null, visited = new Set(), tiles = [];
+ const SHORT = { battle: "Towers", modes: "Daily", commanders: "Legends", challenges: "Trials" };
  const tabDefs = [{ id: "all", name: "All" }, ...CATEGORIES];
  const tabBtns = tabDefs.map(t => {
   const b = el("button", "ach-tab"); b.type = "button"; b.setAttribute("role", "tab"); b.dataset.cat = t.id;
-  b.append(el("span", "ach-tab-name", t.name), el("small", "ach-tab-count"), el("span", "ach-dot"));
+  b.append(el("span", "ach-tab-name", t.name), el("span", "ach-tab-short", SHORT[t.id] || t.name), el("small", "ach-tab-count"), el("span", "ach-dot"));
   b.addEventListener("click", () => { sound(); show(t.id); });
   tabs.append(b); return b;
  });
+ const tabWrap = el("div", "ach-tabwrap"); tabWrap.append(tabs); dialog.replaceChildren(head, tabWrap, body);
+ const fades = () => { const max = tabs.scrollWidth - tabs.clientWidth; tabWrap.classList.toggle("more-l", tabs.scrollLeft > 4); tabWrap.classList.toggle("more-r", tabs.scrollLeft < max - 4); };
+ tabs.addEventListener("scroll", fades, { passive: true }); new ResizeObserver(fades).observe(tabs);
  tabs.addEventListener("keydown", e => { if (!["ArrowLeft", "ArrowRight"].includes(e.key)) return; const i = tabBtns.indexOf(doc.activeElement); if (i < 0) return; e.preventDefault(); const n = tabBtns[(i + (e.key === "ArrowRight" ? 1 : tabBtns.length - 1)) % tabBtns.length]; n.focus(); n.click(); });
  function listFor(c) { return ACHIEVEMENTS.filter(a => c === "all" || a.cat === c); }
  function show(c) {
@@ -89,6 +92,7 @@ export function mountAchievements({ doc, dialog, trigger, read, relic, cardArt, 
   rows.sort((x, y) => (y.s.earned - x.s.earned) || (x.s.earned ? (y.s.fresh - x.s.fresh) || ((y.s.date || "").localeCompare(x.s.date || "")) : 0) || (!x.s.earned && !!x.a.secret) - (!y.s.earned && !!y.a.secret) || (x.s.earned ? 0 : y.s.pct - x.s.pct) || x.i - y.i);
   tiles = rows.map(({ a, s }) => tile(a, s));
   grid.replaceChildren(...tiles);
+  const on = tabBtns.find(b => b.dataset.cat === c); on?.scrollIntoView({ block: "nearest", inline: "nearest" }); fades();
   grid.scrollTop = 0;
   const keep = tiles.find(t => t.dataset.id === pick) || tiles[0];
   select(keep, false);
@@ -140,14 +144,25 @@ export function mountAchievements({ doc, dialog, trigger, read, relic, cardArt, 
    } else {
     const card = p.kind === "relic" ? relic.card(a.reward.relic) : relic.omen(a.reward.omen), box = el("div", "ach-rcard"), pic = el("span", "ach-rart"), info = el("div");
     const art = card && cardArt.get(card.name);
-    if (art) pic.style.setProperty("--art", 'url("' + art.art + '")'), pic.classList.add("has-art");
+    // The achievement badge is the stand-in; card art covers it once the image actually loads.
+    pic.innerHTML = badgeSvg(a); pic.classList.add("stand-in");
+    if (art) { const img = doc.createElement("img"); img.alt = ""; img.decoding = "async"; img.addEventListener("load", () => pic.classList.add("has-art")); img.addEventListener("error", () => img.remove()); img.src = art.art; pic.append(img); }
     info.append(el("strong", "", (p.kind === "relic" ? "Relic · " : "Omen · ") + (card?.name || "")), el("small", "", card?.text || ""), el("small", "ach-rhow", p.kind === "relic" ? "Opens in campaign shops and packs." : "Turn it on in Gauntlet setup for +25% Treasure."));
     if (art) { const cr = el("small", "ach-credit", "Art: " + art.artist + " · via Scryfall"); info.append(cr); }
     box.append(pic, info); rw.append(box);
    }
   }
   out.push(rw);
-  detail.replaceChildren(...out);
+  // Closest next: the nearest locked (non-secret) achievement in this tab, as a shortcut.
+  const near = listFor(cat).filter(x => x.id !== a.id && !x.secret).map(x => ({ x, s: status(x, ctx) })).filter(r => !r.s.earned).sort((u, v) => v.s.pct - u.s.pct)[0];
+  if (near) {
+   const box = el("div", "ach-next"), go = el("button", "ach-next-btn"), bdg = el("span", "ach-badge"), t = el("span", "ach-next-txt"), bar = el("span", "ach-bar"), f = el("span");
+   go.type = "button"; bdg.innerHTML = badgeSvg(near.x) + LOCK; f.style.width = (near.s.pct * 100).toFixed(1) + "%"; bar.append(f);
+   t.append(el("strong", "", near.x.name), el("small", "", near.s.goal > 1 ? fmt(near.s.have) + " / " + fmt(near.s.goal) : near.x.text)); if (near.s.goal > 1) t.append(bar);
+   go.append(bdg, t); go.addEventListener("click", () => { sound(); select(tiles.find(tl => tl.dataset.id === near.x.id), true); });
+   box.append(el("h4", "", "Closest next"), go); out.push(box);
+  }
+  detail.replaceChildren(...out); detail.scrollTop = 0;
  }
  // Arrow keys move through the grid (columns worked out from the layout), Home/End jump.
  grid.addEventListener("keydown", e => {
@@ -180,14 +195,16 @@ export function mountAchievements({ doc, dialog, trigger, read, relic, cardArt, 
 }
 
 // Toasts: a small card slides down from the top edge for each achievement, one at a time; extra ones wait in a queue.
-export function createToasts(doc, { relicName = id => id, sound = () => {}, reduced = () => false } = {}) {
+export function createToasts(doc, { relicName = id => id, sound = () => {}, reduced = () => false, avoid = null, corner = null } = {}) {
  const host = doc.createElement("div"); host.className = "ach-toasts"; host.setAttribute("role", "status"); host.setAttribute("aria-live", "polite");
  doc.body.append(host);
  const queue = []; let busy = false;
+ // Sit below the game's own notice pill while it shows, so the two never overlap.
+ function place() { host.classList.toggle("corner", !!corner?.()); const n = avoid?.(); const r = n && n.classList.contains("show") && getComputedStyle(n).opacity !== "0" ? n.getBoundingClientRect() : null; host.style.top = r && r.height ? Math.round(r.bottom + 6) + "px" : ""; }
  function next() {
   const item = queue.shift(); if (!item) { busy = false; return; } busy = true;
   const a = item.note ? item.badge : item;
-  const t = doc.createElement("div"); t.className = "ach-toast"; t.dataset.tier = a.tier;
+  const t = doc.createElement("div"); t.className = "ach-toast" + (item.note ? " note" : ""); t.dataset.tier = a.tier;
   const badge = doc.createElement("span"); badge.className = "ach-badge"; badge.innerHTML = badgeSvg(a);
   const txt = doc.createElement("span"); txt.className = "ach-ttxt";
   const k = doc.createElement("small"); k.textContent = item.note ? item.kicker : a.secret ? "Secret achievement unlocked" : "Achievement unlocked";
@@ -195,12 +212,15 @@ export function createToasts(doc, { relicName = id => id, sound = () => {}, redu
   const r = doc.createElement("span"); r.className = "ach-treward"; r.textContent = item.note ? item.line : rewardParts(a, relicName).map(p => p.text).join(" · ");
   txt.append(k, n, r); t.append(badge, txt);
   if (queue.length) { const more = doc.createElement("span"); more.className = "ach-more"; more.textContent = "+" + queue.length; t.append(more); }
-  host.replaceChildren(t); sound(a);
+  host.replaceChildren(t); sound(a); place();
   const hold = item.note ? 5200 : reduced() ? 3600 : 3200;
   requestAnimationFrame(() => t.classList.add("in"));
-  setTimeout(() => { t.classList.remove("in"); t.classList.add("out"); setTimeout(() => { t.remove(); next(); }, reduced() ? 60 : 240); }, hold);
+  const follow = setInterval(place, 150);
+  setTimeout(() => { clearInterval(follow); t.classList.remove("in"); t.classList.add("out"); setTimeout(() => { t.remove(); next(); }, reduced() ? 60 : 240); }, hold);
  }
  return { push(list) { queue.push(...list); if (!busy) next(); },
+  // Drop any one-off notes still waiting or showing (the menu they point to was just opened).
+  clearNotes() { for (let i = queue.length - 1; i >= 0; i--) if (queue[i].note) queue.splice(i, 1); const t = host.querySelector(".ach-toast.note"); if (t) t.classList.remove("in"), t.classList.add("out"); },
   // A one-off card in the same style (for example the back-fill summary on first load).
   note(kicker, title, line) { queue.push({ note: true, kicker, title, line, badge: { tier: "gold", cat: "campaign", icon: "crown", reward: {} } }); if (!busy) next(); }, get pending() { return queue.length + (busy ? 1 : 0); } };
 }
