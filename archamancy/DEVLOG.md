@@ -749,3 +749,11 @@ First of the replay-hook updates (Logan asked for ways to make each run feel dif
 - From Dec 4 the rotation also includes the Ember Wastes and Heliod, Wilhelt and Kaalia. Earlier dates keep the old pools (`V2_FROM`), so today's challenge and past results never change after a release. Relic lists are fixed in daily.mjs, so new shop relics do not reshuffle future days.
 - The first finished try of each day pays campaign Treasure: 2 for finishing, +2 for a win, +1 on a 3-day streak or longer. Retries never pay again.
 
+## 2026-12-03 — 13.86 Endless Frontier
+
+Second replay-hook update: an endless mode after the campaign.
+- Winning the Ember Wastes Gauntlet (the last region) opens **Endless Frontier** on the title screen. It is an Endless Siege on the chosen battlefield that plays with your campaign deck, relics, boons, lands and spell upgrades (engine `kit` now also accepts runs that start in endless mode; a Gauntlet that rolls into endless still can't swap kits).
+- Every 5th wave cleared pays campaign Treasure: 1 at wave 5, 2 at waves 10-15, 3 from wave 20 on, each wave paid once even across save/continue (`state.frontier.paidTo`). A banner shows each payout.
+- The best Frontier wave per battlefield is saved (`profile.frontier`) and shown on the title button and the end screen, with the Treasure earned that run.
+- New `frontier.mjs` holds the rules; tests in `tests/frontier.test.mjs`.
+

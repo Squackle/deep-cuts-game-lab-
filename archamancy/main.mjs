@@ -25,6 +25,7 @@ import {advance,clockRunning} from './clock.mjs';
 import {createRoadMotion} from "./road-motion.mjs";
 import {animationLoop} from './loop.mjs';
 import * as daily from './daily.mjs';
+import * as frontier from './frontier.mjs';
 import * as campaignLib from './campaign.mjs';
 import {BY_ID,LAND_MAX} from './pool.mjs';
 import {packEl,openShow,rarityOf,RARITY_LABEL,sparks} from './packfx.mjs';
@@ -136,7 +137,7 @@ function boot(createEngine){
    onConfirm:id=>{rememberCommander(id,mode,starter);launch(id);},onCancel
   });
  }
- function checkUnlocks(){if(game.mission)return;const s=game.state;if(s.waveHistory.length===seenWaves)return;const lastWave=s.waveHistory.at(-1);if(!lastWave){seenWaves=0;return;}const cleared=s.waveHistory.slice(seenWaves).map(w=>w.wave);seenWaves=s.waveHistory.length;if(s.mode!=="sandbox"&&s.mana>=500&&Object.values(s.towers).some(t=>{const c=game.upgradeCost(t);return c!==null&&c<=s.mana;}))notice("Spare mana: towers with a gold ▲ can be upgraded. Tap one.");const xp0=profile.xp,ups=progress.gainXp(profile,cleared,s.mode),gained=profile.xp-xp0;if(gained>0){runXp+=gained;xpPop(gained);}if(!s.daily)for(const u of ups)for(const k of u.towers||[])game.command({type:"unlock",kind:k});if(ups.length){const top=ups.at(-1),opened=ups.flatMap(u=>[...(u.towers||[]).map(k=>game.roster[k].name),...(u.maps||[]).map(m=>MAPS[m].name),...(u.modes||[]).map(m=>({endless:"Endless Siege",onslaught:"Onslaught"})[m]),...revealedAt(u.level)]).filter((x,i,a)=>a.indexOf(x)===i);setTimeout(()=>{banner("Level "+top.level+"!",opened.length?"Unlocked: "+opened.join(", "):"","win");notice("Level "+top.level+"! "+(opened.length?"Unlocked: "+opened.join(", ")+".":""),true);$("hudLevel").classList.add("leveled");setTimeout(()=>$("hudLevel").classList.remove("leveled"),2600);},900);sfx.play("star");}const fresh=progress.recordRun(profile,{wave:lastWave.wave,mode:s.mode,difficulty:s.difficulty,fallen:s.stats.fallen,returns:s.stats.returns,sacrifices:s.stats.sacrifices,won:s.phase==="won",colors:Object.values(s.towers).map(t=>game.roster[t.kind].color)});progress.save(storage,profile);if(fresh.length)notice("New commander unlocked: "+fresh.map(id=>game.commanders[id].name).join(", ")+". Choose them before wave 1 of your next run.");}
+ function checkUnlocks(){if(game.mission)return;const s=game.state;if(s.waveHistory.length===seenWaves)return;const lastWave=s.waveHistory.at(-1);if(!lastWave){seenWaves=0;return;}const cleared=s.waveHistory.slice(seenWaves).map(w=>w.wave);seenWaves=s.waveHistory.length;if(s.mode!=="sandbox"&&s.mana>=500&&Object.values(s.towers).some(t=>{const c=game.upgradeCost(t);return c!==null&&c<=s.mana;}))notice("Spare mana: towers with a gold ▲ can be upgraded. Tap one.");const xp0=profile.xp,ups=progress.gainXp(profile,cleared,s.mode),gained=profile.xp-xp0;if(gained>0){runXp+=gained;xpPop(gained);}if(!s.daily)for(const u of ups)for(const k of u.towers||[])game.command({type:"unlock",kind:k});if(ups.length){const top=ups.at(-1),opened=ups.flatMap(u=>[...(u.towers||[]).map(k=>game.roster[k].name),...(u.maps||[]).map(m=>MAPS[m].name),...(u.modes||[]).map(m=>({endless:"Endless Siege",onslaught:"Onslaught"})[m]),...revealedAt(u.level)]).filter((x,i,a)=>a.indexOf(x)===i);setTimeout(()=>{banner("Level "+top.level+"!",opened.length?"Unlocked: "+opened.join(", "):"","win");notice("Level "+top.level+"! "+(opened.length?"Unlocked: "+opened.join(", ")+".":""),true);$("hudLevel").classList.add("leveled");setTimeout(()=>$("hudLevel").classList.remove("leveled"),2600);},900);sfx.play("star");}if(s.frontier){const f=frontier.payout(cleared,s.frontier.paidTo);s.frontier.paidTo=f.paidTo;if(f.gold>0){s.frontier.gold+=f.gold;camp.treasure+=f.gold;saveCamp();renderCampBar();banner("Frontier wave "+f.paidTo,"+"+f.gold+" ◆ Treasure for your campaign","win");sfx.play("coin");}if(frontier.recordBest(profile,game.map.id,lastWave.wave))progress.save(storage,profile);}const fresh=progress.recordRun(profile,{wave:lastWave.wave,mode:s.mode,difficulty:s.difficulty,fallen:s.stats.fallen,returns:s.stats.returns,sacrifices:s.stats.sacrifices,won:s.phase==="won",colors:Object.values(s.towers).map(t=>game.roster[t.kind].color)});progress.save(storage,profile);if(fresh.length)notice("New commander unlocked: "+fresh.map(id=>game.commanders[id].name).join(", ")+". Choose them before wave 1 of your next run.");}
  $("commanderOpen").setAttribute("aria-haspopup","dialog");
  $("commanderOpen").addEventListener("click",openBattleCommanders);
 // Voice barks: towers speak in their school's voice (deeper as they rank up); commanders have their own.
@@ -257,12 +258,13 @@ document.addEventListener("keydown",e=>{if(!portrait.matches&&e.key==="Escape"&&
  const mapLook=()=>game.map.id+":"+game.map.season;
  let mapKey=mapLook();
  function useMap(){if(mapLook()===mapKey)return;mapKey=mapLook();buildPads();paintTerrain();placeStart();}
- function restart(mode,dc=null,from=null,mission=null,commanderId,difficulty=profile.difficulty){
+ function restart(mode,dc=null,from=null,mission=null,commanderId,difficulty=profile.difficulty,isFrontier=false){
   recordReplacement(mission?MISSION_RUN_KEY:RUN_KEY);
   clearRun(mission?MISSION_RUN_KEY:RUN_KEY);
   telemetryRun=newTelemetryRun();
   game=dc?createEngine(dc.seed,"campaign",dc.map):createEngine(from?.seed??1,mode,mission?.mapId||from?.mapId||mapPick(),mission?.id);
   if(dc){mode="campaign";game.state.daily={date:dc.date,commander:dc.commander,twist:dc.twist};}
+  if(!dc&&!mission&&mode==="endless"&&(isFrontier||from?.frontier))game.state.frontier={paidTo:0,gold:0};
   game.command({type:"season",season:dc?dc.season:from?.season||(mission?thumbSeason(mission.mapId):seasonPick())});
   useMap();fx.reset();$("waveBanner").hidden=true;$("endScreen").hidden=true;
   seenWaves=0;runXp=0;renderHudLevel();session.time={};
@@ -283,7 +285,7 @@ document.addEventListener("keydown",e=>{if(!portrait.matches&&e.key==="Escape"&&
    else if(from)game.command({type:"commander",id:from.commander?.id??null});
    else applyDefaultCommander();
   }
-  if(!dc&&mode==="campaign"&&!mission?.deck){
+  if(!dc&&(mode==="campaign"||game.state.frontier)&&!mission?.deck){
    const kit=from?.kit&&Array.isArray(from.deck)?{deck:from.deck,relics:from.kit.relics,boons:from.kit.boons,lands:from.kit.lands,up:from.kit.up,ante:from.kit.ante}:campaignLib.kitFor(camp);
    game.command({type:"kit",...kit});
   }
@@ -876,7 +878,7 @@ function manaBump(tier){const el=$("mana").parentElement;el.classList.remove("ga
  function renderLevel(){renderHudLevel();const lv=progress.level(profile),max=lv>=progress.MAX_LEVEL,from=progress.xpToReach(lv),to=progress.xpToReach(lv+1);text($("levelText"),"Level "+lv);$("xpFill").style.width=(max?100:Math.min(100,(profile.xp-from)/(to-from)*100)).toFixed(1)+"%";text($("xpText"),max?"Max level · "+profile.xp+" XP":(profile.xp-from)+" / "+(to-from)+" XP to level "+(lv+1));
   for(const b of document.querySelectorAll("[data-map]")){const id=b.dataset.map,need=progress.unlockLevel("maps",id),open=progress.mapOpen(profile,id);b.classList.toggle("locked",!open);b.setAttribute("aria-disabled",String(!open));b.querySelector(".map-lock").hidden=open;b.querySelector(".lock-text").textContent="Level "+need;b.querySelector(".map-sub").textContent=open?MAPS[id].blurb:"Reach level "+need+lockHint(id)+" to open. You are level "+lv+".";
    const n=progress.bestStars(profile,profile.difficulty||"normal",id),st=b.querySelector(".map-stars");st.textContent="★".repeat(n)+"☆".repeat(3-n);st.title=n+" of 3 stars on "+(levelName[profile.difficulty]||"Normal");}
-  const eOpen=progress.isOpen(profile,"modes","endless");$("playEndless").disabled=!eOpen;$("playEndless").textContent=eOpen?"Endless Siege":"Endless · Level "+progress.unlockLevel("modes","endless");
+  {const fOpen=frontier.isOpen(profile),fb=$("playFrontier");fb.hidden=!fOpen;if(fOpen){const top=Math.max(0,...Object.values(profile.frontier||{}));fb.textContent=top?"Frontier · best "+top:"Endless Frontier";fb.title="Endless with your campaign deck and relics. Every 5th wave pays Treasure.";}}const eOpen=progress.isOpen(profile,"modes","endless");$("playEndless").disabled=!eOpen;$("playEndless").textContent=eOpen?"Endless Siege":"Endless · Level "+progress.unlockLevel("modes","endless");
   const oOpen=progress.isOpen(profile,"modes","onslaught");$("onslaughtToggle").disabled=!oOpen;$("onslaughtToggle").lastChild.textContent=oOpen?ONS_TEXT:"Opens at level "+progress.unlockLevel("modes","onslaught");}
  function renderTitle(){applyTitleReveal(progress.level(profile),$);document.querySelector('.title-screen')?.classList.toggle('first-steps',progress.level(profile)<2);renderLevel();renderWorld();renderDaily();titleMenu.render();legendGallery?.updateBadge();{const b=$("onslaughtToggle");b.setAttribute("aria-pressed",String(!!profile.onslaught));b.firstChild.textContent="Onslaught: "+(profile.onslaught&&progress.isOpen(profile,"modes","onslaught")?"on":"off");b.setAttribute("aria-pressed",String(!!profile.onslaught&&progress.isOpen(profile,"modes","onslaught")));const got=trialRows().filter(r=>profile.badges[r[0]]).length;text($("trialsBadge"),got+" of "+trialRows().length);{const all=Object.keys(game.types).length+Object.keys(game.roster).length+Object.keys(game.cards).length,seen=profile.seen.e.length+profile.seen.t.length+profile.seen.c.length;text($("codexBadge"),Math.min(seen,all)+" of "+all);}}{const free=progress.freeStars(profile);text($("perksBadge"),free>0?free+" to spend":"");}for(const b of document.querySelectorAll("[data-map]"))b.setAttribute("aria-pressed",String(b.dataset.map===mapPick()));for(const b of document.querySelectorAll("[data-difficulty]"))b.setAttribute("aria-pressed",String(b.dataset.difficulty===profile.difficulty));{const row=$("seasonChoices");const ok=mapSeasons();row.hidden=ok.length<2;for(const b of row.children){b.hidden=!ok.includes(b.dataset.season);b.setAttribute("aria-pressed",String(b.dataset.season===seasonPick()));}}text($("titleStars"),"Best Gauntlet on "+MAPS[mapPick()].name+": "+["easy","normal","hard"].map(l=>{const n=progress.bestStars(profile,l,mapPick());return levelName[l]+" "+(n?"★".repeat(n)+"☆".repeat(3-n):"—");}).join(" · "));text($("titleVersion"),label(VERSION));{const save=loadRun(),b=$("continueRun");b.hidden=!save;$("titleRestart").hidden=!save;if(save){const st=save.state;text($("continueLabel"),(MAPS[st.mapId]&&st.mapId!=="hollow"?MAPS[st.mapId].name+" · ":"")+(st.mode==="endless"?"Endless Siege":"Gauntlet")+" · Wave "+Math.max(1,st.phase==="active"?st.wave:st.wave+1)+(st.mode==="endless"?"":" of 25")+" · "+(levelName[st.difficulty]||"Normal"));}$("playGauntlet").classList.toggle("primary",!save);}renderSound();paintThumbs();{const row=$("mapChoices"),c=row.querySelector(".map-card[aria-pressed=true]");if(c&&row.scrollWidth>row.clientWidth){const cr=c.getBoundingClientRect(),rr=row.getBoundingClientRect();row.scrollLeft+=cr.left-rr.left-(rr.width-cr.width)/2;}}}
  // Sound effects and music are separate switches: the HUD has an icon for each, the title screen a tile for each.
@@ -963,14 +965,14 @@ function manaBump(tier){const el=$("mana").parentElement;el.classList.remove("ga
   if(mission.commander){sfx.unlock();launch();}
   else chooseBeforeBattle("campaign",mission.name+" · "+levelName[difficulty],launch,onCancel,!mission.category);
  }
- function startRun(mode,{map,difficulty=profile.difficulty,onCancel}={}){
+ function startRun(mode,{map,difficulty=profile.difficulty,onCancel,isFrontier=false}={}){
   const launch=id=>{
    if(map){profile.map=map;progress.save(storage,profile);}
-   restart(mode,null,null,null,id,difficulty);$("titleScreen").hidden=true;sfx.music(true);
-   notice(mode==="sandbox"?"Proving Grounds: open the menu for sandbox tools.":"Tap a building spot to build your first tower.");
+   restart(mode,null,null,null,id,difficulty,isFrontier);$("titleScreen").hidden=true;sfx.music(true);
+   notice(isFrontier?"Endless Frontier: your campaign deck and relics hold the road. Every 5th wave pays Treasure.":mode==="sandbox"?"Proving Grounds: open the menu for sandbox tools.":"Tap a building spot to build your first tower.");
   };
   if(mode==="sandbox"){sfx.unlock();launch();}
-  else chooseBeforeBattle(mode,(mode==="endless"?"Endless Siege":"Gauntlet")+" · "+MAPS[map||mapPick()].name+" · "+levelName[difficulty],launch,onCancel);
+  else chooseBeforeBattle(mode,(isFrontier?"Endless Frontier":mode==="endless"?"Endless Siege":"Gauntlet")+" · "+MAPS[map||mapPick()].name+" · "+levelName[difficulty],launch,onCancel);
  }
  for(const b of document.querySelectorAll("[data-season]"))b.addEventListener("click",()=>{profile.season=b.dataset.season;progress.save(storage,profile);sfx.unlock();sfx.play("click");renderTitle();});
  for(const b of document.querySelectorAll("[data-difficulty]"))b.addEventListener("click",()=>{profile.difficulty=b.dataset.difficulty;progress.save(storage,profile);sfx.unlock();sfx.play("click");renderTitle();});
@@ -985,14 +987,14 @@ function manaBump(tier){const el=$("mana").parentElement;el.classList.remove("ga
   if(!resetGameProgress(storage)){resettingGame=false;text($("fullResetError"),"The browser could not erase all saved progress. Check storage permissions and try again.");$("fullResetError").hidden=false;return;}
   location.reload(); // Reconstruct level 1, starter selection, fresh campaign deck and tutorial.
  });
- $("continueRun").addEventListener("click",()=>continueRun());$("playDaily").addEventListener("click",startDaily);$("playGauntlet").addEventListener("click",()=>startRun("campaign"));$("playEndless").addEventListener("click",()=>startRun("endless"));$("playSandbox").addEventListener("click",()=>startRun("sandbox"));
+ $("continueRun").addEventListener("click",()=>continueRun());$("playDaily").addEventListener("click",startDaily);$("playGauntlet").addEventListener("click",()=>startRun("campaign"));$("playEndless").addEventListener("click",()=>startRun("endless"));$("playFrontier").addEventListener("click",()=>{if(frontier.isOpen(profile))startRun("endless",{isFrontier:true});});$("playSandbox").addEventListener("click",()=>startRun("sandbox"));
  $("mainMenu").addEventListener("click",showTitle);$("endMenu").addEventListener("click",()=>{
   const mission=game.mission;
   if(mission)profile.map=mission.mapId;
   showTitle();
   if(mission&&!updateSeen)openAtlas(mission.mapId);
  });
- $("endRetry").addEventListener("click",()=>{const {difficulty}=game.state;if(game.mission){startMission(game.mission,{difficulty});return;}if(game.state.daily){const dc=todayDaily();if(dc.date===game.state.daily.date){restart("campaign",dc);return;}}startRun(game.state.daily?"campaign":game.state.mode,{difficulty});});
+ $("endRetry").addEventListener("click",()=>{const {difficulty}=game.state;if(game.mission){startMission(game.mission,{difficulty});return;}if(game.state.daily){const dc=todayDaily();if(dc.date===game.state.daily.date){restart("campaign",dc);return;}}startRun(game.state.daily?"campaign":game.state.mode,{difficulty,isFrontier:!!game.state.frontier});});
  $("endContinue").addEventListener("click",()=>{if(game.command({type:"continue"})){telemetryRun={...newTelemetryRun(),continuationWave:game.state.wave};session.time={};$("endScreen").hidden=true;notice("Endless continues. Start the next wave when ready.");renderHud();}});
  $("endCopy").addEventListener("click",async()=>{try{await navigator.clipboard.writeText(JSON.stringify(fullReport()));text($("endCopy"),"Copied ✓");sfx.play("coin");}catch{$("endScreen").hidden=true;$("statsOpen").click();$("copyStats").click();}});
  const toggleSound=()=>{sfx.unlock();sfx.setSound(!sfx.prefs.sound);if(sfx.prefs.sound)sfx.play("click");renderSound();};
@@ -1041,7 +1043,8 @@ function manaBump(tier){const el=$("mana").parentElement;el.classList.remove("ga
   if(s.commander)rows.push([game.commanders[s.commander.id].name.split(",")[0],(s.commander.damage+(s.stats.commanderArmyDamage||0)).toLocaleString("en-US")+" damage"]);
   $("endStats").replaceChildren(...rows.map(([k,v])=>{const d=document.createElement("div"),a=document.createElement("span"),b=document.createElement("strong");a.textContent=k;b.textContent=v;d.append(a,b);return d;}));
   {const i=levelInfo(),x=$("endXp");x.hidden=s.mode==="sandbox"||!!game.mission?.category;if(!x.hidden){text($("endXpLine"),"+"+runXp+" XP this run · Level "+i.lv);$("endXpFill").style.width=i.pct.toFixed(1)+"%";text($("endXpNext"),i.max?"Max level: everything is open.":(i.need-i.have)+" XP to level "+(i.lv+1)+(i.names.length?": "+i.names.join(", "):""));}}
-  $("endContinue").hidden=!won||!!game.mission;text($("endCopy"),"Copy battle stats");text($("endKicker"),game.map.name+" · "+(game.mission?game.mission.name:campaign?(s.onslaught?"Onslaught ":"")+"Gauntlet":"Endless Siege")+" · "+(levelName[s.difficulty]||"Normal"));lastStars=won?stars:0;$("endShare").hidden=s.mode==="sandbox"||!!game.mission;$("endDaily").hidden=true;
+  $("endContinue").hidden=!won||!!game.mission;text($("endCopy"),"Copy battle stats");text($("endKicker"),game.map.name+" · "+(game.mission?game.mission.name:campaign?(s.onslaught?"Onslaught ":"")+"Gauntlet":s.frontier?"Endless Frontier":"Endless Siege")+" · "+(levelName[s.difficulty]||"Normal"));lastStars=won?stars:0;$("endShare").hidden=s.mode==="sandbox"||!!game.mission;$("endDaily").hidden=true;
+  if(s.frontier&&!campaign){text($("endDaily"),"Frontier best on "+game.map.name+": wave "+frontier.best(profile,game.map.id)+". Treasure earned this run: "+s.frontier.gold+" ◆.");$("endDaily").hidden=false;}
   if(s.daily&&campaign){const dc=dailyOf(s.daily.date),book=daily.load(storage),r=daily.record(book,s.daily.date,{won,stars:won?stars:0,health:s.health,wave:s.wave,kills:s.stats.kills});daily.save(storage,book);text($("endKicker"),"Daily Challenge · "+daily.prettyDate(dc.date)+" · "+dc.twistName);const st=daily.streak(book,dc.date);text($("endDaily"),(r.improved&&r.tries>1?"New best for today! ":r.improved?"":"Today's best: "+(r.best.won?"★".repeat(r.best.stars)+" with "+r.best.health+" fortress left":"wave "+r.best.wave)+". ")+(st>1?st+"-day streak. ":"")+(r.first?"+"+daily.dailyPay(won,st)+" ◆ Treasure sent to your campaign. ":"")+"A new challenge arrives tomorrow.");if(r.first){camp.treasure+=daily.dailyPay(won,st);saveCamp();renderCampBar();}$("endDaily").hidden=false;}
   const pay=campaignPayout(won,stars,firstMissionWin),reward=$("endCamp");
   reward.hidden=!pay;

@@ -3,7 +3,7 @@ import {MISSIONS} from "./missions.mjs";
 // Bump only when the saved run format changes, so saves survive ordinary updates.
 import {BY_ID as POOL_BY_ID,LAND_STEP,SPELL_DAMAGE_STEP,spellManaCost} from "./pool.mjs";
 export const SAVE_FORMAT=1;
-export const VERSION="0.1.0-beta.13.85";
+export const VERSION="0.1.0-beta.13.86";
 // Status effects from towers (ticks are 100 ms): Pyre blasts burn, Thornheart poisons (stacking), Arcanum freezes (slow), Hex curses (+35% damage taken).
 export const BURN=10,POISON=30,POISON_STACKS=3,SPREAD_HIT=.5,SPREAD_MAX=8,BROOD_REVEAL=30,SPLASH_EDGE=.75,TOWER_BURN=9;
 // Enemy health multiplier per difficulty. Gauntlet stars: 3 at 18+ fortress left, 2 at 10+, otherwise 1.
@@ -584,7 +584,7 @@ function makeTroop(t,opts={}){if(state.troops.length>=220)return false;const def
  if(c.type==="rally"&&t&&roster[t.kind].kind==="troops"&&Number.isFinite(c.x)&&Number.isFinite(c.y)){const pos=nearestPath(c.x,c.y);if(!deep(pos)&&d2(pointAt(pos),p)<=roster[t.kind].range**2){t.rally=pos;ok=true;}}
  if(c.type==="commander"&&(!mission?.commander||c.id===mission.commander)&&state.wave===0&&state.phase==="ready"&&(c.id===null||Object.hasOwn(commanders,c.id))){const d=commanders[c.id];state.commander=d?{id:c.id,hp:Math.round(d.hp*(1+.1*perk("command"))*(1+K("cmdHp"))),maxHp:Math.round(d.hp*(1+.1*perk("command"))*(1+K("cmdHp"))),attack:d.damage,growth:0,progress:commanderStart,target:commanderStart,next:0,dead:false,respawnAt:0,kills:0,damage:0,deaths:0,voltron:0}:null;emit("commander",{id:c.id});ok=true;}
  if(c.type==="commanderMove"&&state.commander&&Number.isFinite(c.x)&&Number.isFinite(c.y)&&c.x>=0&&c.y>=0&&c.x<=W&&c.y<=H&&!deep(Math.round(nearestPath(c.x,c.y)))){state.commander.target=Math.round(nearestPath(c.x,c.y));state.commander.retreat=0;if(state.phase!=="active"&&!state.commander.dead)state.commander.progress=state.commander.target;ok=true;}
- if(c.type==="kit"&&state.mode==="campaign"&&state.wave===0&&state.phase==="ready"&&!state.kit&&Array.isArray(c.deck)&&c.deck.length>=1&&c.deck.length<=40&&new Set(c.deck).size===c.deck.length&&c.deck.every(k=>Object.hasOwn(cards,k))){
+ if(c.type==="kit"&&(state.mode==="campaign"||state.mode==="endless"&&state.initialMode==="endless")&&state.wave===0&&state.phase==="ready"&&!state.kit&&Array.isArray(c.deck)&&c.deck.length>=1&&c.deck.length<=40&&new Set(c.deck).size===c.deck.length&&c.deck.every(k=>Object.hasOwn(cards,k))){
   const relics=(Array.isArray(c.relics)?c.relics:[]).filter(k=>POOL_BY_ID[k]?.kind==="relic").slice(0,8),boons=(Array.isArray(c.boons)?c.boons:[]).filter(k=>["boon","forbidden"].includes(POOL_BY_ID[k]?.kind)),lands={},up={};
   for(const k of "WUBRG"){const n=c.lands?.[k];if(Number.isInteger(n)&&n>0)lands[k]=Math.min(5,n);}for(const k of c.deck){const n=c.up?.[k];if(Number.isInteger(n)&&n>0)up[k]=Math.min(2,n);}
   const fx=mergeFx([...relics,...boons].map(k=>POOL_BY_ID[k].fx));state.kit={relics,boons,lands,up,fx,ante:Number.isInteger(c.ante)?Math.max(0,Math.min(ANTE_MAX,c.ante)):0};state.handMax=Math.max(3,Math.min(8,5+(fx.hand||0)));
