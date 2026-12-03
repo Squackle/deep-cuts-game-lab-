@@ -45,7 +45,7 @@ export function createTitleMenu({title, campaignBar, openBattlefields, orders}) 
  function render(){
   const current=orders();
   name.textContent=current.name;
-  conditions.textContent=current.difficulty+" · "+current.season+(current.onslaught?" · Onslaught":"");
+  conditions.textContent=current.difficulty+" · "+current.season+(current.onslaught?" · Onslaught":"")+(current.omens?" · "+current.omens+(current.omens>1?" Omens":" Omen"):"");
  }
 
  function revealSelected(){

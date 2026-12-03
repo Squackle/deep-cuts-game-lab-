@@ -2,13 +2,15 @@
 // Runs in CI (GitHub's runners can reach api.scryfall.com). Usage: node archamancy/tools/verify-cards.mjs
 import { appendFileSync } from "node:fs";
 import { POOL } from "../pool.mjs";
+import { OMEN_CARDS } from "../feats.mjs";
 import { createEngine } from "../engine.mjs";
 
 const game = createEngine(1);
 const spells = Object.entries(game.cards).map(([id, c]) => ({ id, name: c.name, ci: c.color === "C" ? "" : c.color, type: c.type, kind: "spell" }));
 // Enemies and bosses: name, type line and power/toughness from their card label (color identity isn't tracked for enemies).
 const enemies = Object.entries(game.types).map(([id, t]) => { const [type, pt] = String(t.card).split(" · "); return { id, name: t.name, type, pt, kind: "enemy" }; });
-const cards = [...spells, ...POOL, ...enemies];
+const omens = Object.values(OMEN_CARDS).map(o => ({ ...o, kind: "omen" }));
+const cards = [...spells, ...POOL, ...omens, ...enemies];
 const norm = s => String(s || "").replace(/[−–—]/g, "-").replace(/\s+/g, " ").toLowerCase();
 const order = c => [..."WUBRG"].filter(x => c.includes(x)).join("");
 const sleep = ms => new Promise(r => setTimeout(r, ms));
