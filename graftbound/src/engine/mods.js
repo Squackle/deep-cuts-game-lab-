@@ -40,6 +40,22 @@ export function dailySetup(date) {
   };
 }
 
+/** v1.13 Depth: an opt-in ladder after your first win. Each level keeps every rule above it. */
+export const DEPTHS = [
+  { name: 'Thick Hides',      text: 'Every foe has +1 health.',                                   mods: { enemyHp: 1 } },
+  { name: 'Shallow Mending',  text: 'Recover only 35% of missing health after a battle.',         mods: { recovery: 0.35 } },
+  { name: 'Alpha Instinct',   text: 'Elite and boss foes have +1 power.',                         mods: { elitePower: 1 } },
+  { name: 'Thin Page',        text: '1 less Maximum Health.',                                     mods: { maxHealth: -1 } },
+  { name: 'Restless World',   text: 'World Threat starts one level higher.',                      mods: { threat: 1 } },
+  { name: 'Tight Seams',      text: 'Hold one fewer graft in every act.',                         mods: { graftCap: -1 } },
+  { name: 'Thicker Hides',    text: 'Every foe has another +1 health.',                           mods: { enemyHp: 1 } },
+  { name: 'Ancient Guardians', text: 'Bosses have +4 health.',                                    mods: { bossHp: 4 } },
+  { name: 'Feral Depths',     text: 'Every foe has +1 power.',                                    mods: { enemyPower: 1 } },
+  { name: 'Scant Mending',    text: 'Recover only 25% of missing health after a battle.',         mods: { recovery: 0.25 } },
+];
+export const MAX_DEPTH = DEPTHS.length;
+export const clampDepth = d => Math.max(0, Math.min(MAX_DEPTH, Math.floor(Number(d) || 0)));
+
 const ZERO = Object.freeze({ enemyHp: 0, enemyPower: 0, elitePower: 0, bossHp: 0, recovery: null, maxHealth: 0, power: 0, graftCap: 0, threat: 0, noRares: false });
 function add(into, m) {
   for (const [k, v] of Object.entries(m || {})) {
@@ -54,6 +70,7 @@ export function runMods(run) {
   const out = { ...ZERO };
   if (!run || run.ranked) return out;
   if (run.twist && TWISTS[run.twist]) add(out, TWISTS[run.twist].mods);
+  for (let i = 0; i < clampDepth(run.depth); i++) add(out, DEPTHS[i].mods);
   return out;
 }
-export const hasMods = run => !!(run && !run.ranked && run.twist);
+export const hasMods = run => !!(run && !run.ranked && (run.twist || run.depth));

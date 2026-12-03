@@ -14,7 +14,7 @@ import { createStore } from './engine/save.js';
 import { newRun, enterNode, concludeBattle, chooseReward, skipReward, shrineChoice, eventChoice } from './engine/run.js';
 import { startRanked, replayRun, verifiedAchievements } from './engine/ranked.js';
 import { expeditionTotals } from './engine/scoring.js';
-import { evaluateAchievements, recordRunEnd, recordDaily } from './engine/progression.js';
+import { evaluateAchievements, recordRunEnd, recordDaily, recordDepthWin, depthBook } from './engine/progression.js';
 import { dailySetup, dailyDate, prevDate } from './engine/mods.js';
 import { deriveAppearance } from './engine/appearance.js';
 import { visualForRun } from './engine/visual-identity.js';
@@ -284,9 +284,10 @@ class App {
     this.toast(`<b>Daily Graft · ${date}</b><small>Same map, twist and gift for everyone today.</small>`);
     this.goMap();
   }
-  async newRun(challenges = []) {
+  async newRun(challenges = [], { depth = 0 } = {}) {
     if (this.run) { recordRunEnd(this.meta, this.run, false); this.saveMeta(); }
-    this.run = newRun({ seed: hashSeed(Date.now() + ':' + Math.random()), unlocks: this.meta.unlocks, challenges, tutorial: !this.meta.tutorialDone });
+    depth = Math.min(depth, depthBook(this.meta).unlocked);
+    this.run = newRun({ seed: hashSeed(Date.now() + ':' + Math.random()), unlocks: this.meta.unlocks, challenges, tutorial: !this.meta.tutorialDone, depth });
     this.earnedThisRun = []; this.save();
     this.setMode('intro'); this.showcase('hollow'); this.scene.zoom = 2.4; this.scene.focusTarget = [0.5, 0.3, 0.5];
     await UI.introScreen(this, { first: !this.meta.introSeen });
@@ -453,6 +454,8 @@ class App {
     const run = this.run; this.battle.stop();
     const firstCompletion=recordRunEnd(this.meta, run, won);
     if(firstCompletion)this.collect(won ? evaluateAchievements(this.meta, { event: 'runWon', run, evo: run.evo }) : []);
+    this.depthOpened = 0;
+    if (firstCompletion && won && !run.daily && !run.ranked) { const before = depthBook(this.meta).unlocked; const after = recordDepthWin(this.meta, run).unlocked; if (after > before) this.depthOpened = after; }
     if (firstCompletion && run.daily) {
       const d = recordDaily(this.meta, { date: run.daily.date, prev: prevDate(run.daily.date), won, act: run.act, score: expeditionTotals(run).total });
       this.dailyResult = d;
