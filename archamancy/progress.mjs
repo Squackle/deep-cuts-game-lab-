@@ -24,7 +24,7 @@ export const UNLOCKS = [
 const KEY = "archemancy.progress.v1";
 
 export const LEVELS = ["easy", "normal", "hard"];
-export function newProfile() { return { version: 1, feats: [], omens: [], frontier: {}, starter: null, unlocked: [], last: null, bestWave: 0, stars: {}, difficulty: "normal", season: "summer", map: "hollow", perks: {}, badges: {}, missionStars: {}, onslaught: false, xp: 0, seen: { e: [], t: [], c: [] }, ach: {}, achNew: [], title: null }; }
+export function newProfile() { return { version: 1, feats: [], omens: [], frontier: {}, starter: null, unlocked: [], last: null, bestWave: 0, stars: {}, difficulty: "normal", season: "summer", map: "hollow", perks: {}, badges: {}, missionStars: {}, onslaught: false, xp: 0, levelPaid: LEGACY_MAX_LEVEL, seen: { e: [], t: [], c: [] }, ach: {}, achNew: [], title: null }; }
 
 export function sanitize(raw, all) {
  const p = newProfile();
@@ -33,7 +33,6 @@ export function sanitize(raw, all) {
  if (["summer", "autumn", "winter"].includes(raw.season)) p.season = raw.season;
  for (const [k, n] of Object.entries(raw.stars || {})) if (/^([a-z]+:)?(easy|normal|hard)$/.test(k) && !k.startsWith("hollow:") && Number.isInteger(n) && n >= 1 && n <= 3) p.stars[k] = n;
  if (raw.perks && typeof raw.perks === "object") for (const k of Object.keys(PERKS)) { const n = raw.perks[k]; if (Number.isInteger(n) && n >= 1 && n <= 3) p.perks[k] = n; }
- if (spentStars(p) > totalStars(p)) p.perks = {};
  if (raw.badges && typeof raw.badges === "object") for (const k of Object.keys(raw.badges)) if (BADGE.test(k) && raw.badges[k] === true) p.badges[k] = true;
  for (const [id, stars] of Object.entries(raw.missionStars || {}))
   if (Object.hasOwn(MISSIONS,id) && Number.isInteger(stars) && stars >= 1 && stars <= 3) p.missionStars[id]=stars;
@@ -47,6 +46,11 @@ export function sanitize(raw, all) {
  // Achievements (achievements.mjs sanitizes these on load; kept as-is here so progress.mjs needs no import of it).
  for (const k of ["ach", "achNew", "title", "life"]) if (raw[k] != null) p[k] = raw[k];
  if (Number.isInteger(raw.xp) && raw.xp > 0) p.xp = Math.min(raw.xp, 1e7);
+ // Highest level whose milestone rewards were paid. Saves from before level 50 start at the old cap, so levels they
+ // already hold under the new curve pay out once (claimLevelRewards).
+ if (Number.isInteger(raw.levelPaid) && raw.levelPaid >= LEGACY_MAX_LEVEL && raw.levelPaid <= MAX_LEVEL) p.levelPaid = raw.levelPaid;
+ // Star Upgrades are checked once XP is known, since mastery stars come from level.
+ if (spentStars(p) > totalStars(p) + levelStars(p)) p.perks = {};
  for (const k of ["e", "t", "c"]) if (Array.isArray(raw.seen?.[k])) p.seen[k] = [...new Set(raw.seen[k].filter(x => typeof x === "string" && /^[a-z]{2,20}$/.test(x)))].slice(0, 200);
  if (typeof raw.map === "string" && /^[a-z]+$/.test(raw.map)) p.map = raw.map;
  if (STARTERS.includes(raw.starter) && all.includes(raw.starter)) p.starter = raw.starter;
@@ -56,7 +60,7 @@ export function sanitize(raw, all) {
  if (p.unlocked.includes(raw.last)) p.last = raw.last;
  if (Number.isInteger(raw.bestWave) && raw.bestWave > 0) p.bestWave = raw.bestWave;
  // Players from before levels keep what they had: earlier best waves count toward their level.
- if (!Number.isInteger(raw.xp) && p.bestWave > 0) p.xp = p.bestWave >= 25 || totalStars(p) > 0 ? xpToReach(MAX_LEVEL) : Math.max(xpForWaves(p.bestWave), p.bestWave >= 10 ? xpToReach(4) : 0);
+ if (!Number.isInteger(raw.xp) && p.bestWave > 0) p.xp = p.bestWave >= 25 || totalStars(p) > 0 ? xpToReach(LEGACY_MAX_LEVEL) : Math.max(xpForWaves(p.bestWave), p.bestWave >= 10 ? xpToReach(4) : 0);
  return p;
 }
 
@@ -118,7 +122,7 @@ export function save(storage, p) {
 export const totalStars = p => Object.values(p.stars || {}).reduce((a, b) => a + b, 0);
 export const perkCost = n => PERK_COSTS.slice(0, n).reduce((a, b) => a + b, 0);
 export const spentStars = p => Object.values(p.perks || {}).reduce((a, n) => a + perkCost(n), 0);
-export const freeStars = p => totalStars(p) - spentStars(p);
+export const freeStars = p => totalStars(p) + levelStars(p) - spentStars(p);
 export function buyPerk(p, k) { if (!Object.hasOwn(PERKS, k)) return false; const n = p.perks[k] || 0; if (n >= PERK_COSTS.length || freeStars(p) < PERK_COSTS[n]) return false; p.perks[k] = n + 1; return true; }
 export function resetPerks(p) { const had = spentStars(p) > 0; p.perks = {}; return had; }
 
@@ -128,7 +132,9 @@ export function awardBadge(p, key) { if (!BADGE.test(key) || p.badges[key]) retu
 // Which badges a won Gauntlet earns. run = {won, mode, onslaught, map, colors: color of every tower built}.
 export function trialBadges(run) { if (!run?.won || run.mode !== "campaign") return []; const out = []; const set = new Set(run.colors || []); if (set.size === 1) out.push("mono:" + [...set][0]); if (run.onslaught) out.push("onslaught:" + (run.map || "hollow")); return out; }
 
-// Player level. Every wave cleared outside the Proving Grounds gives 10 + wave XP; level n to n + 1 takes 60 × n XP.
+// Player level, 1 to 50. Every wave cleared outside the Proving Grounds gives 10 + wave XP. Levels 2-6 take 60 × n XP each
+// and open the towers, maps and modes below; from level 7 on each level takes 250 XP plus 15 more per level past 6
+// (about 26,000 XP for level 50) and pays a milestone reward (LEVEL_REWARDS).
 // Basic towers (one per color) are open from the start; the rest open over the first levels.
 export const LEVEL_UNLOCKS = {
  2: { towers: ["judgment", "storm"] },
@@ -137,15 +143,24 @@ export const LEVEL_UNLOCKS = {
  5: { towers: ["library", "thorn"], modes: ["onslaught"] },
  6: { towers: ["foundry", "mirror"], maps: ["frostfen", "pass", "caldera"] }
 };
-export const MAX_LEVEL = 6;
-export const xpToReach = n => 30 * n * (n - 1);
+export const MAX_LEVEL = 50, LEGACY_MAX_LEVEL = 6;
+export const xpToReach = n => n <= LEGACY_MAX_LEVEL ? 30 * n * (n - 1) : 900 + 250 * (n - 6) + 15 * (n - 6) * (n - 7) / 2;
+// Milestone rewards from level 7: campaign Treasure every level (3 on every 5th, 5 on every 10th), a mastery star for
+// Star Upgrades on every 5th level from 10 (9 by level 50), and titles at 25 and 50 (achievements level25 / level50).
+export const LEVEL_TITLES = { 25: "Battlemage", 50: "Archmancer" };
+export function levelReward(n) { if (!Number.isInteger(n) || n <= LEGACY_MAX_LEVEL || n > MAX_LEVEL) return null; return { gold: n % 10 === 0 ? 5 : n % 5 === 0 ? 3 : 1, star: n >= 10 && n % 5 === 0 ? 1 : 0, title: LEVEL_TITLES[n] || null }; }
+export function rewardText(r) { if (!r) return ""; return ["+" + r.gold + " ◆ Treasure", r.star ? "+1 mastery ★" : "", r.title ? "the “" + r.title + "” title" : ""].filter(Boolean).join(", "); }
+// Mastery stars join the Gauntlet stars that pay for Star Upgrades.
+export const levelStars = p => { let n = 0; for (let l = 10; l <= Math.min(level(p), MAX_LEVEL); l += 5) n++; return n; };
+// Pays every milestone between the last paid level and the current one. Returns {gold, levels: [{level, gold, star, title}]}.
+export function claimLevelRewards(p) { const top = level(p), levels = []; let gold = 0; for (let n = Math.max(LEGACY_MAX_LEVEL, p.levelPaid | 0) + 1; n <= top; n++) { const r = levelReward(n); if (r) { levels.push({ level: n, ...r }); gold += r.gold; } } if (top > (p.levelPaid | 0)) p.levelPaid = top; return { gold, levels }; }
 export const xpForWaves = w => { let x = 0; for (let i = 1; i <= w; i++) x += 10 + i; return x; };
 export function level(p) { let n = 1; while (n < MAX_LEVEL && p.xp >= xpToReach(n + 1)) n++; return n; }
 export function unlockLevel(kind, id) { for (const [n, u] of Object.entries(LEVEL_UNLOCKS)) if (u[kind]?.includes(id)) return Number(n); return 1; }
 export const isOpen = (p, kind, id) => level(p) >= unlockLevel(kind, id);
 export function lockedTowers(p) { return Object.values(LEVEL_UNLOCKS).flatMap(u => u.towers || []).filter(id => !isOpen(p, "towers", id)); }
 // Adds XP for cleared waves; returns the levels gained, each with what it opens.
-export function gainXp(p, waves, mode) { if (mode === "sandbox" || !Array.isArray(waves)) return []; const before = level(p); for (const w of waves) if (Number.isInteger(w) && w > 0) p.xp += 10 + w; const after = level(p), out = []; for (let n = before + 1; n <= after; n++) out.push({ level: n, ...(LEVEL_UNLOCKS[n] || {}) }); return out; }
+export function gainXp(p, waves, mode) { if (mode === "sandbox" || !Array.isArray(waves)) return []; const before = level(p); for (const w of waves) if (Number.isInteger(w) && w > 0) p.xp += 10 + w; const after = level(p), out = []; for (let n = before + 1; n <= after; n++) out.push({ level: n, ...(LEVEL_UNLOCKS[n] || {}), reward: levelReward(n) }); return out; }
 // Codex: first sightings of enemies (e), towers (t) and cards (c). Returns true when something new was added.
 export function see(p, kind, ids) { const list = p.seen[kind]; if (!list) return false; let added = false; for (const id of ids) if (!list.includes(id) && list.length < 200) { list.push(id); added = true; } return added; }
 

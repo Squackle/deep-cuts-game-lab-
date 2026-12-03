@@ -3,7 +3,7 @@ import {MISSIONS} from "./missions.mjs";
 // Bump only when the saved run format changes, so saves survive ordinary updates.
 import {BY_ID as POOL_BY_ID,LAND_STEP,SPELL_DAMAGE_STEP,spellManaCost} from "./pool.mjs";
 export const SAVE_FORMAT=1;
-export const VERSION="0.1.0-beta.13.89";
+export const VERSION="0.1.0-beta.13.90";
 // Status effects from towers (ticks are 100 ms): Pyre blasts burn, Thornheart poisons (stacking), Arcanum freezes (slow), Hex curses (+35% damage taken).
 export const BURN=10,POISON=30,POISON_STACKS=3,SPREAD_HIT=.5,SPREAD_MAX=8,BROOD_REVEAL=30,SPLASH_EDGE=.75,TOWER_BURN=9;
 // Enemy health multiplier per difficulty. Gauntlet stars: 3 at 18+ fortress left, 2 at 10+, otherwise 1.
@@ -65,6 +65,8 @@ export const VENT_EVERY=150,VENT_WARN=25,VENT_HIT=.12,VENT_BOSS=.04,VENT_TROOP=.
 export const ICE_SLOW=.7;
 // Ticks from a tower firing to its shot landing; matches how long the projectile is drawn.
 export const FLIGHT=5,CHAIN_FLIGHT=3;
+// Ticks a harvested mana gem spends flying from its grove to the mana pool (1.2 s at normal speed).
+export const MANA_FLIGHT=12;
 // A tower's death bursts (Funeral enchantment, Powderkeg Legion) fire at most once per this many ticks, so a mass of dying troops cannot chain-detonate a whole wave.
 export const DEATH_BURST_GAP=10;
 // Twins (Anointed Procession) doubles a troop tower's numbers; each troop is a lighter token at this share of health and damage.
@@ -123,6 +125,15 @@ export const PERKS={
  spellcraft:{name:"Spellcraft",text:"Spells cost 5% less mana per rank."},
  command:{name:"Commander Training",text:"Your commander gets +10% health and damage per rank."}
 };
+// Endless Siege past wave 25 has no ceiling. Each curve keeps climbing, slowly enough that a strong board lasts a long time.
+// Crowd: enemy counts grow with the square root of the depth (x1.6 at wave 50, x2 at 100, x2.6 at 200).
+export const endlessCrowd=n=>n>25?1+.6*Math.sqrt((n-25)/25):1;
+// Pace: enemies walk faster on a log curve (+25% at wave 50, +50% at 100, +75% at 200).
+export const endlessPace=n=>n>25?1+.25*Math.log2(1+(n-25)/25):1;
+// Boss waves: every 5th wave to 50, every 4th to 100, then every 3rd. Returns the boss's place in the cycle, or -1.
+export const endlessBossIndex=n=>n<=50?(n%5?-1:n/5-1):n<=100?((n-50)%4?-1:9+(n-50)/4):((n-100)%3?-1:21+(n-100)/3);
+// Bosses on a boss wave: one more for every 30 waves past 25.
+export const endlessBosses=n=>1+Math.floor(Math.max(0,n-25)/30);
 export function createEngine(seed=1,mode="campaign",mapId="hollow",missionId=null){
  if(!Object.hasOwn(MAPS,mapId))mapId="hollow";
  const candidate=Object.hasOwn(MISSIONS,missionId)?MISSIONS[missionId]:null;
@@ -212,7 +223,13 @@ export function createEngine(seed=1,mode="campaign",mapId="hollow",missionId=nul
   "raider:28 runner:13 armored:16 wing:13 mage:5 regen:4 stalker:7 golem:5","raider:28 runner:14 armored:17 wing:14 mage:5 regen:4 warden:6 golem:5","raider:28 runner:14 armored:18 wing:14 mage:5 regen:4 stalker:8 warden:6 golem:5","raider:28 runner:15 armored:19 wing:15 mage:6 regen:4 stalker:8 warden:7 golem:6","raider:28 runner:15 armored:20 wing:16 mage:6 regen:5 titan:3 stalker:6 warden:6 golem:6 tyrant:1"
  ].map(w=>w.split(" "));
  const bossCycle=["grimgut","matron","colossus","hierophant","tyrant"];
- function waveSpec(n){if(!(n>=1))return [];if(mission)return mission.waves[n-1]?.split(" ")||[];if(n===25&&M.finalBoss)return campaign[24].map(x=>x.startsWith("tyrant:")?M.finalBoss+x.slice(6):x);if(n<=25)return M.waveEdits?.[n]?.split(" ")||campaign[n-1].slice();const a=["raider:28","runner:"+Math.min(20,3+Math.floor(n/2)),"armored:"+Math.min(30,Math.floor(n*.8)),"wing:"+Math.min(28,Math.floor(n*.65)),"mage:"+Math.min(12,Math.floor(n/4)),"regen:"+Math.min(12,Math.floor(n/5)),"stalker:"+Math.min(14,Math.floor(n/3)),"warden:"+Math.min(12,Math.floor(n/4)),"golem:"+Math.min(12,Math.floor(n/4))];if(n%5===0)a.push("titan:"+Math.min(8,Math.floor(n/7)+1),bossCycle[(n/5-1)%5]+":1");return a;}
+ function waveSpec(n){if(!(n>=1))return [];if(mission)return mission.waves[n-1]?.split(" ")||[];if(n===25&&M.finalBoss)return campaign[24].map(x=>x.startsWith("tyrant:")?M.finalBoss+x.slice(6):x);if(n<=25)return M.waveEdits?.[n]?.split(" ")||campaign[n-1].slice();
+ // Past wave 25 the siege never stops growing: more of every enemy (endlessCrowd), bosses come more often and in groups,
+ // and titans keep adding up. Nothing levels off, so every run ends eventually.
+ const crowd=endlessCrowd(n),c=v=>Math.max(1,Math.round(v*crowd));
+ const a=["raider:"+c(28),"runner:"+c(Math.min(20,3+Math.floor(n/2))),"armored:"+c(Math.min(30,Math.floor(n*.8))),"wing:"+c(Math.min(28,Math.floor(n*.65))),"mage:"+c(Math.min(12,Math.floor(n/4))),"regen:"+c(Math.min(12,Math.floor(n/5))),"stalker:"+c(Math.min(14,Math.floor(n/3))),"warden:"+c(Math.min(12,Math.floor(n/4))),"golem:"+c(Math.min(12,Math.floor(n/4)))];
+ const b=endlessBossIndex(n);if(b>=0){a.push("titan:"+(Math.floor(n/7)+1));const group={};for(let j=0;j<endlessBosses(n);j++){const k=bossCycle[(b+j)%5];group[k]=(group[k]||0)+1;}for(const [k,v] of Object.entries(group))a.push(k+":"+v);}
+ return a;}
  const waves=Array.from({length:waveLimit},(_,i)=>waveSpec(i+1));
  const cards={};
  function card(id,name,color,cost,target,desc){cards[id]={name,color,cost,target,desc};}
@@ -321,7 +338,11 @@ export function createEngine(seed=1,mode="campaign",mapId="hollow",missionId=nul
  function emit(type,data={}){state.events.push({seq:++state.sequence,tick:state.tick,type,...data});if(state.events.length>200)state.events.shift();}
  function shot(kind,a,b,target=null){state.projectiles.push({kind,x:a.x,y:a.y,tx:b.x,ty:b.y,targetId:target?.id??null,targetFlying:!!target?.flying,start:state.tick,duration:kind==="chain"||kind==="melee"?CHAIN_FLIGHT:FLIGHT});if(state.projectiles.length>240)state.projectiles.shift();}
  function effect(x,y,color,r=28){state.effects.push({x,y,color,r,until:state.tick+7});if(state.effects.length>100)state.effects.shift();}
- function earn(amount,why,t){state.mana+=amount;stats.manaEarned+=amount;stats[why+"Mana"]+=amount;if(t)t.mana+=amount;emit("mana",{amount,why,tower:t?.id??null});}
+ // Mana Grove harvests fly to the mana pool as a green gem; the mana counts only when the gem lands, MANA_FLIGHT ticks later.
+// A wave is not over until every gem in the air has landed, so nothing is left hanging between waves.
+function sendMana(amount,t){(state.manaFlights||(state.manaFlights=[])).push({amount,tower:t.id,uid:t.uid,land:state.tick+MANA_FLIGHT});emit("harvest",{amount,tower:t.id,ticks:MANA_FLIGHT,land:state.tick+MANA_FLIGHT});}
+function landMana(all=false){const f=state.manaFlights;if(!f?.length)return;const keep=[];for(const m of f){if(!all&&m.land>state.tick){keep.push(m);continue;}const t=state.towers[m.tower];earn(m.amount,"farm",t&&t.uid===m.uid?t:null);}state.manaFlights=keep;}
+function earn(amount,why,t){state.mana+=amount;stats.manaEarned+=amount;stats[why+"Mana"]+=amount;if(t)t.mana+=amount;emit("mana",{amount,why,tower:t?.id??null});}
  function spend(amount,category){if(state.mana<amount)return false;addMetric(observations().spending,category,amount);state.mana-=amount;stats.spent+=amount;return true;}
  function handMax(){return state.handMax||5;}
  // Campaign decks are small, so an empty library reshuffles the graveyard back in (Balatro-style).
@@ -421,7 +442,7 @@ function commanderPos(){return pointAt(state.commander.progress);}
   return roadLeft=most;}
  // A grove that stood through the whole wave group gets the rest of its budget when the road clears. One built or upgraded
  // mid-group keeps the old rule (it paces what time is left), so a last-second build cannot claim a full wave's harvest.
- function harvestRest(){for(const t of Object.values(state.towers)){if(roster[t.kind].kind!=="farm"||(t.harvestFrom??0)>(state.groupStart??0))continue;const left=farmBudget(t)-(state.farmPaid[t.id]||0);if(left>0){state.farmPaid[t.id]=(state.farmPaid[t.id]||0)+left;earn(left,"farm",t);}}}
+ function harvestRest(){for(const t of Object.values(state.towers)){if(roster[t.kind].kind!=="farm"||(t.harvestFrom??0)>(state.groupStart??0))continue;const left=farmBudget(t)-(state.farmPaid[t.id]||0);if(left>0){state.farmPaid[t.id]=(state.farmPaid[t.id]||0)+left;sendMana(left,t);}}}
  // Read-only inspection uses the actual combat helpers, not duplicated UI formulas.
  // Damage is pre-resistance, before conditional kit/enemy modifiers; troop stats describe new standard summons.
  function towerStats(t){const d=roster[t.kind],k=d.kind,tier=t.tier,range=towerRange(t),interval=towerInterval(t),power=towerPower(t),v={};
@@ -469,9 +490,11 @@ function commanderPos(){return pointAt(state.commander.progress);}
   return firstEnemy(pad,range)?"No eligible targets in range":"No visible enemies in range";
  }
 
- function scale(w){return Math.min(1e8,Math.round((1+Math.max(0,w-5)*.24)*Math.pow(1.12,Math.max(0,Math.min(w,25)-10))*Math.pow(1.18,Math.max(0,w-25))*100)/100);}
+ // Enemy health. Waves 26-50 add 6% a wave on top of the steady climb, then 5% a wave for good, with no ceiling
+ // (the 1e15 guard only keeps numbers finite and is not reached before wave 600).
+ function scale(w){const x=Math.max(0,w-25);return Math.min(1e15,Math.round((1+Math.max(0,w-5)*.24)*Math.pow(1.12,Math.max(0,Math.min(w,25)-10))*Math.pow(1.06,Math.min(x,25))*Math.pow(1.05,Math.max(0,x-25))*100)/100);}
  function spawnEnemy(kind,w){state.spawned=(state.spawned||0)+1;addMetric(observations().enemySpawned,kind,1);const entrance=mission?.lanes?.[kind]??state.spawned%M.entrances.length;if(types[kind].boss)state.bossSpawns=(state.bossSpawns||0)+1;const def=types[kind],hp=Math.ceil(def.hp*scale(w)*(DIFFICULTY[state.difficulty]||1)*(def.flying?M.airScale||1:1)*(1+ANTE_STEP*(state.kit?.ante||0))*(state.omens?.includes("growth")?1+OMENS.growth.hp:1));const metrics=enemyMetrics(kind);addMetric(metrics,"spawnHealth",hp);metrics.speed=def.speed;metrics.armor=def.armor;metrics.resistance=def.resist;
-  state.enemies.push({id:state.nextId++,wave:w,kind,...def,hp,maxHp:hp,attack:Math.ceil(def.attack*Math.sqrt(scale(w))),progress:segs[M.entrances[entrance]].off,slowUntil:0,rootUntil:0,curseUntil:0,markUntil:0,hasteUntil:0,revealed:!def.shroud,abilityAt:0,phase:def.ability==="phase"?"iron":null,phaseAt:0,baseArmor:def.armor,baseResist:def.resist,burnUntil:0,burnSource:null,poisonUntil:0,poisonStacks:0,poisonSource:null,nextAttack:0});}
+  state.enemies.push({id:state.nextId++,wave:w,kind,...def,speed:endlessPace(w)>1?Math.round(def.speed*endlessPace(w)*10)/10:def.speed,hp,maxHp:hp,attack:Math.ceil(def.attack*Math.sqrt(scale(w))),progress:segs[M.entrances[entrance]].off,slowUntil:0,rootUntil:0,curseUntil:0,markUntil:0,hasteUntil:0,revealed:!def.shroud,abilityAt:0,phase:def.ability==="phase"?"iron":null,phaseAt:0,baseArmor:def.armor,baseResist:def.resist,burnUntil:0,burnSource:null,poisonUntil:0,poisonStacks:0,poisonSource:null,nextAttack:0});}
  // At most three waves can be on the road at once, so early calls cannot stack a whole campaign into one fight.
  function atTowerLimit(){return !!mission?.towerLimit&&Object.keys(state.towers).length>=mission.towerLimit;}
  function canCallEarly(){return state.phase==="active"&&(state.pendingWaves?.length||0)<3&&(state.mode!=="campaign"||state.wave<waveLimit)&&state.queue.length+state.enemies.length<3000;}
@@ -609,7 +632,7 @@ function makeTroop(t,opts={}){if(state.troops.length>=220)return false;const def
  function step(){
  // Onslaught keeps the clock running between waves and sends the next wave on time.
  if(state.phase==="ready"&&onslaughtLeft()!==null){state.tick++;if(onslaughtLeft()===0)startWave();return;}
- if(state.phase!=="active")return;if(onslaughtLeft()===0&&state.pendingWaves.length<ONSLAUGHT_MAX)startWave(true,true);state.tick++;state.effects=state.effects.filter(e=>e.until>state.tick);state.projectiles=state.projectiles.filter(e=>e.start+e.duration>state.tick);
+ if(state.phase!=="active")return;if(onslaughtLeft()===0&&state.pendingWaves.length<ONSLAUGHT_MAX)startWave(true,true);state.tick++;landMana();state.effects=state.effects.filter(e=>e.until>state.tick);state.projectiles=state.projectiles.filter(e=>e.start+e.duration>state.tick);
  if(M.vents&&state.tick%VENT_EVERY===0)for(const [vx,vy,vr] of M.vents){const at={x:vx,y:vy};effect(vx,vy,"#ff7a2e",vr);emit("eruption",{x:vx,y:vy});
   for(const e of state.enemies)if(e.hp>0&&!e.flying&&!e.escaped&&d2(enemyPos(e),at)<=vr*vr)hurt(e,Math.round(e.maxHp*(e.boss?VENT_BOSS:VENT_HIT)),false,null,2,"hazard");
   for(const u of state.troops)if(u.hp>0&&!u.dead&&!u.flier&&d2(pointAt(u.progress),at)<=vr*vr){u.hp=Math.max(0,u.hp-Math.ceil(u.maxHp*VENT_TROOP));if(!u.hp)die(u);}}
@@ -640,7 +663,7 @@ function makeTroop(t,opts={}){if(state.troops.length>=220)return false;const def
  const tierTicks=t.tierTicks||(t.tierTicks=[0,0,0,0]);tierTicks[t.tier-1]++;
  if(state.tick<t.next)continue;if(t.silencedUntil>state.tick){t.next=t.silencedUntil;continue;}
  const k=d.kind,tier=t.tier,range=towerRange(t),power=towerPower(t),hitPower=e=>power*(1+(e.boss?bonus(t,"boss"):0)+(e.armor>0?bonus(t,"armor"):0));
- if(k==="farm"){const left=farmBudget(t)-(state.farmPaid[t.id]||0),speed=(1+bonus(t,"farmRate"))*(commanderAlive("omnath")?1.25:1),rate=Math.floor([3,7,16,34][tier-1]*farmMultiplier(t)*speed),pulses=Math.max(1,Math.floor(roadTicksLeft()/speed/d.interval));let n=0;if(left>0){t.harvestCarry=(t.harvestCarry||0)+left/pulses;n=Math.min(left,rate,Math.floor(t.harvestCarry));t.harvestCarry=Math.min(1,t.harvestCarry-n);}if(n){state.farmPaid[t.id]=(state.farmPaid[t.id]||0)+n;earn(n,"farm",t);}}
+ if(k==="farm"){const left=farmBudget(t)-(state.farmPaid[t.id]||0),speed=(1+bonus(t,"farmRate"))*(commanderAlive("omnath")?1.25:1),rate=Math.floor([3,7,16,34][tier-1]*farmMultiplier(t)*speed),pulses=Math.max(1,Math.floor(roadTicksLeft()/speed/d.interval));let n=0;if(left>0){t.harvestCarry=(t.harvestCarry||0)+left/pulses;n=Math.min(left,rate,Math.floor(t.harvestCarry));t.harvestCarry=Math.min(1,t.harvestCarry-n);}if(n){state.farmPaid[t.id]=(state.farmPaid[t.id]||0)+n;sendMana(n,t);}}
  else if(k==="draw"){const before=stats.draws;draw(tier>=3?2:1);if(bonus(t,"recycle")&&!state.library.length&&state.hand.length<handMax()){const i=state.discard.findIndex(id=>!["recall","inquiry","echo","reset"].includes(id));if(i>=0){state.hand.push(state.discard.splice(i,1)[0]);stats.triggers++;stats.draws++;}}if(bonus(t,"accelerate"))for(const o of Object.values(state.towers))if(o!==t&&o.kind!=="library"&&d2(pads[o.id],p)<=bonus(t,"aura")**2)o.next=Math.max(state.tick+1,o.next-Math.floor(bonus(t,"accelerate")));t.draws+=stats.draws-before;}
  else if(k==="troops"){const n=state.troops.filter(u=>u.source===t.id&&u.hp>0).length,cap=troopCap(t);for(let i=0;i<(t.twins?2:1)&&n+i<cap;i++)makeTroop(t);}
  else if(k==="heal"){for(const u of state.troops)if(u.hp>0&&d2(pointAt(u.progress),p)<=range**2){const h=Math.min(Math.round(power*(1+bonus(t,"heal"))),u.maxHp-u.hp);u.hp+=h;u.ward=Math.max(u.ward,tier*4+2+Math.floor(bonus(t,"ward")));stats.healing+=h;t.healing+=h;if(h>0)shot("heal",{x:p.x,y:p.y-21},pointAt(u.progress));}const cm=state.commander;if(cm&&!cm.dead&&cm.hp>0&&cm.hp<cm.maxHp&&d2(pointAt(cm.progress),p)<=range**2){const h=Math.min(Math.round(power*(1+bonus(t,"heal"))*.5),cm.maxHp-cm.hp);cm.hp+=h;stats.healing+=h;t.healing+=h;if(h>0)shot("heal",{x:p.x,y:p.y-21},pointAt(cm.progress));}if(bonus(t,"smite")){const e=firstEnemy(p,range);if(e){hurt(e,bonus(t,"smite"),true,t);shot("strike",{x:p.x,y:p.y-20},enemyPos(e),e);}}}
@@ -691,7 +714,7 @@ function makeTroop(t,opts={}){if(state.troops.length>=220)return false;const def
  // Each wave is recorded the moment its own enemies are gone, so stacked early calls keep separate results.
  const finishWave=wave=>{earn(35+wave*10,"wave");const metrics=observations().waves[wave];if(metrics)metrics.completedTick=state.tick;{const top=Object.values(state.towers).map(t=>[t.id+1,t.damage-(t.waveMark||0)]).filter(x=>x[1]>0).sort((a,b)=>b[1]-a[1]).slice(0,3);for(const t of Object.values(state.towers))t.waveMark=t.damage;logPush("waveTop",{wave,top},60);}state.waveHistory.push({wave,tick:state.tick,mana:state.mana,health:state.health,damage:stats.damage,farmMana:stats.farmMana,spent:stats.spent,kills:stats.kills,leaks:stats.leaks,casts:stats.casts,overlap:state.pendingWaves.length>1});emit("waveComplete",{wave});};
  if(state.pendingWaves?.length>1)for(const wave of state.pendingWaves.slice(0,-1))if(!state.queue.some(v=>v.wave===wave)&&!state.enemies.some(e=>e.wave===wave)){finishWave(wave);state.pendingWaves=state.pendingWaves.filter(w=>w!==wave);}
- if(!state.queue.length&&!state.enemies.length){harvestRest();for(const wave of state.pendingWaves||[])finishWave(wave);state.pendingWaves=[];state.phase=state.mode==="campaign"&&state.wave>=waveLimit?"won":"ready";if(state.phase==="ready")for(const t of Object.values(state.towers))muster(t);if(state.phase==="won"&&!state.stars){state.stars=state.health>=18?3:state.health>=10?2:1;emit("gameOver",{won:true,stars:state.stars});}}
+ if(!state.queue.length&&!state.enemies.length&&(harvestRest(),!state.manaFlights?.length)){for(const wave of state.pendingWaves||[])finishWave(wave);state.pendingWaves=[];state.phase=state.mode==="campaign"&&state.wave>=waveLimit?"won":"ready";if(state.phase==="ready")for(const t of Object.values(state.towers))muster(t);if(state.phase==="won"&&!state.stars){state.stars=state.health>=18?3:state.health>=10?2:1;emit("gameOver",{won:true,stars:state.stars});}}
  }
  function playtestReport(){
  const s=state;const tl=t=>({upgrades:t.upgrades?.length?t.upgrades:undefined,upgradeDetails:t.upgradeDetails?.length?t.upgradeDetails:undefined,builtTick:t.builtTick,soldWave:t.soldWave,soldTick:t.soldTick,currentStats:towerStats(t),hits:t.hits||0,kills:t.kills||0,flyingDamage:t.flyingDamage||0,bossDamage:t.bossDamage||0,damageByEnemy:{...(t.damageByEnemy||{})},shots:t.shots||0,idleChecks:t.idle||0,immuneHits:t.immuneHits||undefined,resisted:t.resisted||undefined,curseAmplified:t.curseAmplified||undefined,blockTicks:t.blockTicks||0,bossBlockTicks:t.bossBlockTicks||0});
