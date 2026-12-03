@@ -100,7 +100,10 @@ export const ACHIEVEMENTS = [
  A("campaign", "challengesall", "Challenge Master", "Win all " + CHALLENGES.length + " challenge battles.", CHALLENGES.length, c => won(c, CHALLENGES), { relic: "marshal", gold: 4 }, "dice", "gold"),
  A("campaign", "hard3", "Iron Will", "Win the 25-wave Gauntlet on Hard on 3 different battlefields.", 3, c => Object.keys(c.p.stars).filter(k => k.endsWith("hard")).length, { gold: 5 }, "shield", "silver"),
  A("campaign", "seasons", "For All Seasons", "Win battles in summer, autumn and winter.", 3, c => c.life.seasons.length, { gold: 3 }, "sun"),
- A("campaign", "level6", "Archmage", "Reach player level " + progress.MAX_LEVEL + ".", progress.MAX_LEVEL, c => progress.level(c.p), { gold: 3 }, "book"),
+ A("campaign", "level6", "Archmage", "Reach player level 6.", 6, c => progress.level(c.p), { gold: 3 }, "book"),
+ A("campaign", "level10", "Seasoned Caster", "Reach player level 10.", 10, c => progress.level(c.p), { gold: 3 }, "book"),
+ A("campaign", "level25", "Battlemage", "Reach player level 25.", 25, c => progress.level(c.p), { gold: 5, title: progress.LEVEL_TITLES[25] }, "book", "silver"),
+ A("campaign", "level50", "Archmancer", "Reach the top player level, 50.", progress.MAX_LEVEL, c => progress.level(c.p), { gold: 10, title: progress.LEVEL_TITLES[50] }, "crown", "gold"),
  A("campaign", "perks", "Star Scholar", "Spend 15 stars on star upgrades.", 15, c => progress.spentStars(c.p), { gold: 2 }, "star"),
  // Towers & Spells
  A("battle", "built100", "Architect", "Build 100 towers.", 100, c => c.life.built, { gold: 2 }, "tower"),
