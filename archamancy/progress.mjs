@@ -24,7 +24,7 @@ export const UNLOCKS = [
 const KEY = "archemancy.progress.v1";
 
 export const LEVELS = ["easy", "normal", "hard"];
-export function newProfile() { return { version: 1, feats: [], omens: [], frontier: {}, starter: null, unlocked: [], last: null, bestWave: 0, stars: {}, difficulty: "normal", season: "summer", map: "hollow", perks: {}, badges: {}, missionStars: {}, onslaught: false, xp: 0, seen: { e: [], t: [], c: [] } }; }
+export function newProfile() { return { version: 1, feats: [], omens: [], frontier: {}, starter: null, unlocked: [], last: null, bestWave: 0, stars: {}, difficulty: "normal", season: "summer", map: "hollow", perks: {}, badges: {}, missionStars: {}, onslaught: false, xp: 0, seen: { e: [], t: [], c: [] }, ach: {}, achNew: [], title: null }; }
 
 export function sanitize(raw, all) {
  const p = newProfile();
@@ -44,6 +44,8 @@ export function sanitize(raw, all) {
  if (raw.frontier && typeof raw.frontier === "object") for (const [k, v] of Object.entries(raw.frontier)) if (/^[a-z]+$/.test(k) && Number.isInteger(v) && v > 0) p.frontier[k] = Math.min(v, 1e4);
  // Campaign deck, Treasure and shop (campaign.mjs sanitizes it against the live card list).
  if (raw.camp && typeof raw.camp === "object") p.camp = raw.camp;
+ // Achievements (achievements.mjs sanitizes these on load; kept as-is here so progress.mjs needs no import of it).
+ for (const k of ["ach", "achNew", "title", "life"]) if (raw[k] != null) p[k] = raw[k];
  if (Number.isInteger(raw.xp) && raw.xp > 0) p.xp = Math.min(raw.xp, 1e7);
  for (const k of ["e", "t", "c"]) if (Array.isArray(raw.seen?.[k])) p.seen[k] = [...new Set(raw.seen[k].filter(x => typeof x === "string" && /^[a-z]{2,20}$/.test(x)))].slice(0, 200);
  if (typeof raw.map === "string" && /^[a-z]+$/.test(raw.map)) p.map = raw.map;

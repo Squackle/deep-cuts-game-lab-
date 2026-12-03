@@ -72,7 +72,13 @@ const CHECKS = {
  purphoros: () => { const z = r => { const g = kitGame({ relics: r }); g.state.mana = 99999; g.command({ type: "build", pad: 4, kind: "legion" }); quiet(g); const at = g.state.towers[4].rally; dummy(g, at - 4); g.state.troops = []; for (let i = 0; i < 30; i++) g.step(); return g.state.stats.troopDamage; }; up(z([]) + 1, z(["purphoros"]), 1.5, 1e9, "summons zap"); up(z(["tremors"]), z(["purphoros"]), 1.05, 1e9, "harder than Impact Tremors"); },
  procession: () => { const t = r => troopFight({ relics: r }, { commander: "krenko", kind: null, steps: 170 }).g.state.troops.filter(u => u.source === "cmd").length; assert.ok(t(["procession"]) > t([]), "more goblins"); const a = troop([]), b = troop(["procession"]); up(a.hp[0], b.hp[0], 1.09, 1.11, "troop health +10%"); },
  feastfamine: () => { up(tower([], "hex"), tower(["feastfamine"], "hex"), 1.05, 2, "black tower"); up(tower([], "thorn"), tower(["feastfamine"], "thorn"), 1.05, 2, "green tower"); same(tower([], "judgment"), tower(["feastfamine"], "judgment"), "white tower"); },
- sylvan: () => { const g = kitGame({ relics: ["sylvan"] }); assert.equal(g.state.handMax, 6); assert.equal(g.state.hand.length, kitGame({}).state.hand.length + 1); }
+ sylvan: () => { const g = kitGame({ relics: ["sylvan"] }); assert.equal(g.state.handMax, 6); assert.equal(g.state.hand.length, kitGame({}).state.hand.length + 1); },
+ marshal: () => { const a = troop([]), b = troop(["marshal"]); up(a.troopDamage, b.troopDamage, 1.1, 3, "troop damage"); up(a.hp[0], b.hp[0], 1.14, 1.16, "troop health +15%"); },
+ warpeace: () => { up(tower([], "pyre"), tower(["warpeace"], "pyre"), 1.05, 2, "red tower"); up(tower([], "judgment"), tower(["warpeace"], "judgment"), 1.05, 2, "white tower"); same(tower([], "hex"), tower(["warpeace"], "hex"), "black tower"); },
+ lightshadow: () => { up(tower([], "judgment"), tower(["lightshadow"], "judgment"), 1.05, 2, "white tower"); up(tower([], "hex"), tower(["lightshadow"], "hex"), 1.05, 2, "black tower"); same(tower([]), tower(["lightshadow"]), "red tower"); },
+ leng: () => assert.equal(kitGame({ relics: ["leng"] }).state.handMax, 7),
+ wurm: () => { assert.equal(killMana(["wurm"]) - killMana([]), 1); const k = r => { const x = troopFight({ relics: r }, { steps: 0 }); x.g.state.stats.kills = 500; for (let i = 0; i < 80; i++) x.g.step(); return x.g.state.stats.troopDamage; }; up(k([]), k(["wurm"]), 1.2, 1.4, "troops grow with kills"); },
+ plate: () => { const c = r => troopFight({ relics: r }, { commander: "krenko", kind: null }).commanderDamage; up(c([]), c(["plate"]), 1.4, 1.6, "commander x1.5"); up(kitGame({}, { commander: "krenko" }).state.commander.maxHp, kitGame({ relics: ["plate"] }, { commander: "krenko" }).state.commander.maxHp, 1.49, 1.51, "commander health"); }
 };
 
 test("every relic has an effect test", () => { for (const r of RELICS) assert.ok(CHECKS[r.id], "missing check for " + r.id); });
