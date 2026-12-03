@@ -20,13 +20,14 @@ test("the pool follows Balatro's category mix", () => {
 
 function kitGame(kit, mode = "campaign") { const g = createEngine(3, mode, "hollow"); assert.ok(g.command({ type: "kit", deck: camp.STARTER_DECK, ...kit }), "kit accepted"); return g; }
 
-test("a campaign kit sets the deck, hand size and opening hand; only before wave 1 and only in the Gauntlet", () => {
+test("a campaign kit sets the deck, hand size and opening hand; only before wave 1, in the Gauntlet or Endless Frontier", () => {
  const g = kitGame({ relics: ["sylvan"], boons: ["reliquary"] });
  assert.deepEqual(g.state.deck, camp.STARTER_DECK);
  assert.equal(g.state.hand.length, 5, "4 + Sylvan Library 1"); assert.equal(g.state.handMax, 7, "5 + Sylvan + Reliquary");
  assert.equal(g.state.library.length + g.state.hand.length, 8);
  assert.equal(g.command({ type: "kit", deck: camp.STARTER_DECK }), false, "only once");
- assert.equal(createEngine(1, "endless").command({ type: "kit", deck: camp.STARTER_DECK }), false, "not in Endless");
+ assert.equal(createEngine(1, "endless").command({ type: "kit", deck: camp.STARTER_DECK }), true, "Endless Frontier carries the campaign deck");
+ assert.equal(createEngine(1, "sandbox").command({ type: "kit", deck: camp.STARTER_DECK }), false, "not in the Proving Grounds");
  assert.equal(createEngine(1).command({ type: "kit", deck: ["meteor", "meteor"] }), false, "singleton");
  assert.equal(g.playtestReport().kit.relics[0], "sylvan");
 });

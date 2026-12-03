@@ -23,7 +23,7 @@ export const UNLOCKS = [
 const KEY = "archemancy.progress.v1";
 
 export const LEVELS = ["easy", "normal", "hard"];
-export function newProfile() { return { version: 1, starter: null, unlocked: [], last: null, bestWave: 0, stars: {}, difficulty: "normal", season: "summer", map: "hollow", perks: {}, badges: {}, missionStars: {}, onslaught: false, xp: 0, seen: { e: [], t: [], c: [] } }; }
+export function newProfile() { return { version: 1, frontier: {}, starter: null, unlocked: [], last: null, bestWave: 0, stars: {}, difficulty: "normal", season: "summer", map: "hollow", perks: {}, badges: {}, missionStars: {}, onslaught: false, xp: 0, seen: { e: [], t: [], c: [] } }; }
 
 export function sanitize(raw, all) {
  const p = newProfile();
@@ -37,6 +37,8 @@ export function sanitize(raw, all) {
  for (const [id, stars] of Object.entries(raw.missionStars || {}))
   if (Object.hasOwn(MISSIONS,id) && Number.isInteger(stars) && stars >= 1 && stars <= 3) p.missionStars[id]=stars;
  p.onslaught = raw.onslaught === true;
+ // Endless Frontier best wave per battlefield (frontier.mjs).
+ if (raw.frontier && typeof raw.frontier === "object") for (const [k, v] of Object.entries(raw.frontier)) if (/^[a-z]+$/.test(k) && Number.isInteger(v) && v > 0) p.frontier[k] = Math.min(v, 1e4);
  // Campaign deck, Treasure and shop (campaign.mjs sanitizes it against the live card list).
  if (raw.camp && typeof raw.camp === "object") p.camp = raw.camp;
  if (Number.isInteger(raw.xp) && raw.xp > 0) p.xp = Math.min(raw.xp, 1e7);
