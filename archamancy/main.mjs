@@ -994,7 +994,7 @@ function manaBump(tier){const el=$("mana").parentElement;el.classList.remove("ga
   showTitle();
   if(mission&&!updateSeen)openAtlas(mission.mapId);
  });
- $("endRetry").addEventListener("click",()=>{const {difficulty}=game.state;if(game.mission){startMission(game.mission,{difficulty});return;}if(game.state.daily){const dc=todayDaily();if(dc.date===game.state.daily.date){restart("campaign",dc);return;}}startRun(game.state.daily?"campaign":game.state.mode,{difficulty});});
+ $("endRetry").addEventListener("click",()=>{const {difficulty}=game.state;if(game.mission){startMission(game.mission,{difficulty});return;}if(game.state.daily){const dc=todayDaily();if(dc.date===game.state.daily.date){restart("campaign",dc);return;}}startRun(game.state.daily?"campaign":game.state.mode,{difficulty,isFrontier:!!game.state.frontier});});
  $("endContinue").addEventListener("click",()=>{if(game.command({type:"continue"})){telemetryRun={...newTelemetryRun(),continuationWave:game.state.wave};session.time={};$("endScreen").hidden=true;notice("Endless continues. Start the next wave when ready.");renderHud();}});
  $("endCopy").addEventListener("click",async()=>{try{await navigator.clipboard.writeText(JSON.stringify(fullReport()));text($("endCopy"),"Copied ✓");sfx.play("coin");}catch{$("endScreen").hidden=true;$("statsOpen").click();$("copyStats").click();}});
  const toggleSound=()=>{sfx.unlock();sfx.setSound(!sfx.prefs.sound);if(sfx.prefs.sound)sfx.play("click");renderSound();};
