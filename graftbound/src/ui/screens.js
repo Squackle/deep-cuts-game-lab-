@@ -18,7 +18,8 @@ import { affinityPreview, affinityState } from '../engine/affinity.js';
 import { AFFINITIES } from '../data/affinities.js';
 import { deriveAppearance } from '../engine/appearance.js';
 import { visualForRun } from '../engine/visual-identity.js';
-import { ACHIEVEMENTS } from '../engine/progression.js';
+import { ACHIEVEMENTS, liveStreak } from '../engine/progression.js';
+import { TWISTS, dailySetup, dailyDate, prevDate } from '../engine/mods.js';
 import { formatSpellText, rangeLabel } from '../engine/spells.js';
 import { availableMana } from '../engine/mana.js';
 import { rarityWeights } from '../engine/rewards.js';
@@ -65,6 +66,7 @@ export function titleScreen(app) {
       <nav class="menu">
         ${hasRun ? `<button type="button" class="btn primary" data-a="continue">Continue Adventure${app.run.act ? ` <small>· Act ${ACT_ROMAN[app.run.act]}</small>` : ''}</button>` : ''}
         <button type="button" class="btn ${hasRun ? '' : 'primary'}" data-a="new">${hasRun ? 'Begin a New Adventure' : 'Begin Adventure'}</button>
+        ${dailyButtonHTML(app)}
         <button type="button" class="btn" data-a="ranked">Ranked Expedition <small>· preview</small></button>
         <button type="button" class="btn" data-a="challenges">Challenges${meta.unlocks.firstVictory ? '' : ' <small>· locked</small>'}</button>
         <div class="menu-row"><button type="button" class="btn small" data-a="codex">Codex</button><button type="button" class="btn small" data-a="ach">Achievements</button><button type="button" class="btn small" data-a="stats">Records</button><button type="button" class="btn small" data-a="settings">Settings</button></div>
@@ -73,7 +75,7 @@ export function titleScreen(app) {
     </div>`, 'title');
   el.querySelector('.menu').addEventListener('click', e => {
     const a = e.target.closest('[data-a]'); if (!a) return; app.audio.unlock(); app.audio.play('click');
-    ({ ranked: () => rankedModal(app), continue: () => app.resume(), new: () => (hasRun ? app.confirm('Abandon your current adventure? It will count as a loss.', 'Abandon', () => app.newRun([])) : app.newRun([])), challenges: () => challengesModal(app), codex: () => codexModal(app), ach: () => achievementsModal(app), stats: () => statsModal(app), settings: () => settingsModal(app) })[a.dataset.a]();
+    ({ daily: () => dailyModal(app), ranked: () => rankedModal(app), continue: () => app.resume(), new: () => (hasRun ? app.confirm('Abandon your current adventure? It will count as a loss.', 'Abandon', () => app.newRun([])) : app.newRun([])), challenges: () => challengesModal(app), codex: () => codexModal(app), ach: () => achievementsModal(app), stats: () => statsModal(app), settings: () => settingsModal(app) })[a.dataset.a]();
   });
 }
 function revealLines(el, app) {
@@ -107,6 +109,39 @@ export function actScreen(app, act) {
       <button type="button" class="btn primary big" data-go>Descend</button></div>`, 'introscr actscr' + (app.animFactor() > 1.5 ? ' fast' : ''));
   app.audio.play('intro');
   return waitGo(el, revealLines(el, app));
+}
+/** v1.12 Daily Graft: title button + details. Everything shown is derived from today's UTC date. */
+const giftName = id => getCard(id)?.name || id;
+function dailyToday(app) {
+  const today = dailyDate(), d = dailySetup(today), book = app.meta.daily || {};
+  return { today, d, day: (book.days || {})[today] || null, streak: liveStreak(app.meta, today, prevDate(today)), best: book.bestStreak || 0 };
+}
+function dailyButtonHTML(app) {
+  const { d, day, streak } = dailyToday(app);
+  const status = day ? (day.won ? '✓ won today' : '✓ played today') : TWISTS[d.twist].name;
+  return `<button type="button" class="btn gb-daily-btn ${day ? 'done' : ''}" data-a="daily">Daily Graft <small>· ${esc(status)}${streak ? ` · 🔥${streak}` : ''}</small></button>`;
+}
+export function dailyModal(app) {
+  const { today, d, day, streak, best } = dailyToday(app), t = TWISTS[d.twist];
+  const m = app.openModal(`<div class="parch-record gb-daily"><small class="sh-brand">${GAME.title} · Daily Graft · ${esc(today)}</small><h2>Today's Graft</h2>
+    <p>One adventure a day with the same map, foes and boosters for every player. A new one starts at midnight UTC.</p>
+    <dl class="gb-daily-facts">
+      <dt>Twist</dt><dd><b>${esc(t.name)}</b> · ${esc(t.text)}</dd>
+      <dt>Gift</dt><dd>You begin with <b>${esc(giftName(d.gift))}</b>, a real Magic card.</dd>
+      <dt>Streak</dt><dd>${streak ? `🔥 ${streak} day${streak === 1 ? '' : 's'}` : 'No streak yet'}${best ? ` · best ${best}` : ''}</dd>
+      ${day ? `<dt>Today</dt><dd>${day.won ? 'Won' : `Fell in Act ${ACT_ROMAN[day.act] || 'I'}`} · score ${(day.score || 0).toLocaleString()}${day.best > day.score ? ` · best try ${day.best.toLocaleString()}` : ''}</dd>` : ''}
+    </dl>
+    <p class="small muted">${day ? 'Your first finish today is locked in for your streak. Play again to chase a better score.' : 'Your first finish today (win or lose) counts for your streak.'} Results stay in this browser.</p>
+    <div class="modal-actions"><button type="button" class="btn" data-close>Back</button><button type="button" class="btn primary" data-go>${day ? 'Play Again' : 'Begin Daily Graft'}</button></div></div>`, 'wide');
+  m.querySelector('[data-go]').addEventListener('click', () => { app.closeModal(); const go = () => app.newDaily(today); if (app.run) app.confirm('Starting the Daily Graft ends your current adventure (it counts as a loss).', 'Begin', go); else go(); });
+}
+/** Character sheet line for any active run rules (Daily twist and gift). */
+function runRulesHTML(run) {
+  const parts = [];
+  if (run.daily) parts.push(`Daily Graft ${esc(run.daily.date)}`);
+  if (run.twist && TWISTS[run.twist]) parts.push(`<b>${esc(TWISTS[run.twist].name)}</b>: ${esc(TWISTS[run.twist].text)}`);
+  if (run.gift) parts.push(`Gift: ${esc(giftName(run.gift))}`);
+  return parts.length ? `<dt>☼ Run rules</dt><dd>${parts.join(' · ')}</dd>` : '';
 }
 function challengesModal(app) {
   const unlocked = !!app.meta.unlocks.firstVictory;
@@ -580,6 +615,7 @@ export function sheetModal(app) {
           <dt>${ICON.move} Movement</dt><dd>${st.move}</dd>
           <dt>${ICON.gem} Mana</dt><dd>${st.startMana} at start · +${st.manaRegen}/turn · max ${st.maxMana}</dd>
           <dt>⧉ Grafts</dt><dd>${run.evo.absorbed.length} of ${graftCapacity(run)} this act</dd>
+          ${runRulesHTML(run)}
           ${st.arcane ? `<dt>✦ Arcane</dt><dd>Spells +${st.arcane}</dd>` : ''}
           ${spellFocus(run.spellbook.length) ? `<dt>✦ Spellward</dt><dd>+${FOCUS_WARD * spellFocus(run.spellbook.length)} Maximum Health, +${spellFocus(run.spellbook.length)} Arcane, +${spellFocus(run.spellbook.length)} mana/turn <small>(every 3 spells in your spellbook)</small></dd>` : ''}
           ${run.evo.resonance ? `<dt>◎ Resonance</dt><dd>+${run.evo.resonance * 2} Maximum Health from repeated abilities</dd>` : ''}
@@ -893,12 +929,18 @@ export function balanceMetricsHTML(run) {
     <dt>Turns per encounter</dt><dd>${d.turnsPerEncounter ?? '—'}</dd>
     ${d.threatPath ? `<dt>Threat by encounter</dt><dd>${esc(d.threatPath.join(' · '))}</dd>` : ''}</dl></details>`;
 }
+function dailyEndHTML(app, run) {
+  const r = app.dailyResult, day = (app.meta.daily?.days || {})[run.daily.date];
+  const lead = r && !r.first ? 'Practice try · your first result today stands' : 'Result locked in for today';
+  return `<p class="gb-daily-end"><b>Daily Graft · ${esc(run.daily.date)}</b> · ${lead}${day ? ` · best ${(day.best || 0).toLocaleString()}` : ''}${r?.streak ? ` · 🔥 ${r.streak}-day streak` : ''}</p>`;
+}
 export function endScreen(app, { won, earned = [], extra = {} }) {
   const run = app.run; const s = run.stats;
   const el = showScreen(`<div class="end ${won ? 'won' : 'lost'}">
     <small class="presents">${GAME.title}</small>
     <h1>${won ? 'The Last Page Turns' : 'The Graft Unravels'}</h1>
     <div class="gb-copy-row"><button type="button" class="btn primary gb-copy-stats" data-a="copy" aria-describedby="gb-copy-status">Copy Run Stats</button><span id="gb-copy-status" class="gb-copy-status" role="status" aria-live="polite"></span></div>
+    ${run.daily ? dailyEndHTML(app, run) : ''}
     <p class="rw-sub">${won ? 'You began as nothing. The final guardian could not stop what you became.' : `You fell in Act ${ACT_ROMAN[run.act]} · ${esc(ACTS[run.act].name)}. Every card you held is remembered in the Codex.`}</p>
     <header class="end-head">
       <div class="end-high"><span><b>${run.evo.power}/${run.evo.toughness}</b><small>Final form</small></span><span><b>${run.worldThreat?.level ?? 0}/24</b><small>Global Threat</small></span><span><b>${expeditionTotals(run).total.toLocaleString()}</b><small>Score</small></span></div>
@@ -914,7 +956,7 @@ export function endScreen(app, { won, earned = [], extra = {} }) {
       </section>
     </div>
     <div class="end-full">${scoreBreakdownHTML(run, extra)}</div>
-    <div class="modal-actions center"><button type="button" class="btn" data-a="journal">Evolution Journal</button><button type="button" class="btn primary" data-a="again">New Adventure</button><button type="button" class="btn" data-a="title">Home</button></div></div>`, 'endscr');
+    <div class="modal-actions center"><button type="button" class="btn" data-a="journal">Evolution Journal</button>${run.daily ? '<button type="button" class="btn" data-a="daily">Daily Again</button>' : ''}<button type="button" class="btn primary" data-a="again">New Adventure</button><button type="button" class="btn" data-a="title">Home</button></div></div>`, 'endscr');
   const copy = async () => {
     const text = runStatsMarkdown(run, { won, earned, newBest: !!extra.newBest, verifiedLocally: !!extra.verifiedLocally });
     const status = el.querySelector('#gb-copy-status'), ok = await copyText(text);

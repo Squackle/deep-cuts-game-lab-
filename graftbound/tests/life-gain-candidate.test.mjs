@@ -33,8 +33,8 @@ test('r31 trample overflow is one hero lifelink event per strike',()=>{
  assert.ok(ev.some(e=>e.t==='trample'));resolveComboEvents(s,ev);assert.equal(h.power,power+1);
 });
 test('r31 rejects historical revision 30 rather than reinterpreting its decisions',()=>{
- assert.equal(RULES_VERSION,'graftbound-rules-1.11.0-beta');
- assert.equal(challengeFor(ACTIVE_CHALLENGE).revision,34);
+ assert.equal(RULES_VERSION,'graftbound-rules-1.12.0-beta');
+ assert.equal(challengeFor(ACTIVE_CHALLENGE).revision,35);
  assert.throws(()=>challengeFor(ACTIVE_CHALLENGE,30),/Unknown or retired/);
  assert.throws(()=>challengeFor(ACTIVE_CHALLENGE,31),/Unknown or retired/);
  assert.throws(()=>challengeFor(ACTIVE_CHALLENGE,32),/Unknown or retired/);

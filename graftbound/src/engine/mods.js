@@ -1,0 +1,59 @@
+// v1.12 Replay hooks: run modifiers shared by the Daily Graft (and later Depth and Keepsakes).
+// Pure + DOM-free. A run with no daily/depth/keepsake gets ZERO modifiers, so normal adventures and
+// Ranked Expedition replays behave exactly as before.
+import { hashSeed } from '../core/rng.js';
+
+/** Daily twists: one per day, the same for everyone. Each is a small, readable rule change. */
+export const TWISTS = {
+  thickHide: { name: 'Thick Hides',     text: 'Every foe has +1 health.',                               mods: { enemyHp: 1 } },
+  feral:     { name: 'Feral Wilds',     text: 'Every foe has +1 power.',                                mods: { enemyPower: 1 } },
+  pauper:    { name: 'Pauper’s Pack', text: 'Boosters never contain Rare or Mythic cards.',        mods: { noRares: true } },
+  mending:   { name: 'Mending Moss',    text: 'Recover 75% of missing health after each battle (not 50%).', mods: { recovery: 0.75 } },
+  wideSeams: { name: 'Wide Seams',      text: 'Hold one extra graft in every act.',                      mods: { graftCap: 1 } },
+  glassInk:  { name: 'Glass Ink',       text: '+1 power, but 2 less Maximum Health.',                    mods: { power: 1, maxHealth: -2 } },
+  restless:  { name: 'Restless World',  text: 'World Threat starts one level higher.',                   mods: { threat: 1 } },
+};
+const TWIST_ORDER = ['thickHide', 'mending', 'feral', 'wideSeams', 'restless', 'glassInk', 'pauper'];
+
+/** Daily gifts: one real card you begin with. Only simple, always-castable commons/uncommons and gear from the pool. */
+export const DAILY_GIFTS = [
+  'mtg:shock', 'mtg:giant-growth', 'mtg:healing-salve', 'mtg:frost-breath', 'mtg:disfigure', 'mtg:raise-the-alarm',
+  'mtg:bonesplitter', 'mtg:snakeskin-veil', 'mtg:lightning-strike', 'mtg:feat-of-resistance', 'mtg:last-gasp',
+  'mtg:accorder-s-shield', 'mtg:titanic-growth', 'mtg:brute-force', 'mtg:vulshok-morningstar',
+];
+
+const DAY_MS = 86400000;
+/** UTC calendar date 'YYYY-MM-DD' so every player shares the same daily. */
+export function dailyDate(now = Date.now()) { return new Date(now).toISOString().slice(0, 10); }
+export function dayNumber(date) { return Math.floor(Date.parse(date + 'T00:00:00Z') / DAY_MS); }
+export function prevDate(date) { return dailyDate(Date.parse(date + 'T00:00:00Z') - DAY_MS); }
+
+/** Everything that defines one day's Daily Graft. Deterministic from the date alone. */
+export function dailySetup(date) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(dayNumber(date))) throw new Error('Bad daily date');
+  const n = dayNumber(date), h = hashSeed('graftbound-daily:' + date);
+  return {
+    date, seed: h,
+    twist: TWIST_ORDER[((n % TWIST_ORDER.length) + TWIST_ORDER.length) % TWIST_ORDER.length],
+    // Gift steps by 4 (coprime with the 15 gifts) so neighbouring days never repeat a card.
+    gift: DAILY_GIFTS[(((n * 4) % DAILY_GIFTS.length) + DAILY_GIFTS.length) % DAILY_GIFTS.length],
+  };
+}
+
+const ZERO = Object.freeze({ enemyHp: 0, enemyPower: 0, elitePower: 0, bossHp: 0, recovery: null, maxHealth: 0, power: 0, graftCap: 0, threat: 0, noRares: false });
+function add(into, m) {
+  for (const [k, v] of Object.entries(m || {})) {
+    if (k === 'recovery') into.recovery = into.recovery == null ? v : Math.min(into.recovery, v);
+    else if (k === 'noRares') into.noRares = into.noRares || !!v;
+    else into[k] += v;
+  }
+  return into;
+}
+/** All active modifiers for a run, summed. Ranked runs never carry modifiers. */
+export function runMods(run) {
+  const out = { ...ZERO };
+  if (!run || run.ranked) return out;
+  if (run.twist && TWISTS[run.twist]) add(out, TWISTS[run.twist].mods);
+  return out;
+}
+export const hasMods = run => !!(run && !run.ranked && run.twist);

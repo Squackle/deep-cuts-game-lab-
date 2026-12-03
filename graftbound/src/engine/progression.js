@@ -8,6 +8,7 @@ export function newMeta() {
     settings: { ...DEFAULT_SETTINGS },
     records: {},   // v0.6 LOCAL personal records (unverified; never uploaded)
     finalizedRunKeys: [],  // bounded idempotence ledger for refresh/skip-safe victory statistics
+    daily: newDailyBook(),  // v1.12 Daily Graft results (local)
   };
 }
 export const ACHIEVEMENTS = [
@@ -23,6 +24,9 @@ export const ACHIEVEMENTS = [
   { id: 'titan',         name: 'Titan of the Graft', text: 'Reach 10 power in a single run.',               test: c => c.evo && c.evo.power >= 10 },
   { id: 'resonant',      name: 'Resonance',          text: 'Graft an ability you already have.',            test: c => c.evo && c.evo.resonance > 0 },
   { id: 'chimera',       name: 'Chimera',            text: 'Graft creatures of four different colors.',     test: c => c.evo && Object.keys(c.evo.colors).length >= 4 },
+  { id: 'daily_first',   name: 'Daily Ink',          text: 'Finish a Daily Graft, win or lose.',            test: c => c.event === 'dailyDone' },
+  { id: 'daily_win',     name: 'Daily Champion',     text: 'Win a Daily Graft.',                            test: c => c.event === 'dailyDone' && c.won },
+  { id: 'daily_streak3', name: 'Three-Day Graft',    text: 'Finish the Daily Graft three days in a row.',   test: c => c.event === 'dailyDone' && c.streak >= 3 },
   { id: 'paper_crown',   name: 'Paper Crown',        text: 'Win a run on the Paper Thin challenge.',        test: c => c.event === 'runWon' && c.run.challenges.includes('paperThin') },
 ];
 export function evaluateAchievements(meta, ctx) {
@@ -51,3 +55,19 @@ export function recordRunEnd(meta, run, won) {
   s.highestPower = Math.max(s.highestPower, run.evo.power); s.highestToughness = Math.max(s.highestToughness, run.evo.toughness);
   return true;
 }
+
+/** v1.12 Daily Graft book. The FIRST finished try each day sets that day's result and the streak; later tries can only raise the best score. */
+export const DAILY_KEEP = 60;
+export function newDailyBook() { return { days: {}, streak: 0, bestStreak: 0, last: null }; }
+export function recordDaily(meta, { date, prev, won, act, score }) {
+  const book = meta.daily = { ...newDailyBook(), ...(meta.daily || {}) }; book.days = { ...(book.days || {}) };
+  const day = book.days[date];
+  if (day) { day.tries = (day.tries || 1) + 1; if (score > (day.best || 0)) day.best = score; return { first: false, day, streak: book.streak }; }
+  book.days[date] = { won: !!won, act: act || 0, score: score || 0, best: score || 0, tries: 1 };
+  book.streak = book.last === prev ? book.streak + 1 : 1; book.last = date;
+  book.bestStreak = Math.max(book.bestStreak || 0, book.streak);
+  const keys = Object.keys(book.days).sort(); while (keys.length > DAILY_KEEP) delete book.days[keys.shift()];
+  return { first: true, day: book.days[date], streak: book.streak };
+}
+/** The streak as the title screen should show it today: it survives until a whole day is missed. */
+export function liveStreak(meta, today, yesterday) { const b = meta.daily || {}; return b.last === today || b.last === yesterday ? b.streak || 0 : 0; }

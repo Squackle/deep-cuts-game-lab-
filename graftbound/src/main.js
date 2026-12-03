@@ -14,7 +14,8 @@ import { createStore } from './engine/save.js';
 import { newRun, enterNode, concludeBattle, chooseReward, skipReward, shrineChoice, eventChoice } from './engine/run.js';
 import { startRanked, replayRun, verifiedAchievements } from './engine/ranked.js';
 import { expeditionTotals } from './engine/scoring.js';
-import { evaluateAchievements, recordRunEnd } from './engine/progression.js';
+import { evaluateAchievements, recordRunEnd, recordDaily } from './engine/progression.js';
+import { dailySetup, dailyDate, prevDate } from './engine/mods.js';
 import { deriveAppearance } from './engine/appearance.js';
 import { visualForRun } from './engine/visual-identity.js';
 import { newEvolution } from './engine/evolution.js';
@@ -124,11 +125,11 @@ class App {
     const clean = Object.fromEntries(Object.entries(d).filter(([, v]) => v !== undefined));
     (r.ranked.log = r.ranked.log || []).push({ seq: r.ranked.seq, ...clean }); r.ranked.seq++;
   }
-  recordKey(run = this.run) { return run && run.ranked ? `ranked:${run.ranked.challengeId}:${run.ranked.revision}:${run.ranked.rulesVersion}` : 'adventure:v0.8'; }
+  recordKey(run = this.run) { return run && run.ranked ? `ranked:${run.ranked.challengeId}:${run.ranked.revision}:${run.ranked.rulesVersion}` : run && run.daily ? 'daily' : 'adventure:v0.8'; }
   /** LOCAL personal records only (never uploaded). Returns whether this is a new best. */
   saveRecords(run) {
     const t = expeditionTotals(run); const k = this.recordKey(run); const recs = this.meta.records = this.meta.records || {};
-    const r = recs[k] = recs[k] || { label: run.ranked ? `Ranked preview · ${run.ranked.challengeId}` : 'Adventure (v0.8 rules)', completions: 0 };
+    const r = recs[k] = recs[k] || { label: run.ranked ? `Ranked preview · ${run.ranked.challengeId}` : run.daily ? 'Daily Graft (best day)' : 'Adventure (v0.8 rules)', completions: 0 };
     const better = !r.best || t.total > r.best.total || (t.total === r.best.total && t.actions < r.best.actions);
     if (better) r.best = { total: t.total, actions: t.actions, damage: t.damage, turns: t.turns, acts: t.actsCompleted, completed: t.completed };
     if (t.completed) { r.completions++; r.lowestDamage = r.lowestDamage == null ? t.damage : Math.min(r.lowestDamage, t.damage); }
@@ -272,6 +273,15 @@ class App {
     if (this.run) { recordRunEnd(this.meta, this.run, false); this.saveMeta(); }
     this.run = startRanked(); this.run.ranked.log = []; this.earnedThisRun = []; this.save();
     this.toast('<b>Ranked preview</b><small>Same seed and rules for everyone. Local and unranked in the Game Lab.</small>');
+    this.goMap();
+  }
+  /** v1.12 Daily Graft: today's UTC date picks the seed, twist and gifted card; same for every player. */
+  async newDaily(date = dailyDate()) {
+    if (this.run) { recordRunEnd(this.meta, this.run, false); this.saveMeta(); }
+    const d = dailySetup(date);
+    this.run = newRun({ seed: d.seed, unlocks: this.meta.unlocks, challenges: [], tutorial: false, daily: d });
+    this.earnedThisRun = []; this.meta.tutorialDone = true; this.saveMeta(); this.save();
+    this.toast(`<b>Daily Graft · ${date}</b><small>Same map, twist and gift for everyone today.</small>`);
     this.goMap();
   }
   async newRun(challenges = []) {
@@ -443,6 +453,11 @@ class App {
     const run = this.run; this.battle.stop();
     const firstCompletion=recordRunEnd(this.meta, run, won);
     if(firstCompletion)this.collect(won ? evaluateAchievements(this.meta, { event: 'runWon', run, evo: run.evo }) : []);
+    if (firstCompletion && run.daily) {
+      const d = recordDaily(this.meta, { date: run.daily.date, prev: prevDate(run.daily.date), won, act: run.act, score: expeditionTotals(run).total });
+      this.dailyResult = d;
+      this.collect(evaluateAchievements(this.meta, { event: 'dailyDone', won, streak: d.streak, run, evo: run.evo }));
+    }
     const extra = { newBest: firstCompletion ? this.saveRecords(run) : false };
     if (run.ranked) {   // re-run the recorded decisions from the challenge definition, exactly as a server would
       try { const r = replayRun(run.ranked.challengeId, run.ranked.log || [], { revision: run.ranked.revision }); extra.verifiedLocally = r.totals.total === expeditionTotals(run).total && r.run.phase === run.phase; extra.achievements = verifiedAchievements(r.run); }
@@ -458,7 +473,7 @@ class App {
     const a = await UI.endScreen(this, { won, earned: all, extra });
     this.store.saveRun(null);
     this.run = null;this.finalizing=false;
-    if (a === 'again') this.newRun([]); else this.toTitle();
+    if (a === 'again') this.newRun([]); else if (a === 'daily') this.newDaily(); else this.toTitle();
   }
 }
 const app = new App();
