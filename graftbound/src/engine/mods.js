@@ -56,7 +56,21 @@ export const DEPTHS = [
 export const MAX_DEPTH = DEPTHS.length;
 export const clampDepth = d => Math.max(0, Math.min(MAX_DEPTH, Math.floor(Number(d) || 0)));
 
-const ZERO = Object.freeze({ enemyHp: 0, enemyPower: 0, elitePower: 0, bossHp: 0, recovery: null, maxHealth: 0, power: 0, graftCap: 0, threat: 0, noRares: false });
+/** v1.14 Keepsakes: one small starting perk per normal adventure, each unlocked by an achievement. */
+export const KEEPSAKES = {
+  sparePage:  { name: 'Spare Page',  text: '+1 Maximum Health.',                                   unlock: 'first_blood', mods: { maxHealth: 1 } },
+  inkwell:    { name: 'Inkwell',     text: 'Begin with a random real spell already inscribed.',    unlock: 'pure_magic',  spell: true },
+  whetstone:  { name: 'Whetstone',   text: 'Begin carrying the real Bonesplitter gear.',           unlock: 'alpha_down',  gear: 'mtg:bonesplitter' },
+  extraSeam:  { name: 'Extra Seam',  text: 'Hold one extra graft in every act.',                   unlock: 'chimera',     mods: { graftCap: 1 } },
+  mossBed:    { name: 'Moss Bed',    text: 'Recover 15% more missing health after each battle.',   unlock: 'daily_first', mods: { recoveryBonus: 0.15 } },
+  deepInk:    { name: 'Deep Ink',    text: '+1 power.',                                            unlock: 'depth_1',     mods: { power: 1 } },
+};
+export const keepsakeUnlocked = (meta, id) => !!(KEEPSAKES[id] && meta?.achievements?.[KEEPSAKES[id].unlock]);
+/** Inkwell's spell: one of the simple gift spells, chosen by the run seed. */
+export function inkwellSpell(seed) { const spells = DAILY_GIFTS.filter(id => !GIFT_GEAR.has(id)); return spells[(seed >>> 0) % spells.length]; }
+const GIFT_GEAR = new Set(['mtg:bonesplitter', 'mtg:accorder-s-shield', 'mtg:vulshok-morningstar']);
+
+const ZERO = Object.freeze({ enemyHp: 0, enemyPower: 0, elitePower: 0, bossHp: 0, recovery: null, recoveryBonus: 0, maxHealth: 0, power: 0, graftCap: 0, threat: 0, noRares: false });
 function add(into, m) {
   for (const [k, v] of Object.entries(m || {})) {
     if (k === 'recovery') into.recovery = into.recovery == null ? v : Math.min(into.recovery, v);
@@ -71,6 +85,7 @@ export function runMods(run) {
   if (!run || run.ranked) return out;
   if (run.twist && TWISTS[run.twist]) add(out, TWISTS[run.twist].mods);
   for (let i = 0; i < clampDepth(run.depth); i++) add(out, DEPTHS[i].mods);
+  if (run.keepsake && KEEPSAKES[run.keepsake]) add(out, KEEPSAKES[run.keepsake].mods);
   return out;
 }
-export const hasMods = run => !!(run && !run.ranked && (run.twist || run.depth));
+export const hasMods = run => !!(run && !run.ranked && (run.twist || run.depth || run.keepsake));

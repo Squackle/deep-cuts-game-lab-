@@ -19,7 +19,7 @@ import { combatSpellbook, refreshLoadout, BASE_HAND_CAPACITY } from './loadout.j
 import { newWorldThreat, settleWorldThreat, applyWorldThreat, effectiveThreatLevel, threatModifiers, reduceWorldThreat, threatTactics } from './world-threat.js';
 import { giveEquipment, attachRunEquipment } from './attachments.js';
 import { skinToneForSeed, skinPatternForSeed } from './visual-identity.js';
-import { runMods, TWISTS, clampDepth } from './mods.js';
+import { runMods, TWISTS, clampDepth, KEEPSAKES, inkwellSpell } from './mods.js';
 
 export const RUN_VERSION = 9;
 export const TUTORIAL_CARD = 'mtg:typhoid-rats';  // real 1/1 Deathtouch: Blank 1/1 -> 2/2 Deathtouch
@@ -34,10 +34,10 @@ export const RECOVERY = 0.5;
 export const GRAFT_CAPACITY = [4, 6, 8];
 export const graftCapacity = run => Math.max(2, GRAFT_CAPACITY[Math.min(run.act || 0, GRAFT_CAPACITY.length - 1)] + runMods(run).graftCap);
 /** Recovery after a won non-boss battle; Daily twists (and later Depth) may change it. */
-export const recoveryOf = run => runMods(run).recovery ?? RECOVERY;
+export const recoveryOf = run => { const m = runMods(run); return Math.min(0.9, (m.recovery ?? RECOVERY) + m.recoveryBonus); };
 export const graftsFull = run => run.evo.absorbed.length >= graftCapacity(run);
 
-export function newRun({ seed, unlocks = {}, challenges = [], tutorial = false, daily = null, depth = 0 }) {
+export function newRun({ seed, unlocks = {}, challenges = [], tutorial = false, daily = null, depth = 0, keepsake = null }) {
   const run = {
     v: RUN_VERSION, seed: seed >>> 0, name: STARTING_NAME, visual: {skinTone: skinToneForSeed(seed), skinPattern: skinPatternForSeed(seed)}, evo: newEvolution(), spellbook: [], equipmentInventory:[],equippedEquipment:[null,null], handCapacity: BASE_HAND_CAPACITY, equippedSpellIds: [], sparkBonus: 0, manaBonus: 0, sparkFonts: 0,
     act: 0, map: generateMap(seed, { act: 0, tutorial }), current: null, visited: [], phase: 'map', battle: null, pending: null, shrine: null,
@@ -54,18 +54,25 @@ export function newRun({ seed, unlocks = {}, challenges = [], tutorial = false, 
   }
   // v1.13 Depth ladder (never on dailies).
   if (!daily && clampDepth(depth)) run.depth = clampDepth(depth);
+  // v1.14 Keepsake (normal adventures only; the caller checks it is unlocked).
+  if (!daily && keepsake) {
+    const k = KEEPSAKES[keepsake]; if (!k) throw new Error('Unknown keepsake');
+    run.keepsake = keepsake;
+    if (k.spell) grantStartingCard(run, inkwellSpell(run.seed), 'keepsakeCard');
+    if (k.gear) grantStartingCard(run, k.gear, 'keepsakeCard');
+  }
   const mods = runMods(run);
   if (mods.threat) run.worldThreat.level += mods.threat;
   run.hp = runStats(run).maxHealth;
   return run;
 }
 /** Give a real reward card before the first battle (Daily gift). Spells are inscribed, gear goes to the inventory. */
-export function grantStartingCard(run, id) {
+export function grantStartingCard(run, id, field = 'gift') {
   const card = resolveCard(id);
   if (!card || !card.reference || card.kind === 'creature' || card.kind === 'aura') throw new Error('Not a giftable card ' + id);
   if (card.kind === 'equipment') giveEquipment(run, id);
   else { run.spellbook.push({ id, level: 1 }); (run.equippedSpellIds ||= []).push(id); }
-  run.gift = id;
+  run[field] = id;
 }
 export const runStats = run => {
   const st = deriveStats(run.evo, { sparkBonus: run.sparkBonus, baseSpark: run.challenges.includes('paperThin') ? 2 : 6, manaBonus: run.manaBonus || 0, spellCount: run.spellbook.length });

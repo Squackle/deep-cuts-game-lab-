@@ -19,7 +19,7 @@ import { AFFINITIES } from '../data/affinities.js';
 import { deriveAppearance } from '../engine/appearance.js';
 import { visualForRun } from '../engine/visual-identity.js';
 import { ACHIEVEMENTS, liveStreak, depthBook } from '../engine/progression.js';
-import { TWISTS, DEPTHS, clampDepth, dailySetup, dailyDate, prevDate } from '../engine/mods.js';
+import { TWISTS, DEPTHS, KEEPSAKES, keepsakeUnlocked, clampDepth, dailySetup, dailyDate, prevDate } from '../engine/mods.js';
 import { formatSpellText, rangeLabel } from '../engine/spells.js';
 import { availableMana } from '../engine/mana.js';
 import { rarityWeights } from '../engine/rewards.js';
@@ -75,7 +75,7 @@ export function titleScreen(app) {
     </div>`, 'title');
   el.querySelector('.menu').addEventListener('click', e => {
     const a = e.target.closest('[data-a]'); if (!a) return; app.audio.unlock(); app.audio.play('click');
-    ({ daily: () => dailyModal(app), ranked: () => rankedModal(app), continue: () => app.resume(), new: () => (hasRun ? app.confirm('Abandon your current adventure? It will count as a loss.', 'Abandon', () => app.newRun([])) : app.newRun([])), challenges: () => challengesModal(app), codex: () => codexModal(app), ach: () => achievementsModal(app), stats: () => statsModal(app), settings: () => settingsModal(app) })[a.dataset.a]();
+    ({ daily: () => dailyModal(app), ranked: () => rankedModal(app), continue: () => app.resume(), new: () => { const start = () => pickKeepsake(app, keepsake => app.newRun([], { keepsake })); hasRun ? app.confirm('Abandon your current adventure? It will count as a loss.', 'Abandon', start) : start(); }, challenges: () => challengesModal(app), codex: () => codexModal(app), ach: () => achievementsModal(app), stats: () => statsModal(app), settings: () => settingsModal(app) })[a.dataset.a]();
   });
 }
 function revealLines(el, app) {
@@ -135,12 +135,32 @@ export function dailyModal(app) {
     <div class="modal-actions"><button type="button" class="btn" data-close>Back</button><button type="button" class="btn primary" data-go>${day ? 'Play Again' : 'Begin Daily Graft'}</button></div></div>`, 'wide');
   m.querySelector('[data-go]').addEventListener('click', () => { app.closeModal(); const go = () => app.newDaily(today); if (app.run) app.confirm('Starting the Daily Graft ends your current adventure (it counts as a loss).', 'Begin', go); else go(); });
 }
+/** v1.14 Keepsakes: pick one unlocked starting perk (or none). Skipped entirely until one is unlocked. */
+const unlockedKeepsakes = app => Object.keys(KEEPSAKES).filter(id => keepsakeUnlocked(app.meta, id));
+function keepsakeSelectHTML(app) {
+  const ids = unlockedKeepsakes(app), last = ids.includes(app.meta.lastKeepsake) ? app.meta.lastKeepsake : '';
+  return `<label class="row gb-depth-pick"><span>Keepsake</span><select data-keepsake ${ids.length ? '' : 'disabled'}><option value="">None</option>${ids.map(id => `<option value="${id}" ${id === last ? 'selected' : ''}>${esc(KEEPSAKES[id].name)} · ${esc(KEEPSAKES[id].text)}</option>`).join('')}</select></label>`;
+}
+function keepsakeListHTML(app) {
+  const ach = Object.fromEntries(ACHIEVEMENTS.map(a => [a.id, a.name]));
+  return `<ul class="gb-keepsakes">${Object.entries(KEEPSAKES).map(([id, k]) => { const on = keepsakeUnlocked(app.meta, id);
+    return `<li class="${on ? '' : 'locked'}"><label><input type="radio" name="ks" value="${id}" ${on ? '' : 'disabled'} ${on && app.meta.lastKeepsake === id ? 'checked' : ''}><b>${esc(k.name)}</b><span>${on ? esc(k.text) : 'Locked: earn the achievement ' + esc(ach[k.unlock] || k.unlock) + '.'}</span></label></li>`; }).join('')}
+    <li><label><input type="radio" name="ks" value="" ${app.meta.lastKeepsake ? '' : 'checked'}><b>None</b><span>Begin as a plain Blank.</span></label></li></ul>`;
+}
+export function pickKeepsake(app, go) {
+  if (!unlockedKeepsakes(app).length) return go(null);
+  const m = app.openModal(`<h2>Choose a Keepsake</h2><p class="small muted">One small perk you carry into this adventure. Earn achievements to unlock more.</p>${keepsakeListHTML(app)}
+    <div class="modal-actions"><button type="button" class="btn" data-close>Back</button><button type="button" class="btn primary" data-go>Begin Adventure</button></div>`, 'wide');
+  if (!m.querySelector('input[name=ks]:checked')) m.querySelector('input[name=ks][value=""]').checked = true;
+  m.querySelector('[data-go]').addEventListener('click', () => { const v = m.querySelector('input[name=ks]:checked')?.value || null; app.meta.lastKeepsake = v || ''; app.saveMeta(); app.closeModal(); go(v); });
+}
 /** Character sheet line for any active run rules (Daily twist and gift). */
 function runRulesHTML(run) {
   const parts = [];
   if (run.daily) parts.push(`Daily Graft ${esc(run.daily.date)}`);
   if (run.twist && TWISTS[run.twist]) parts.push(`<b>${esc(TWISTS[run.twist].name)}</b>: ${esc(TWISTS[run.twist].text)}`);
   if (run.gift) parts.push(`Gift: ${esc(giftName(run.gift))}`);
+  if (run.keepsake && KEEPSAKES[run.keepsake]) parts.push(`Keepsake: <b>${esc(KEEPSAKES[run.keepsake].name)}</b>${run.keepsakeCard ? ' (' + esc(giftName(run.keepsakeCard)) + ')' : ''}`);
   if (run.depth) parts.push(`<b>Depth ${run.depth}</b>: ${DEPTHS.slice(0, run.depth).map(d => esc(d.text)).join(' ')}`);
   return parts.length ? `<dt>☼ Run rules</dt><dd>${parts.join(' · ')}</dd>` : '';
 }
@@ -153,11 +173,12 @@ function challengesModal(app) {
     <p class="small muted">Each Depth adds one rule and keeps every rule above it. Win at your deepest level to open the next.</p>
     <label class="row gb-depth-pick"><span>Descend to</span><select data-depth ${book.unlocked ? '' : 'disabled'}>${Array.from({ length: book.unlocked + 1 }, (_, i) => `<option value="${i}" ${i === book.unlocked ? 'selected' : ''}>${i ? 'Depth ' + i + ' · ' + esc(DEPTHS[i - 1].name) : 'Surface (no Depth)'}</option>`).join('')}</select></label>
     <ol class="gb-depths">${depthRows}</ol>
+    ${keepsakeSelectHTML(app)}
     <div class="modal-actions"><button type="button" class="btn" data-close>Back</button><button type="button" class="btn primary" data-go ${unlocked ? '' : 'disabled'}>Begin Run</button></div>`, 'wide');
   const sel = m.querySelector('[data-depth]');
   const mark = () => { const d = clampDepth(sel.value); m.querySelectorAll('[data-depth-row]').forEach(li => li.classList.toggle('on', +li.dataset.depthRow <= d)); };
   sel.addEventListener('change', mark); mark();
-  m.querySelector('[data-go]').addEventListener('click', () => { const ch = [...m.querySelectorAll('input:checked')].map(i => i.value), depth = clampDepth(sel.value); app.closeModal(); const go = () => app.newRun(ch, { depth }); if (app.run) app.confirm('Abandon your current adventure? It will count as a loss.', 'Abandon', go); else go(); });
+  m.querySelector('[data-go]').addEventListener('click', () => { const ch = [...m.querySelectorAll('input:checked')].map(i => i.value), depth = clampDepth(sel.value), keepsake = m.querySelector('[data-keepsake]').value || null; app.meta.lastKeepsake = keepsake || ''; app.saveMeta(); app.closeModal(); const go = () => app.newRun(ch, { depth, keepsake }); if (app.run) app.confirm('Abandon your current adventure? It will count as a loss.', 'Abandon', go); else go(); });
 }
 function codexModal(app) {
   const seen = app.meta.seen; const all = rewardCards();
@@ -199,7 +220,7 @@ export function inspectCard(app, id, { evo = null, level = 1, arcane = 0, back =
 function achievementsModal(app) {
   const a = app.meta.achievements;
   app.openModal(`<h2>Achievements <small>${Object.keys(a).length} / ${ACHIEVEMENTS.length}</small></h2>
-    <ul class="ach">${ACHIEVEMENTS.map(x => `<li class="${a[x.id] ? 'got' : ''}"><b>${x.name}</b><span>${x.text}</span></li>`).join('')}</ul>
+    <ul class="ach">${ACHIEVEMENTS.map(x => { const k = Object.values(KEEPSAKES).find(k => k.unlock === x.id); return `<li class="${a[x.id] ? 'got' : ''}"><b>${x.name}</b><span>${x.text}${k ? ` <em>Unlocks the ${esc(k.name)} keepsake.</em>` : ''}</span></li>`; }).join('')}</ul>
     <div class="modal-actions"><button type="button" class="btn" data-close>Close</button></div>`);
 }
 function statsModal(app) {
