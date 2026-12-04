@@ -33,6 +33,7 @@ import * as campaignLib from './campaign.mjs';
 import {BY_ID,LAND_MAX} from './pool.mjs';
 import {packEl,openShow,rarityOf,RARITY_LABEL,sparks} from './packfx.mjs';
 import {cardData,drawRunCard,shareText,CARD_W,CARD_H} from './runcard.mjs';
+import {createFrameStats} from './frame-stats.mjs';
 function boot(createEngine){
  const $=id=>document.getElementById(id), canvas=$("field"), ctx=canvas.getContext("2d"),art=createArt(ctx,{portrait:k=>enemyPortrait(k)}),fx=createFx(ctx);let bannerTimer=0;
  // Isu's frost: an icy shell over a frozen troop or commander.
@@ -61,7 +62,7 @@ function boot(createEngine){
  let profile=progress.load(storage,allCommanders),seenWaves=0,runXp=0;achievements.sanitize(profile,{...profile});
  const session={time:{},errors:[],started:Date.now()};
  const telemetry=createTelemetry({storage});
- const newTelemetryRun=()=>({id:globalThis.crypto?.randomUUID?.()??null,started:Date.now(),rulesVersion:VERSION});
+ const newTelemetryRun=()=>({id:globalThis.crypto?.randomUUID?.()??null,started:Date.now(),rulesVersion:VERSION,frames:createFrameStats()});
  let telemetryRun=newTelemetryRun();
  addEventListener("online",()=>void telemetry.flush());
  void telemetry.flush();
@@ -76,7 +77,7 @@ function boot(createEngine){
    report.telemetry={...report.telemetry,occurredAt:new Date().toISOString(),realSeconds:Math.max(0,Math.floor((Date.now()-run.started)/1000)),
     device:navigator.maxTouchPoints>0&&Math.min(screen.width,screen.height)<600?"phone":navigator.maxTouchPoints>0?"touch":"desktop",
     speedSeconds:Object.fromEntries(Object.entries(time).map(([k,v])=>[k,Math.round(v/1000)])),
-    ...(run.continuationWave?{continuationWave:run.continuationWave}:{})};
+    ...(run.continuationWave?{continuationWave:run.continuationWave}:{}),...(run.frames?.count?{frameMs:run.frames.summary()}:{})};
    telemetry.record(run.id,outcome,report);
   }catch{/* Telemetry must not interrupt gameplay. */}
  }
@@ -220,7 +221,9 @@ document.addEventListener("keydown",e=>{if(!portrait.matches&&e.key==="Escape"&&
   const b=document.createElement("button");b.type="button";b.className="tower-choice";b.style.setProperty("--school",colors[def.color]);b.title=def.role+" "+towerTargetHint(key);b.setAttribute("aria-label",def.name+", "+def.cost+" mana. "+def.role+" "+towerTargetHint(key));
   const stripe=document.createElement("span");stripe.className="stripe";stripe.style.background=colors[def.color];
   const body=document.createElement("span"),name=document.createElement("strong"),desc=document.createElement("small"),price=document.createElement("span");
-  name.textContent=def.name;desc.textContent=def.role+" "+towerTargetHint(key);body.append(name,desc);price.className="price";price.textContent=def.cost;b.append(stripe,body,price);
+  name.textContent=def.name;desc.textContent=def.role+" "+towerTargetHint(key);body.append(name,desc);
+  // 13.92: anti-air towers carry a badge in the build menu.
+  if(FLIGHT_CAPABLE.includes(def.kind)){const air=document.createElement("em");air.className="air-badge";air.textContent="✈";air.title="Anti-air: can hit flying enemies";air.setAttribute("aria-hidden","true");b.append(air);b.setAttribute("aria-label",b.getAttribute("aria-label")+" Anti-air.");}price.className="price";price.textContent=def.cost;b.append(stripe,body,price);
   if(towerIcons[key])b.style.backgroundImage="url("+towerIcons[key]+")";
   b.addEventListener("click",()=>{if(game.atTowerLimit()){notice("Tower limit reached. Sell a tower to build another.");return;}if(game.state.locked?.includes(key)){notice(def.name+" opens at player level "+progress.unlockLevel("towers",key)+". Clear waves to earn XP.");return;}if(preview!==key){preview=key;renderHud();return;}if(game.command({type:"build",pad:selected,kind:key})){towerSay(selected,"build");notice(def.name+" built.");selected=null;preview=null;schoolOpen=false;renderHud();}else notice("Not enough mana.");});
   $("buildMenu").append(b);choices[key]=b;
@@ -365,7 +368,7 @@ document.addEventListener("keydown",e=>{if(!portrait.matches&&e.key==="Escape"&&
   }
   const hp=c?(c.dead?0:c.hp/c.maxHp):0;$("heroHp").style.width=Math.round(hp*100)+"%";$("commanderOpen").classList.toggle("fallen",!!c&&c.dead);{const btn=$("commanderOpen"),down=!!c&&c.dead;if(down&&moving)moving=false;const left=down?Math.max(0,c.respawnAt-s.tick):0;btn.style.setProperty("--respawn",down?(1-left/game.commanderRespawn).toFixed(3):"0");const tm=$("heroTimer"),txt=down?String(Math.ceil(left/10)):"";if(tm.textContent!==txt)tm.textContent=txt;tm.hidden=!down;}$("commanderOpen").classList.toggle("selected",moving);$("commanderOpen").setAttribute("aria-label",c?"Commander library · "+game.commanders[c.id].name+(c.dead?", fallen, returns in "+Math.ceil(Math.max(0,c.respawnAt-s.tick)/10)+" seconds":", health "+c.hp+" of "+c.maxHp):"Open commander library");}
  // Next-wave preview beside the wave button: who is coming, how many, and what each one shrugs off.
- const enemyIcons={},PEEK="archemancy.peek.v1";let peekKey="",peekOpen=true;const smallScreen=()=>matchMedia("(max-width:900px),(max-height:500px)").matches;try{const v=storage?.getItem(PEEK);peekOpen=v==null?!smallScreen():v!=="0";}catch{peekOpen=!smallScreen();}
+ const enemyIcons={},PEEK="archemancy.peek.v1";let peekKey="",peekOpen=true,airNotice=null;const smallScreen=()=>matchMedia("(max-width:900px),(max-height:500px)").matches;try{const v=storage?.getItem(PEEK);peekOpen=v==null?!smallScreen():v!=="0";}catch{peekOpen=!smallScreen();}
 
  function enemyIcon(k,plain){if(enemyIcons[k]!==undefined)return enemyIcons[k];try{const c=document.createElement("canvas"),r=2;c.width=c.height=40*r;const a=c.getContext("2d");a.scale(r,r);createArt(a,{res:r,portrait:plain?null:enemyPortrait}).unit(k,20,game.types[k].flying?40:31,{hp:1,time:0,id:1});enemyIcons[k]=c.toDataURL();}catch{enemyIcons[k]=plain?"":enemyIcon(k,true);}return enemyIcons[k];}
  const HIDDEN_HINT="Hidden: towers can only shoot her inside a Judgment Spire, Hex Sanctum or Deep Freeze Arcanum range, within reach of your troops or commander, for 3 s after any damage, and for 3 s each time she births Stalkers.";let warnedBoss=null;
@@ -376,9 +379,11 @@ document.addEventListener("keydown",e=>{if(!portrait.matches&&e.key==="Escape"&&
  const BREAKTHROUGH_HINT="Physical-immune bosses warn after 4 seconds of being held and shove past blockers after 6 seconds for a brief window. This is their existing movement behavior.";
  function bossHint(e){const hint=e.shroud?HIDDEN_HINT:e.cracked?"Cracked below 40% health: every tower and troop can hurt it now.":e.armor>=100?"Only magic hurts it: "+towerNames(true).join(", ")+". Below 40% health it cracks and everything can hurt it.":e.resist>=100?"Only physical hurts it: "+towerNames(false).join(", ")+", troops, Endless Reflections Mirrorworks. Below 40% health it cracks and everything can hurt it.":"";return [hint,e.boss&&e.baseArmor>=100?BREAKTHROUGH_HINT:""].filter(Boolean).join(" ");}
  function enemyTags(d){const tags=[];if(d.boss)tags.push(["Boss","boss"]);if(d.flying)tags.push(["Flying","fly"]);if(d.armor>=100)tags.push(["Physical immune","armor"]);else if(d.armor>=40)tags.push(["Armored","armor"]);if(d.resist>=100)tags.push(["Magic immune","magic"]);else if(d.resist>=40)tags.push(["Magic resist","magic"]);if(d.shroud)tags.push(["Shrouded","shroud"]);if(d.regen)tags.push(["Regenerates","regen"]);return tags;}
- function renderPeek(s,early){const peek=$("wavePeek"),n=s.wave+1,overlap=bossOverlapWarning(game,s,n),counter=counterplayWarning(game,s,n),show=$("titleScreen").hidden&&selected===null&&selectedCard===null&&(s.phase==="ready"||(s.phase==="active"&&(early||s.mode==="campaign"&&n===4||!!overlap||!!counter)))&&(s.mode!=="campaign"||n<=game.waveLimit);peek.hidden=!show;if(!show)return;
+ function renderPeek(s,early){const peek=$("wavePeek"),n=s.wave+1,overlap=bossOverlapWarning(game,s,n),counter=counterplayWarning(game,s,n),show=$("titleScreen").hidden&&selected===null&&selectedCard===null&&(s.phase==="ready"||(s.phase==="active"&&(early||s.mode==="campaign"&&n===4||!!firstFlyerWarning(game,s,n)||!!overlap||!!counter)))&&(s.mode!=="campaign"||n<=game.waveLimit);peek.hidden=!show;if(!show)return;
   peek.classList.toggle("closed",!peekOpen);$("wavePeekToggle").setAttribute("aria-expanded",String(peekOpen));const hint=[firstFlyerWarning(game,s,n)||overlap,counter,overlap?"":earlyOverlapWarning(game,s,n)].filter(Boolean).join(" "),key=n+"|"+s.phase+"|"+peekOpen+"|"+hint;if(key===peekKey)return;peekKey=key;
   text($("waveCounterHint"),hint);$("waveCounterHint").hidden=!hint;
+  // 13.92: the first no-anti-air warning also pops a notice once per battle, so it is seen with the preview collapsed or in Onslaught.
+  {const fly=firstFlyerWarning(game,s,n);if(fly&&/None of your towers|cannot hit them/.test(fly)&&airNotice!==game){airNotice=game;notice(fly);}}
   text($("wavePeekTitle"),(s.phase==="active"?"Next: wave ":"Wave ")+n);
   $("wavePeekList").replaceChildren(...game.waveSpec(n).map(x=>{const [k,c]=x.split(":"),d=game.types[k],li=document.createElement("li"),img=document.createElement("img"),name=document.createElement("span"),count=document.createElement("b"),tags=document.createElement("span");
    img.src=enemyIcon(k);img.alt="";name.className="peek-name";name.textContent=d.name;count.textContent="×"+c;tags.className="peek-tags";for(const [t,cls] of enemyTags(d)){const i=document.createElement("i");i.className="tag-"+cls;i.textContent=t;tags.append(i);}
@@ -685,7 +690,7 @@ function manaBump(tier){const el=$("mana").parentElement;el.classList.remove("ga
  function frame(now){
   if(portrait.matches)return;
   const elapsed=last===null?0:Math.min(250,Math.max(0,now-last));last=now;
-  if(speed&&game.state.phase==="active")governor.sample(elapsed);
+  if(speed&&game.state.phase==="active"){governor.sample(elapsed);telemetryRun.frames?.sample(elapsed);}
   if(game.state.phase==="active"&&$("titleScreen").hidden){const k=document.querySelector("dialog[open]")?"menu":speed?"x"+speed:"paused";session.time[k]=(session.time[k]||0)+elapsed;}
   // Between Onslaught waves the clock keeps running too (clock.mjs), so the next wave arrives on time.
   if(speed&&clockRunning(game)&&!document.querySelector("dialog[open]")){accumulator=advance(game,accumulator+elapsed*speed);if(!clockRunning(game)){notice(game.state.phase==="won"?game.mission?"Victory! "+game.mission.name+" is clear.":"Victory! All 25 Gauntlet waves completed. Continue into endless survival.":game.state.phase==="lost"?"Defeat. Open the menu to restart.":"Wave complete. Prepare your next defense.",game.state.phase!=="ready");}}
@@ -706,11 +711,11 @@ function manaBump(tier){const el=$("mana").parentElement;el.classList.remove("ga
  // Continue: the current run is saved in this browser every few seconds, when the tab is hidden or closed, and when leaving to the menu.
  const RUN_KEY="archemancy.run.v1";let lastSave=0,resettingGame=false;
  function runLive(){const s=game.state;return s.mode!=="sandbox"&&(s.phase==="ready"||s.phase==="active")&&(!!game.mission||s.wave>0||Object.keys(s.towers).length>0);}
- function saveRun(){if(resettingGame||!runLive())return;try{storage?.setItem(game.mission?MISSION_RUN_KEY:RUN_KEY,JSON.stringify({...game.snapshot(),telemetryContext:{...telemetryRun,speed:{...session.time}}}));lastSave=performance.now();}catch{}}
+ function saveRun(){if(resettingGame||!runLive())return;try{storage?.setItem(game.mission?MISSION_RUN_KEY:RUN_KEY,JSON.stringify({...game.snapshot(),telemetryContext:{...telemetryRun,frames:undefined,speed:{...session.time}}}));lastSave=performance.now();}catch{}}
  function clearRun(key=RUN_KEY){try{storage?.removeItem(key);}catch{}}
  function loadRun(key=RUN_KEY){try{const raw=storage?.getItem(key);if(!raw||raw.length>4*1024*1024)return null;const save=JSON.parse(raw);if(!save||(key===MISSION_RUN_KEY)!==!!save.missionId||!createEngine(1,save.state?.initialMode,save.state?.mapId,save.missionId).restore(save))return null;return save;}catch{return null;}}
  window.addEventListener("pagehide",saveRun);
- function continueRun(key=RUN_KEY){const save=loadRun(key);if(!save){renderTitle();return;}const resumed=createEngine(1,save.state.initialMode,save.state.mapId,save.missionId);if(!resumed.restore(save)){notice("Saved battle could not be restored. Your saved data was retained.",true);renderTitle();return;}sfx.unlock();game=resumed;telemetryRun=save.telemetryContext?.id?{...save.telemetryContext}:newTelemetryRun();telemetryRun.rulesVersion||=VERSION;if(save.version!==VERSION&&!telemetryRun.rulesVersion.includes("-mixed-"))telemetryRun.rulesVersion=save.version+"-mixed-"+VERSION;session.time={...telemetryRun.speed};useMap();fx.reset();fx.sync(game);$("waveBanner").hidden=true;$("endScreen").hidden=true;seenWaves=game.state.waveHistory.length;achPrime();runXp=0;renderHudLevel();selected=null;selectedCard=null;rallying=false;moving=false;schoolOpen=false;preview=null;heroKey="";lastEvent=-1;handKey="";contributionKey="";$("padSelect").value="";$("mode").value=game.state.mode;closeDialogs();$("titleScreen").hidden=true;sfx.music(true);const mid=game.state.phase==="active";setSpeed(mid?0:1);notice(mid?"Run restored, paused mid-wave. Press play to resume.":"Run restored. Send the next wave when ready.",true);renderHud();}
+ function continueRun(key=RUN_KEY){const save=loadRun(key);if(!save){renderTitle();return;}const resumed=createEngine(1,save.state.initialMode,save.state.mapId,save.missionId);if(!resumed.restore(save)){notice("Saved battle could not be restored. Your saved data was retained.",true);renderTitle();return;}sfx.unlock();game=resumed;telemetryRun=save.telemetryContext?.id?{...save.telemetryContext,frames:createFrameStats()}:newTelemetryRun();telemetryRun.rulesVersion||=VERSION;if(save.version!==VERSION&&!telemetryRun.rulesVersion.includes("-mixed-"))telemetryRun.rulesVersion=save.version+"-mixed-"+VERSION;session.time={...telemetryRun.speed};useMap();fx.reset();fx.sync(game);$("waveBanner").hidden=true;$("endScreen").hidden=true;seenWaves=game.state.waveHistory.length;achPrime();runXp=0;renderHudLevel();selected=null;selectedCard=null;rallying=false;moving=false;schoolOpen=false;preview=null;heroKey="";lastEvent=-1;handKey="";contributionKey="";$("padSelect").value="";$("mode").value=game.state.mode;closeDialogs();$("titleScreen").hidden=true;sfx.music(true);const mid=game.state.phase==="active";setSpeed(mid?0:1);notice(mid?"Run restored, paused mid-wave. Press play to resume.":"Run restored. Send the next wave when ready.",true);renderHud();}
  // Players can keep a tab open across releases. Check for a newer build and offer a reload.
  const label=v=>"Beta "+String(v).replace(/^0\.1\.0-beta\./,"");text($("buildVersion"),label(VERSION));
  $("updateReload").addEventListener("click",()=>location.reload());

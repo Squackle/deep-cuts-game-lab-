@@ -1303,3 +1303,4 @@ button.big{font-size:1.15rem;min-height:52px;border-radius:999px;box-shadow:0 0 
 @keyframes storm-pulse{50%{box-shadow:0 0 16px #6aa8ffaa}}
 @media (prefers-reduced-motion:reduce){.storm-chip{animation:none}}
 @media (orientation:landscape) and (max-height:500px){.ring .ring-info{max-height:calc(100dvh - var(--st,0px) - var(--sb,0px) - 96px);overflow-y:auto;overscroll-behavior:contain}.tower-bonds p{font-size:.54rem;padding:2px 5px}.storm-chip{align-self:stretch;font-size:.58rem;padding:2px 6px}}
+.tower-choice .air-badge{position:absolute;left:-7px;bottom:-7px;width:20px;height:20px;display:grid;place-items:center;border-radius:999px;background:radial-gradient(circle at 35% 30%,#f2fbff,#6fb7f2 70%);border:1.5px solid #15241c;color:#10243a;font:900 .7rem/1 system-ui;font-style:normal;box-shadow:0 1px 3px #000a;pointer-events:none}

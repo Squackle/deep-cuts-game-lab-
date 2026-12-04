@@ -37,6 +37,24 @@ A local Worker has no Access credentials. Synthetic tests exercise the signed Ac
 
 Cloudflare Access responses and owner email stay at the authentication boundary. The Worker verifies the signed JWT issuer, audience, expiry, and email allowlist on every owner request. Responses are private/no-store and include noindex headers and an asset-only CSP. Queries use bound parameters. The Worker limits request size and shape before storage, and filters every page. Ingestion has a per-location edge rate limit before parsing, and a database-backed limit of 240 accepted requests per minute per source. These anonymous limits protect capacity. They also mean bursts and deliberate misuse can delay legitimate reports. Review provider rate-limiting or bot controls on the submission route before high-volume activation.
 
+## Balance metrics added in 13.92
+
+Each report's `telemetry` block now also carries these groups. Older reports simply lack them.
+
+| Field | Meaning |
+| --- | --- |
+| `tierDamage` | Damage by tower kind and the tier it had when the hit landed, keyed `kind-tier` (for example `pyre-3`). |
+| `spellDamage` | Damage by individual spell (already present; Pyroclasm burn counts under `flame`). |
+| `debuffDamage` | Extra damage that only happened because the target was cursed (`curse`) or Deathmarked (`mark`). |
+| `overkill` | Damage beyond what killing blows needed, by source (`tower`, `spell`, `commander`). |
+| `crowdControl` | Enemy-ticks spent rooted (`rootTicks`) or slowed (`slowTicks`); 10 ticks = 1 second. Bosses ignore roots and are not counted as rooted. |
+| `bossAbilities` | Boss ability activations and warnings, keyed `boss-ability`. |
+| `towers[].paybackSeconds` | Mana Groves only: seconds from building until the grove had earned back everything invested in it. |
+| `towers[].activeCombatTicks` | Enemy-in-range time for each tower (already present). |
+| `frameMs` | Client frame-time percentiles while a wave is running at speed: `frames`, `p50`, `p95`, `p99` (1 ms buckets). |
+| `actionLog` | The last 1,500 accepted player commands with their simulation tick (`t`). With the seed, map and rules version this replays the run deterministically. |
+| `waveBasis` | States that `telemetry.waves` is keyed by the wave an enemy came from, while `waveHistory` holds chronological completion snapshots. Under Onslaught overlap, a wave's enemies can still be alive after later waves complete, so the two must not be mixed. |
+
 ## Export and external agent integration
 
 Owners can download the selected page of filtered JSON, a section CSV, or a structured Balance Report. The latter includes filters, distinct rules versions, coverage, observed signals, sample limits and the optional second cohort. Raw JSON is paginated in sets of 15 and complete within each returned report. Historical import accepts up to 20 files or payload records, under 1 MB per batch. Unsupported and duplicate records are reported individually. Older reports retain their original game version and any known fields. Missing measurements remain absent.
