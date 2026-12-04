@@ -790,3 +790,11 @@ Fourth replay-hook update: opt-in run modifiers, unlocked by feats.
 ## 2026-12-04 — Beta 13.91 balance audit and parity pass
 
 Logan asked for a review of an outside balance report (v13.89 Hard Onslaught Confluence run). See BALANCE-13.91.md for the method, evidence and what was not shipped. Inferno Cannon burn 88%; Endless Reflections reflects the copied attack, 66% reflection and +20% damage; Doom Sigil +50% damage and +80% against bosses; Fireball 55 mana; Make a Stand scales with the wave; commanders step back before a lethal boss smash; a final boss leak caps a win at 2 stars. New tools/parity-bench.mjs and tests/balance-13-91.test.mjs.
+
+## 2026-12-04 — Beta 13.92 early flyer counterplay and Balance Center metrics
+
+Second half of the 13.91 balance review. In Logan's v13.89 Hard Onslaught run, 8 of 15 leaks were flyers in waves 4–5 that arrived before any anti-air tower. Every color can build an Arcanum (Blue, 100 mana, level 1) before wave 4, so the counter exists; the warning came too late under Onslaught's timer.
+- The first-flyers warning now also shows one wave earlier, but only while no tower can hit flyers, and pops a notice once per battle (it was missed with the preview collapsed).
+- Build menu: anti-air towers carry a "✈ Anti-air" badge.
+- Easy only: wave 4 sends 4 Carrion Crows instead of 7 (`EASY_FIRST_FLYERS`). Normal and Hard wave 4 are unchanged.
+- Telemetry: tier damage, debuff-enabled damage (curse, Deathmark), overkill, crowd-control time, boss ability activations, Mana Grove payback seconds, frame-time percentiles, a deterministic action log (last 1,500 commands), and a label separating enemy-origin wave stats from completion snapshots. See telemetry/README.md. The groups are created lazily, so old saves restore and old reports still validate. The same-seed bot runs gave identical results with and without the metrics, and the per-tick cost was unchanged (about 56 µs per tick).

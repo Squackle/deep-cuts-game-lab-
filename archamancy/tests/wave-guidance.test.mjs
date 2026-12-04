@@ -8,7 +8,8 @@ const start=()=>createEngine(1,"campaign","hollow");
 
 test("the first flying wave recommends an unlocked level-one counter, not locked towers",()=>{
  const g=start();
- assert.equal(firstFlyerWarning(g,g.state,3),"");
+ assert.match(firstFlyerWarning(g,g.state,3),/flying enemies arrive in wave 4.*Arcanum \(100 mana\)/);
+ assert.equal(firstFlyerWarning(g,g.state,2),"");
  const hint=firstFlyerWarning(g,g.state,4);
  assert.match(hint,/Wave 4.*flying enemies/i);
  assert.match(hint,/Arcanum.*Level 1/i);
