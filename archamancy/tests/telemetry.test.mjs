@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
 import test from 'node:test';
+import {runInNewContext} from 'node:vm';
+import {dashboard,script} from '../telemetry/dashboard.mjs';
 import {createEngine} from '../engine.mjs';
 import {authorizeOwner,authorizeReader,digest} from '../telemetry/auth.mjs';
 import {analyze} from '../telemetry/analytics.mjs';
@@ -219,4 +221,35 @@ test('CSV downloads protect spreadsheet formulas and structured reports keep bot
  assert.equal(comparative.filters.environment,'lab');
  assert.equal(comparative.comparison.filters.environment,'production');
  assert.equal(comparative.comparison.sampleSize,0);
+});
+
+test('standalone dashboard script initializes without Worker bundle helpers and opens historical data', async()=>{
+ const ids=new Map();
+ class Element {
+  constructor(tag){this.tag=tag;this.children=[];this.attributes={};this.dataset={};this.value='';this.hidden=false;this.textContent='';this.name='';}
+  append(...children){for(const child of children){child.parent=this;this.children.push(child);}}
+  replaceChildren(...children){this.children=[];this.append(...children);}
+  setAttribute(key,value){this.attributes[key]=String(value);if(key==='value')this.value=String(value);}
+  removeAttribute(key){delete this.attributes[key];delete this[key];}
+  get childElementCount(){return this.children.length;}
+  querySelectorAll(selector){return this.children.flatMap(child=>[...(selector==='[name]'&&child.name||selector==='[name="environment"]'&&child.name==='environment'?[child]:[]),...child.querySelectorAll(selector)]);}
+  querySelector(selector){return this.querySelectorAll(selector)[0];}
+  closest(tag){return this.tag===tag?this:this.parent?.closest(tag);}
+ }
+ for(const match of dashboard.matchAll(/<([a-z]+)[^>]*\bid="([^"]+)"/g))ids.set(match[2],new Element(match[1]));
+ const sources=['lab','production','historical','all'];
+ for(const source of sources){const tab=ids.get('source-'+source);assert.ok(tab);tab.id='source-'+source;tab.dataset.source=source;ids.get('run-sources').append(tab);}
+ const requests=[],errors=[];
+ const fetch=async url=>{requests.push(url);const environment=new URL(url,'https://fixture.test').searchParams.get('environment');return {ok:true,json:async()=>url.includes('/summary')?{coverage:{total:0,groups:[]},filters:{environment},sampleSize:0,byRulesVersion:[],limitations:[]}:{runs:[],next:0,hasMore:false}};};
+ runInNewContext(script,{document:{getElementById:id=>ids.get(id),createElement:tag=>new Element(tag)},fetch,URLSearchParams,Intl,console:{error:(...args)=>errors.push(args)}});
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(ids.get('filters').children.length,2);
+ assert.equal(ids.get('status').textContent,'Filters applied.');
+ assert.equal(typeof ids.get('apply').onclick,'function');
+ ids.get('source-historical').onclick();
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(ids.get('historical-imports').hidden,false);
+ assert.ok(requests.some(url=>url.includes('summary?')&&url.includes('environment=historical')));
+ assert.match(ids.get('export-balance').href,/environment=historical/);
+ assert.deepEqual(errors,[]);
 });
