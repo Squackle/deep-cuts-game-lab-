@@ -29,7 +29,8 @@ test("the flyer warning arrives one wave early when nothing can hit flyers, and 
 });
 
 test("the build menu badges anti-air towers and the warning pops a notice", () => {
- const js = readFileSync(new URL("../main.mjs", import.meta.url), "utf8"), css = readFileSync(new URL("../styles.css", import.meta.url), "utf8");
+ const js = readFileSync(new URL("../main.mjs", import.meta.url), "utf8"), css = readFileSync(new URL("../guidance.css", import.meta.url), "utf8"), html = readFileSync(new URL("../../archemancy/index.html", import.meta.url), "utf8");
+ assert.match(html, /href="\/archamancy\/guidance.css"/);
  assert.match(js, /FLIGHT_CAPABLE\.includes\(def\.kind\).*air-badge.*Anti-air: can hit flying enemies/);
  assert.match(js, /airNotice!==game\)\{airNotice=game;notice\(fly\)/);
  assert.match(css, /\.tower-choice \.air-badge\{/);
