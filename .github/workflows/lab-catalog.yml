@@ -25,7 +25,7 @@ jobs:
           node --test tests/release-coordination.test.mjs
       - name: Check shared game rule engines including ARCHAMANCY
         run: |
-          node --test tests/*.test.mjs stackbreaker/tests/*.test.mjs mana-heist/tests/*.test.mjs archamancy/tests/*.test.mjs
+          node --test tests/*.test.mjs stackbreaker/tests/*.test.mjs mana-heist/tests/*.test.mjs archamancy/tests/*.test.mjs mana-legends/tests/*.test.mjs
       - name: Validate isolated game module syntax
         run: |
           node --check src/main.js

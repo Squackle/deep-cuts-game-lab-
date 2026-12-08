@@ -24,10 +24,9 @@ h1 em,.game-title em{color:var(--gold);font-style:italic}
 .lab-summary{margin:0;display:flex;align-items:center;gap:9px;color:var(--muted);font-size:11px;font-weight:750;letter-spacing:.09em}
 .lab-signal{flex:none;height:6px;width:6px;display:inline-block;background:#a4d29d;border-radius:50%;box-shadow:0 0 13px #a4d29d55}
 
-/* Desktop: 3 cards over 2 wider cards, rows capped so huge screens stay tidy. */
-.game-grid{flex:1;min-height:0;display:grid;grid-template-columns:repeat(6,minmax(0,1fr));grid-template-rows:repeat(2,minmax(0,400px));align-content:start;gap:14px}
-.game-card{grid-column:span 2;position:relative;display:flex;flex-direction:column;min-width:0;min-height:0;border:1px solid #55725c;background:linear-gradient(160deg,#244335,#152b22);border-radius:10px;overflow:hidden;transition:transform .18s ease,border-color .18s ease,box-shadow .18s ease}
-.game-card:nth-child(n+4){grid-column:span 3}
+/* Desktop: two even rows, capped on tall screens. */
+.game-grid{flex:1;min-height:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:repeat(2,minmax(0,400px));align-content:start;gap:14px}
+.game-card{position:relative;display:flex;flex-direction:column;min-width:0;min-height:0;border:1px solid #55725c;background:linear-gradient(160deg,#244335,#152b22);border-radius:10px;overflow:hidden;transition:transform .18s ease,border-color .18s ease,box-shadow .18s ease}
 .game-card:hover,.game-card:focus-visible{transform:translateY(-2px);border-color:#d8bd80;box-shadow:0 8px 28px #0007}
 .game-card:focus-visible{outline:3px solid #f5d78e;outline-offset:3px}
 .game-art{flex:1;min-height:96px;position:relative;overflow:hidden;background:#172823;border-bottom:1px solid #71826e6b}
@@ -51,16 +50,16 @@ h1 em,.game-title em{color:var(--gold);font-style:italic}
 /* Tablet: same grid, tighter text. */
 @media(max-width:900px){.game-line{font-size:12px}.game-body{padding:10px 12px 12px;padding-right:12px}.play-cue{display:none}.lab-footer{padding-right:130px}}
 
-/* Phone: compact list, one row per game, all five on screen. */
+/* Phone: compact list, with room to scroll on shorter screens. */
 @media(max-width:620px){
- .lab-shell{width:calc(100% - 24px)}
+ .lab-shell{width:calc(100% - 24px);min-height:600px}
  .lab-bar{min-height:54px;gap:8px}
  .lab-logo{font-size:11px;gap:7px}.lab-logo>span:first-child{font-size:24px}
  .lab-actions{gap:10px}.lab-site-link{font-size:9px}.lab-animation-link{padding:6px 7px}
  .lab-intro{flex-direction:column;align-items:flex-start;padding:14px 0 12px}
  .lab-summary{font-size:9.5px;letter-spacing:.07em}
- .game-grid{grid-template-columns:1fr;grid-template-rows:repeat(5,minmax(64px,108px));gap:9px}
- .game-card,.game-card:nth-child(n+4){grid-column:auto;flex-direction:row;align-items:stretch}
+ .game-grid{grid-template-columns:1fr;grid-template-rows:repeat(6,minmax(64px,108px));gap:9px}
+ .game-card{flex-direction:row;align-items:stretch}
  .game-art{flex:0 0 36%;min-height:0;border-bottom:0;border-right:1px solid #71826e6b}
  .status{top:6px;left:6px;padding:3px 6px;font-size:8px}
  .game-body{flex:1;min-width:0;justify-content:center;padding:8px 30px 8px 12px;gap:1px}
