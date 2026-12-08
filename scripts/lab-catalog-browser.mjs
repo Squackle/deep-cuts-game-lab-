@@ -77,7 +77,7 @@ for (const [name, width, height, mobile] of [
       await page.locator(".hand-row .card.available").filter({ hasText: "Sunfield" }).first().click();
       await page.locator(".hand-row .card.available").filter({ hasText: "Hearthguard Recruit" }).click();
       await page.getByRole("button", { name: "Pass on stack" }).click();
-      await page.locator(".field-row button").filter({ hasText: "Hearthguard Recruit" }).waitFor();
+      await page.locator(".arena-unit.placed[data-side="0"]").filter({ hasText: "Hearthguard Recruit" }).waitFor();
       assert.deepEqual(errors, [], "Catalog and game boot without runtime errors");
     } finally {
       await context.close();

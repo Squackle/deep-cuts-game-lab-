@@ -1,8 +1,9 @@
 import { CARDS, COLORS, FACTIONS, cardRules, costText } from './cards.mjs';
-import { act, attackOptions, available, canBlock, createMatch, has, parseCost, payment, permanent, PHASES, random, stats } from './rules.mjs';
+import { act, attackOptions, available, canBlock, createMatch, has, manaForecast, parseCost, payment, permanent, PHASES, random, stats } from './rules.mjs';
 import { reward } from './progression.mjs';
 import { decide } from './ai.mjs';
-import { makeArena } from './arena.mjs';
+import { FRONT_ROW_SIZE, arenaFormation, makeArena } from './arena.mjs';
+import { eventText, handAction } from './battle-view.mjs';
 import { h,button,link,row,panel,note,field,select,cardTile } from './ui.mjs';
 
 const title = object => CARDS[object.card].name;
@@ -16,14 +17,17 @@ export function createBattle({stage,training,art,deck,seed,getSave,onSave,onToas
   let yielding=false;
   let automationPaused=false;
   let loops=1,counter=[];
-  let picked = new Set(), blocks = new Map(), spell=null, error='', rewardText='';
+  let picked = new Set(), blocks = new Map(), spell=null, error='', rewardText='', selectedBlocker=null;
+  let recentImpacts=[null,null], latestEvent='';
   let timer=null,mounted=false, arena=null, refs=null,root=null,modeSignature='';
   const options = () => available(match,0);
   const optionsFor = id => options().filter(item=>item.id===id);
   const hand = () => match.players[0].hand;
   const isHuman = () => match.priority===0;
   const humanChoice = () => isHuman() && mode!=='auto' && !(mode==='semi'&&['attack','block'].includes(match.choice));
-  const pickable = () => (spell?.targets || []);
+  const pickable = () => (spell?.targets || spell?.sacrifices || []);
+  const attackers = () => (match.combat?.attackers || []).map(id=>permanent(match,id)).filter(Boolean);
+  const isCreature = object => CARDS[object.card].type==='Creature';
   function describe(id) {
     if (id==='player-0')return 'Your life';
     if (id==='player-1')return stage.name;
@@ -34,7 +38,16 @@ export function createBattle({stage,training,art,deck,seed,getSave,onSave,onToas
     try {
       const next=act(match,{...a,player});
       if (record) counter.push({...a,player});
-      match=next;spell=null;picked.clear();blocks.clear();error='';
+      const newEvents=next.log.filter(event=>event.seq>match.eventId);
+      const damage=[0,0];
+      for(const event of newEvents) {
+        if(event.kind==='damage'&&!event.id) damage[event.side]+=event.amount;
+      }
+      for(const side of [0,1]) if(damage[side]) recentImpacts[side]={amount:damage[side],at:performance.now()};
+      const highlight=newEvents.findLast(event=>['damage','summon','death','leave','result'].includes(event.kind)) ||
+        newEvents.findLast(event=>['casting','resolve','declare','turn'].includes(event.kind));
+      if(highlight) latestEvent=eventText(highlight);
+      match=next;spell=null;picked.clear();blocks.clear();selectedBlocker=null;error='';
       if (match.finished) {
         if (match.winner===0&&!training) {
           const result=reward(getSave(),stage);
@@ -57,7 +70,7 @@ export function createBattle({stage,training,art,deck,seed,getSave,onSave,onToas
   }
   function newDuel() {
     setup={...setup,seed:random(setup.seed),first:1-setup.first};
-    match=createMatch(setup);counter=[];rewardText='';picked.clear();blocks.clear();spell=null;error='';yielding=false;
+    match=createMatch(setup);counter=[];rewardText='';picked.clear();blocks.clear();selectedBlocker=null;spell=null;error='';yielding=false;recentImpacts=[null,null];latestEvent='';
     render();
   }
   function schedule() {
@@ -115,22 +128,50 @@ export function createBattle({stage,training,art,deck,seed,getSave,onSave,onToas
     const key=spell.sacrifices?'sacrifice':'target';
     execute({type:spell.type,id:spell.id,[key]:target});
   }
+  function handStatus(object,legal=options(),potential=manaForecast(match,0)) {
+    return handAction(match,object,{
+      action:legal.find(item=>item.id===object.id),human:mode!=='auto',
+      autoPay:getSave().settings.autoPay,potential,
+    });
+  }
   function chooseCard(object) {
     if (humanChoice() && ['bottom','discard'].includes(match.choice)) {
       if (picked.has(object.id)) picked.delete(object.id);else picked.add(object.id);
       render();return;
     }
-    const option=optionsFor(object.id)[0];
-    if (isHuman() && mode!=='auto' && option) {choose(option);return;}
-    dialog(title(object),cardTile(CARDS[object.card]),note('This card stays in hand until it can be played.'));
+    const status=handStatus(object);
+    if (status.action) {choose(status.action);return;}
+    dialog(title(object),cardTile(CARDS[object.card]),h('p',{class:'notice'},status.reason));
+  }
+  function creatureAction(object) {
+    if(!humanChoice()) return '';
+    if(pickable().includes(object.id)) return spell.sacrifices?'Select sacrifice':'Select target';
+    if(spell) return '';
+    if(match.choice==='attack' && object.controller===0 && attackOptions(match,0).some(matchesId(object.id))) return 'Select attacker';
+    if(match.choice==='block') {
+      if(object.controller===0&&attackers().some(attacker=>canBlock(match,object,attacker))) return 'Select blocker';
+      if(object.controller===1 && attackers().includes(object) &&
+        canBlock(match,permanent(match,selectedBlocker),object)) return 'Assign blocker here';
+    }
+    return '';
   }
   function seePermanent(object) {
-    if (pickable().includes(object.id) || spell?.sacrifices?.includes(object.id)) {castTarget(object.id);return;}
-    if (humanChoice() && match.choice==='attack' && attackOptions(match,0).some(matchesId(object.id))) {
+    if (pickable().includes(object.id)) {castTarget(object.id);return;}
+    const action=creatureAction(object);
+    if(action==='Select attacker') {
       if (picked.has(object.id)) picked.delete(object.id);else picked.add(object.id);
       render();return;
     }
-    const actions=isHuman()&&mode!=='auto'?optionsFor(object.id):[];
+    if(action==='Select blocker') {
+      selectedBlocker=selectedBlocker===object.id?null:object.id;
+      render();return;
+    }
+    if(action==='Assign blocker here') {
+      if(blocks.get(selectedBlocker)===object.id) blocks.delete(selectedBlocker);
+      else blocks.set(selectedBlocker,object.id);
+      selectedBlocker=null;render();return;
+    }
+    const actions=humanChoice()?optionsFor(object.id):[];
     if (actions.length===1&&actions[0].type==='mana') {choose(actions[0]);return;}
     dialog(title(object),cardTile(CARDS[object.card]),note((object.tapped?'Tapped. ':'Ready. ')+
       (object.damage?'Damage marked: '+object.damage+'. ':'')+
@@ -147,50 +188,65 @@ export function createBattle({stage,training,art,deck,seed,getSave,onSave,onToas
   }
   function playerBar(who) {
     const p=match.players[who];
-    const direct=pickable().includes('player-'+who);
-    const life=direct?button(p.life+' life',()=>castTarget('player-'+who),'primary small',{class:'life button primary small'}):
-      h('b',{class:'life'},p.life+' life');
+    const targeted=pickable().includes('player-'+who);
+    const label=p.life+' life';
+    const hit=recentImpacts[who];
+    const hitAge=hit?performance.now()-hit.at:1200;
+    const life=targeted?button(label,()=>castTarget('player-'+who),'primary small',{class:'life button primary small','aria-label':'Target '+(who?'rival':'yourself')+' · '+label}):
+      h('b',{class:'life'},label);
     const zoneButton=(name,heading)=>h('button',{type:'button',class:'zone',onClick:()=>zone(who,name,heading)},heading+' '+p[name].length);
-    return h('div',{class:'player-bar'},
-      h('div',{class:'player-label'},who?stage.name:'You',life),
+    return h('div',{class:'player-bar '+(who?'rival-bar':'your-bar')},
+      h('div',{class:'player-label'},who?(training?stage.name:'Rival'):'You',life,
+        hitAge<1100?h('span',{class:'life-hit','aria-label':hit.amount+' damage',style:'animation-delay:-'+hitAge+'ms'},'−'+hit.amount):null),
       h('div',{class:'player-details'},h('span',{class:'zone'},'Library '+p.library.length),
         who?h('span',{class:'zone'},'Hand '+p.hand.length):null,zoneButton('grave','Graveyard'),zoneButton('exile','Exile')));
   }
-  function permanentRow(who) {
-    const side=match.players[who];
-    const entries=side.field.map(object=>{
-      const def=CARDS[object.card];
-      const [power,toughness]=def.type==='Creature'?stats(match,object):[];
-      const liveCombat=match.combat;
-      const attacking=liveCombat?.attackers.includes(object.id);
-      const blocking=Object.values(liveCombat?.blocks||{}).flat().includes(object.id);
-      const sick=def.type==='Creature'&&object.entered===match.turn&&!has(object,'haste');
-      const flags=[object.tapped&&'tapped',attacking&&'attacking',blocking&&'blocking',sick&&'summoning sickness'].filter(Boolean);
-      const selected=picked.has(object.id);
-      return h('button',{class:['permanent',...flags.filter(x=>!x.includes(' ')),selected&&'selected',
-        (pickable().includes(object.id)||spell?.sacrifices?.includes(object.id))&&'target'].filter(Boolean).join(' '),
-        type:'button',title:cardRules(def)||def.name,'data-object':object.id,'aria-pressed':selected?true:null,onClick:()=>seePermanent(object)},
-      def.name,power!=null?h('b',{},' '+power+'/'+toughness):null,
-      object.damage?' · '+object.damage+' dmg':'',object.counters?' · +'+object.counters:'',flags.length?' · '+flags.join(', '):'');
-    });
-    return entries.length?entries:[note(who?'Opponent’s battlefield is empty.':'Your battlefield is empty.')];
+  function unitInfo(object) {
+    const [power,toughness]=stats(match,object);
+    const attack=match.combat?.attackers.includes(object.id);
+    const block=blocks.has(object.id)||Object.values(match.combat?.blocks||{}).some(ids=>ids.includes(object.id));
+    const fresh=object.entered===match.turn&&!has(object,'haste');
+    const status=[object.tapped&&'Tapped',block&&'Blocking',attack&&'Attacking',fresh&&'New',
+      object.counters&&'+'+object.counters+' counters',object.damage&&object.damage+' damage'].filter(Boolean);
+    const markers=[object.tapped&&'Tapped',object.counters&&'+'+object.counters,object.damage&&object.damage+' dmg',
+      block&&'Block',attack&&'Atk',fresh&&'New'].filter(Boolean);
+    return {statsText:power+'/'+toughness,status,markers};
   }
-  function blockOptions() {
-    const attackers=match.combat.attackers.map(id=>permanent(match,id)).filter(Boolean);
-    const possibles=match.players[0].field.filter(p=>attackers.some(a=>canBlock(match,p,a)));
-    return h('div',{},possibles.map(p=>{
-      const legal=attackers.filter(a=>canBlock(match,p,a)).map(a=>[a.id,title(a)]);
-      return field(title(p),select([['','Do not block'],...legal],blocks.get(p.id)||'',value=>{
-        if(value)blocks.set(p.id,value);else blocks.delete(p.id);
-      }));
-    }));
+  function actorButton({object,side,advancing,defending},wide) {
+    const {statsText,status,markers}=unitInfo(object);
+    const action=creatureAction(object);
+    const selected=picked.has(object.id)||selectedBlocker===object.id;
+    return h('button',{type:'button',class:['arena-unit',side?'rival-unit':'your-unit',object.tapped&&'tapped',
+      wide&&'loose',advancing&&'advancing',defending&&'blocking',selected&&'selected',action&&'actionable'].filter(Boolean).join(' '),
+      'data-object':object.id,'data-side':side,'aria-label':[title(object),statsText,...status,action].filter(Boolean).join(', '),
+      title:[title(object),...status,action].filter(Boolean).join(' · '),
+      'aria-pressed':action?.startsWith('Select')?String(selected):null,onClick:()=>seePermanent(object)},
+      h('span',{class:'unit-plate'},h('span',{class:'unit-title'},title(object)),
+        h('b',{class:'unit-stats'},statsText),
+        markers.length?h('span',{class:'unit-state'},markers.join(' · ')):null));
+  }
+  function permanentRow(who) {
+    let displayed=0;
+    const extras=match.players[who].field.filter(object=>!isCreature(object)||++displayed>FRONT_ROW_SIZE);
+    return extras.map(object=>{
+      const def=CARDS[object.card];
+      const action=creatureAction(object);
+      const creature=isCreature(object);
+      const {statsText,status}=creature?unitInfo(object):{statsText:null,status:object.tapped?['Tapped']:[]};
+      const ready=humanChoice()&&optionsFor(object.id).some(item=>item.type==='mana');
+      return h('button',{class:['permanent',object.tapped&&'tapped', (action||ready)&&'target'].filter(Boolean).join(' '),
+        type:'button',title:[cardRules(def),action,ready&&'Tap for mana'].filter(Boolean).join(' · '),
+        'data-object':object.id,onClick:()=>seePermanent(object)},
+        h('span',{},def.name), statsText?h('b',{},statsText):null,
+        status.length?h('span',{class:'permanent-state'},status.join(' · ')):null);
+    });
   }
   function openReplay() {
     const output=h('textarea',{readonly:true,rows:6},JSON.stringify({version:match.rules,setup,actions:counter}));
     dialog('Duel replay',note('The rules version, seed, decks and recorded actions can reproduce this duel.'),
       field('Replay JSON',output),button('Select text',()=>{output.focus();output.select();},'primary'));
   }
-  function controls() {
+  function controls(handMoves,legal) {
     if (match.finished) {
       const title=match.winner===0?'Victory':match.winner===1?'Defeat':'Draw';
       return [h('h2',{},title),note(rewardText||(training?'Training duel complete.':'This encounter awarded no boosters.')),
@@ -214,47 +270,97 @@ export function createBattle({stage,training,art,deck,seed,getSave,onSave,onToas
       row(button('Attack with selected',()=>commit({type:'attack',ids:[...picked]}),'primary',{disabled:!picked.size}),
         button('No attacks',()=>commit({type:'attack',ids:[]})))];
     if (match.choice==='block') return [
-      h('h2',{},'Declare blockers'),note('Assign each blocker to one attacker. Menace requires at least two blockers.'),
-      blockOptions(),row(button('Confirm blocks',()=>commit({type:'block',pairs:[...blocks]}),'primary'),button('No blocks',()=>commit({type:'block',pairs:[]})))];
+      h('h2',{},'Declare blockers'),
+      note(selectedBlocker?'Choose which attacker '+describe(selectedBlocker)+' will block.':
+        (blocks.size?blocks.size+' assigned. Select another blocker or confirm.':'Select one of your creatures, then a rival attacker.')),
+      attackers().some(p=>has(p,'menace'))?note('An attacker with menace needs at least two blockers.'):'',
+      blocks.size?h('ul',{class:'block-pairs'},[...blocks].map(([blocker,attacker])=>
+        h('li',{},describe(blocker)+' → '+describe(attacker),
+          button('Remove',()=>{blocks.delete(blocker);render();},'small',{'aria-label':'Remove block by '+describe(blocker)})))):'',
+      row(button('Confirm blocks',()=>commit({type:'block',pairs:[...blocks]}),'primary'),
+        button('No blocks',()=>commit({type:'block',pairs:[]})))];
     if (spell) {
       const object=hand().find(matchesId(spell.id))||permanent(match,spell.id);
       return [h('h2',{},spell.sacrifices?'Choose a sacrifice':'Choose a target'),note(title(object)),
         row((spell.targets||spell.sacrifices).map(id=>button(describe(id),()=>castTarget(id),'small'))),
         row(button('Cancel',()=>{spell=null;render();}))];
     }
-    return [h('h2',{},'Your priority'),note(match.stack.length?'Pass to let the top stack item resolve once both players pass.':'Play a card or pass priority.'),
+    if (handMoves.length) {
+      const lands=handMoves.filter(move=>move.type==='land');
+      const named=lands.length && lands.every(move=>hand().find(matchesId(move.id)).card===hand().find(matchesId(lands[0].id)).card);
+      const primary=named?button('Play '+title(hand().find(matchesId(lands[0].id))),()=>choose(lands[0]),'primary'):
+        button('View playable cards',()=>{
+          const tile=Array.from(refs.hand.children).find(node=>node.dataset.hand===handMoves[0].id);
+          tile?.scrollIntoView({block:'nearest',inline:'center'});tile?.focus({preventScroll:true});
+        },'primary');
+      return [h('h2',{},match.stack.length?'You can respond':'Your move'),
+        note(handMoves.length+' '+(handMoves.length===1?'card is':'cards are')+' playable.'),
+        row(primary),
+        row(button(match.stack.length?'Pass on stack':'Pass priority',()=>commit({type:'pass'}),'small'),
+          button('Yield to next action',()=>{yielding=true;commit({type:'pass'});},'small'))];
+    }
+    const sources=legal.filter(item=>item.type==='mana');
+    if(!getSave().settings.autoPay&&sources.length&&legal.some(item=>item.type==='cast')){
+      const source=permanent(match,sources[0].id);
+      const tap=sources.length===1?button('Tap '+title(source),()=>choose(sources[0]),'primary'):
+        button('View ready sources',()=>{
+          const control=[...root.querySelectorAll('[data-object]')].find(el=>el.dataset.object===source.id);
+          control?.scrollIntoView({block:'nearest'});control?.focus({preventScroll:true});
+        },'primary');
+      return [h('h2',{},'Pay for a spell'),note('Tap a mana source to make spells playable from your hand.'),
+        row(tap),row(button(match.stack.length?'Pass on stack':'Pass priority',()=>commit({type:'pass'}),'small'))];
+    }
+    return [h('h2',{},'Your priority'),
+      note(match.stack.length?title(match.stack.at(-1))+' is on the stack.':'No cards in hand can be played right now.'),
       row(button(match.stack.length?'Pass on stack':'Pass priority',()=>commit({type:'pass'}),'primary'),
         button('Yield to next action',()=>{yielding=true;commit({type:'pass'});},'small'))];
   }
-  function reports(){
+  function reports(potential){
     const entries=match.stack.slice().reverse();
-    const stack=entries.length?entries.map(object=>pickable().includes(object.id)?
-      button(title(object),()=>castTarget(object.id),'small'):h('div',{class:'stack-item'},title(object)+' · '+object.kind)):
+    const stack=entries.length?entries.map((object,index)=>pickable().includes(object.id)?
+      button(title(object),()=>castTarget(object.id),'small'):h('div',{class:'stack-item'},title(object)+' · '+object.kind+(index===0?' · Top':''))):
       note('Stack is empty.');
-    const mana=h('div',{class:'mana-pool'},COLORS.map(c=>h('span',{class:'mana-mark',style:'color:'+FACTIONS[c].tint},
-      c+' '+match.players[0].mana[c])));
-    return [panel(h('h2',{},'Mana pool'),mana),panel(h('h2',{},'Stack'),stack),
-      panel(h('h2',{},'Battle log'),h('ul',{class:'log-list'},match.log.slice(-20).reverse().map(item=>h('li',{},item.message))))];
+    const pool=match.players[0].mana;
+    const mana=(counts,heading)=>h('div',{class:'mana-line'},h('span',{},heading),
+      h('div',{class:'mana-pool'},COLORS.map(c=>h('span',{class:'mana-mark',style:'color:'+FACTIONS[c].tint},
+        c+' '+counts[c]))));
+    const untapped=Object.fromEntries(COLORS.map(c=>[c,potential[c]-pool[c]]));
+    return [panel(h('h2',{},'Mana'),mana(pool,'Floating'),mana(untapped,'From ready sources')),panel(h('h2',{},'Stack'),stack)];
   }
   function render() {
     if (!refs || !mounted) return;
+    const focused=document.activeElement?.dataset;
     refs.enemy.replaceChildren(playerBar(1));refs.you.replaceChildren(playerBar(0));
     refs.fieldEnemy.replaceChildren(...permanentRow(1));refs.fieldYou.replaceChildren(...permanentRow(0));
+    const figures=arenaFormation(match,blocks,picked);
+    const rowSize=[figures.filter(p=>p.side===0).length,figures.filter(p=>p.side===1).length];
+    refs.figures.replaceChildren(...figures.map(actor=>actorButton(actor,rowSize[actor.side]<=2)));
+    refs.arena.classList.toggle('targeting',!!spell);
     const step=PHASES[match.phase];
-    refs.status.textContent=match.choice==='mulligan'||match.choice==='bottom'?'Opening hand':
+    refs.status.textContent=['mulligan','bottom'].includes(match.choice)?'Opening hand':
       'Turn '+match.turn+' · '+step+' · '+(match.active===0?'Your turn':'Rival turn');
-    refs.caption.textContent=match.finished?'Duel complete':match.choice==='mulligan'||match.choice==='bottom'?'Prepare your opening hand':step;
-    const handFocus = document.activeElement?.dataset.hand;
+    refs.caption.textContent=match.finished?'Duel complete':
+      match.choice==='attack'?'Choose attackers':match.choice==='block'?'Assign blockers':
+      match.phase==='combatEnd'?'Combat complete':'';
+    refs.caption.hidden=!refs.caption.textContent;
     const legal = options();
-    const playable = new Set(legal.map(a=>a.id));
+    const potential=manaForecast(match,0);
+    const handStates=hand().map(object=>[object,handStatus(object,legal,potential)]);
+    const handMoves=handStates.flatMap(([,status])=>status.action?[status.action]:[]);
     if (yielding && isHuman() && (match.choice || legal.some(a=>a.type!=='mana'))) yielding=false;
-    refs.hand.replaceChildren(...hand().map(object=>{
-      const tile=cardTile(CARDS[object.card],{onClick:()=>chooseCard(object),available:playable.has(object.id),selected:picked.has(object.id)});
+    refs.hand.replaceChildren(...handStates.map(([object,status])=>{
+      const selecting=humanChoice()&&['bottom','discard'].includes(match.choice);
+      const tile=cardTile(CARDS[object.card],{onClick:()=>chooseCard(object),available:!!status.action,
+        selected:selecting?picked.has(object.id):undefined,action:status.label,reason:selecting?null:status.reason});
       tile.dataset.hand=object.id;return tile;
     }));
-    if(handFocus)Array.from(refs.hand.children).find(node=>node.dataset.hand===handFocus)?.focus({preventScroll:true});
-    refs.controls.replaceChildren(...controls(),error?h('p',{class:'notice',role:'status'},error):'');
-    refs.reports.replaceChildren(...reports());
+    refs.controls.replaceChildren(...controls(handMoves,legal),error?h('p',{class:'notice',role:'status'},error):'');
+    refs.reports.replaceChildren(...reports(potential));
+    const feed=latestEvent || 'The duel is starting.';
+    if(refs.latest.textContent!==feed) refs.latest.textContent=feed;
+    refs.log.replaceChildren(...match.log.slice(-25).reverse().map(item=>h('li',{},eventText(item))));
+    if(focused?.hand) [...refs.hand.children].find(el=>el.dataset.hand===focused.hand)?.focus({preventScroll:true});
+    if(focused?.object) [...root.querySelectorAll('[data-object]')].find(el=>el.dataset.object===focused.object)?.focus({preventScroll:true});
     const currentMode = [mode,speed,yielding].join(':');
     if (modeSignature !== currentMode) {
       modeSignature=currentMode;
@@ -269,7 +375,7 @@ export function createBattle({stage,training,art,deck,seed,getSave,onSave,onToas
           render();onToast('Manual control enabled.');
         },'small',{style:'align-self:end'}):null].filter(Boolean));
     }
-    arena?.update(match,[...picked,...pickable()]);
+    arena?.update(match,{selected:[...picked,...pickable(),selectedBlocker],blocks,attackers:picked});
     schedule();
   }
   function mount() {
@@ -280,22 +386,45 @@ export function createBattle({stage,training,art,deck,seed,getSave,onSave,onToas
       controls:h('div',{class:'panel battle-controls'}),reports:h('div',{class:'battle-reports'}),
       hand:h('div',{class:'hand-row'}),status:h('span',{class:'battle-status'}),
       caption:h('span',{class:'arena-caption'}),mode:h('div',{class:'actions'}),
+      figures:h('div',{class:'arena-figures','aria-label':'Battlefield creatures'}),
+      latest:h('p',{class:'combat-feed','aria-live':'polite'}),
+      log:h('ul',{class:'log-list'}),
     };
+    refs.arena=h('div',{class:'arena art-'+art},canvas,refs.figures,refs.caption);
+    const logPanel=h('details',{class:'panel battle-log'},h('summary',{},'Battle log'),refs.log);
     root=h('section',{class:'battle'},h('div',{class:'battle-top'},
       h('div',{},h('span',{class:'overline'},training?'Training duel':'Campaign duel'),h('h1',{},stage.name)),
       refs.status,refs.mode),
       h('div',{class:'battle-layout'},h('div',{class:'battle-board'},
         h('div',{class:'ring'},refs.enemy,refs.fieldEnemy,
-          h('div',{class:'arena art-'+art},canvas,refs.caption),refs.fieldYou,refs.you),
+          refs.arena,refs.fieldYou,refs.you),
         h('section',{class:'hand'},h('h2',{},'Your hand'),refs.hand)),
-        h('aside',{class:'battle-side'},refs.controls,refs.reports)),
+        h('aside',{class:'battle-side'},refs.controls,h('div',{class:'battle-reports'},refs.reports,
+          panel(refs.latest),logPanel))),
       h('div',{class:'actions',style:'margin-top:12px'},link(training?'Back to training':'Back to campaign',training?'#training':'#campaign','small'),
         button('Duel replay',openReplay,'small')));
     return root;
   }
   return {
     mount,
-    afterMount(){mounted=true;if(!arena)arena=makeArena(root.querySelector('canvas'),{motion:()=>getSave().settings.motion});render();},
+    afterMount(){
+      mounted=true;
+      if(!arena)arena=makeArena(root.querySelector('canvas'),{
+        motion:()=>getSave().settings.motion&&!matchMedia('(prefers-reduced-motion: reduce)').matches,
+        onLayout(positions){
+          const byId=new Map(positions.map(position=>[position.id,position]));
+          for(const el of refs.figures.children){
+            const pos=byId.get(el.dataset.object);
+            if(!pos)continue;
+            el.style.setProperty('--unit-x',pos.x+'px');
+            el.style.setProperty('--unit-y',pos.y+'px');
+            el.style.setProperty('--unit-h',Math.max(pos.height,30)+'px');
+            el.classList.add('placed');
+          }
+        },
+      });
+      render();
+    },
     pause(){mounted=false;clearTimeout(timer);arena?.close();arena=null;},
     close(){mounted=false;clearTimeout(timer);arena?.close();arena=null;root=null;refs=null;},
     done:()=>match.finished,

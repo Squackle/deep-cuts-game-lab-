@@ -116,6 +116,13 @@ export function createMatch({decks,seed,first=0,opponent='The Sentinel'}) {
 const mayMain = (s,p) => p === s.active && (s.phase === 'main1' || s.phase === 'main2') && s.stack.length === 0;
 const canMana = (s,p) => !!card(p).mana && !p.tapped &&
   (!creature(p) || p.entered < s.turn || has(p,'haste'));
+export function manaForecast(s,who) {
+  const pool={...s.players[who].mana};
+  for(const source of s.players[who].field.filter(p=>canMana(s,p))) {
+    for(const color of card(source).mana) pool[color]++;
+  }
+  return pool;
+}
 function useSource(s,who,source) {
   source.tapped = true;
   for (const color of card(source).mana) s.players[who].mana[color]++;
