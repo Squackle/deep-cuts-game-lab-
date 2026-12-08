@@ -1,4 +1,5 @@
-import { costText, cardRules, FACTIONS } from './cards.mjs';
+import { cardRules } from './cards.mjs';
+import { illustration } from './card-art.mjs';
 
 export function h(tag, attributes = {}, ...children) {
   const element = document.createElement(tag);
@@ -27,17 +28,21 @@ export function select(options,value,change,attrs={}) {
   node.value=value;
   return node;
 }
-export function cardTile(card,{onClick,amount,available,selected,shards}={}) {
-  const node = h(onClick?'button':'article',{type:onClick?'button':null,
-    class:'card'+(available?' available':'')+(selected?' selected':''),'data-color':card.color,onClick,
+export function cardTile(card,{onClick,amount,available,selected,shards,action,reason}={}) {
+  const pips=card.cost?.match(/\d+|[WUBRGC]/g)||[];
+  return h(onClick?'button':'article',{type:onClick?'button':null,
+    class:'card'+(available?' available':'')+(selected?' selected':''),'data-color':card.color,
+    'data-type':card.type.toLowerCase(),onClick,title:reason,'data-reason':reason,
     'aria-pressed':onClick&&selected!=null?String(selected):null},
-    h('span',{class:'card-title'},card.name,h('span',{class:'mana-string'},costText(card.cost))),
-    h('span',{class:'card-art','aria-hidden':'true'},FACTIONS[card.color].motif+'\uFE0E'),
+    h('span',{class:'card-title'},h('span',{},card.name),
+      pips.length?h('span',{class:'mana-string','aria-label':'Mana cost '+pips.join(' ')},
+        pips.map(pip=>h('span',{class:'cost-pip','data-mana':pip,'aria-hidden':'true'},pip))):null),
+    h('span',{class:'card-art'},h('img',{src:illustration(card),alt:'',loading:'lazy',decoding:'async',width:270,height:270})),
     h('span',{class:'card-type'},[card.type,card.typeLine].filter(Boolean).join(' · ')),
     h('span',{class:'card-description'},cardRules(card)),
-    h('span',{class:'card-footer'},h('span',{},shards ? '+'+shards+' shards' : amount ?? card.rarity ?? 'Token'),
-      card.type==='Creature'?h('b',{},card.power+'/'+card.toughness):null));
-  return node;
+    h('span',{class:'card-footer'},h('span',{class:action?'card-action':null},action??(shards?'+'+shards+' shards':amount??card.rarity??'Token')),
+      card.type==='Creature'?h('b',{},card.power+'/'+card.toughness):null),
+    reason?h('span',{class:'card-reason'},reason):null);
 }
 export function head(section,title,description,actions) {
   return h('div',{class:'screen-head'},h('div',{},section&&h('div',{class:'overline'},section),h('h1',{},title),note(description)),actions);

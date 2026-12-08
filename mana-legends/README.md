@@ -19,10 +19,10 @@ Serve the Game Lab repository as static files and open `/mana-legends/`. Start w
 | `src/rules.mjs` | Deterministic state and pure action reducer. Validates deck lists, timing, mana, targets, stack entries and declarations. Seeded shuffling and replay use the same public actions as the UI. |
 | `src/ai.mjs` | Heuristic opening-hand, combat, removal, protection, mana and resource decisions. Uses legal actions from the reducer. |
 | `src/progression.mjs` | 20 campaign encounters across three chapters, four bosses, five achievements, booster sampling and crafting. Local save schema 2 validates persistent collection, decks, settings and progress and migrates a tested schema 1 fixture. |
-| `src/arena.mjs` | Canvas 2D projection of original 3D meshes. Twenty-five reusable character configurations with shared articulated geometry for bipedal fighters, winged heroes, quadrupeds, serpents, drakes and treefolk. Idle, summon, attack, casting, block, hit and death use reducer events. Rendering caps pixel density and the number of prominently animated creatures to five per side. The battlefield controls expose every creature and token. |
+| `src/arena.mjs` | Canvas 2D projection of original 3D meshes. Twenty-five reusable character configurations with shared articulated geometry for bipedal fighters, winged heroes, quadrupeds, serpents, drakes and treefolk. Idle, summon, attack, casting, block, hit and death use reducer events. The wide three-quarter camera keeps the rival and player in separate formations with up to five smaller models per side. Nameplates double as controls for combat and targeting. Extra creatures and tokens remain reachable in the battlefield rows. |
 | `src/app.mjs`, `src/battle-ui.mjs`, `src/ui.mjs` | Responsive title, campaign, collection, deck editor, boosters, settings, field guide, training and battle screens. Local images and browser storage. Exported replays carry the rules version, starting decks, seed and actions. |
 
-The game runs in a static browser without a dependency install. It uses four local WebP illustrations and programmatic 3D geometry. Runtime requests are limited to the same-origin game files. The save key is `mana-legends-save`. Progress persists within a browser origin. Active duels remain in memory, and the UI can export replay data for the test harness.
+The game runs in a static browser without a dependency install. It uses four local cover and battlefield images, 30 painted card illustrations, and programmatic 3D geometry. Runtime requests are limited to the same-origin game files. The save key is `mana-legends-save`. Progress persists within a browser origin. Active duels remain in memory, and the UI can export replay data for the test harness.
 
 ## Rules implemented
 
@@ -59,7 +59,7 @@ python3 -m http.server 3000
 PLAYWRIGHT_MODULE=/absolute/path/to/playwright/index.mjs node --test mana-legends/tests/browser.mjs
 ```
 
-The browser suite checks the actual game in Chromium, using a desktop pointer and emulated 390 px touch viewport. Configure `CHROMIUM_PATH`, `MANA_BROWSER_URL` or `MANA_BROWSER_SHOTS` to choose the executable, route or screenshot directory. Rules cases cover deck validation, mulligans, timing, mana, stack and targeted interaction, combat, state-based actions, tokens, progression, pack distribution, save migration and seeded parity. The simulation suite runs 60 complete AI duels across the campaign and checks exact replay reconstruction on 20 of them.
+The browser suite checks the actual game in Chromium, using a desktop pointer and emulated 390 px touch viewport. It covers formation selection, attacks, block assignment, spell targeting, and damage feedback. Configure `CHROMIUM_PATH`, `MANA_BROWSER_URL` or `MANA_BROWSER_SHOTS` to choose the executable, route or screenshot directory. Rules cases cover deck validation, mulligans, timing, mana, stack and targeted interaction, combat, state-based actions, tokens, progression, pack distribution, save migration and seeded parity. The simulation suite runs 60 complete AI duels across the campaign and checks exact replay reconstruction on 20 of them.
 
 ## Roadmap
 

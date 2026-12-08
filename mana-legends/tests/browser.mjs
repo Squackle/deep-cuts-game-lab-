@@ -38,7 +38,7 @@ test('desktop manual duel, art and animation, 20 encounters, collection, deck, b
     await page.locator('.hand-row .card.available').filter({hasText:'Sunfield'}).first().click();
     await page.locator('.hand-row .card.available').filter({hasText:'Hearthguard Recruit'}).click();
     await page.getByRole('button',{name:'Pass on stack'}).click();
-    await page.locator('.field-row button').filter({hasText:'Hearthguard Recruit'}).waitFor();
+    await page.locator('.arena-unit.placed[data-side="0"]').filter({hasText:'Hearthguard Recruit'}).waitFor();
     await page.waitForFunction(()=>document.querySelector('canvas').getContext('2d').getImageData(0,0,document.querySelector('canvas').width,document.querySelector('canvas').height).data.some((v,i)=>i%4===3&&v>220));
     await shot('desktop-duel');
     await page.getByRole('button',{name:'Duel replay'}).click();
@@ -113,4 +113,71 @@ test('full-auto campaign victory grants boosters and unlocks the next encounter'
     assert.equal(await page.locator('#pack-count').textContent(),'3');
     await noOverflow();
   },12);
+});
+
+async function passUntil(page,destination) {
+  const next=page.getByRole('button',{name:/^(Pass priority|Pass on stack|No attacks)$/});
+  for(let step=0;step<75;step++) {
+    await destination.or(next).first().waitFor();
+    if(await destination.isVisible()) return;
+    await next.first().click();
+  }
+  assert.fail('Duel did not reach the intended decision');
+}
+
+test('model controls declare attackers and link a blocker to its rival', {timeout:55000},async()=>{
+  await withBrowser({width:1280,height:900},async(page,noOverflow,shot)=>{
+    await page.getByRole('link',{name:'Begin campaign'}).click();
+    await page.getByRole('button',{name:/Lantern at the Gate/}).click();
+    await page.getByRole('button',{name:'Keep hand'}).click();
+    const turn = n=>page.locator('.battle-status').filter({hasText:'Turn '+n+' · First main'});
+    const play = text=>page.locator('.hand-row .card.available').filter({hasText:text}).first().click();
+    await passUntil(page,turn(1));
+    await page.getByRole('button',{name:'Play Sunfield',exact:true}).click();
+    await play('Hearthguard Recruit');
+    await passUntil(page,turn(3));
+    await play('Sunfield');
+    await play('Pilgrim of the Rill');
+    await passUntil(page,turn(5));
+    await play('Pilgrim of the Rill');
+    await passUntil(page,page.getByRole('heading',{name:'Declare attackers'}));
+    const attacker=page.getByRole('button',{name:/Pilgrim of the Rill.*Select attacker/}).first();
+    await attacker.click();
+    assert.equal(await attacker.getAttribute('aria-pressed'),'true');
+    await attacker.click();
+    await page.getByRole('button',{name:'No attacks',exact:true}).click();
+    await passUntil(page,page.getByRole('heading',{name:'Declare blockers'}));
+    const blocker=page.getByRole('button',{name:/Pilgrim of the Rill.*Select blocker/}).first();
+    await blocker.click();
+    await page.getByRole('button',{name:/Cinderjaw Fox.*Assign blocker here/}).click();
+    await page.getByText('Pilgrim of the Rill → Cinderjaw Fox').waitFor();
+    const rival=await page.locator('.arena-unit[data-side="1"]').first().boundingBox();
+    const ally=await page.locator('.arena-unit[data-side="0"]').first().boundingBox();
+    assert(rival.y+rival.height < ally.y+ally.height,'Rival nameplates stay above the player row');
+    await noOverflow();
+    await shot('two-formations-blocking');
+    await page.getByRole('button',{name:'Confirm blocks'}).click();
+    await page.getByRole('button',{name:/Pilgrim of the Rill.*Blocking/}).waitFor();
+  },6);
+});
+
+test('a spell can target a model and the expandable log reports damage', {timeout:45000},async()=>{
+  await withBrowser({width:390,height:844},async(page,noOverflow)=>{
+    await page.getByRole('link',{name:'Begin campaign'}).tap();
+    await page.getByLabel('Active deck').selectOption('starter-R');
+    await page.getByRole('button',{name:/Lantern at the Gate/}).tap();
+    await page.getByRole('button',{name:'Keep hand'}).tap();
+    await passUntil(page,page.locator('.battle-status').filter({hasText:'Turn 2 · First main'}));
+    const spark=page.locator('.hand-row .card').filter({hasText:'Sparkline'}).first();
+    assert.match(await spark.getAttribute('data-reason'),/Needs 1 more red mana/);
+    await page.getByRole('button',{name:'Play Cinderpeak',exact:true}).tap();
+    assert.equal(await spark.getAttribute('data-reason'),null);
+    await spark.tap();
+    await page.getByRole('button',{name:/Coalroad Courier.*Select target/}).tap();
+    await page.getByRole('button',{name:'Pass on stack'}).tap();
+    await page.getByText('Coalroad Courier falls.',{exact:true}).first().waitFor();
+    await page.getByText('Battle log',{exact:true}).tap();
+    await page.getByText('You take 1 damage.',{exact:true}).first().waitFor();
+    await noOverflow();
+  },5);
 });

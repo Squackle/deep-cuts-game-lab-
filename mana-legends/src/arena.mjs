@@ -62,12 +62,13 @@ function modelGeometry(out,config,pose) {
   function wings(x,y,z,bat) {
     for (const sign of [-1,1]) {
       const angle = sign*(wing+.2);
-      const points = [[sign*.13,0,z],[sign*.42,.49,z-.04],[sign*1.04,.47,z-.12],
-        [sign*.88,.23,z+.07],[sign*.91,.05,z+.11],[sign*.62,.09,z+.12],
+      const points = [[sign*.13,0,z],[sign*.48,.58,z-.04],[sign*(bat?1.04:1.24),.60,z-.12],
+        [sign*.94,.30,z+.07],[sign*1.01,.13,z+.11],[sign*.70,.18,z+.12],
         [sign*.55,bat ? -.25 : -.11,z+.12],[sign*.44,-.02,z+.08]]
         .map(p => add(rz(p,angle),[x,y,0]));
       plates(points,bat ? cloth : skin,.045);
       plates([points[1],points[2],points[4],points[5]],bat ? metal : cloth,.05);
+      if (!bat) plates([points[1],points[4],points[6],points[7]],skin,.055);
     }
   }
   function face(x,y,z,size) {
@@ -79,7 +80,7 @@ function modelGeometry(out,config,pose) {
       plates([p(sign*.025,.015,.155),p(sign*.127,.036,.137),p(sign*.12,-.035,.153),p(sign*.034,-.022,.169)],cloth,.013);
       plates([p(sign*.047,.012,.175),p(sign*.109,.019,.168),p(sign*.106,-.01,.17)],'#fff4c5',.02);
       if (['horn','fox','rat','tusk','jaw','leaf','bear'].includes(head)) {
-        const long = head === 'bear' ? .21 : .43;
+        const long = {bear:.21,fox:.57,rat:.32}[head] ?? .43;
         const y = head === 'tusk' ? -.12 : .12;
         hull(p(sign*.145,y,0),p(sign*(head === 'leaf' ? .31 : .24),long,0),.087*size,.008,.08*size,.009,head === 'leaf' ? cloth : skin,4);
       }
@@ -100,7 +101,13 @@ function modelGeometry(out,config,pose) {
     hull([0,.39,-.11],[0,.81,.01],.25*build,.25*build,.47,.44,leather,6);
     hull([0,.69,.29],[.025,.96,.5],.20,.155,.23,.13,cloth);
     face(0,.96,.5,.91*build);
-    plates([[0,.57,-.31],[.26+wing*.25,.62,-.69],[.41,.81,-.92],[.20,.73,-.79],[0,.76,-.42]],cloth,.05);
+    if (head === 'fox') {
+      plates([[0,.55,-.32],[.27+wing*.45,.48,-.82],[.47+wing*.45,.65,-1.22],
+        [.24+wing*.45,.80,-1.10],[.04,.72,-.44]],metal,.09);
+      plates([[.27+wing*.45,.48,-.82],[.47+wing*.45,.65,-1.22],[.24+wing*.45,.80,-1.10]],skin,.10);
+    } else {
+      plates([[0,.57,-.31],[.26+wing*.25,.62,-.69],[.41,.81,-.92],[.20,.73,-.79],[0,.76,-.42]],cloth,.05);
+    }
     if (kind === 'drake') wings(0,.73,-.13,true);
   } else if (kind === 'serpent') {
     const lean = Math.sin(time*2)*.20;
@@ -119,6 +126,10 @@ function modelGeometry(out,config,pose) {
     }
     hull([0,.61,0],[0,1.1,.035],.27*build,.35*build,.17,.19,cloth,6);
     hull([0,.79,.075],[0,1.1,.095],.17*build,.31*build,.13,.15,metal,5);
+    if (kind === 'knight') {
+      plates([[-.20,.87,.17],[0,.82,.20],[.20,.87,.17],[.24,.96,.19],[0,.91,.25],[-.24,.96,.19]],leather,.028);
+      plates([[-.055,.96,.247],[0,1.04,.24],[.055,.96,.247],[0,.90,.246]],skin,.024);
+    }
     if (kind !== 'tree') {
       const cape = .13+swing*.18;
       plates([[-.27,1.08,-.15],[.27,1.08,-.15],[.36,.38,-cape],[-.1,.29,-cape],[-.33,.41,-.20]],cloth,.03);
@@ -155,132 +166,199 @@ function modelGeometry(out,config,pose) {
   }
   return height;
 }
-function project([x,y,z],w,h) {
-  const focal = Math.min(w*.19,h*.47);
-  const scale = focal*5.4/(5.4-z);
-  return [w*.5+x*scale,h*.72+z*scale*.31-y*scale];
+
+export const FRONT_ROW_SIZE = 5;
+const SIDE_TINT = ['#9bd3c4','#eda28f'];
+const rowDepth = side => side ? -1.28 : 1.29;
+const MODEL_SCALE = .58;
+const YAW = .14;
+const sinYaw = Math.sin(YAW);
+const cosYaw = Math.cos(YAW);
+
+export function arenaCamera(width,height) {
+  const focal = Math.min(width*.113,height*.287);
+  return (x,y,z) => {
+    const depth = x*sinYaw+z*cosYaw;
+    const perspective = 12/(12-depth);
+    return [
+      width*.5+(x*cosYaw-z*sinYaw)*focal*perspective,
+      height*.65+depth*height*.131-y*focal*perspective,
+      depth,
+    ];
+  };
+}
+export function arenaFormation(match, pendingBlocks = new Map(), picked = new Set()) {
+  const blockers = new Set(Object.values(match.combat?.blocks || {}).flat());
+  for (const id of pendingBlocks.keys()) blockers.add(id);
+  const attackers = new Set(match.combat?.attackers || []);
+  return match.players.flatMap((player,side) => {
+    const front = player.field.filter(p => CARDS[p.card].type==='Creature').slice(0,FRONT_ROW_SIZE);
+    const direction = side ? 1 : -1;
+    return front.map((object,index) => {
+      const advancing = attackers.has(object.id) || match.choice==='attack' && picked.has(object.id);
+      const defending = blockers.has(object.id);
+      return {
+        object, index, side, advancing, defending,
+        x:(index-(front.length-1)/2)*(front.length<3?1.92:1.54)+direction*.25,
+        z:rowDepth(side)+direction*(advancing?.39:defending?.27:0),
+      };
+    });
+  });
 }
 function shape(ctx,points,fill,edge) {
   ctx.beginPath();
   points.forEach(([x,y],i) => i ? ctx.lineTo(x,y) : ctx.moveTo(x,y));
-  ctx.closePath(); ctx.fillStyle=fill;ctx.fill();
-  if (edge) {ctx.strokeStyle=edge;ctx.lineWidth=.5;ctx.stroke();}
+  ctx.closePath();ctx.fillStyle=fill;ctx.fill();
+  if (edge) {ctx.strokeStyle=edge;ctx.lineWidth=1;ctx.stroke();}
 }
-function model(ctx,p,w,h,t) {
+function model(ctx,p,project,t) {
   const {object,x,z,index,side,event} = p;
   const d = CARDS[object.card];
-  const age = event ? t-event.at : 4;
-  const eased = Math.max(0,Math.min(1,1-age/0.58));
-  const attack = event?.kind === 'attack' ? Math.sin(Math.max(0,1-eased)*Math.PI)*Number(eased>0) : 0;
-  const blocking = event?.kind === 'block' ? eased : 0;
-  const damage = event?.kind === 'damage' ? eased : 0;
-  const death = event?.kind === 'death' ? 1-eased : 0;
-  const summon = event?.kind === 'summon' ? eased : 0;
-  const facing=side ? -.54 : .36;
-  const palette = FACTIONS[d.color].tint;
-  const position = [x+(side ? -.17 : .17)*attack, .01+.045*Math.sin(t*2.4+index)+(d.keywords.includes('flying') ? .17 : 0),z+(side ? .54 : -.54)*attack];
-  const [sx,sy]=project([position[0],0,position[2]],w,h);
-  const size=Math.min(w*.19,h*.47)/(1-position[2]/5.4)*.32;
+  const fade = event ? Math.max(0,1-(t-event.at)/.56) : 0;
+  const attack = event?.kind==='attack' && fade>0 ? Math.sin((1-fade)*Math.PI) : 0;
+  const damage = event?.kind==='damage' ? fade : 0;
+  const death = event?.kind==='death' ? 1-fade : 0;
+  const summon = event?.kind==='summon' ? fade : 0;
+  const direction = side ? 1 : -1;
+  const facing = side ? -.93 : .94;
+  const [cos,sin] = [Math.cos(facing),Math.sin(facing)];
+  const ground = [x,0,z+direction*.35*attack];
+  const [sx,sy] = project(...ground);
+  const [ex] = project(x+.33,0,z);
+  const radius = Math.max(9,Math.abs(ex-sx));
+  const heightBase = .035*Math.sin(t*3+index)+(d.keywords.includes('flying')?.20:0)+.13*attack;
   ctx.save();
-  ctx.globalAlpha=(1-death)*(.52+.48*(1-summon));
-  ctx.fillStyle='rgba(0, 5, 9, .5)';
-  ctx.beginPath();ctx.ellipse(sx,sy,size*1.28,size*.43,0,0,7);ctx.fill();
-  if (object.counters || event?.kind==='summon' && eased>0 || p.selected) {
-    ctx.strokeStyle=palette;ctx.lineWidth=1.5;
-    ctx.beginPath();ctx.ellipse(sx,sy,size*(1.4+summon),size*(.48+summon*.4),0,0,7);ctx.stroke();
-  }
+  ctx.globalAlpha=(1-death)*(1-.55*summon);
+  ctx.fillStyle='rgba(1,6,7,.68)';
+  ctx.beginPath();ctx.ellipse(sx,sy,radius,radius*.38,0,0,2*Math.PI);ctx.fill();
+  ctx.strokeStyle=p.selected?'#fbe0a1':SIDE_TINT[side];ctx.lineWidth=p.selected?2:1;
+  ctx.beginPath();ctx.ellipse(sx,sy,radius*(1.1+summon),radius*.43,0,0,2*Math.PI);ctx.stroke();
   const geometry=[];
-  const height=modelGeometry(geometry,MODELS[d.model],{swing:attack,bend:blocking,wing:Math.sin(t*3+index)*.11,time:t+index});
-  const cos=Math.cos(facing),sin=Math.sin(facing);
-  const scale = side ? .82 : .85;
+  const height=modelGeometry(geometry,MODELS[d.model],{swing:attack,bend:p.defending?.55:0,wing:Math.sin(t*3+index)*.17,time:t+index});
   const points = geometry.map(([verts,color]) => {
-    const rotated=verts.map(v => {
-      const [x,y,z]=rz([v[0],v[1]*height,v[2]],damage*.17-death*1.3+(object.tapped ? .09 : 0));
-      return [scale*(x*cos+z*sin)+position[0],scale*y+position[1]-death*.48,scale*(z*cos-x*sin)+position[2]];
+    const projected=verts.map(v => {
+      const [vx,vy,vz]=rz([v[0],v[1]*height,v[2]],damage*.21-death*1.3+(object.tapped?.1:0));
+      return project(MODEL_SCALE*(vx*cos+vz*sin)+ground[0],MODEL_SCALE*vy+heightBase-death*.32,
+        MODEL_SCALE*(vz*cos-vx*sin)+ground[2]);
     });
-    const [a,b,c]=rotated;
-    const cross=(b[1]-a[1])*(c[2]-a[2])-(b[2]-a[2])*(c[1]-a[1]);
-    const depth = rotated.reduce((sum,v)=>sum+v[2],0)/rotated.length;
-    const light = .85+.22*Math.sign(cross||1)+.12*Math.sin(depth*3);
-    return {points:rotated.map(v=>project(v,w,h)),color:shade(color,light,damage*35+summon*60),depth};
+    const [a,b,c]=projected;
+    const cross=(b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]);
+    const depth=projected.reduce((sum,v)=>sum+v[2],0)/projected.length;
+    const light=.81+.21*Math.sign(cross||1)+.12*Math.cos(depth*3);
+    return {points:projected,color:shade(color,light,damage*52+summon*42),depth};
   }).sort((a,b)=>a.depth-b.depth);
-  for (const face of points) shape(ctx,face.points,face.color,'rgba(12,14,18,.15)');
+  for (const face of points) shape(ctx,face.points,face.color,'rgba(13,19,20,.14)');
   ctx.restore();
+}
+function ground(ctx,project) {
+  const lane = (sign) => [[-3.7,0,.63*sign],[3.7,0,.63*sign],[3.7,0,1.60*sign],[-3.7,0,1.60*sign]]
+    .map(vertex=>project(...vertex));
+  shape(ctx,lane(-1),'rgba(130,67,53,.24)','rgba(237,162,143,.48)');
+  shape(ctx,lane(1),'rgba(45,104,96,.34)','rgba(155,211,196,.52)');
+  const line=[project(-3.5,0,0),project(3.5,0,0)];
+  ctx.lineWidth=1;ctx.strokeStyle='rgba(236,209,156,.6)';ctx.setLineDash([5,6]);
+  ctx.beginPath();ctx.moveTo(...line[0].slice(0,2));ctx.lineTo(...line[1].slice(0,2));ctx.stroke();
+  ctx.setLineDash([]);
+}
+function blockLines(ctx,project,actors,blocks,pending) {
+  const byId=new Map(actors.map(p=>[p.object.id,p]));
+  const show=(blocker,attacker,draft)=>{
+    const from=byId.get(blocker),to=byId.get(attacker);
+    if (!from||!to) return;
+    const a=project(from.x,.06,from.z),b=project(to.x,.06,to.z);
+    ctx.strokeStyle=draft?'#f0ce91':'#b9e1d5';ctx.lineWidth=draft?1.5:2.3;
+    ctx.setLineDash(draft?[4,5]:[]);
+    ctx.beginPath();ctx.moveTo(a[0],a[1]);ctx.lineTo(b[0],b[1]);ctx.stroke();
+    ctx.setLineDash([]);
+  };
+  for(const [attacker,ids] of Object.entries(blocks||{})) for(const blocker of ids) show(blocker,attacker,false);
+  for(const [blocker,attacker] of pending) show(blocker,attacker,true);
 }
 export function makeArena(canvas,options) {
   const ctx=canvas.getContext('2d');
-  let actors = [], state, last = 0, frame=0, selected=[], stopped=false;
+  let actors=[],state,last=0,frame=0,selected=[],stopped=false,pending=new Map(),picked=new Set();
   let revision=0,lastRevision=-1,lastSize='';
-  const events=new Map();
+  const events=new Map(),hits=new Map();
   const departed=[];
-  function update(match,ids=[]) {
-    if (match !== state) {
+  function update(match,{selected:ids=[],blocks=new Map(),attackers=new Set()}={}) {
+    if (match!==state) {
       const now=performance.now()/1000;
-      const seen=state?.seed===match.seed?state.eventId:0;
-      if (!seen) {events.clear();departed.length=0;actors=[];}
-      for (const event of match.log.filter(e=>e.seq>seen)) {
-        if (event.id && ['summon','attack','damage','death'].includes(event.kind)) events.set(event.id,{kind:event.kind,at:now});
-        if (event.kind === 'death') {
+      const sameDuel=state?.seed===match.seed;
+      if (!sameDuel) {events.clear();hits.clear();departed.length=0;actors=[];}
+      for (const event of match.log.filter(e=>sameDuel && e.seq>state.eventId)) {
+        if (event.id && ['summon','attack','damage'].includes(event.kind)) events.set(event.id,{kind:event.kind,at:now});
+        if (event.kind==='damage' && event.id) {
+          const prior=hits.get(event.id);
+          hits.set(event.id,{at:now,amount:event.amount+(prior?.at===now?prior.amount:0)});
+        }
+        if (event.kind==='death') {
           const previous=actors.find(p=>p.object.id===event.id);
           if (previous) departed.push({...previous,event:{kind:'death',at:now}});
         }
-        if (event.kind === 'declare' && match.combat) for (const id of Object.values(match.combat.blocks).flat()) {
-          events.set(id,{kind:'block',at:now});
-        }
-        if (event.kind === 'casting') events.set('casting',{kind:'casting',at:now,side:event.side,color:CARDS[event.card]?.color});
+        if (event.kind==='casting') events.set('casting',{kind:'casting',at:now,side:event.side,color:CARDS[event.card]?.color});
       }
       state=match;
     }
-    selected=ids; revision++;
+    selected=ids;pending=blocks;picked=attackers;revision++;
   }
   function render(timestamp) {
     if (stopped) return;
     frame=requestAnimationFrame(render);
     const motion=options.motion();
-    if (!state || (timestamp-last<33 && motion)) return;
+    if (!state || timestamp-last<26) return;
     const bounds=canvas.getBoundingClientRect();
     const w=bounds.width,h=bounds.height;
     const size=w+'x'+h;
-    if (!w || !h || !ctx || (!motion && lastRevision===revision && lastSize===size)) return;
-    last=timestamp; lastRevision=revision; lastSize=size;
+    const changed=lastRevision!==revision||lastSize!==size;
+    if (!w||!h||!ctx||(!motion&&!changed&&!hits.size)) return;
+    last=timestamp;lastRevision=revision;lastSize=size;
     const dpr=Math.min(1.6,devicePixelRatio||1);
     if (canvas.width!==Math.round(w*dpr) || canvas.height!==Math.round(h*dpr)) {
       canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr);
     }
-    ctx.setTransform(dpr,0,0,dpr,0,0);
-    const t=timestamp/1000;
-    ctx.clearRect(0,0,w,h);
-    ctx.strokeStyle='rgba(219,186,112,.45)';
-    ctx.lineWidth=1;
-    for (const radius of [1,.85,.58]) {
-      const ground=Array.from({length:50},(_,i)=> {
-        const angle=i/50*2*Math.PI;return project([Math.cos(angle)*2.85*radius,0,Math.sin(angle)*1.38*radius],w,h);
-      });
-      ctx.beginPath();ground.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));ctx.closePath();ctx.stroke();
-    }
-    actors=state.players.flatMap((player,side)=>{
-      const front=player.field.filter(object=>CARDS[object.card].type==='Creature').slice(0,5);
-      return front.map((object,index)=>({
-        object,index,side,x:(index-(front.length-1)/2)*1.17+(side?.17:-.17),z:side?-1.18:.78,
-        event:motion?events.get(object.id):undefined,selected:selected.includes(object.id),
+    const project=arenaCamera(w,h);
+    if(changed) {
+      actors=arenaFormation(state,pending,picked);
+      options.onLayout(actors.map(p=>{
+        const [x,y]=project(p.x,0,p.z);
+        const [,top]=project(p.x,1.12,p.z);
+        return {id:p.object.id,x,y,height:y-top};
       }));
-    });
-    for (let i=departed.length-1;i>=0;i--) if (t-departed[i].event.at>.62) departed.splice(i,1);
+    }
+    const t=timestamp/1000;
+    ctx.setTransform(dpr,0,0,dpr,0,0);
+    ctx.clearRect(0,0,w,h);
+    ground(ctx,project);
+    blockLines(ctx,project,actors,state.combat?.blocks,pending);
+    for (let i=departed.length-1;i>=0;i--) if (t-departed[i].event.at>.58) departed.splice(i,1);
     for (const [id,event] of events) if (t-event.at>1.2) events.delete(id);
-    for (const p of [...actors,...(motion?departed:[])].sort((a,b)=>a.z-b.z)) model(ctx,p,w,h,motion?t:0);
+    const figures=actors.map(p=>({...p,event:motion?events.get(p.object.id):undefined,selected:selected.includes(p.object.id)}));
+    if(motion)figures.push(...departed);
+    for (const p of figures.sort((a,b)=>project(a.x,0,a.z)[2]-project(b.x,0,b.z)[2])) model(ctx,p,project,motion?t:0);
+    for (const [id,impact] of hits) {
+      const age=Math.max(0,t-impact.at);
+      if (age>1.12) {hits.delete(id);continue;}
+      const actor=actors.find(p=>p.object.id===id)||departed.find(p=>p.object.id===id);
+      if(!actor)continue;
+      const [x,y]=project(actor.x,1.17,actor.z);
+      const rise=motion?age*22:0;
+      ctx.save();ctx.globalAlpha=motion?Math.min(1,(1.12-age)*3):1;
+      ctx.textAlign='center';ctx.font='bold 20px system-ui';ctx.lineWidth=4;
+      ctx.strokeStyle='#291319';ctx.fillStyle='#ffbd9d';
+      ctx.strokeText('−'+impact.amount,x,y-rise);ctx.fillText('−'+impact.amount,x,y-rise);ctx.restore();
+    }
     const cast=motion&&events.get('casting');
     if (cast && t-cast.at<.63) {
-      const [x,y]=project([0,.2,cast.side?-1.18:.78],w,h);
-      for (let i=0;i<20;i++) {
-        const life=(t-cast.at)/.63;
-        ctx.globalAlpha=1-life;
-        ctx.fillStyle=FACTIONS[cast.color]?.tint || '#ead59f';
-        const a=i*2.4+life*2;
-        ctx.fillRect(x+Math.cos(a)*life*(30+i*4),y+Math.sin(a)*life*(10+i*1.1),2.8,2.8);
+      const [x,y]=project(0,.25,rowDepth(cast.side));
+      const life=Math.max(0,(t-cast.at)/.63);
+      ctx.globalAlpha=1-life;ctx.fillStyle=FACTIONS[cast.color]?.tint||'#ead59f';
+      for(let i=0;i<20;i++) {
+        const angle=i*2.4+life*2;
+        ctx.fillRect(x+Math.cos(angle)*life*(30+i*3),y+Math.sin(angle)*life*(10+i),2.5,2.5);
       }
       ctx.globalAlpha=1;
     }
   }
   frame=requestAnimationFrame(render);
-  return {update, close(){stopped=true;cancelAnimationFrame(frame);}};
+  return {update,close(){stopped=true;cancelAnimationFrame(frame);}};
 }
