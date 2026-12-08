@@ -2,11 +2,15 @@ import { CARDS, COLORS, FACTIONS, cardRules, costText } from './cards.mjs';
 import { act, attackOptions, available, canBlock, createMatch, has, manaForecast, parseCost, payment, permanent, PHASES, random, stats } from './rules.mjs';
 import { reward } from './progression.mjs';
 import { decide } from './ai.mjs';
-import { FRONT_ROW_SIZE, arenaFormation, makeArena } from './arena.mjs';
+import { arenaFormation } from './arena.mjs';
+import { makeStage } from './stage3d.mjs';
 import { eventText, handAction } from './battle-view.mjs';
 import { h,button,link,row,panel,note,field,select,cardTile } from './ui.mjs';
 
 const title = object => CARDS[object.card].name;
+// Turn structure shown as a step tracker (CR 500.1: beginning, precombat main, combat, postcombat main, ending).
+const STEP_GROUPS = [['Untap',['untap']],['Upkeep',['upkeep']],['Draw',['draw']],['Main 1',['main1']],
+  ['Combat',['combat','attackers','blockers','firstDamage','damage','combatEnd']],['Main 2',['main2']],['End',['end','cleanup']]];
 const matchesId = id => object => object.id === id;
 export function createBattle({stage,training,art,deck,seed,getSave,onSave,onToast,dialog}) {
   const repeat = !training && getSave().cleared.includes(stage.id) ? getSave().settings.repeat : 1;
@@ -226,8 +230,8 @@ export function createBattle({stage,training,art,deck,seed,getSave,onSave,onToas
         markers.length?h('span',{class:'unit-state'},markers.join(' · ')):null));
   }
   function permanentRow(who) {
-    let displayed=0;
-    const extras=match.players[who].field.filter(object=>!isCreature(object)||++displayed>FRONT_ROW_SIZE);
+    const shown=new Set(arenaFormation(match,blocks,picked).map(actor=>actor.object.id));
+    const extras=match.players[who].field.filter(object=>!shown.has(object.id));
     return extras.map(object=>{
       const def=CARDS[object.card];
       const action=creatureAction(object);
@@ -339,6 +343,11 @@ export function createBattle({stage,training,art,deck,seed,getSave,onSave,onToas
     const step=PHASES[match.phase];
     refs.status.textContent=['mulligan','bottom'].includes(match.choice)?'Opening hand':
       'Turn '+match.turn+' · '+step+' · '+(match.active===0?'Your turn':'Rival turn');
+    const stepIndex=STEP_GROUPS.findIndex(([,phases])=>phases.includes(match.phase));
+    refs.phases.replaceChildren(...STEP_GROUPS.map(([name],i)=>h('li',{class:[i===stepIndex&&'current',i<stepIndex&&'past'].filter(Boolean).join(' '),
+      'aria-current':i===stepIndex?'step':null},name)));
+    refs.phases.dataset.side=match.active===0?'you':'rival';
+    refs.phases.hidden=['mulligan','bottom'].includes(match.choice);
     refs.caption.textContent=match.finished?'Duel complete':
       match.choice==='attack'?'Choose attackers':match.choice==='block'?'Assign blockers':
       match.phase==='combatEnd'?'Combat complete':'';
@@ -386,6 +395,7 @@ export function createBattle({stage,training,art,deck,seed,getSave,onSave,onToas
       controls:h('div',{class:'panel battle-controls'}),reports:h('div',{class:'battle-reports'}),
       hand:h('div',{class:'hand-row'}),status:h('span',{class:'battle-status'}),
       caption:h('span',{class:'arena-caption'}),mode:h('div',{class:'actions'}),
+      phases:h('ol',{class:'phase-track','aria-label':'Turn steps'}),
       figures:h('div',{class:'arena-figures','aria-label':'Battlefield creatures'}),
       latest:h('p',{class:'combat-feed','aria-live':'polite'}),
       log:h('ul',{class:'log-list'}),
@@ -394,7 +404,7 @@ export function createBattle({stage,training,art,deck,seed,getSave,onSave,onToas
     const logPanel=h('details',{class:'panel battle-log'},h('summary',{},'Battle log'),refs.log);
     root=h('section',{class:'battle'},h('div',{class:'battle-top'},
       h('div',{},h('span',{class:'overline'},training?'Training duel':'Campaign duel'),h('h1',{},stage.name)),
-      refs.status,refs.mode),
+      h('div',{class:'battle-turn'},refs.status,refs.phases),refs.mode),
       h('div',{class:'battle-layout'},h('div',{class:'battle-board'},
         h('div',{class:'ring'},refs.enemy,refs.fieldEnemy,
           refs.arena,refs.fieldYou,refs.you),
@@ -405,11 +415,25 @@ export function createBattle({stage,training,art,deck,seed,getSave,onSave,onToas
         button('Duel replay',openReplay,'small')));
     return root;
   }
+  // Keyboard: Space/Enter passes priority, Y yields, Esc cancels targeting, A toggles full auto.
+  function onKey(event){
+    if(!mounted||event.defaultPrevented||event.ctrlKey||event.metaKey||event.altKey) return;
+    if(/^(INPUT|SELECT|TEXTAREA|BUTTON|A)$/.test(event.target?.tagName)&&event.key!=='Escape') return;
+    if(document.querySelector('dialog[open]')) return;
+    const key=event.key.toLowerCase();
+    if(key==='escape'&&(spell||selectedBlocker)){spell=null;selectedBlocker=null;render();event.preventDefault();return;}
+    if(key==='a'){mode=mode==='auto'?'manual':'auto';yielding=false;automationPaused=false;render();onToast(mode==='auto'?'Full auto on. Press A to take control.':'Manual control enabled.');event.preventDefault();return;}
+    if(!humanChoice()||match.choice||spell) return;
+    if(key===' '||key==='enter'){commit({type:'pass'});event.preventDefault();}
+    else if(key==='y'){yielding=true;commit({type:'pass'});event.preventDefault();}
+  }
   return {
     mount,
     afterMount(){
       mounted=true;
-      if(!arena)arena=makeArena(root.querySelector('canvas'),{
+      document.addEventListener('keydown',onKey);
+      if(!arena)arena=makeStage(root.querySelector('canvas'),{
+        art,speed:()=>speed,quality:()=>getSave().settings.quality||'high',
         motion:()=>getSave().settings.motion&&!matchMedia('(prefers-reduced-motion: reduce)').matches,
         onLayout(positions){
           const byId=new Map(positions.map(position=>[position.id,position]));
@@ -425,8 +449,8 @@ export function createBattle({stage,training,art,deck,seed,getSave,onSave,onToas
       });
       render();
     },
-    pause(){mounted=false;clearTimeout(timer);arena?.close();arena=null;},
-    close(){mounted=false;clearTimeout(timer);arena?.close();arena=null;root=null;refs=null;},
+    pause(){mounted=false;document.removeEventListener('keydown',onKey);clearTimeout(timer);arena?.close();arena=null;},
+    close(){mounted=false;document.removeEventListener('keydown',onKey);clearTimeout(timer);arena?.close();arena=null;root=null;refs=null;},
     done:()=>match.finished,
   };
 }

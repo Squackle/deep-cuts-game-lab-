@@ -108,6 +108,15 @@ creature('C','Ruin Sentinel','2C',[3,3],'Construct',1,'vigilance','',7);
 creature('C','Palekeep Colossus','4CC',[6,5],'Golem',2,'trample','',24);
 add('C','Ivory Astrolabe','Artifact','3',2,'Tap and spend {2} to recover 3 life.',{ability:{cost:'2',tap:true,effect:F('gain',3)}});
 add('C','Archive Gate','Artifact','5',3,'On arrival, draw two cards.',{enter:F('draw',2)});
+// Rules showcase cards for keywords added in rules 0.2 (CR 702.3 defender, 702.8 flash,
+// 702.12 indestructible, 702.16 protection, 702.21 ward, 704.5j legend rule).
+creature('W','Gatehold Bastion','1W',[0,5],'Wall',0,'defender','',3);
+creature('W','Dawnward Paladin','2W',[2,2],'Human Knight',1,'protection','Protection from black.',3,{protection:['B']});
+creature('W','Aurel, First Lantern','3WW',[4,4],'Angel',3,'flying,lifelink','',4,{legendary:true});
+creature('U','Veilward Drake','3U',[3,3],'Drake',1,'flying,ward','Ward {2}.',19,{ward:'2'});
+creature('B','Unbroken Revenant','3BB',[3,3],'Zombie Knight',2,'indestructible','',12);
+creature('R','Emberline Ambusher','1R',[2,1],'Goblin Warrior',0,'flash,haste','',15);
+creature('G','Thicketstalk Ambusher','2G',[3,2],'Elf Warrior',0,'flash','',22);
 const tokens = [
   {id:'token-recruit',name:'Dawn Recruit',type:'Creature',typeLine:'Soldier',color:'W',power:1,toughness:1,keywords:[],model:0},
   {id:'token-wisp',name:'Moon Wisp',type:'Creature',typeLine:'Spirit',color:'U',power:1,toughness:1,keywords:['flying'],model:8},
@@ -116,14 +125,24 @@ const tokens = [
 export const COLLECTIBLE = Object.freeze(cards.map(card => Object.freeze(card)));
 export const CARDS = Object.freeze(Object.fromEntries([...cards,...tokens].map(card => [card.id,Object.freeze(card)])));
 export const costText = cost => cost?.match(/\d+|[WUBRGC]/g)?.map(pip => '{'+pip+'}').join('') || '—';
-export const cardRules = card => [...(card.keywords || []).map(word => word[0].toUpperCase()+word.slice(1)), card.description].filter(Boolean).join(' · ');
+const COLOR_WORDS = {W:'white',U:'blue',B:'black',R:'red',G:'green'};
+function keywordText(card, word) {
+  if (word === 'ward') return 'Ward {' + card.ward + '}';
+  if (word === 'protection') return 'Protection from ' + (card.protection || []).map(c => COLOR_WORDS[c]).join(' and from ');
+  return word[0].toUpperCase() + word.slice(1);
+}
+export const cardRules = card => [
+  card.legendary ? 'Legendary' : '',
+  ...(card.keywords || []).map(word => keywordText(card, word)),
+  ['ward','protection'].some(word => card.keywords?.includes(word)) ? '' : card.description,
+].filter(Boolean).join(' · ');
 
 export function starter(color) {
   const pool = COLLECTIBLE.filter(card => card.color === color && !card.basic);
   const counts = [4,3,3,2,1,3,2,2,1,1,0,1,0];
   return [
     ...Array(17).fill(LAND[color]),
-    ...pool.flatMap((card, index) => Array(counts[index]).fill(card.id)),
+    ...pool.flatMap((card, index) => Array(counts[index] || 0).fill(card.id)),
   ];
 }
 export const STARTERS = COLORS.slice(0,5).map(color => ({
@@ -131,7 +150,8 @@ export const STARTERS = COLORS.slice(0,5).map(color => ({
 }));
 const operations = new Set(['token','wisp','guardians','damage','rivalDamage','gain','guard','grow','exile','revive','draw','counter','bounce','veil','destroy','recover','drain','wither','steal','fury','sweep','ramp','pump','team']);
 const targets = new Set(['none','combatant','creature','friendly','enemy','grave','spell','creatureSpell','smallEnemy','any','artifact','material']);
-export const KEYWORDS = new Set(['flying','reach','first strike','double strike','vigilance','haste','trample','lifelink','deathtouch','menace','hexproof']);
+export const KEYWORDS = new Set(['flying','reach','first strike','double strike','vigilance','haste','trample','lifelink','deathtouch','menace','hexproof',
+  'defender','indestructible','flash','ward','protection']);
 export function validateCardData() {
   if (Object.keys(CARDS).length !== cards.length + tokens.length) throw Error('Duplicate card ID.');
   for (const card of cards) {
@@ -140,6 +160,9 @@ export function validateCardData() {
         !/^(?:[1-9]\d*)?[WUBRGC]*$/.test(card.cost) || (card.type === 'Land') !== !card.cost) throw Error('Invalid card: '+card.id);
     if (card.type === 'Creature' && (!Number.isInteger(card.power) || !Number.isInteger(card.toughness) || card.toughness < 1 ||
         !Number.isInteger(card.model) || card.keywords.some(word => !KEYWORDS.has(word)))) throw Error('Invalid creature: '+card.id);
+    if (!!card.keywords?.includes('ward') !== /^\d+$/.test(card.ward || '') ||
+        !!card.keywords?.includes('protection') !== (Array.isArray(card.protection) && card.protection.length > 0 &&
+          card.protection.every(color => 'WUBRG'.includes(color)))) throw Error('Invalid keyword parameter: '+card.id);
     for (const spec of [card.effect,card.enter,card.dies,card.allyDies,card.allyArrives,card.upkeep,card.ability?.effect].filter(Boolean)) {
       if (!operations.has(spec.op) || (spec.target && !targets.has(spec.target)) || !Number.isInteger(spec.amount)) throw Error('Invalid effect: '+card.id);
     }

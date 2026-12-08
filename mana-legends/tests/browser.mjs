@@ -39,7 +39,12 @@ test('desktop manual duel, art and animation, 20 encounters, collection, deck, b
     await page.locator('.hand-row .card.available').filter({hasText:'Hearthguard Recruit'}).click();
     await page.getByRole('button',{name:'Pass on stack'}).click();
     await page.locator('.arena-unit.placed[data-side="0"]').filter({hasText:'Hearthguard Recruit'}).waitFor();
-    await page.waitForFunction(()=>document.querySelector('canvas').getContext('2d').getImageData(0,0,document.querySelector('canvas').width,document.querySelector('canvas').height).data.some((v,i)=>i%4===3&&v>220));
+    // The 3D stage marks rendered frames; the Canvas 2D fallback paints opaque pixels.
+    await page.waitForFunction(()=>{
+      const canvas=document.querySelector('.arena canvas');
+      if(canvas.dataset.renderer==='webgl') return Number(canvas.dataset.frames)>2;
+      return canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height).data.some((v,i)=>i%4===3&&v>220);
+    });
     await shot('desktop-duel');
     await page.getByRole('button',{name:'Duel replay'}).click();
     const replay=await page.getByRole('textbox',{name:'Replay JSON'}).inputValue();

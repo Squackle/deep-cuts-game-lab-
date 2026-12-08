@@ -219,6 +219,7 @@ function settings(){
         field('Battle speed',select([['1','1×'],['2','2×'],['4','4×']],String(save.settings.speed),v=>change('speed',Number(v)))),
         field('Auto-payment',h('input',{type:'checkbox',checked:save.settings.autoPay,onChange:e=>change('autoPay',e.target.checked)})),
         field('3D motion and effects',h('input',{type:'checkbox',checked:save.settings.motion,onChange:e=>change('motion',e.target.checked)})),
+        field('Graphics quality',select([['high','High · shadows and sharper models'],['low','Low · faster on older phones']],save.settings.quality||'high',v=>change('quality',v))),
         field('Repeat on cleared campaign stages',select([['1','Off'],['2','2 duels total'],['3','3 duels total']],String(save.settings.repeat),v=>change('repeat',Number(v))))),
       panel(h('h3',{},'Automation priorities'),
         Object.keys(DEFAULT_SETTINGS.priorities).map(key=>field(key[0].toUpperCase()+key.slice(1),select(
