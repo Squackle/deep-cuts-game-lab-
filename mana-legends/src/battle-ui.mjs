@@ -1,11 +1,11 @@
 import { CARDS, COLORS, FACTIONS, cardRules, costText } from './cards.mjs';
-import { act, attackOptions, available, canBlock, createMatch, has, manaForecast, parseCost, payment, permanent, PHASES, random, stats } from './rules.mjs';
+import { act, attackOptions, available, canBlock, createMatch, has, manaForecast, parseCost, payment, permanent, PHASES, random, stats, summoningSick } from './rules.mjs';
 import { reward } from './progression.mjs';
 import { decide } from './ai.mjs';
 import { arenaFormation } from './arena.mjs';
 import { makeStage } from './stage3d.mjs';
 import { eventText, handAction } from './battle-view.mjs';
-import { h,button,link,row,panel,note,field,select,cardTile } from './ui.mjs';
+import { h,button,link,row,panel,note,field,select,cardTile,cardReference } from './ui.mjs';
 
 const title = object => CARDS[object.card].name;
 // Turn structure shown as a step tracker (CR 500.1: beginning, precombat main, combat, postcombat main, ending).
@@ -145,7 +145,7 @@ export function createBattle({stage,training,art,deck,seed,getSave,onSave,onToas
     }
     const status=handStatus(object);
     if (status.action) {choose(status.action);return;}
-    dialog(title(object),cardTile(CARDS[object.card]),h('p',{class:'notice'},status.reason));
+    dialog(title(object),cardTile(CARDS[object.card]),cardReference(CARDS[object.card]),h('p',{class:'notice'},status.reason));
   }
   function creatureAction(object) {
     if(!humanChoice()) return '';
@@ -177,7 +177,7 @@ export function createBattle({stage,training,art,deck,seed,getSave,onSave,onToas
     }
     const actions=humanChoice()?optionsFor(object.id):[];
     if (actions.length===1&&actions[0].type==='mana') {choose(actions[0]);return;}
-    dialog(title(object),cardTile(CARDS[object.card]),note((object.tapped?'Tapped. ':'Ready. ')+
+    dialog(title(object),cardTile(CARDS[object.card]),cardReference(CARDS[object.card]),note((object.tapped?'Tapped. ':'Ready. ')+
       (object.damage?'Damage marked: '+object.damage+'. ':'')+
       (object.counters?'Counters: '+object.counters+'. ':'')+
       (object.attached?'Attached to '+describe(object.attached)+'. ':'')),
@@ -209,7 +209,7 @@ export function createBattle({stage,training,art,deck,seed,getSave,onSave,onToas
     const [power,toughness]=stats(match,object);
     const attack=match.combat?.attackers.includes(object.id);
     const block=blocks.has(object.id)||Object.values(match.combat?.blocks||{}).some(ids=>ids.includes(object.id));
-    const fresh=object.entered===match.turn&&!has(object,'haste');
+    const fresh=summoningSick(match,object);
     const status=[object.tapped&&'Tapped',block&&'Blocking',attack&&'Attacking',fresh&&'New',
       object.counters&&'+'+object.counters+' counters',object.damage&&object.damage+' damage'].filter(Boolean);
     const markers=[object.tapped&&'Tapped',object.counters&&'+'+object.counters,object.damage&&object.damage+' dmg',
@@ -260,6 +260,15 @@ export function createBattle({stage,training,art,deck,seed,getSave,onSave,onToas
       h('h2',{},'Paused'),note(error||'Duel paused. Switch to manual or resume automation.'),
       row(button('Resume',()=>{automationPaused=false;render();},'primary'))];
     if(!humanChoice()||!isHuman())return [h('h2',{},isHuman()?'Auto battle':'Opponent’s decision'),note(yielding?'Yielding until you have a playable action.':'Waiting for the next action.')];
+    if(match.choice==='ward'){
+      const cost=costText(match.decision.cost);
+      return [h('h2',{},'Ward'),note('Pay '+cost+' to keep your spell or ability on the stack.'),
+        row(button('Pay '+cost,()=>commit({type:'payWard'}),'primary'),button('Decline',()=>commit({type:'declineWard'})))];
+    }
+    if(match.choice==='legend'){
+      return [h('h2',{},'Choose a legend to keep'),note('Choose one copy. The others go to the graveyard.'),
+        row(match.decision.ids.map((id,index)=>button(describe(id)+' · Copy '+(index+1),()=>commit({type:'keepLegend',id}),'small')))];
+    }
     if (match.choice==='mulligan') return [
       h('h2',{},'Opening hand'),note('Keep your hand or draw seven again. A mulligan puts one more card on the bottom.'),
       row(button('Keep hand',()=>commit({type:'keep'}),'primary'),button('Mulligan',()=>commit({type:'mulligan'})))];

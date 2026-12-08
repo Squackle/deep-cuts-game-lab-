@@ -74,10 +74,10 @@ for (const [name, width, height, mobile] of [
       await page.getByRole("button", { name: /Lantern at the Gate/ }).click();
       await page.getByRole("button", { name: "Keep hand" }).click();
       await page.getByRole("button", { name: "Yield to next action" }).click();
-      await page.locator(".hand-row .card.available").filter({ hasText: "Sunfield" }).first().click();
-      await page.locator(".hand-row .card.available").filter({ hasText: "Hearthguard Recruit" }).click();
+      await page.locator(".hand-row .card.available").filter({ hasText: "Plains" }).first().click();
+      await page.locator(".hand-row .card.available").filter({ hasText: "Elite Vanguard" }).click();
       await page.getByRole("button", { name: "Pass on stack" }).click();
-      await page.locator('.arena-unit.placed[data-side="0"]').filter({ hasText: "Hearthguard Recruit" }).waitFor();
+      await page.locator('.arena-unit.placed[data-side="0"]').filter({ hasText: "Elite Vanguard" }).waitFor();
       assert.deepEqual(errors, [], "Catalog and game boot without runtime errors");
     } finally {
       await context.close();

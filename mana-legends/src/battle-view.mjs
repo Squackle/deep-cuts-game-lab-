@@ -1,5 +1,5 @@
 import { CARDS, COLORS } from './cards.mjs';
-import { legalTargets, parseCost, payment } from './rules.mjs';
+import { colorsOf, legalTargets, parseCost, payment } from './rules.mjs';
 
 const MANA_NAMES={W:'white',U:'blue',B:'black',R:'red',G:'green',C:'colorless'};
 function manaShortage(pool,cost) {
@@ -22,13 +22,13 @@ export function handAction(match,object,{action,human,autoPay,potential}) {
     return {reason:manaShortage(match.players[0].mana,d.cost)+' Tap a mana source to pay for this spell.'};
   }
   const main=match.active===0 && ['main1','main2'].includes(match.phase);
-  if (d.type!=='Instant') {
+  if(d.type!=='Instant'&&!d.keywords?.includes('flash')) {
     if(!main) return {reason:d.type==='Land'?'You can play a land during your own main phase.':'You can cast this during your own main phase.'};
     if(match.stack.length) return {reason:'Wait until the stack is empty.'};
-    if(d.type==='Land') return {reason:'You have already played a land this turn.'};
+    if(d.type==='Land') return {reason:'You have used your land plays this turn.'};
   }
   const target=d.effect?.target;
-  if(target&&target!=='none'&&!legalTargets(match,0,target).length) return {reason:'There is no legal target.'};
+  if(target&&target!=='none'&&!legalTargets(match,0,target,colorsOf(d)).length) return {reason:'There is no legal target.'};
   if(d.sacrifice&&!match.players[0].field.some(p=>CARDS[p.card].type==='Creature')) return {reason:'You need a creature to sacrifice.'};
   return {reason:manaShortage(potential,d.cost)};
 }

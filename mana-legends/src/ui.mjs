@@ -1,4 +1,4 @@
-import { cardRules } from './cards.mjs';
+import { cardRules, printLabel, referenceUrl } from './cards.mjs';
 import { illustration } from './card-art.mjs';
 
 export function h(tag, attributes = {}, ...children) {
@@ -37,12 +37,16 @@ export function cardTile(card,{onClick,amount,available,selected,shards,action,r
     h('span',{class:'card-title'},h('span',{},card.name),
       pips.length?h('span',{class:'mana-string','aria-label':'Mana cost '+pips.join(' ')},
         pips.map(pip=>h('span',{class:'cost-pip','data-mana':pip,'aria-hidden':'true'},pip))):null),
-    h('span',{class:'card-art'},h('img',{src:illustration(card),alt:'',loading:'lazy',decoding:'async',width:270,height:270})),
-    h('span',{class:'card-type'},[card.type,card.typeLine].filter(Boolean).join(' · ')),
+    h('span',{class:'card-art'},h('img',{src:illustration(card),alt:'',loading:'lazy',decoding:'async',width:240,height:240})),
+    h('span',{class:'card-type'},card.typeLine || card.type),
     h('span',{class:'card-description'},cardRules(card)),
     h('span',{class:'card-footer'},h('span',{class:action?'card-action':null},action??(shards?'+'+shards+' shards':amount??card.rarity??'Token')),
       card.type==='Creature'?h('b',{},card.power+'/'+card.toughness):null),
     reason?h('span',{class:'card-reason'},reason):null);
+}
+export function cardReference(card){
+  const url=referenceUrl(card);
+  return url?h('a',{class:'text-button',href:url,target:'_blank',rel:'noopener noreferrer'},'Card reference · '+printLabel(card)+' ↗'):null;
 }
 export function head(section,title,description,actions) {
   return h('div',{class:'screen-head'},h('div',{},section&&h('div',{class:'overline'},section),h('h1',{},title),note(description)),actions);
