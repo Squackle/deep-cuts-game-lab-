@@ -5,7 +5,7 @@ export const SAVE_KEY = 'mana-legends-save';
 export const SAVE_VERSION = 2;
 export const PACK_ODDS = {rare:0.875,mythic:0.125};
 export const PRIORITIES = {mana:1,removal:1,protection:1,aggression:1,conservation:1};
-export const DEFAULT_SETTINGS = {mode:'manual',speed:1,autoPay:true,motion:true,repeat:1,priorities:{...PRIORITIES}};
+export const DEFAULT_SETTINGS = {mode:'manual',speed:1,autoPay:true,motion:true,quality:'high',repeat:1,priorities:{...PRIORITIES}};
 export const CHAPTERS = [
   {id:'firstlight',name:'The Firstlight Road',place:'The borderlands',description:'Answer the lantern call. Learn the rhythm of the frontier.',color:'W'},
   {id:'mirror',name:'The Drowned Archive',place:'The mist coast',description:'Outwit tidekeepers in the ruins beneath the moon.',color:'U'},
@@ -118,6 +118,7 @@ export function decodeSave(raw) {
   if (['manual','semi','auto'].includes(settings.mode)) configured.mode = settings.mode;
   if ([1,2,4].includes(settings.speed)) configured.speed = settings.speed;
   if ([1,2,3].includes(settings.repeat)) configured.repeat = settings.repeat;
+  if (['high','low'].includes(settings.quality)) configured.quality = settings.quality;
   for (const key of ['autoPay','motion']) if (typeof settings[key] === 'boolean') configured[key] = settings[key];
   for (const key of Object.keys(PRIORITIES)) if (between(settings.priorities?.[key],0,2)) configured.priorities[key] = settings.priorities[key];
   return save;

@@ -1,6 +1,6 @@
 import {CARDS, COLORS, LAND} from './cards.mjs';
 
-export const RULES_VERSION = 'mana-legends-0.1.0';
+export const RULES_VERSION = 'mana-legends-0.2.0';
 export const MAX_ACTIONS = 10000;
 const MAX_TURNS = 150;
 export const PHASES = {
@@ -73,6 +73,11 @@ export const permanent = (s,id) => s.players.flatMap(player => player.field).fin
 const creature = p => p && card(p).type === 'Creature';
 const creatures = (s,who) => s.players[who].field.filter(creature);
 export const has = (p,word) => card(p).keywords?.includes(word) || p.words?.includes(word) || false;
+// A card's colors: explicit `colors` (multicolor cards) or its single faction color; lands and colorless are colorless.
+export const colorsOf = d => d.type === 'Land' ? [] : String(d.colors ?? (d.color === 'C' ? '' : d.color || '')).split('').filter(Boolean);
+// 702.16: protection from a color.
+export const protectedFrom = (p,colors) => !!colors?.length && (card(p).protection || []).some(color => colors.includes(color));
+const legendary = p => !!card(p).legendary;
 export function stats(s,p) {
   const [equipPower,equipToughness] = s.players.flatMap(player => player.field)
     .filter(item => item.attached === p.id).reduce(([power,toughness],item) =>
@@ -197,8 +202,18 @@ function settle(s) {
     deaths = board.flat().filter(p => {
       if (!creature(p)) return false;
       const [,toughness] = stats(s,p);
-      return toughness <= 0 || p.damage >= toughness || p.deathMark;
+      // 704.5f toughness 0 or less always applies; 704.5g/h lethal and deathtouch damage destroy (702.12 indestructible).
+      return toughness <= 0 || !has(p,'indestructible') && (p.damage >= toughness || p.deathMark);
     });
+    // 704.5j legend rule: the controller keeps the newest copy (simplified choice).
+    for (const [who,side] of board.entries()) {
+      const seen = new Map();
+      for (const p of side.slice().reverse()) {
+        if (!legendary(p) || deaths.includes(p)) continue;
+        if (seen.has(card(p).name)) deaths.push(p); else seen.set(card(p).name,p);
+      }
+      void who;
+    }
     for (const p of deaths) remove(s,p,'grave',board[p.controller]);
   } while (deaths.length);
   for (const p of [s.active,other(s.active)]) {
@@ -208,9 +223,13 @@ function settle(s) {
   }
   s.pending = [];
 }
-function damage(s,target,amount,source,who) {
+function damage(s,target,amount,source,who,sourceColors = source ? colorsOf(card(source)) : []) {
   if (amount <= 0) return;
   const p = typeof target === 'string' ? Number(target.at(-1)) : target.controller;
+  if (typeof target !== 'string' && protectedFrom(target,sourceColors)) {
+    log(s,'Protection prevents damage to '+card(target).name+'.',{kind:'prevent',side:p,id:target.id});
+    return;
+  }
   if (typeof target === 'string') s.players[p].life -= amount;
   else {
     target.damage += amount;
@@ -223,12 +242,14 @@ function damage(s,target,amount,source,who) {
 function inCombat(s,p) {
   return s.combat && (s.combat.attackers.includes(p.id) || Object.values(s.combat.blocks).some(ids => ids.includes(p.id)));
 }
-export function legalTargets(s,who,target) {
+export function legalTargets(s,who,target,sourceColors = []) {
   if (!target || target === 'none') return [];
   if (target === 'spell' || target === 'creatureSpell') return s.stack.filter(item =>
     item.kind === 'spell' && (target !== 'creatureSpell' || card(item).type === 'Creature')).map(item => item.id);
   if (target === 'grave') return s.players[who].grave.filter(creature).map(p => p.id);
-  const pool = s.players.flatMap(player => player.field).filter(p => (p.controller === who || !has(p,'hexproof')));
+  if (target === 'stackItem') return s.stack.map(item => item.id);
+  const pool = s.players.flatMap(player => player.field).filter(p => (p.controller === who || !has(p,'hexproof')) &&
+    !protectedFrom(p,sourceColors));
   const match = {
     combatant:p => creature(p) && inCombat(s,p),
     creature, friendly:p => creature(p) && p.controller === who,
@@ -241,17 +262,36 @@ export function legalTargets(s,who,target) {
   return target === 'any' ? [...ids,playerId(0),playerId(1)] : ids;
 }
 const targeted = effect => effect?.target && effect.target !== 'none';
-function effectResolve(s,who,spec,targetId,sourceId) {
-  if (!spec || targeted(spec) && !legalTargets(s,who,spec.target).includes(targetId)) return false;
+function effectResolve(s,who,spec,targetId,sourceId,sourceColors = []) {
+  if (!spec || targeted(spec) && !legalTargets(s,who,spec.target,sourceColors).includes(targetId)) return false;
   const p = permanent(s,targetId);
   const amount = spec.amount;
   const player = s.players[who];
   const rival = s.players[other(who)];
   switch (spec.op) {
-    case 'damage': damage(s,p || targetId,amount,null,who); break;
-    case 'rivalDamage': damage(s,playerId(other(who)),amount,null,who); break;
-    case 'sweep': for (const target of s.players.flatMap(side => side.field).filter(creature)) damage(s,target,amount,null,who); break;
-    case 'destroy': remove(s,p,'grave'); break;
+    case 'damage': damage(s,p || targetId,amount,null,who,sourceColors); break;
+    case 'rivalDamage': damage(s,playerId(other(who)),amount,null,who,sourceColors); break;
+    case 'sweep': for (const target of s.players.flatMap(side => side.field).filter(creature)) damage(s,target,amount,null,who,sourceColors); break;
+    case 'destroy':
+      if (has(p,'indestructible')) log(s,card(p).name+' is indestructible.',{kind:'prevent',side:p.controller,id:p.id});
+      else remove(s,p,'grave');
+      break;
+    case 'ward': {
+      // 702.21: counter the targeting spell or ability unless its controller pays the ward cost.
+      const index = s.stack.findIndex(item => item.id === targetId);
+      if (index < 0) break;
+      const item = s.stack[index];
+      const cost = String(amount);
+      if (planPayment(s,item.controller,cost)) {
+        pay(s,item.controller,cost,true);
+        log(s,label(s,item.controller)+' pays ward {'+amount+'}.',{kind:'ward',side:item.controller});
+      } else {
+        s.stack.splice(index,1);
+        if (item.kind === 'spell') s.players[item.owner].grave.push(makeCard(s,item.card,item.owner));
+        log(s,card(item).name+' is countered by ward.',{kind:'counter',side:item.controller,card:item.card});
+      }
+      break;
+    }
     case 'exile': remove(s,p,'exile'); break;
     case 'bounce': remove(s,p,'hand'); break;
     case 'counter': {
@@ -308,17 +348,18 @@ function resolve(s) {
   if (item.kind === 'spell' && !['Instant','Sorcery'].includes(d.type)) {
     field(s,item.controller,makeCard(s,item.card,item.owner));
   } else {
-    const resolved = effectResolve(s,item.controller,item.effect,item.target,item.source);
+    const resolved = effectResolve(s,item.controller,item.effect,item.target,item.source,colorsOf(d));
     if (!resolved) log(s,d.name+' has no legal target.');
     if (item.kind === 'spell') s.players[item.owner].grave.push(makeCard(s,item.card,item.owner));
   }
 }
 export function attackOptions(s,who) {
-  return creatures(s,who).filter(p => !p.tapped && (p.entered < s.turn || has(p,'haste')));
+  return creatures(s,who).filter(p => !p.tapped && !has(p,'defender') && (p.entered < s.turn || has(p,'haste')));
 }
 export function canBlock(s,blocker,attacker) {
   return creature(blocker) && creature(attacker) && !blocker.tapped && blocker.controller !== attacker.controller &&
-    (!has(attacker,'flying') || has(blocker,'flying') || has(blocker,'reach'));
+    (!has(attacker,'flying') || has(blocker,'flying') || has(blocker,'reach')) &&
+    !protectedFrom(attacker,colorsOf(card(blocker)));
 }
 function combatDamage(s,first) {
   const snapshot = s.combat.strikes;
@@ -468,9 +509,9 @@ export function available(s,who) {
       if (main && player.lands < 1) result.push({type:'land',id:object.id});
       continue;
     }
-    if (!main && d.type !== 'Instant' || !payable(s,who,d.cost)) continue;
+    if (!main && d.type !== 'Instant' && !d.keywords?.includes('flash') || !payable(s,who,d.cost)) continue;
     const spec = d.effect;
-    const targets = targeted(spec) ? legalTargets(s,who,spec.target) : undefined;
+    const targets = targeted(spec) ? legalTargets(s,who,spec.target,colorsOf(d)) : undefined;
     if (targets && !targets.length) continue;
     const sacrifices = d.sacrifice ? creatures(s,who).map(p => p.id) : undefined;
     if (sacrifices && !sacrifices.length) continue;
@@ -483,7 +524,11 @@ export function available(s,who) {
       const targets = legalTargets(s,who,'friendly');
       if (targets.length) result.push({type:'equip',id:object.id,targets});
     }
-    if (d.ability && !object.tapped && payable(s,who,d.ability.cost)) result.push({type:'ability',id:object.id});
+    if (d.ability && !(d.ability.tap && object.tapped) && payable(s,who,d.ability.cost)) {
+      const spec = d.ability.effect;
+      const targets = targeted(spec) ? legalTargets(s,who,spec.target,colorsOf(d)) : undefined;
+      if (!targets || targets.length) result.push({type:'ability',id:object.id,targets});
+    }
   }
   return result;
 }
@@ -506,14 +551,23 @@ function play(s,who,a) {
     player.hand = player.hand.filter(p => p.id !== a.id);
     s.stack.push({...source,controller:who,kind:'spell',effect:d.effect,target:a.target});
     log(s,d.name+' is cast.',{kind:'casting',side:who,card:d.id});
+    wardCheck(s,who,a.target,s.stack.at(-1).id);
   } else {
     const equip = a.type === 'equip';
     pay(s,who,equip ? d.equip : d.ability.cost,a.auto !== false,a.spend);
-    if (!equip) source.tapped = true;
+    if (!equip && d.ability.tap) source.tapped = true;
     s.stack.push({id:allocate(s),kind:'ability',card:d.id,controller:who,source:source.id,target:a.target,
       effect:equip ? {op:'equip',amount:0,target:'friendly'} : d.ability.effect});
     log(s,d.name+' is activated.',{kind:'casting',side:who,card:d.id});
+    wardCheck(s,who,a.target,s.stack.at(-1).id);
   }
+}
+function wardCheck(s,who,targetId,stackId) {
+  const target = targetId && permanent(s,targetId);
+  if (!target || target.controller === who || !card(target).ward) return;
+  s.stack.push({id:allocate(s),kind:'trigger',card:target.card,controller:target.controller,source:target.id,
+    target:stackId,effect:{op:'ward',amount:Number(card(target).ward),target:'stackItem'}});
+  log(s,card(target).name+' ward triggers.',{kind:'ward',side:target.controller});
 }
 export function act(previous,a) {
   fail(a && typeof a.type === 'string','Invalid action.');

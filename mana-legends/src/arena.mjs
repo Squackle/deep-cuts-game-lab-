@@ -168,6 +168,9 @@ function modelGeometry(out,config,pose) {
 }
 
 export const FRONT_ROW_SIZE = 5;
+export const BACK_ROW_SIZE = 6;
+// Creatures beyond this many per side stay reachable in the battlefield chip rows.
+export const VISIBLE_CREATURES = FRONT_ROW_SIZE + BACK_ROW_SIZE;
 const SIDE_TINT = ['#9bd3c4','#eda28f'];
 const rowDepth = side => side ? -1.28 : 1.29;
 const MODEL_SCALE = .58;
@@ -192,17 +195,26 @@ export function arenaFormation(match, pendingBlocks = new Map(), picked = new Se
   for (const id of pendingBlocks.keys()) blockers.add(id);
   const attackers = new Set(match.combat?.attackers || []);
   return match.players.flatMap((player,side) => {
-    const front = player.field.filter(p => CARDS[p.card].type==='Creature').slice(0,FRONT_ROW_SIZE);
+    const all = player.field.filter(p => CARDS[p.card].type==='Creature');
+    // Creatures in combat always take front-row slots so the fight stays readable.
+    const engaged = p => attackers.has(p.id) || blockers.has(p.id) || picked.has(p.id);
+    const ordered = [...all.filter(engaged), ...all.filter(p => !engaged(p))].slice(0,VISIBLE_CREATURES);
+    const front = ordered.slice(0,FRONT_ROW_SIZE), back = ordered.slice(FRONT_ROW_SIZE);
+    const keep = new Map(all.map((p,i) => [p.id,i]));
+    front.sort((a,b) => keep.get(a.id)-keep.get(b.id));
+    back.sort((a,b) => keep.get(a.id)-keep.get(b.id));
     const direction = side ? 1 : -1;
-    return front.map((object,index) => {
+    const place = (list,row) => list.map((object,index) => {
       const advancing = attackers.has(object.id) || match.choice==='attack' && picked.has(object.id);
       const defending = blockers.has(object.id);
+      const spacing = row ? 1.28 : list.length<3 ? 1.92 : 1.54;
       return {
-        object, index, side, advancing, defending,
-        x:(index-(front.length-1)/2)*(front.length<3?1.92:1.54)+direction*.25,
-        z:rowDepth(side)+direction*(advancing?.39:defending?.27:0),
+        object, index, side, row, advancing, defending,
+        x:(index-(list.length-1)/2)*spacing+direction*.25+(row?.64*direction:0),
+        z:(rowDepth(side)+(row?-direction*.6:0))+direction*(advancing?.39:defending?.27:0),
       };
     });
+    return [...place(front,0),...place(back,1)];
   });
 }
 function shape(ctx,points,fill,edge) {

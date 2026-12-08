@@ -26,9 +26,9 @@ function combat(a,b) {
   return s;
 }
 
-test('77 collectible definitions, 25 model designs, and five legal unrestricted starters', () => {
+test('84 collectible definitions, 25 model designs, and five legal unrestricted starters', () => {
   const inventory=fresh().inventory;
-  assert.equal(COLLECTIBLE.length,77);
+  assert.equal(COLLECTIBLE.length,84);
   assert.equal(MODELS.length,25);
   assert.equal(new Set(COLLECTIBLE.filter(c=>c.type==='Creature').map(c=>c.model)).size,25);
   for (const deck of STARTERS) assert.equal(validateDeck(deck.cards,inventory),'');
@@ -151,6 +151,70 @@ test('trample, lethal combat damage, lifelink, and deathtouch apply with state-b
   assert.equal(s.players[1].life,17);
   assert.equal(s.players[1].grave[0].card,'canopy-bowyer');
   assert.equal(s.players[0].field[0].damage,2);
+});
+test('defender cannot attack, flash casts at instant speed, and indestructible survives damage and destroy', () => {
+  let s=combat([placed('wall','gatehold-bastion'),placed('rev','unbroken-revenant')],[]);
+  assert.deepEqual(attackOptions(s,0).map(p=>p.id),['rev'],'702.3b defender cannot attack');
+  // 702.8a flash: castable with priority on the opponent's turn.
+  s=main();s.active=1;s.priority=0;s.phase='combat';
+  s.players[0].hand=[object('ambush','thicketstalk-ambusher')];s.players[0].mana.G=3;
+  assert(available(s,0).some(a=>a.id==='ambush'&&a.type==='cast'));
+  s.players[0].hand=[object('elf','canopy-bowyer')];
+  assert(!available(s,0).some(a=>a.id==='elf'),'Creatures without flash wait for a main phase');
+  // 702.12b indestructible: lethal damage and destroy effects do not destroy it; 0 toughness still does.
+  s=main();
+  s.players[1].field=[placed('rev','unbroken-revenant',1)];
+  s.players[0].hand=[object('crater','crater-bloom'),object('doom','dust-to-dust')];
+  s.players[0].mana.R=3;s.players[0].mana.B=3;
+  s=action(s,'cast',{id:'crater',target:'rev'});s=passes(s);
+  assert.equal(s.players[1].field[0].damage,4);assert.equal(s.players[1].field.length,1);
+  s=action(s,'cast',{id:'doom',target:'rev'});s=passes(s);
+  assert.equal(s.players[1].field.length,1);
+  s.players[0].hand=[object('wither','hunger-beyond')];s.players[0].mana.B=3;s.players[0].mana.C=0;
+  s=action(s,'cast',{id:'wither',target:'rev'});s=passes(s);
+  assert.equal(s.players[1].field.length,0,'704.5f applies to indestructible creatures');
+});
+test('protection from black stops black targeting, blocking and damage', () => {
+  let s=main();
+  s.players[1].field=[placed('pal','dawnward-paladin',1)];
+  assert.deepEqual(legalTargets(s,0,'creature',['B']),[]);
+  assert.deepEqual(legalTargets(s,0,'creature',['R']),['pal']);
+  s.players[0].hand=[object('cut','cut-the-thread'),object('spark','sparkline')];s.players[0].mana.B=2;
+  assert(!available(s,0).some(a=>a.id==='cut'),'No legal black-spell target');
+  s=combat([placed('pal','dawnward-paladin')],[placed('rat','fenrat-sneak',1),placed('fox','cinderjaw-fox',1)]);
+  assert(!canBlock(s,s.players[1].field[0],s.players[0].field[0]),'702.16e black creatures cannot block it');
+  assert(canBlock(s,s.players[1].field[1],s.players[0].field[0]));
+  s=combat([placed('rat','fenrat-sneak')],[placed('pal','dawnward-paladin',1)]);
+  s=passes(s);s=action(s,'attack',{ids:['rat']});s=passes(s);s=action(s,'block',{pairs:[['pal','rat']]});s=passes(s);
+  assert.equal(s.players[1].field.length,1,'Damage from a black deathtouch source is prevented');
+  assert.equal(s.players[0].field.length,0);
+});
+test('ward counters an opposing spell unless its controller pays, and the legend rule keeps one copy', () => {
+  let s=main();
+  s.players[1].field=[placed('drake','veilward-drake',1)];
+  s.players[0].hand=[object('push','undertow')];s.players[0].mana.U=1;
+  s=action(s,'cast',{id:'push',target:'drake',auto:false});
+  assert.equal(s.stack.at(-1).effect.op,'ward');
+  s=passes(s);
+  assert.equal(s.stack.length,0,'Unpaid ward counters the spell');
+  assert.equal(s.players[1].field.length,1);
+  assert.equal(s.players[0].grave[0].card,'undertow');
+  s=main();
+  s.players[1].field=[placed('drake','veilward-drake',1)];
+  s.players[0].hand=[object('push','undertow')];
+  s.players[0].field=[0,1,2].map(i=>placed('l'+i,'land-u'));
+  s=action(s,'cast',{id:'push',target:'drake'});
+  s=passes(s);
+  assert.equal(s.stack.length,1,'Ward is paid automatically from remaining sources');
+  assert(s.players[0].field.every(p=>p.tapped));
+  s=passes(s);
+  assert.equal(s.players[1].field.length,0);
+  s=main();
+  s.players[0].field=[placed('a1','aurel-first-lantern')];
+  s.players[0].hand=[object('a2','aurel-first-lantern')];s.players[0].mana.W=5;
+  s=action(s,'cast',{id:'a2'});s=passes(s);
+  assert.deepEqual(s.players[0].field.map(p=>p.id).length,1,'704.5j legend rule');
+  assert.equal(s.players[0].grave.at(-1).card,'aurel-first-lantern');
 });
 test('equipment and counters modify permanent stats without changing printed values', () => {
   let s=main();
