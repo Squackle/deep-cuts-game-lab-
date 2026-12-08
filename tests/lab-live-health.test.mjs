@@ -48,7 +48,7 @@ test("transient failures retry once, recovered routes are visible, persistent fa
  assert.equal(results.find(x=>x.path==="/hive-run/").recovered,true);
  assert.equal(results.find(x=>x.path==="/mana-heist/").ok,false);
  assert.equal(results.find(x=>x.path==="/stackbreaker/").ok,false);
- assert.match(summarize(results),/4 first-attempt healthy; 1 transient recovered; 2 failed/);
+ assert.match(summarize(results),/5 first-attempt healthy; 1 transient recovered; 2 failed/);
  assert.match(summarize(results),/RECOVERED \/hive-run\//);
  assert.match(summarize(results),/FAIL \/mana-heist\//);
 });

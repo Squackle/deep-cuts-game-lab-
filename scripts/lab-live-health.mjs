@@ -9,7 +9,8 @@ export const routes=[
  ["/stackbreaker/","Game Lab | Stackbreaker"],
  ["/mana-heist/","Game Lab | Mana Heist"],
  ["/graftbound/","GRAFTBOUND — Begin as nothing. Become everything."],
- ["/archemancy/","ARCHEMANCY | Deep Cuts Game Lab"]
+ ["/archemancy/","ARCHEMANCY | Deep Cuts Game Lab"],
+ ["/mana-legends/","Mana Legends · Deep Cuts Game Lab"]
 ];
 export async function checkRoute(path,marker,request=fetch){
  try{
@@ -27,7 +28,7 @@ export async function checkRoute(path,marker,request=fetch){
 }
 export async function run(request=fetch,wait=()=>delay(1000)){
  const results=[];
- // Seven normal GETs, at most one retry per transient failure. Never retry a
+ // One GET per route, at most one retry per transient failure. Never retry a
  // wrong page identity, content type, unexpected redirect or other client error.
  for(const [path,marker] of routes){
   const first=await checkRoute(path,marker,request);
