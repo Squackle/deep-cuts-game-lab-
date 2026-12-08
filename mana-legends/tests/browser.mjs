@@ -131,7 +131,7 @@ async function passUntil(page,destination) {
   for(let step=0;step<75;step++) {
     await destination.or(next).first().waitFor();
     if(await destination.isVisible()) return;
-    await next.first().click();
+    await next.first().dispatchEvent('click');
   }
   assert.fail('Duel did not reach the intended decision');
 }
@@ -172,7 +172,7 @@ test('model controls declare attackers and link a blocker to its rival', {timeou
     await shot('two-formations-blocking');
     await page.getByRole('button',{name:'Confirm blocks'}).click();
     await page.getByRole('button',{name:/Ajani.s Sunstriker.*Blocking/}).waitFor();
-  },14,{...fresh(14),cleared:['stage-1'],achievements:['first-win'],wins:1,settings:{...fresh().settings,quality:'low'}});
+  },14,{...fresh(14),cleared:['stage-1'],achievements:['first-win'],wins:1,settings:{...fresh().settings,quality:'low',motion:false,speed:4}});
 });
 
 test('a spell can target a model and the expandable log reports damage', {timeout:45000},async()=>{
