@@ -232,6 +232,10 @@ function humanoid(k, L) {
       {p:[side*headR*1.05,headR,0], r:[0,0,side*-1.25]});
     if (L.fins) k.part('head', cone(.06,.2,4), glowC, {p:[side*headR,headR*1.1,-.02], r:[0,0,side*-1.0], s:[1,1,.3]});
   }
+  if(L.variant==='cat'){
+    k.part('head',ball(.10,7,4),'#f4e2ba',{p:[0,.125,.183],s:[1.22,.6,.54]});
+    k.part('head',gem(.033), '#684336',{p:[0,.147,.239],s:[1.14,.5,.5]});
+  }
   if (L.race === 'zombie') k.part('head', box(.14,.04,.02), '#3a2620', {p:[0,headR*.55,headR*.9]});
   if (demon || L.race === 'vampire') for (const side of [-1,1]) k.part('head', cone(.012,.05,3), '#fff', {p:[side*.03,headR*.5,headR*.9], r:[Math.PI,0,0]});
   // Hair (most humanoids) and headgear.
@@ -305,6 +309,28 @@ function beast(k, L) {
   }
   k.bone('head', 'body', [0,.16*bulk,.42*bulk]);
   k.part('head', ball(.2*bulk,8,6), fur, {p:[0,.05,0]});
+  if(L.variant==='cerberus'){
+    k.part('head',ball(.18,7,5),fur,{p:[.225,.12,.015],s:[.84,.86,1]});
+    k.part('head',box(.17,.10,.22),belly,{p:[.23,.06,.17]});
+    k.part('head',cone(.075,.20,4),fur,{p:[.23,.28,-.02]});
+    k.part('head',box(.07,.035,.02),L.palette[3],{p:[.23,.14,.165],glow:true});
+  }
+  if(L.variant==='pegasus'){
+    k.part('body',cyl(.125,.16,.49,6),fur,{p:[0,.28,.32],r:[.42,0,0]});
+    k.part('head',box(.115,.29,.16),belly,{p:[0,.17,-.04],r:[.42,0,0]});
+  }
+  if(L.horn==='rhino') k.part('head',cone(.083,.34,5),'#e8dcca',{p:[0,.14,.30],r:[.67,0,0]});
+  if(L.horn==='elephant'){
+    k.part('head',cyl(.077,.05,.50,7),fur,{p:[0,-.22,.27],r:[-.32,0,0]});
+    for(const side of [-1,1]){
+      k.part('head',ball(.21,7,5),fur,{p:[side*.245,.15,.015],s:[.75,1,.34]});
+      k.part('head',cone(.037,.28,5),'#eae1ca',{p:[side*.14,-.10,.30],r:[1.14,0,0]});
+    }
+  }
+  if(L.variant==='hoof'){
+    k.part('body',rock(.32),cloth,{p:[0,.21,.05],s:[1.16,.81,1.35]});
+    for(const side of [-1,1]) k.part('head',cone(.08,.51,5),metal,{p:[side*.17,.37,-.09],r:[-.38,0,side*-.38]});
+  }
   k.part('head', cyl(.08*bulk,.12*bulk,(L.snout||.5)*.45*bulk,6), belly, {p:[0,-.02,.16*bulk + (L.snout||.5)*.15*bulk], r:[Math.PI/2,0,0]});
   k.part('head', ball(.04,5,4), '#1b1512', {p:[0,0,.18*bulk + (L.snout||.5)*.33*bulk]});
   for (const side of [-1,1]) {
@@ -377,6 +403,10 @@ function serpent(k, L) {
     const r = .22 - i*.025;
     k.part(name, cyl(r*.92,r,.26,7), i % 2 ? cloth : shadeHex(cloth,1.1), {p:[0,.11,0]});
     k.part(name, box(r*1.1,.2,.05), metal, {p:[0,.11,r*.9]});
+    if(L.variant==='coil'){
+      k.part(name,ring(r*.95,.029,9),metal,{p:[0,.16,0],r:[Math.PI/2,0,0]});
+      k.part(name,gem(.035),glowC,{p:[0,.13,r*1.17],glow:true});
+    }
     if (L.fins && i > 1) k.part(name, cone(.07,.2,3), glowC, {p:[0,.12,-r], r:[-.5,0,0], s:[.3,1,1]});
     parent = name;
   }
@@ -412,6 +442,12 @@ function bird(k, L) {
   k.bone('tail0', 'body', [0,0,-.25]);
   k.part('tail0', box(.18,.03,.24), second, {p:[0,0,-.1], r:[.3,0,0]});
   wings(k, 'body', L.wings || 'feather', L, .85);
+  if(L.wingedRider){
+    k.part('body',cyl(.075,.095,.28,7),metal,{p:[0,.27,-.13]});
+    k.part('body',box(.19,.07,.15),second,{p:[0,.30,-.14]});
+    k.part('body',ball(.087,7,5),metal,{p:[0,.45,-.13]});
+    k.part('body',cyl(.014,.017,.75,5),metal,{p:[.12,.28,.19],r:[.97,0,0]});
+  }
   if (L.legendary) k.part('head', ring(.1,.02,10), '#ffd76a', {p:[0,.26,0], r:[Math.PI/2,0,0], glow:true});
 }
 
@@ -467,6 +503,10 @@ function golem(k, L) {
   k.bone('head', 'torso', [0,.52,.02]);
   k.part('head', box(.24,.2,.22), stone, {p:[0,.1,0]});
   k.part('head', box(.18,.04,.02), glowC, {p:[0,.12,.115], glow:true});
+  if(L.variant==='wastes')for(const side of [-1,1]){
+    k.part('torso',rock(.29),trim,{p:[side*.28,.31,0],s:[.65,.8,1]});
+    k.part('torso',cone(.10,.43,5),stone,{p:[side*.32,.59,-.02],r:[-.30,0,side*-.42]});
+  }
   if (L.legendary) k.part('head', ring(.13,.025,10), '#ffd76a', {p:[0,.3,0], r:[Math.PI/2,0,0], glow:true});
 }
 
@@ -488,11 +528,61 @@ function spirit(k, L) {
   k.part('head', ball(.14,8,6), '#151520', {p:[0,.1,.04], s:[.9,.95,.85]});
   for (const side of [-1,1]) k.part('head', box(.05,.06,.02), glowC, {p:[side*.06,.12,.15], glow:true});
   k.part('head', cone(.18,.32,6), cloth, {p:[0,.3,-.06], r:[-.4,0,0]});
+  if(L.variant==='djinn')for(const side of [-1,1]){
+    k.part('torso',ring(.22,.027,11),L.palette[2],{p:[side*.14,.15,0],r:[1.1,side*.55,0]});
+    k.part('body',rock(.26,0),L.palette[1],{p:[side*.28,-.28,-.04],s:[1.04,.53,.8]});
+  }
+  if(L.variant==='lightning')for(const side of [-1,1])for(let i=0;i<3;i++){
+    k.part('torso',cyl(.013,.027,.30,4),glowC,{p:[side*(.24+i*.055),.18-i*.12,.13],r:[0,0,side*(i%2?.8:-.76)],glow:true});
+  }
   if (L.wings) wings(k, 'torso', L.wings === 'insect' ? 'insect' : 'feather', L, .8);
   if (L.legendary) k.part('head', ring(.13,.025,10), '#ffd76a', {p:[0,.42,0], r:[Math.PI/2,0,0], glow:true});
 }
 
-const BUILDERS = {humanoid, demon:humanoid, beast, drake, serpent, bird, tree, golem, spirit};
+function spider(k,L){
+  const [body,lilac,trim,glow]=L.palette;
+  k.bone('root',null);
+  k.bone('body','root',[0,.30,0]);
+  k.part('body',rock(.37,0),lilac,{p:[0,.06,-.2],s:[.94,.74,1.25]});
+  k.bone('head','body',[0,.05,.27]);
+  k.part('head',ball(.19,7,5),body,{s:[1.12,.70,.97]});
+  for(const side of [-1,1]){
+    for(let i=0;i<4;i++){
+      const leg=k.bone('spider'+side+'-'+i,'body',[side*.13,.02,.25-i*.15]);
+      k.part(leg,cyl(.044,.048,.43,5),body,{p:[side*.19,.12,.10-i*.045],r:[0,side*.14,side*-1.15]});
+      k.part(leg,cyl(.026,.041,.48,5),lilac,{p:[side*.45,-.06,.18-i*.09],r:[0,0,side*.50]});
+    }
+    k.part('head',cone(.052,.17,5),trim,{p:[side*.095,-.062,.194],r:[1.43,side*.40,0]});
+    for(let i=0;i<3;i++)k.part('head',gem(.025),glow,{p:[side*(.034+i*.037),.043,.166-i*.005],glow:true});
+  }
+}
+function swordwall(k,L){
+  k.bone('root',null);k.bone('body','root',[0,.26,0]);
+  const [cloth,,metal,glow]=L.palette;
+  for(let i=-2;i<=2;i++){
+    const blade=k.bone('sword'+i,'body',[i*.244,Math.abs(i)*.083,0]);
+    k.part(blade,box(.15,.64,.045),metal,{p:[0,.26,0]});
+    k.part(blade,cone(.078,.16,4),metal,{p:[0,.65,0],r:[0,Math.PI/4,0]});
+    k.part(blade,box(.22,.05,.067),cloth,{p:[0,-.04,0]});
+    k.part(blade,gem(.045),glow,{p:[0,.15,.042],glow:true});
+  }
+  k.part('body',box(1.24,.089,.12),cloth,{p:[0,.12,-.08]});
+}
+function myr(k,L){
+  const [, ,metal,glow]=L.palette;
+  k.bone('root',null);k.bone('body','root',[0,.41,0]);
+  k.part('body',rock(.24),metal,{p:[0,.09,0],s:[1,.68,1.24]});
+  k.bone('head','body',[0,.23,.16]);
+  k.part('head',rock(.14),'#b7b7af',{s:[1,.74,1.62]});
+  k.part('head',cone(.055,.20,4),metal,{p:[0,0,.16],r:[Math.PI/2,0,0]});
+  k.part('head',gem(.05),glow,{p:[0,.043,.13],glow:true});
+  for(const side of [-1,1]){
+    const leg=k.bone(side<0?'legL':'legR','body',[side*.12,0,-.02]);
+    k.part(leg,cyl(.038,.033,.33,5),metal,{p:[side*.065,-.12,.04],r:[.3,0,side*.39]});
+    k.part(leg,cone(.08,.16,4),'#757569',{p:[side*.10,-.27,.04],s:[.76,1,1]});
+  }
+}
+const BUILDERS = {humanoid,demon:humanoid,beast,drake,serpent,bird,tree,golem,spirit,spider,swordwall,myr};
 const cache = new Map();
 export function blueprintFor(card) {
   const key = card.id;

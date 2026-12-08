@@ -1,6 +1,6 @@
-# Mana Legends · Alpha 0.2
+# Mana Legends · Alpha 0.3
 
-Mana Legends is a solo deckbuilding RPG for Deep Cuts Game Lab. The working title, collectible cards, illustrations, and character meshes are original to this candidate. This build uses a subset of the timing and combat rules described below. The Game Lab release target is `/mana-legends/`.
+Mana Legends is a solo deckbuilding RPG for Deep Cuts Game Lab. The roster uses 84 published Magic: The Gathering cards with original illustrations, rules summaries and character designs. The rules engine implements the timing, combat and card abilities needed for this solo campaign. The Game Lab release target is `/mana-legends/`.
 
 ## Play
 
@@ -15,44 +15,41 @@ Serve the Game Lab repository as static files and open `/mana-legends/`. Start w
 
 | Module | Responsibility |
 | --- | --- |
-| `src/cards.mjs` | 84 collectible definitions, including six basic lands, and three token definitions. Card metadata, type lines, costs, printed power and toughness, rules summaries, data validation and starter decks. |
+| `src/prints.mjs`, `src/cards.mjs` | 84 collectible print records, including six basic lands, and ten token definitions. Card names, type lines, costs, rarity, power and toughness are tied to specific printings. Each card has a gameplay definition and a link to its print record. |
 | `src/rules.mjs` | Deterministic state and pure action reducer. Validates deck lists, timing, mana, targets, stack entries and declarations. Seeded shuffling and replay use the same public actions as the UI. |
 | `src/ai.mjs` | Heuristic opening-hand, combat, removal, protection, mana and resource decisions. Uses legal actions from the reducer. |
-| `src/progression.mjs` | 20 campaign encounters across three chapters, four bosses, five achievements, booster sampling and crafting. Local save schema 2 validates persistent collection, decks, settings and progress and migrates a tested schema 1 fixture. |
-| `src/stage3d.mjs` | WebGL battlefield built on a bundled three.js subset (`vendor/three.mjs`, MIT). Lit, shadowed low-poly arenas per chapter (castle grounds, drowned archive, caldera, plus forest and fen themes), additive particle effects, spell sigils, ranged bolts, floating damage numbers, ground arcs for block assignments, a gentle cinematic push-in for noncreature spells, and quality/reduced-motion settings. It reads match state and the event log only, and it falls back to the Canvas 2D renderer when WebGL is unavailable or the context is lost. |
-| `src/models3d.mjs`, `src/bestiary.mjs` | Original low-poly creature models. `bestiary.mjs` reads printed creature types, colors, keywords, mana value and toughness to choose one of nine body plans (humanoid, demon, beast, drake, serpent, bird, treefolk, golem, spirit) with race, gear and palette, so a new card gets a fitting model with no per-card entry. `models3d.mjs` builds rigged, vertex-painted meshes merged per bone and cached per card; idle, walk, melee and ranged attack, casting, block, hit, tap/rest, summon, death, exile and bounce poses run on the shared rigs. `tests/gallery.html` shows every model on one stage. |
-| `src/arena.mjs` | Formation layout (five front slots and six back-row slots per side, with creatures in combat promoted to the front) and the Canvas 2D fallback projection of the original meshes. Twenty-five reusable character configurations with shared articulated geometry for bipedal fighters, winged heroes, quadrupeds, serpents, drakes and treefolk. Idle, summon, attack, casting, block, hit and death use reducer events. The wide three-quarter camera keeps the rival and player in separate formations with up to five smaller models per side. Nameplates double as controls for combat and targeting. Extra creatures and tokens remain reachable in the battlefield rows. |
+| `src/progression.mjs` | 20 campaign encounters across three chapters, four bosses, five achievements, booster sampling and crafting. Save schema 3 validates and migrates both earlier save formats, including collections, decks, settings and campaign progress. |
+| `src/stage3d.mjs` | WebGL battlefield built on bundled three.js (`vendor/three.mjs`, MIT). A wider, higher camera and smaller creatures keep both teams in view. The stage reads match state and the event log for particles, spell sigils, ranged bolts, damage numbers and block lines. It uses Canvas 2D when WebGL cannot start and resumes WebGL after context restoration. |
+| `src/models3d.mjs`, `src/bestiary.mjs` | Original creature rigs for 34 collectible creatures and ten tokens. Twelve body plans combine with card-specific gear, colors and anatomy, including the eight-legged Giant Spider, Two-Headed Cerberus and articulated Wurmcoil Engine. Shared poses animate movement, combat, casting and status changes. `tests/gallery.html` previews the models. |
+| `src/arena.mjs` | Formation layout, shared with the Canvas 2D fallback. Each side has five front slots and six rear slots. Creatures in combat move to the front. Battlefield rows keep additional units within reach. |
 | `src/app.mjs`, `src/battle-ui.mjs`, `src/ui.mjs` | Responsive title, campaign, collection, deck editor, boosters, settings, field guide, training and battle screens. Local images and browser storage. Exported replays carry the rules version, starting decks, seed and actions. |
 
-The game runs in a static browser without a dependency install. It uses four local cover and battlefield images, 30 painted card illustrations, and programmatic 3D geometry. Runtime requests are limited to the same-origin game files. The save key is `mana-legends-save`. Progress persists within a browser origin. Active duels remain in memory, and the UI can export replay data for the test harness.
+The game runs in a static browser without a dependency install. It uses four local cover and battlefield images, 84 individual card illustrations, four additional token illustrations and programmatic 3D geometry. Runtime requests are limited to the same-origin game files. The save key is `mana-legends-save`. Progress persists within a browser origin. Collections and deck slots migrate to corresponding cards by ID. Deck names, quantities and campaign progress are preserved. The new cards can change how a migrated deck plays. Active duels remain in memory. Replay exports require their matching rules build, and Alpha 0.3 exports use `mana-legends-0.3.0`.
 
 ## Rules implemented
 
 - Two players at 20 life with exactly 40 cards, four-copy limit outside free basic lands and any future explicit exceptions, and seven-card London mulligans. The starting player skips the first draw.
 - Library, hand, battlefield, graveyard, exile and stack. Untap, upkeep, draw, two main phases, all combat steps, end and cleanup, including discard to seven when required.
-- One land each turn during a main phase with an empty stack. Six mana types, separate generic costs, immediate mana abilities, step boundaries, auto-payment and manual floating mana payment.
+- One land play by default each turn during a main phase with an empty stack. Explore grants an additional land play that turn. Six mana types, separate generic costs, immediate mana abilities, step boundaries, auto-payment and manual floating mana payment.
 - Successive priority passes, last-in-first-out resolution, instants, activated abilities, the supported triggered abilities, target revalidation and state-based checks. Trigger placement follows active-player/nonactive-player ordering.
 - Attacks and blocks, multiple blockers, simultaneous damage, separate first-strike damage, summoning sickness, flying, reach, first strike, double strike, vigilance, haste, trample, lifelink, deathtouch, menace and hexproof.
-- Rules 0.2 adds defender (702.3), flash (702.8), indestructible (702.12, while 704.5f still applies), protection from a color (702.16: no targeting, blocking or damage from that color), ward (702.21) and the legend rule (704.5j). Partial: ward is paid automatically when the caster can pay and counters the spell or ability otherwise, and the legend rule keeps the newest copy instead of offering a choice.
+- Defender, flash, indestructible, protection from a color, ward and the legend rule. The player gets a choice to pay or decline ward and to select which legendary permanent to keep.
 - Creature tokens, attaching equipment, damage, life changes, +1/+1 counters, temporary changes, land ramp, draw, destruction, exile, counterspells, sacrifice costs, and return from graveyard to hand or battlefield.
 
-Rules reference: [Wizards Comprehensive Rules, effective November 6, 2026](https://media.wizards.com/2026/downloads/MagicCompRules%2020261106.txt), especially 103.5 and 103.8a (opening), 106.4 and 117 (mana and priority), 302.6 and 305 (creatures and lands), 507–514 (combat and cleanup), 601–608 (casting, abilities and resolution), 702 (keywords) and 704–705 (state and losses). For the separate first-strike step and blocker damage assignment, inspected [Forge combat source at d8eb072](https://github.com/Card-Forge/forge/blob/d8eb072d466cb3ed4651a9284e3f1f2dc3a033f9/forge-game/src/main/java/forge/game/combat/Combat.java#L739). The project implements its own reducer. No Forge gameplay reproduction was performed. Stackbreaker’s two-actor typed priority windows and Mana Heist’s colored, colorless and generic payment scenarios were inspected locally. Mana Legends runs independently in its own directory.
+The implementation uses Wizards’ November 6, 2026 rules, especially 103.5 and 103.8a for opening hands, 106.4 and 117 for mana and priority, 302.6 and 305 for creatures and lands, 507–514 for combat and cleanup, 601–608 for spells and abilities, 702 for keywords, and 704–705 for state-based actions and losses. Forge’s combat source at `d8eb072` provides an additional comparison for the first-strike step and blocker damage assignment. [Wizards Comprehensive Rules](https://media.wizards.com/2026/downloads/MagicCompRules%2020261106.txt) · [Forge combat source](https://github.com/Card-Forge/forge/blob/d8eb072d466cb3ed4651a9284e3f1f2dc3a033f9/forge-game/src/main/java/forge/game/combat/Combat.java#L739)
 
 ## Alpha boundaries
 
-- The card pool contains original definitions. The requested licensed Magic catalog, current Oracle wording, actual card art and Magic branding require a cleared data and rights strategy. Gatherer remains the source for a future clearance-backed Oracle comparison.
-- Players choose targets, attackers and blocker assignments. Multi-blocker combat damage uses deterministic legal assignment. Players cannot choose alternate damage splits or reorder simultaneous triggers they control in this build. Each original triggered effect is untargeted and the supported simultaneous triggers within a controller do not require a choice.
+- Players choose targets, attackers and blocker assignments. Multi-blocker combat damage uses deterministic legal assignment. Players cannot choose alternate damage splits or reorder simultaneous triggers they control in this build. Triggered effects that fire together follow a deterministic order within each player’s batch.
 - General continuous-effect layers, prevention and replacement, control changes, planeswalkers, alternate costs and zones, modal spells, more than two players, sideboarding, Commander, draft and sealed are outside this subset. Combat and turn caps are operational duel limits. Training uses local AI.
-- Creature models are procedural and original, flat-shaded with painted vertex colors over the painted chapter backdrops. Equipment is not yet drawn on the bearer, and counters and auras are shown on nameplates rather than on the models. The field guide is a short lesson sequence with linked training.
+- Creature models are procedural and original, flat-shaded with painted vertex colors over the painted chapter backdrops. Equipment, counters and active effects are represented in the battlefield UI. The field guide is a short lesson sequence with linked training.
 - Deck import validates a bounded JSON list of IDs against ownership and legality. Replay playback is available through the rules API. The current UI exports replays.
 
-## Art, title and release review
+## Card sources and artwork
 
-The four shipped illustrations are original generated artwork, with the game meshes, animation and UI authored in this directory. The brief’s reference image was unavailable. The cover for the shared library is `/mana-legends/assets/firstlight-cover.webp`. Proposed library description is “Build a deck and summon 3D champions in a solo fantasy campaign.”
+The Game Lab owner authorized the roster update. Scryfall’s print records supplied the printed names, costs, type lines, rarity and stats in `src/prints.mjs`. Each collectible links to its corresponding record from the in-game inspector. Gatherer returned HTTP 403 during verification. The game ships original rules summaries, illustrations and model designs inspired by the cards’ subjects. [Scryfall API documentation](https://scryfall.com/docs/api)
 
-Wizards’ [Fan Content Policy](https://company.wizards.com/en/legal/fancontentpolicy) expressly limits use of Wizards IP in other games. Free distribution by itself leaves that restriction in place. The [Scryfall API documentation](https://scryfall.com/docs/api) describes access to card data. A card data service’s access terms and permission to redistribute embedded card assets are separate determinations. The prototype bundles no third-party card data, card art, game names as in-game branding, or music. The title is a working title pending clearance. A preliminary US App Store search surfaced the similar game title [Legend of Mana](https://apps.apple.com/us/app/legend-of-mana/id1563156209). That search does not establish availability across stores, jurisdictions or registries.
-
-The Game Lab playtest uses this original card pool and artwork with owner authorization. The root menu and legacy catalog both link to the same `/mana-legends/` route. The shared tile uses `/mana-legends/assets/firstlight-cover.webp`. [Game Lab issue #414](https://github.com/Squackle/deep-cuts-game-lab-/issues/414) and [PR #415](https://github.com/Squackle/deep-cuts-game-lab-/pull/415) record the catalog handoff, verification, and deployment. The rollback baseline is `9c311b1dc531d9319e51c4bc3b4fcf9b38483e5a`.
+The Game Lab main menu and legacy catalog both open `/mana-legends/`. The shared tile uses the original cover at `/mana-legends/assets/firstlight-cover.webp`. [Game Lab issue #414](https://github.com/Squackle/deep-cuts-game-lab-/issues/414)
 
 ## Graphics library
 
@@ -61,7 +58,7 @@ The Game Lab playtest uses this original card pool and artwork with owner author
 ## Verification
 
 ```sh
-node --test mana-legends/tests/rules.test.mjs
+node --test mana-legends/tests/*.test.mjs
 python3 -m http.server 3000
 PLAYWRIGHT_MODULE=/absolute/path/to/playwright/index.mjs node --test mana-legends/tests/browser.mjs
 ```
@@ -70,4 +67,4 @@ The browser suite checks the actual game in Chromium, using a desktop pointer an
 
 ## Roadmap
 
-First clear the playtest name and licensing route, complete catalog integration, then expand the combat choice UI and guided lessons. Grow the encounter and card pool in tested groups, add painted creature textures and polish the cinematic camera. Plan additional booster sets, worlds, advanced AI and Commander/draft/sealed after those foundations.
+Expand the combat choice UI and guided lessons. Grow the encounter and card pool in tested groups and continue polishing the battlefield presentation.

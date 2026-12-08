@@ -1,6 +1,6 @@
 import {CARDS, COLORS, LAND} from './cards.mjs';
 
-export const RULES_VERSION = 'mana-legends-0.2.0';
+export const RULES_VERSION = 'mana-legends-0.3.0';
 export const MAX_ACTIONS = 10000;
 const MAX_TURNS = 150;
 export const PHASES = {
@@ -78,11 +78,15 @@ export const colorsOf = d => d.type === 'Land' ? [] : String(d.colors ?? (d.colo
 // 702.16: protection from a color.
 export const protectedFrom = (p,colors) => !!colors?.length && (card(p).protection || []).some(color => colors.includes(color));
 const legendary = p => !!card(p).legendary;
+const artifact = p => card(p).artifact;
+export const summoningSick=(s,p)=>creature(p)&&!has(p,'haste')&&p.entered>=s.turn-Number(s.active!==p.controller);
+export const landLimit=player=>1+(player.extraLands||0);
 export function stats(s,p) {
   const [equipPower,equipToughness] = s.players.flatMap(player => player.field)
     .filter(item => item.attached === p.id).reduce(([power,toughness],item) =>
       [power+card(item).bonus[0],toughness+card(item).bonus[1]],[0,0]);
-  return [card(p).power+p.counters+p.powerMod+equipPower,card(p).toughness+p.counters+p.toughnessMod+equipToughness];
+  const wastes=card(p).wastesBonus?s.players[p.controller].field.filter(land=>land.card===LAND.C).length:0;
+  return [card(p).power+p.counters+p.powerMod+equipPower+wastes,card(p).toughness+p.counters+p.toughnessMod+equipToughness+wastes];
 }
 function log(s,message,event = {}) {
   s.log.push({message,...event,seq:++s.eventId});
@@ -109,18 +113,17 @@ export function createMatch({decks,seed,first=0,opponent='The Sentinel'}) {
     rules:RULES_VERSION,rng:seed,seed,serial:0,eventId:0,names:['You',String(opponent).slice(0,64)],players:[],
     active:first, priority:first,turn:1,phase:'untap',passes:0,choice:'mulligan',combat:null,
     opening:[{count:0,kept:false,decided:false},{count:0,kept:false,decided:false}], bottomQueue:[],
-    stack:[],pending:[],log:[],winner:null,finished:false,actions:0,
+    stack:[],pending:[],decision:null,log:[],winner:null,finished:false,actions:0,
   };
   s.players = decks.map((deck,p) => ({
     life:20, library:intoLibrary(s,p,deck.map(id => makeCard(s,id,p))), hand:[],field:[],
-    grave:[],exile:[],mana:emptyMana(),lands:0,emptyDraw:false,
+    grave:[],exile:[],mana:emptyMana(),lands:0,extraLands:0,emptyDraw:false,
   }));
   draw(s,0,7); draw(s,1,7);
   return s;
 }
 const mayMain = (s,p) => p === s.active && (s.phase === 'main1' || s.phase === 'main2') && s.stack.length === 0;
-const canMana = (s,p) => !!card(p).mana && !p.tapped &&
-  (!creature(p) || p.entered < s.turn || has(p,'haste'));
+const canMana = (s,p) => !!card(p).mana&&!p.tapped&&!summoningSick(s,p);
 export function manaForecast(s,who) {
   const pool={...s.players[who].mana};
   for(const source of s.players[who].field.filter(p=>canMana(s,p))) {
@@ -133,9 +136,9 @@ function useSource(s,who,source) {
   for (const color of card(source).mana) s.players[who].mana[color]++;
   log(s,card(source).name+' channels mana.',{kind:'mana',side:who,card:source.card});
 }
-function planPayment(s,who,cost) {
+function planPayment(s,who,cost,excluded) {
   const pool = {...s.players[who].mana};
-  const sources = s.players[who].field.filter(p => canMana(s,p));
+  const sources = s.players[who].field.filter(p => p.id!==excluded&&canMana(s,p));
   const use = [];
   function tapUntil(test, suitable) {
     for (const source of sources) {
@@ -152,9 +155,9 @@ function planPayment(s,who,cost) {
   tapUntil(() => !!payment(pool,cost),() => true);
   return payment(pool,cost) ? use.map(p => p.id) : null;
 }
-function pay(s,who,cost,auto,spend) {
+function pay(s,who,cost,auto,spend,excluded) {
   if (auto) {
-    const plan = planPayment(s,who,cost);
+    const plan = planPayment(s,who,cost,excluded);
     fail(plan,'Insufficient mana.');
     for (const id of plan) useSource(s,who,permanent(s,id));
   }
@@ -172,13 +175,16 @@ function field(s,who,object,tapped = false) {
   s.players[who].field.push(placed);
   log(s,card(placed).name+' arrives.',{kind:'summon',side:who,id:placed.id,card:placed.card});
   queue(s,who,placed,card(placed).enter);
-  if (creature(placed)) for (const source of s.players[who].field) queue(s,who,source,card(source).allyArrives);
+  if(creature(placed)) for(const source of s.players[who].field){
+    const d=card(source);
+    if(d.allyArrives&&(d.allyArrivesMinPower==null||stats(s,placed)[0]>=d.allyArrivesMinPower)) queue(s,who,source,d.allyArrives);
+  }
 }
 function remove(s,p,destination,watch = s.players[p.controller].field) {
   const who = p.controller;
   s.players[who].field = s.players[who].field.filter(entry => entry.id !== p.id);
+  if(destination==='grave') queue(s,who,p,card(p).dies);
   if (destination === 'grave' && creature(p)) {
-    queue(s,who,p,card(p).dies);
     for (const source of watch) queue(s,who,source,card(source).allyDies);
   }
   for (const player of s.players) for (const item of player.field) if (item.attached === p.id) item.attached = null;
@@ -205,17 +211,16 @@ function settle(s) {
       // 704.5f toughness 0 or less always applies; 704.5g/h lethal and deathtouch damage destroy (702.12 indestructible).
       return toughness <= 0 || !has(p,'indestructible') && (p.damage >= toughness || p.deathMark);
     });
-    // 704.5j legend rule: the controller keeps the newest copy (simplified choice).
-    for (const [who,side] of board.entries()) {
-      const seen = new Map();
-      for (const p of side.slice().reverse()) {
-        if (!legendary(p) || deaths.includes(p)) continue;
-        if (seen.has(card(p).name)) deaths.push(p); else seen.set(card(p).name,p);
-      }
-      void who;
-    }
     for (const p of deaths) remove(s,p,'grave',board[p.controller]);
   } while (deaths.length);
+  for (const who of [s.active,other(s.active)]) {
+    const legends=s.players[who].field.filter(legendary);
+    const duplicate=legends.find(p=>legends.some(other=>other.id!==p.id&&other.card===p.card));
+    if(duplicate){
+      s.decision={resume:s.priority,ids:legends.filter(p=>p.card===duplicate.card).map(p=>p.id)};
+      s.choice='legend';s.priority=who;return;
+    }
+  }
   for (const p of [s.active,other(s.active)]) {
     const triggers = s.pending.filter(entry => entry.controller === p);
     for (const entry of triggers) log(s,card(entry).name+' triggers.');
@@ -236,6 +241,7 @@ function damage(s,target,amount,source,who,sourceColors = source ? colorsOf(card
     if (source && has(source,'deathtouch')) target.deathMark = true;
   }
   if (source && has(source,'lifelink')) s.players[who].life += amount;
+  if (source&&typeof target==='string'&&card(source).playerHit) queue(s,who,source,{op:card(source).playerHit,amount});
   log(s,(typeof target === 'string' ? label(s,p) : card(target).name)+' takes '+amount+' damage.',
     {kind:'damage',side:p,id:target.id,amount,source:source?.id});
 }
@@ -246,17 +252,20 @@ export function legalTargets(s,who,target,sourceColors = []) {
   if (!target || target === 'none') return [];
   if (target === 'spell' || target === 'creatureSpell') return s.stack.filter(item =>
     item.kind === 'spell' && (target !== 'creatureSpell' || card(item).type === 'Creature')).map(item => item.id);
+  if (target === 'player') return [playerId(0),playerId(1)];
   if (target === 'grave') return s.players[who].grave.filter(creature).map(p => p.id);
   if (target === 'stackItem') return s.stack.map(item => item.id);
   const pool = s.players.flatMap(player => player.field).filter(p => (p.controller === who || !has(p,'hexproof')) &&
     !protectedFrom(p,sourceColors));
   const match = {
     combatant:p => creature(p) && inCombat(s,p),
+    friendlyEngaged:p=>creature(p)&&p.controller===who&&(
+      !!s.combat?.blocks[p.id]?.length||Object.values(s.combat?.blocks||{}).some(ids=>ids.includes(p.id))),
+    sturdy:p=>creature(p)&&stats(s,p)[1]>=4,
     creature, friendly:p => creature(p) && p.controller === who,
     enemy:p => creature(p) && p.controller !== who,
     smallEnemy:p => creature(p) && p.controller !== who && stats(s,p)[0] <= 3,
-    any:creature, artifact:p => card(p).type === 'Artifact',
-    material:p => card(p).type === 'Artifact' || card(p).type === 'Enchantment',
+    any:creature, artifact, material:p=>artifact(p)||card(p).type==='Enchantment',
   };
   const ids = pool.filter(match[target]).map(p => p.id);
   return target === 'any' ? [...ids,playerId(0),playerId(1)] : ids;
@@ -265,31 +274,36 @@ const targeted = effect => effect?.target && effect.target !== 'none';
 function effectResolve(s,who,spec,targetId,sourceId,sourceColors = []) {
   if (!spec || targeted(spec) && !legalTargets(s,who,spec.target,sourceColors).includes(targetId)) return false;
   const p = permanent(s,targetId);
-  const amount = spec.amount;
+  const amount=spec.op==='hoof'?creatures(s,who).length:spec.amount;
   const player = s.players[who];
   const rival = s.players[other(who)];
   switch (spec.op) {
     case 'damage': damage(s,p || targetId,amount,null,who,sourceColors); break;
     case 'rivalDamage': damage(s,playerId(other(who)),amount,null,who,sourceColors); break;
+    case 'drainDamage': damage(s,p||targetId,amount,null,who,sourceColors);player.life+=amount;break;
+    case 'sweepRival': for(const target of creatures(s,other(who))) damage(s,target,amount,null,who,sourceColors);break;
+    case 'pestilence':
+      for(const target of [...creatures(s,0),...creatures(s,1),playerId(0),playerId(1)]) damage(s,target,amount,null,who,sourceColors);
+      break;
     case 'sweep': for (const target of s.players.flatMap(side => side.field).filter(creature)) damage(s,target,amount,null,who,sourceColors); break;
     case 'destroy':
       if (has(p,'indestructible')) log(s,card(p).name+' is indestructible.',{kind:'prevent',side:p.controller,id:p.id});
       else remove(s,p,'grave');
       break;
+    case 'destroyTapped': {
+      const board=s.players.map(side=>side.field.slice());
+      for(const list of board) for(const target of list) if(creature(target)&&target.tapped&&!has(target,'indestructible'))
+        remove(s,target,'grave',board[target.controller]);
+      break;
+    }
     case 'ward': {
-      // 702.21: counter the targeting spell or ability unless its controller pays the ward cost.
-      const index = s.stack.findIndex(item => item.id === targetId);
-      if (index < 0) break;
-      const item = s.stack[index];
-      const cost = String(amount);
-      if (planPayment(s,item.controller,cost)) {
-        pay(s,item.controller,cost,true);
-        log(s,label(s,item.controller)+' pays ward {'+amount+'}.',{kind:'ward',side:item.controller});
-      } else {
-        s.stack.splice(index,1);
-        if (item.kind === 'spell') s.players[item.owner].grave.push(makeCard(s,item.card,item.owner));
-        log(s,card(item).name+' is countered by ward.',{kind:'counter',side:item.controller,card:item.card});
-      }
+      const item=s.stack.find(entry=>entry.id===targetId);
+      if(!item) break;
+      const cost=String(amount);
+      if(payable(s,item.controller,cost)){
+        s.decision={resume:s.priority,item:item.id,cost};
+        s.choice='ward';s.priority=item.controller;
+      } else counterWard(s,item.id);
       break;
     }
     case 'exile': remove(s,p,'exile'); break;
@@ -303,6 +317,11 @@ function effectResolve(s,who,spec,targetId,sourceId,sourceColors = []) {
     }
     case 'draw': draw(s,who,amount); log(s,label(s,who)+' · draw '+amount+'.'); break;
     case 'gain': player.life += amount; break;
+    case 'revitalize': player.life+=amount;draw(s,who,1);break;
+    case 'explore': player.extraLands=(player.extraLands||0)+1;draw(s,who,1);break;
+    case 'growTeam': for(const target of creatures(s,who)) target.counters+=amount;break;
+    case 'dive': p.toughnessMod+=amount;p.words.push('hexproof');break;
+    case 'kindle': p.powerMod+=amount;p.words.push('first strike');break;
     case 'drain': rival.life -= amount; break;
     case 'steal': rival.life -= amount; player.life += amount; break;
     case 'grow': p.counters += amount; break;
@@ -311,12 +330,16 @@ function effectResolve(s,who,spec,targetId,sourceId,sourceColors = []) {
     case 'wither': p.powerMod -= amount; p.toughnessMod -= amount; break;
     case 'pump': p.powerMod += amount; p.toughnessMod += amount; break;
     case 'veil': p.words.push('hexproof'); break;
-    case 'team': for (const target of creatures(s,who)) {
+    case 'team': case 'hoof': for (const target of creatures(s,who)) {
       target.powerMod += amount; target.toughnessMod += amount; target.words.push('trample');
     } break;
-    case 'token': case 'wisp': case 'guardians': {
-      const id = {token:'token-recruit',wisp:'token-wisp',guardians:'token-guardian'}[spec.op];
-      for (let i = 0; i < amount; i++) field(s,who,makeCard(s,id,who));
+    case 'soldiers': case 'humanSoldier': case 'drakes': case 'zombie': case 'goblins':
+    case 'menaceTokens': case 'wurmPair': {
+      const spawns={
+        soldiers:['soldier'],humanSoldier:['human-soldier'],drakes:['drake'],zombie:['zombie'],goblins:['goblin'],
+        menaceTokens:['snake','wolf','elephant'],wurmPair:['deathtouch-wurm','lifelink-wurm'],
+      }[spec.op];
+      for(const id of spawns) for(let i=0;i<(amount||1);i++) field(s,who,makeCard(s,'token-'+id,who));
       break;
     }
     case 'revive': case 'recover': {
@@ -324,12 +347,6 @@ function effectResolve(s,who,spec,targetId,sourceId,sourceColors = []) {
       const [object] = player.grave.splice(index,1);
       if (spec.op === 'revive') field(s,who,object);
       else player.hand.push(object);
-      break;
-    }
-    case 'ramp': {
-      const index = player.library.findIndex(object => object.card === LAND.G);
-      if (index >= 0) field(s,who,player.library.splice(index,1)[0],true);
-      intoLibrary(s,who,player.library);
       break;
     }
     case 'equip': {
@@ -354,10 +371,10 @@ function resolve(s) {
   }
 }
 export function attackOptions(s,who) {
-  return creatures(s,who).filter(p => !p.tapped && !has(p,'defender') && (p.entered < s.turn || has(p,'haste')));
+  return creatures(s,who).filter(p=>!p.tapped&&!has(p,'defender')&&!summoningSick(s,p));
 }
 export function canBlock(s,blocker,attacker) {
-  return creature(blocker) && creature(attacker) && !blocker.tapped && blocker.controller !== attacker.controller &&
+  return creature(blocker) && creature(attacker) && !card(attacker).unblockable && !blocker.tapped && blocker.controller !== attacker.controller &&
     (!has(attacker,'flying') || has(blocker,'flying') || has(blocker,'reach')) &&
     !protectedFrom(attacker,colorsOf(card(blocker)));
 }
@@ -396,7 +413,7 @@ function change(s,phase) {
 function upkeep(s) {
   change(s,'untap');
   const p = s.players[s.active];
-  p.lands = 0;
+  p.lands = 0; p.extraLands = 0;
   for (const object of p.field) object.tapped = false;
   change(s,'upkeep');
   for (const source of p.field) queue(s,s.active,source,card(source).upkeep);
@@ -413,7 +430,7 @@ function clean(s) {
     p.damage = 0; p.deathMark = false; p.powerMod = 0; p.toughnessMod = 0; p.words = [];
   }
   settle(s);
-  if (!s.finished && !s.stack.length && eventId === s.eventId) nextTurn(s);
+  if (!s.finished && !s.choice && !s.stack.length && eventId === s.eventId) nextTurn(s);
 }
 function cleanup(s) {
   change(s,'cleanup');
@@ -506,7 +523,7 @@ export function available(s,who) {
   for (const object of player.hand) {
     const d = card(object);
     if (d.type === 'Land') {
-      if (main && player.lands < 1) result.push({type:'land',id:object.id});
+      if (main && player.lands < landLimit(player)) result.push({type:'land',id:object.id});
       continue;
     }
     if (!main && d.type !== 'Instant' && !d.keywords?.includes('flash') || !payable(s,who,d.cost)) continue;
@@ -524,7 +541,7 @@ export function available(s,who) {
       const targets = legalTargets(s,who,'friendly');
       if (targets.length) result.push({type:'equip',id:object.id,targets});
     }
-    if (d.ability && !(d.ability.tap && object.tapped) && payable(s,who,d.ability.cost)) {
+    if (d.ability&&!(d.ability.tap&&(object.tapped||summoningSick(s,object)))&&planPayment(s,who,d.ability.cost,d.ability.tap?object.id:undefined)) {
       const spec = d.ability.effect;
       const targets = targeted(spec) ? legalTargets(s,who,spec.target,colorsOf(d)) : undefined;
       if (!targets || targets.length) result.push({type:'ability',id:object.id,targets});
@@ -554,8 +571,9 @@ function play(s,who,a) {
     wardCheck(s,who,a.target,s.stack.at(-1).id);
   } else {
     const equip = a.type === 'equip';
-    pay(s,who,equip ? d.equip : d.ability.cost,a.auto !== false,a.spend);
-    if (!equip && d.ability.tap) source.tapped = true;
+    pay(s,who,equip?d.equip:d.ability.cost,a.auto!==false,a.spend,!equip&&d.ability.tap?source.id:undefined);
+    if(!equip&&d.ability.tap) source.tapped=true;
+    if(!equip&&d.ability.sacrifice) remove(s,source,'grave');
     s.stack.push({id:allocate(s),kind:'ability',card:d.id,controller:who,source:source.id,target:a.target,
       effect:equip ? {op:'equip',amount:0,target:'friendly'} : d.ability.effect});
     log(s,d.name+' is activated.',{kind:'casting',side:who,card:d.id});
@@ -569,6 +587,26 @@ function wardCheck(s,who,targetId,stackId) {
     target:stackId,effect:{op:'ward',amount:Number(card(target).ward),target:'stackItem'}});
   log(s,card(target).name+' ward triggers.',{kind:'ward',side:target.controller});
 }
+function counterWard(s,id) {
+  const position=s.stack.findIndex(item=>item.id===id);
+  if(position<0)return;
+  const [item]=s.stack.splice(position,1);
+  if(item.kind==='spell') s.players[item.owner].grave.push(makeCard(s,item.card,item.owner));
+  log(s,card(item).name+' is countered by ward.',{kind:'counter',side:item.controller,card:item.card});
+}
+function resolveDecision(s,who,a) {
+  const pending=s.decision;
+  if(s.choice==='ward'){
+    fail(a.type==='payWard'||a.type==='declineWard','Choose whether to pay ward.');
+    if(a.type==='payWard') {pay(s,who,pending.cost,true);log(s,label(s,who)+' pays ward.',{kind:'ward',side:who});}
+    else counterWard(s,pending.item);
+  } else {
+    fail(a.type==='keepLegend'&&pending.ids.includes(a.id),'Choose a legend to keep.');
+    const board=s.players[who].field.slice();
+    for(const id of pending.ids) if(id!==a.id) remove(s,permanent(s,id),'grave',board);
+  }
+  s.choice=null;s.decision=null;s.priority=pending.resume;
+}
 export function act(previous,a) {
   fail(a && typeof a.type === 'string','Invalid action.');
   fail(!previous.finished && previous.actions < MAX_ACTIONS,'The match has ended.');
@@ -576,7 +614,8 @@ export function act(previous,a) {
   const who = s.priority;
   fail(a.player === who,'The other side has priority.');
   s.actions++;
-  if (s.choice === 'mulligan' || s.choice === 'bottom') opening(s,who,a);
+  if(s.choice==='ward'||s.choice==='legend') resolveDecision(s,who,a);
+  else if (s.choice === 'mulligan' || s.choice === 'bottom') opening(s,who,a);
   else if (s.choice === 'discard') {
     const hand = s.players[who].hand;
     fail(a.type === 'discard' && Array.isArray(a.ids) && new Set(a.ids).size === hand.length-7 &&

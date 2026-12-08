@@ -1,30 +1,19 @@
 import {CARDS, FACTIONS} from './cards.mjs';
+import {creatureLook} from './bestiary.mjs';
 
-const SKINS = {
-  dawn:['#eadcc0','#405767','#bf9756','#435b65'],
-  tide:['#95d4dc','#26536c','#a1b9d0','#24435e'],
-  dusk:['#b5a3c4','#392a49','#82558c','#56405f'],
-  ember:['#e9b483','#773d33','#dc7841','#422b2e'],
-  wild:['#bbbf86','#3d6049','#b69b58','#526448'],
-};
-// kind, palette, stature, build, weapon, head crest
-export const MODELS = [
-  ['knight','dawn',1,.96,'shield','helm'],['knight','dawn',1.04,.85,'staff','hood'],
-  ['wing','dawn',.86,.86,'spear','beak'],['knight','dawn',1.12,1.16,'sword','plume'],
-  ['wing','dawn',1.28,.98,'spear','crown'],
-  ['wing','tide',.72,.65,'none','crest'],['knight','tide',.96,.88,'staff','crest'],
-  ['knight','tide',1.08,1.04,'spear','fin'],['wing','tide',.94,.76,'none','hood'],
-  ['serpent','tide',1.22,1.15,'none','fin'],
-  ['beast','dusk',.66,.65,'none','rat'],['serpent','dusk',.7,.83,'none','jaw'],
-  ['knight','dusk',1.02,.84,'sword','hood'],['knight','dusk',1.12,.89,'staff','crown'],
-  ['wing','dusk',1.28,1.12,'sword','horn'],
-  ['knight','ember',.88,.84,'knife','hood'],['beast','ember',.77,.82,'none','fox'],
-  ['knight','ember',1.09,1.05,'axe','jaw'],['knight','ember',1.02,.87,'duals','plume'],
-  ['drake','ember',1.14,1.13,'none','horn'],
-  ['knight','wild',.88,.78,'staff','leaf'],['beast','wild',.79,1.14,'none','bear'],
-  ['knight','wild',1.06,.85,'bow','leaf'],['beast','wild',.95,1.2,'none','tusk'],
-  ['tree','wild',1.25,1.18,'none','leaf'],
-];
+const bodyShapes={humanoid:'knight',bird:'wing',demon:'wing',spirit:'serpent',golem:'tree',
+  drake:'drake',serpent:'serpent',tree:'tree',beast:'beast',spider:'spider',swordwall:'wall',myr:'knight'};
+export function fallbackLook(card){
+  const look=creatureLook(card);
+  let kind=bodyShapes[look.body];
+  if(kind==='knight'&&look.flying)kind='wing';
+  const head=look.body==='bird'?'beak':look.race==='goblin'?'leaf':look.words.includes('rat')?'rat':
+    look.horn==='rhino'?'horn':look.race==='angel'?'crown':look.helm==='hood'?'hood':
+    look.body==='beast'?'bear':look.body==='demon'?'horn':'helm';
+  const weapon={mace:'axe',claws:'none',dagger:'knife'}[look.weapon]||look.weapon||'none';
+  const palette=[look.skin||look.palette[3],look.palette[0],look.palette[2],look.palette[1]];
+  return [kind,palette,look.size,look.bulk||.94,weapon,head,look.variant,look.wings];
+}
 const rx = ([x,y,z],a) => [x,y*Math.cos(a)-z*Math.sin(a),y*Math.sin(a)+z*Math.cos(a)];
 const rz = ([x,y,z],a) => [x*Math.cos(a)-y*Math.sin(a),x*Math.sin(a)+y*Math.cos(a),z];
 const add = ([x,y,z],[a,b,c]) => [x+a,y+b,z+c];
@@ -36,8 +25,8 @@ function shade(hex,light,flash) {
   return 'rgb('+material.get(hex).map(v => Math.min(255,Math.round(v*light+flash))).join(',')+')';
 }
 function modelGeometry(out,config,pose) {
-  const [kind,palette,height,build,weapon,head] = config;
-  const [skin,cloth,metal,leather] = SKINS[palette];
+  const [kind,palette,height,build,weapon,head,variant,hasWings] = config;
+  const [skin,cloth,metal,leather] = palette;
   const {swing,bend,wing,time} = pose;
   function plates(points,color,depth = .07) {
     const front = points.map(([x,y,z]) => [x,y,z+depth]);
@@ -92,7 +81,21 @@ function modelGeometry(out,config,pose) {
       plates([p(-.1,.14,0),p(-.1,.31,-.095),p(0,.23,.01),p(.12,.36,-.09),p(.15,.13,-.04)],metal,.1);
     }
   }
-  if (kind === 'beast' || kind === 'drake') {
+  if(kind==='wall'){
+    for(let i=-2;i<=2;i++){
+      const x=i*.23,z=i*.04;
+      plates([[x-.074,.22,z],[x-.067,.81,z],[x,.97+Math.abs(i)*.08,z],[x+.067,.81,z],[x+.074,.22,z]],metal,.038);
+    }
+    plates([[-.58,.26,0],[.58,.26,0],[.58,.4,0],[-.58,.4,0]],cloth,.08);
+  } else if(kind==='spider'){
+    hull([0,.26,-.18],[0,.60,-.20],.24,.22,.38,.32,leather,7);
+    face(0,.36,.32,.64);
+    for(const side of [-1,1])for(let i=0;i<4;i++){
+      const z=.32-i*.18;
+      plates([[side*.16,.36,z],[side*.47,.52,z-.04],[side*.76,.045,z+.10],
+        [side*.42,.40,z+.02]],cloth,.07);
+    }
+  } else if (kind === 'beast' || kind === 'drake') {
     for (const side of [-1,1]) for (const end of [-1,1]) {
       const x=side*.185*build, z=end*.31, step=Math.sin(time*6+side*end)*swing*.16;
       hull([x,.07,z+step],[x,.52,z],.095,.14,.1,.1,cloth);
@@ -108,7 +111,8 @@ function modelGeometry(out,config,pose) {
     } else {
       plates([[0,.57,-.31],[.26+wing*.25,.62,-.69],[.41,.81,-.92],[.20,.73,-.79],[0,.76,-.42]],cloth,.05);
     }
-    if (kind === 'drake') wings(0,.73,-.13,true);
+    if(variant==='cerberus')face(.23,.96,.50,.75*build);
+    if(kind==='drake'||hasWings)wings(0,.76,-.13,kind==='drake');
   } else if (kind === 'serpent') {
     const lean = Math.sin(time*2)*.20;
     hull([-.09,.09,-.16],[.16,.42,-.11],.33,.27,.35,.24,cloth,6);
@@ -246,7 +250,7 @@ function model(ctx,p,project,t) {
   ctx.strokeStyle=p.selected?'#fbe0a1':SIDE_TINT[side];ctx.lineWidth=p.selected?2:1;
   ctx.beginPath();ctx.ellipse(sx,sy,radius*(1.1+summon),radius*.43,0,0,2*Math.PI);ctx.stroke();
   const geometry=[];
-  const height=modelGeometry(geometry,MODELS[d.model],{swing:attack,bend:p.defending?.55:0,wing:Math.sin(t*3+index)*.17,time:t+index});
+  const height=modelGeometry(geometry,fallbackLook(d),{swing:attack,bend:p.defending?.55:0,wing:Math.sin(t*3+index)*.17,time:t+index});
   const points = geometry.map(([verts,color]) => {
     const projected=verts.map(v => {
       const [vx,vy,vz]=rz([v[0],v[1]*height,v[2]],damage*.21-death*1.3+(object.tapped?.1:0));

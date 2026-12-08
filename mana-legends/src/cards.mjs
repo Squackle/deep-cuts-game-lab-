@@ -1,171 +1,176 @@
-export const COLORS = ['W', 'U', 'B', 'R', 'G', 'C'];
+import {PRINTS} from './prints.mjs';
+
+export const COLORS = ['W','U','B','R','G','C'];
 export const FACTIONS = {
-  W: {name:'Dawn', land:'Sunfield', tint:'#ead699', motif:'☀'},
-  U: {name:'Tide', land:'Mistwater', tint:'#78bdeb', motif:'≈'},
-  B: {name:'Dusk', land:'Hollow', tint:'#bf9bdb', motif:'◒'},
-  R: {name:'Ember', land:'Cinderpeak', tint:'#f59976', motif:'✧'},
-  G: {name:'Wild', land:'Greenreach', tint:'#9ccc9c', motif:'❋'},
-  C: {name:'Aether', land:'Pale Verge', tint:'#cedbd7', motif:'◇'},
+  W:{name:'Dawn',land:'Plains',tint:'#ead699'},
+  U:{name:'Tide',land:'Island',tint:'#78bdeb'},
+  B:{name:'Dusk',land:'Swamp',tint:'#bf9bdb'},
+  R:{name:'Ember',land:'Mountain',tint:'#f59976'},
+  G:{name:'Wild',land:'Forest',tint:'#9ccc9c'},
+  C:{name:'Aether',land:'Wastes',tint:'#cedbd7'},
 };
-export const RARITIES = ['Common', 'Uncommon', 'Rare', 'Mythic Rare'];
-export const LAND = Object.fromEntries(COLORS.map(color => [color, 'land-' + color.toLowerCase()]));
-const cards = [];
-const slug = name => name.toLowerCase().replaceAll(/[^a-z ]/g, '').replaceAll(' ', '-');
-const keys = words => words ? words.split(',') : [];
-const effect = (op, amount, target) => ({op, amount, target});
-function add(color, name, type, cost, rarity, description, options = {}) {
-  const id = options.id || slug(name);
-  const card = {id, color, name, type, cost, rarity:RARITIES[rarity], description, ...options};
-  cards.push(card);
-  return card;
-}
-for (const color of COLORS) {
-  add(color, FACTIONS[color].land, 'Land', '', 0, 'Tap to add one {' + color + '} mana.', {id:LAND[color], basic:true, mana:[color]});
-}
-function creature(color, name, cost, pt, typeLine, rarity, words, description, model, options) {
-  return add(color, name, 'Creature', cost, rarity, description, {
-    power:pt[0], toughness:pt[1], typeLine, keywords:keys(words), model, ...options,
-  });
-}
-function spell(color, name, type, cost, rarity, description, op, amount, target) {
-  return add(color, name, type, cost, rarity, description, {effect:effect(op, amount, target)});
-}
-const I = 'Instant', S = 'Sorcery';
-const F = effect;
-creature('W','Hearthguard Recruit','W',[1,2],'Human Soldier',0,'','A shield on every step.',0);
-creature('W','Pilgrim of the Rill','1W',[2,2],'Human Cleric',0,'lifelink','',1);
-creature('W','Lantern Aerie','2W',[2,2],'Bird Knight',0,'flying','',2);
-creature('W','Bridgeway Marshal','2WW',[3,4],'Human Knight',1,'vigilance','On arrival, muster a 1/1 Dawn recruit.',3,{enter:F('token',1)});
-creature('W','Seraph of First Light','4WW',[4,5],'Angel',3,'flying,vigilance','',4);
-spell('W','Light Unbound',I,'1W',0,'Exile an attacking or blocking creature.','exile',0,'combatant');
-spell('W','Evening Benediction',I,'W',0,'Recover 4 life.','gain',4);
-spell('W','Stand the Line',I,'W',0,'Give a creature +1/+3 until cleanup.','guard',1,'creature');
-spell('W','Raise the Standard',S,'2W',0,'Muster two 1/1 Dawn recruits.','token',2);
-spell('W','Firstlight Boon',S,'1W',1,'Put two +1/+1 counters on one of your creatures.','grow',2,'friendly');
-spell('W','Dawn Verdict',S,'3W',2,'Exile an opposing creature.','exile',0,'enemy');
-add('W','Sanctuary Lantern','Enchantment','1W',1,'Whenever one of your creatures arrives, recover 1 life.',{allyArrives:F('gain',1)});
-spell('W','Second Sunrise Watch',S,'3WW',2,'Return a creature from your discard pile to the field.','revive',0,'grave');
+export const RARITIES = ['Common','Uncommon','Rare','Mythic Rare'];
+const rarities={common:'Common',uncommon:'Uncommon',rare:'Rare',mythic:'Mythic Rare'};
+export const LAND = Object.fromEntries(COLORS.map(color=>[color,'land-'+color.toLowerCase()]));
+const F=(op,amount=0,target)=>({op,amount,target});
+const K=(...keywords)=>({keywords});
+const E=(op,amount,target)=>({effect:F(op,amount,target)});
+const A=(cost,effect,tap=false,sacrifice=false)=>({ability:{cost,effect,tap,sacrifice}});
+const specification={
+  // Summaries and effects are authored for this game; printed card references are in the card inspector.
+  'elite-vanguard':['',{}],
+  'ajanis-sunstriker':['',K('lifelink')],
+  'stormfront-pegasus':['',K('flying')],
+  'serra-angel':['',K('flying','vigilance')],
+  'sunblast-angel':['On entering, destroys every tapped creature.',{...K('flying'),enter:F('destroyTapped')}],
+  'divine-verdict':['Destroy a creature participating in combat as an attacker or blocker.',E('destroy',0,'combatant')],
+  revitalize:['Recover 3 life, then draw one card.',E('revitalize',3)],
+  'tactical-advantage':['One of your blocked attackers or blockers gets +2/+2 for the rest of the turn.',E('pump',2,'friendlyEngaged')],
+  'raise-the-alarm':['Muster two white Soldier tokens (1/1).',E('soldiers',2)],
+  'basris-solidarity':['Give each of your creatures a +1/+1 counter.',E('growTeam',1)],
+  'pillar-of-light':['Exile a creature whose toughness is at least 4.',E('exile',0,'sturdy')],
+  'ajanis-welcome':['Gain 1 life whenever a creature enters on your side.',{allyArrives:F('gain',1)}],
+  resurrection:['Put one creature card from your graveyard onto the field.',E('revive',0,'grave')],
 
-creature('U','Siltglass Sprite','U',[1,1],'Faerie',0,'flying','',5);
-creature('U','Riptide Savant','1U',[1,3],'Merfolk Wizard',0,'','On arrival, draw a card.',6,{enter:F('draw',1)});
-creature('U','Coral Gatekeeper','2U',[2,3],'Merfolk Soldier',0,'reach','',7);
-creature('U','Quietwater Shade','3U',[3,2],'Spirit',1,'flying,hexproof','',8);
-creature('U','Stormglass Leviathan','5UU',[6,6],'Leviathan',3,'trample,hexproof','',9);
-spell('U','Seal the Rift',I,'UU',0,'Counter a spell on the stack.','counter',0,'spell');
-spell('U','Undertow',I,'U',0,'Return a creature to its owner’s hand.','bounce',0,'creature');
-spell('U','Read the Tides',I,'2U',0,'Draw two cards.','draw',2);
-spell('U','Mirror the Moon',S,'2U',1,'Summon two 1/1 flying Wisps.','wisp',2);
-spell('U','Vanishing Act',I,'1U',1,'Grant one of your creatures hexproof until cleanup.','veil',0,'friendly');
-spell('U','Vault of Echoes',S,'3U',2,'Draw three cards.','draw',3);
-spell('U','Scatter the Aether',I,'1U',0,'Counter a creature spell on the stack.','counter',0,'creatureSpell');
-add('U','Flood Archive','Artifact','2U',2,'Tap and spend {2} to draw one card.',{ability:{cost:'2',tap:true,effect:F('draw',1)}});
+  'zephyr-sprite':['',K('flying')],
+  'phantom-warrior':['It slips past all blockers.',{unblockable:true}],
+  'gryff-vanguard':['Draw one card on arrival.',{...K('flying'),enter:F('draw',1)}],
+  'aven-fleetwing':['',K('flying','hexproof')],
+  'mahamoti-djinn':['',K('flying')],
+  counterspell:['Stop a spell from resolving.',E('counter',0,'spell')],
+  unsummon:['Send a creature back to its owner’s hand.',E('bounce',0,'creature')],
+  'quick-study':['Take two cards from your library.',E('draw',2)],
+  'talrands-invocation':['Summon two blue Drake tokens (2/2, flying).',E('drakes',2)],
+  'dive-down':['One of your creatures gains +0/+3 and hexproof for the rest of the turn.',E('dive',3,'friendly')],
+  concentrate:['Take three cards from your library.',E('draw',3)],
+  'essence-scatter':['Stop a creature spell from resolving.',E('counter',0,'creatureSpell')],
+  'jayemdae-tome':['Spend {4} and tap the book to draw one card.',A('4',F('draw',1),true)],
 
-creature('B','Fenrat Sneak','B',[1,1],'Rat Rogue',0,'deathtouch','',10);
-creature('B','Mireworn Leech','1B',[2,1],'Leech',0,'lifelink','',11);
-creature('B','Sepulcher Stalker','2B',[3,2],'Undead Rogue',0,'menace','',12);
-creature('B','Twilight Collector','3B',[3,3],'Human Warlock',1,'','When this creature dies, each opponent loses 2 life.',13,{dies:F('drain',2)});
-creature('B','Mournwing Regent','4BB',[5,5],'Demon',3,'flying,menace','',14);
-spell('B','Cut the Thread',I,'1B',0,'Destroy an opposing creature with power 3 or less.','destroy',0,'smallEnemy');
-spell('B','Dust to Dust',I,'2B',0,'Destroy a creature.','destroy',0,'creature');
-spell('B','Last Offering',S,'B',0,'Sacrifice a creature as a casting cost. Draw two cards.','draw',2,'none').sacrifice = true;
-spell('B','Call from the Fen',S,'1B',0,'Return a creature from your discard pile to your hand.','recover',0,'grave');
-spell('B','Dusk Vow',S,'3B',1,'Return a creature from your discard pile to the field.','revive',0,'grave');
-spell('B','Hunger Beyond',I,'2B',1,'Give one creature −3/−3 until cleanup.','wither',3,'creature');
-spell('B','Midnight Toll',S,'4B',2,'Your rival loses 5 life. Recover 5 life.','steal',5);
-add('B','Reliquary of Last Names','Enchantment','2B',2,'When one of your creatures dies, your rival loses 1 life.',{allyDies:F('drain',1)});
+  'typhoid-rats':['',K('deathtouch')],
+  'child-of-night':['',K('lifelink')],
+  'vampire-nighthawk':['',K('flying','deathtouch','lifelink')],
+  'doomed-dissenter':['Its death summons a black Zombie token (2/2).',{dies:F('zombie',1)}],
+  'pestilence-demon':['For {B}, it deals 1 damage to every creature and player.',{...K('flying'),...A('B',F('pestilence',1))}],
+  disfigure:['A creature loses 2 power and 2 toughness for the rest of the turn.',E('wither',2,'creature')],
+  murder:['Destroy a creature on the field.',E('destroy',0,'creature')],
+  'altars-reap':['Sacrifice a creature to cast this. Draw two cards when it resolves.',{...E('draw',2),sacrifice:true}],
+  disentomb:['Recover a creature card from your graveyard into your hand.',E('recover',0,'grave')],
+  zombify:['Return one of your fallen creature cards to the field.',E('revive',0,'grave')],
+  'grasp-of-darkness':['A creature loses 4 power and 4 toughness for the rest of the turn.',E('wither',4,'creature')],
+  'essence-drain':['Hit a target for 3 and recover 3 life.',E('drainDamage',3,'any')],
+  'bastion-of-remembrance':['On entering, muster a white Human Soldier token (1/1). Your creatures’ deaths cost your rival 1 life and restore 1 to you.',{enter:F('humanSoldier',1),allyDies:F('steal',1)}],
 
-creature('R','Coalroad Courier','R',[1,1],'Human Scout',0,'haste','',15);
-creature('R','Cinderjaw Fox','1R',[2,2],'Fox',0,'first strike','',16);
-creature('R','Kiln Raider','2R',[3,2],'Human Raider',0,'haste','',17);
-creature('R','Bramblebrand Duelist','2RR',[2,3],'Human Knight',1,'double strike','',18);
-creature('R','Citadel Furnace Drake','4RR',[5,4],'Drake',3,'flying,haste','',19);
-spell('R','Sparkline',I,'R',0,'Deal 2 damage to a creature or player.','damage',2,'any');
-spell('R','Crater Bloom',S,'2R',0,'Deal 4 damage to a creature.','damage',4,'creature');
-spell('R','Furnace Gust',I,'1R',0,'Give a creature +3/+0 until cleanup.','fury',3,'creature');
-spell('R','Ashwake Riders',S,'2R',0,'Summon two 1/1 Dawn recruits.','token',2);
-spell('R','Scald the Mechanism',I,'1R',1,'Destroy an artifact.','destroy',0,'artifact');
-spell('R','Ridgefire',S,'3R',1,'Deal 2 damage to each creature.','sweep',2);
-spell('R','Meteorwake',S,'4R',2,'Deal 5 damage to a creature or player.','damage',5,'any');
-add('R','Flare Harness','Enchantment','2R',2,'When one of your creatures arrives, deal 1 damage to your rival.',{allyArrives:F('rivalDamage',1)});
+  'raging-goblin':['',K('haste')],
+  'goblin-piker':['',{}],
+  'lightning-elemental':['',K('haste')],
+  'two-headed-cerberus':['',K('double strike')],
+  'balefire-dragon':['After it hits a player in combat, it deals the same damage to each of that player’s creatures.',{...K('flying'),playerHit:'sweepRival'}],
+  shock:['Hit a target for 2 damage.',E('damage',2,'any')],
+  'flame-slash':['Hit a creature for 4 damage.',E('damage',4,'creature')],
+  'kindled-fury':['Give a creature +1/+0 and first strike for the rest of the turn.',E('kindle',1,'creature')],
+  'dragon-fodder':['Muster two red Goblin tokens (1/1).',E('goblins',2)],
+  shatter:['Break an artifact on the field.',E('destroy',0,'artifact')],
+  pyroclasm:['Deal 2 damage to every creature.',E('sweep',2)],
+  'lava-axe':['Hit a player or planeswalker for 5 damage.',E('damage',5,'player')],
+  'impact-tremors':['Each creature you bring into play makes this enchantment hit your opponent for 1.',{allyArrives:F('rivalDamage',1)}],
 
-creature('G','Sprigtrail Keeper','G',[1,1],'Elf Druid',0,'','Tap to add one {G} mana.',20,{mana:['G']});
-creature('G','Amberback Cub','1G',[2,3],'Bear',0,'','',21);
-creature('G','Canopy Bowyer','2G',[2,4],'Elf Archer',0,'reach','',22);
-creature('G','Briarhide Charger','3G',[4,3],'Boar',1,'trample','',23);
-creature('G','Ancient Rootcrown','5GG',[7,7],'Treefolk',3,'trample,vigilance','',24);
-spell('G','Find the Grove',S,'1G',0,'Find a Greenreach in your library and put it onto the field tapped, then shuffle.','ramp',1);
-spell('G','Verdant Surge',I,'G',0,'Give a creature +3/+3 until cleanup.','pump',3,'creature');
-spell('G','Mossbound Path',S,'2G',0,'Draw two cards.','draw',2);
-spell('G','Grove Kin',S,'3G',0,'Summon two 2/2 Wild guardians.','guardians',2);
-spell('G','Branchbreak',I,'1G',1,'Destroy an artifact or enchantment.','destroy',0,'material');
-spell('G','Deepwood Promise',S,'2G',1,'Put three +1/+1 counters on one of your creatures.','grow',3,'friendly');
-spell('G','Last Wild March',S,'4G',2,'Give your creatures +2/+2 and trample until cleanup.','team',2);
-add('G','Old Grove Shrine','Enchantment','1G',2,'At the start of your upkeep, recover 2 life.',{upkeep:F('gain',2)});
+  'llanowar-elves':['Tap for one green mana.',{mana:['G']}],
+  'runeclaw-bear':['',{}],
+  'giant-spider':['',K('reach')],
+  'stampeding-rhino':['',K('trample')],
+  'craterhoof-behemoth':['On arrival, your creatures gain trample and get +1/+1 per creature you control through the turn.',{...K('haste'),enter:F('hoof')}],
+  explore:['Draw a card and gain one additional land play this turn.',E('explore')],
+  'giant-growth':['Give a creature +3/+3 for the rest of the turn.',E('pump',3,'creature')],
+  harmonize:['Take three cards from your library.',E('draw',3)],
+  'bestial-menace':['Summon a green Snake (1/1), Wolf (2/2) and Elephant (3/3).',E('menaceTokens')],
+  naturalize:['Break an artifact or enchantment on the field.',E('destroy',0,'material')],
+  'strength-of-the-pack':['Put two +1/+1 counters on each of your creatures.',E('growTeam',2)],
+  overrun:['Your creatures gain +3/+3 and trample for the rest of the turn.',E('team',3)],
+  'elemental-bond':['Draw a card when a creature with at least 3 power enters on your side.',{allyArrives:F('draw',1),allyArrivesMinPower:3}],
 
-add('C','Roadglass Compass','Artifact','2',0,'Tap to add one {C} mana.',{mana:['C']});
-add('C','Wayfarer Blade','Artifact','1',1,'The bearer gets +2/+0. Bind to one of your creatures for {2} during your main phase with an empty stack.',{typeLine:'Equipment',equip:'2',bonus:[2,0]});
-creature('C','Ruin Sentinel','2C',[3,3],'Construct',1,'vigilance','',7);
-creature('C','Palekeep Colossus','4CC',[6,5],'Golem',2,'trample','',24);
-add('C','Ivory Astrolabe','Artifact','3',2,'Tap and spend {2} to recover 3 life.',{ability:{cost:'2',tap:true,effect:F('gain',3)}});
-add('C','Archive Gate','Artifact','5',3,'On arrival, draw two cards.',{enter:F('draw',2)});
-// Rules showcase cards for keywords added in rules 0.2 (CR 702.3 defender, 702.8 flash,
-// 702.12 indestructible, 702.16 protection, 702.21 ward, 704.5j legend rule).
-creature('W','Gatehold Bastion','1W',[0,5],'Wall',0,'defender','',3);
-creature('W','Dawnward Paladin','2W',[2,2],'Human Knight',1,'protection','Protection from black.',3,{protection:['B']});
-creature('W','Aurel, First Lantern','3WW',[4,4],'Angel',3,'flying,lifelink','',4,{legendary:true});
-creature('U','Veilward Drake','3U',[3,3],'Drake',1,'flying,ward','Ward {2}.',19,{ward:'2'});
-creature('B','Unbroken Revenant','3BB',[3,3],'Zombie Knight',2,'indestructible','',12);
-creature('R','Emberline Ambusher','1R',[2,1],'Goblin Warrior',0,'flash,haste','',15);
-creature('G','Thicketstalk Ambusher','2G',[3,2],'Elf Warrior',0,'flash','',22);
-const tokens = [
-  {id:'token-recruit',name:'Dawn Recruit',type:'Creature',typeLine:'Soldier',color:'W',power:1,toughness:1,keywords:[],model:0},
-  {id:'token-wisp',name:'Moon Wisp',type:'Creature',typeLine:'Spirit',color:'U',power:1,toughness:1,keywords:['flying'],model:8},
-  {id:'token-guardian',name:'Wild Guardian',type:'Creature',typeLine:'Plant',color:'G',power:2,toughness:2,keywords:[],model:24},
+  'mind-stone':['Tap for one colorless mana. You can also pay {1}, tap and sacrifice it to draw a card.',{mana:['C'],...A('1',F('draw',1),true,true)}],
+  'short-sword':['The equipped creature gains +1/+1. Spend {1} at sorcery timing to equip.',{equip:'1',bonus:[1,1]}],
+  'walker-of-the-wastes':['Its stats increase by +1/+1 for each Wastes you control.',{...K('trample'),wastesBonus:true}],
+  'wurmcoil-engine':['Its death summons two colorless Phyrexian Wurm artifact tokens (3/3), one with deathtouch and one with lifelink.',{...K('deathtouch','lifelink'),dies:F('wurmPair')}],
+  'fountain-of-renewal':['Gain 1 life at the start of your upkeep. Pay {3} and sacrifice it to draw a card.',{upkeep:F('gain',1),...A('3',F('draw',1),false,true)}],
+  'ichor-wellspring':['Draw one card when it enters and when it goes from the field to a graveyard.',{enter:F('draw',1),dies:F('draw',1)}],
+
+  'wall-of-swords':['',K('defender','flying')],
+  'white-knight':['',{...K('first strike','protection'),protection:['B']}],
+  'akroma-angel-of-wrath':['',{...K('flying','first strike','vigilance','trample','haste','protection'),protection:['B','R']}],
+  'rimeshield-frost-giant':['',{...K('ward'),ward:'3'}],
+  'darksteel-myr':['',K('indestructible')],
+  'boggart-brute':['',K('menace')],
+  'ambush-viper':['',K('flash','deathtouch')],
+};
+const xArtColors=['W','W','W','U','B','R','G'];
+const typeOf=t=>t.includes('Creature')?'Creature':t.includes('Land')?'Land':t.includes('Artifact')?'Artifact':t.includes('Enchantment')?'Enchantment':t;
+const token=(id,name,color,power,toughness,keywords=[],artifact=false)=>({
+  id:'token-'+id,name,type:'Creature',typeLine:(artifact?'Artifact ':'')+'Creature — '+name,
+  color,power,toughness,keywords,artifact,token:true,
+});
+const tokens=[
+  token('soldier','Soldier','W',1,1),token('human-soldier','Human Soldier','W',1,1),
+  token('drake','Drake','U',2,2,['flying']),token('zombie','Zombie','B',2,2),
+  token('goblin','Goblin','R',1,1),token('snake','Snake','G',1,1),token('wolf','Wolf','G',2,2),token('elephant','Elephant','G',3,3),
+  token('deathtouch-wurm','Phyrexian Wurm','C',3,3,['deathtouch'],true),
+  token('lifelink-wurm','Phyrexian Wurm','C',3,3,['lifelink'],true),
 ];
-export const COLLECTIBLE = Object.freeze(cards.map(card => Object.freeze(card)));
-export const CARDS = Object.freeze(Object.fromEntries([...cards,...tokens].map(card => [card.id,Object.freeze(card)])));
-export const costText = cost => cost?.match(/\d+|[WUBRGC]/g)?.map(pip => '{'+pip+'}').join('') || '—';
-const COLOR_WORDS = {W:'white',U:'blue',B:'black',R:'red',G:'green'};
-function keywordText(card, word) {
-  if (word === 'ward') return 'Ward {' + card.ward + '}';
-  if (word === 'protection') return 'Protection from ' + (card.protection || []).map(c => COLOR_WORDS[c]).join(' and from ');
-  return word[0].toUpperCase() + word.slice(1);
-}
-export const cardRules = card => [
-  card.legendary ? 'Legendary' : '',
-  ...(card.keywords || []).map(word => keywordText(card, word)),
-  ['ward','protection'].some(word => card.keywords?.includes(word)) ? '' : card.description,
-].filter(Boolean).join(' · ');
-
-export function starter(color) {
-  const pool = COLLECTIBLE.filter(card => card.color === color && !card.basic);
-  const counts = [4,3,3,2,1,3,2,2,1,1,0,1,0];
-  return [
-    ...Array(17).fill(LAND[color]),
-    ...pool.flatMap((card, index) => Array(counts[index] || 0).fill(card.id)),
-  ];
-}
-export const STARTERS = COLORS.slice(0,5).map(color => ({
-  id:'starter-'+color, name:FACTIONS[color].name+' Vanguard', cards:starter(color), color,
+let model=0;
+export const COLLECTIBLE=Object.freeze(PRINTS.map((row,index)=>{
+  const [id,name,cost,typeLine,rarity,set,number,power,toughness]=row;
+  const type=typeOf(typeLine), basic=type==='Land';
+  const artColor=index<6?COLORS[index]:index<71?COLORS[Math.floor((index-6)/13)]:index<77?'C':xArtColors[index-77];
+  const colors=[...new Set(cost.match(/[WUBRG]/g)||[])].join('');
+  const color=basic?artColor:colors[0]||'C';
+  const [description,abilities]=basic?['Tap for one '+{W:'white',U:'blue',B:'black',R:'red',G:'green',C:'colorless'}[color]+' mana.',{mana:[color]}]:specification[id];
+  return Object.freeze({id,name,cost,type,typeLine,rarity:rarities[rarity],set,number,color,colors,basic,description,
+    legendary:typeLine.startsWith('Legendary '),artifact:typeLine.includes('Artifact'),
+    ...(type==='Creature'?{power,toughness,model:model++,keywords:[]}:{}),...abilities});
 }));
-const operations = new Set(['token','wisp','guardians','damage','rivalDamage','gain','guard','grow','exile','revive','draw','counter','bounce','veil','destroy','recover','drain','wither','steal','fury','sweep','ramp','pump','team']);
-const targets = new Set(['none','combatant','creature','friendly','enemy','grave','spell','creatureSpell','smallEnemy','any','artifact','material']);
-export const KEYWORDS = new Set(['flying','reach','first strike','double strike','vigilance','haste','trample','lifelink','deathtouch','menace','hexproof',
-  'defender','indestructible','flash','ward','protection']);
-export function validateCardData() {
-  if (Object.keys(CARDS).length !== cards.length + tokens.length) throw Error('Duplicate card ID.');
-  for (const card of cards) {
-    if (!COLORS.includes(card.color) || !RARITIES.includes(card.rarity) ||
-        !['Creature','Land','Artifact','Enchantment','Sorcery','Instant'].includes(card.type) ||
-        !/^(?:[1-9]\d*)?[WUBRGC]*$/.test(card.cost) || (card.type === 'Land') !== !card.cost) throw Error('Invalid card: '+card.id);
-    if (card.type === 'Creature' && (!Number.isInteger(card.power) || !Number.isInteger(card.toughness) || card.toughness < 1 ||
-        !Number.isInteger(card.model) || card.keywords.some(word => !KEYWORDS.has(word)))) throw Error('Invalid creature: '+card.id);
-    if (!!card.keywords?.includes('ward') !== /^\d+$/.test(card.ward || '') ||
-        !!card.keywords?.includes('protection') !== (Array.isArray(card.protection) && card.protection.length > 0 &&
-          card.protection.every(color => 'WUBRG'.includes(color)))) throw Error('Invalid keyword parameter: '+card.id);
-    for (const spec of [card.effect,card.enter,card.dies,card.allyDies,card.allyArrives,card.upkeep,card.ability?.effect].filter(Boolean)) {
-      if (!operations.has(spec.op) || (spec.target && !targets.has(spec.target)) || !Number.isInteger(spec.amount)) throw Error('Invalid effect: '+card.id);
-    }
+export const CARDS=Object.freeze(Object.fromEntries([...COLLECTIBLE,...tokens.map(card=>Object.freeze({...card,model:model++}))].map(card=>[card.id,card])));
+export const LEGACY_IDS=Object.freeze(Object.fromEntries(PRINTS.map(row=>[row[9],row[0]])));
+export const migrateCardId=id=>typeof id==='string'&&Object.hasOwn(LEGACY_IDS,id)?LEGACY_IDS[id]:id;
+export const GROUPS=Object.freeze(Object.fromEntries(COLORS.map((color,i)=>[
+  color,COLLECTIBLE.slice(i===5?71:6+i*13,i===5?77:19+i*13).map(card=>card.id),
+])));
+export const costText=cost=>cost?.match(/\d+|[WUBRGC]/g)?.map(pip=>'{'+pip+'}').join('')||'—';
+const COLOR_WORDS={W:'white',U:'blue',B:'black',R:'red',G:'green'};
+function keywordText(card,word){
+  if(word==='ward')return 'Ward {'+card.ward+'}';
+  if(word==='protection')return 'Protection from '+card.protection.map(c=>COLOR_WORDS[c]).join(' and from ');
+  return word[0].toUpperCase()+word.slice(1);
+}
+export const cardRules=card=>[...(card.keywords||[]).map(word=>keywordText(card,word)),card.description].filter(Boolean).join(' · ');
+export const printLabel=card=>card.set?card.set.toUpperCase()+' · '+card.number:null;
+export const referenceUrl=card=>card.set?'https://scryfall.com/card/'+card.set+'/'+encodeURIComponent(card.number):null;
+
+const distributions={
+  W:[4,3,4,2,1,1,1,1,2,2,1,1,0],
+  U:[4,3,2,2,1,2,2,1,1,1,1,2,1],
+  B:[4,4,2,3,1,2,2,1,1,1,1,0,1],
+  R:[4,4,2,2,1,3,2,1,2,1,0,0,1],
+  G:[4,4,2,2,1,3,2,1,1,1,0,1,1],
+};
+export function starter(color){
+  const group=GROUPS[color];
+  const counts=distributions[color];
+  const lands=40-counts.reduce((n,c)=>n+c,0);
+  return [...Array(lands).fill(LAND[color]),...group.flatMap((id,i)=>Array(counts[i]).fill(id))];
+}
+export const STARTERS=COLORS.slice(0,5).map(color=>({id:'starter-'+color,name:FACTIONS[color].name+' Vanguard',cards:starter(color),color}));
+export const KEYWORDS=new Set(['flying','reach','first strike','double strike','vigilance','haste','trample','lifelink','deathtouch','menace','hexproof','defender','indestructible','flash','ward','protection']);
+
+export function validateCardData(){
+  if(Object.keys(CARDS).length!==PRINTS.length+tokens.length)throw Error('Duplicate card ID.');
+  for(const card of COLLECTIBLE){
+    if(!COLORS.includes(card.color)||!RARITIES.includes(card.rarity)||!card.set||
+      !['Creature','Land','Artifact','Enchantment','Sorcery','Instant'].includes(card.type)||
+      !/^(?:[1-9]\d*)?[WUBRGC]*$/.test(card.cost)||(card.type==='Land')!==!card.cost)throw Error('Invalid card: '+card.id);
+    if(card.type==='Creature'&&(!Number.isInteger(card.power)||!Number.isInteger(card.toughness)||card.toughness<1||
+      !Number.isInteger(card.model)||card.keywords.some(word=>!KEYWORDS.has(word))))throw Error('Invalid creature: '+card.id);
+    if(!!card.keywords?.includes('ward')!==/^\d+$/.test(card.ward||'')||
+      !!card.keywords?.includes('protection')!==!!card.protection?.length)throw Error('Invalid keyword parameters: '+card.id);
   }
 }
 validateCardData();

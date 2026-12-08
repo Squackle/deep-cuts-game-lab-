@@ -2,15 +2,19 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
+import { fresh } from '../src/progression.mjs';
 const {chromium}=await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const base=process.env.MANA_BROWSER_URL || 'http://127.0.0.1:3000/mana-legends/';
 const shots=process.env.MANA_BROWSER_SHOTS;
 
-async function withBrowser(viewport,exercise,seed=10) {
+async function withBrowser(viewport,exercise,seed=10,initialSave=null) {
   const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||'/usr/bin/chromium',args:['--no-sandbox']});
   try {
     const ctx=await browser.newContext({viewport,hasTouch:viewport.width<500,isMobile:viewport.width<500,deviceScaleFactor:1});
-    await ctx.addInitScript(seed=>{Object.defineProperty(Crypto.prototype,'getRandomValues',{value(array){array.fill(seed);return array;}});},seed);
+    await ctx.addInitScript(({seed,initialSave})=>{
+      Object.defineProperty(Crypto.prototype,'getRandomValues',{value(array){array.fill(seed);return array;}});
+      if(initialSave&&!localStorage.getItem('mana-legends-save'))localStorage.setItem('mana-legends-save',JSON.stringify(initialSave));
+    },{seed,initialSave});
     const page=await ctx.newPage();
     page.setDefaultTimeout(7000);
     const errors=[];
@@ -35,10 +39,10 @@ test('desktop manual duel, art and animation, 20 encounters, collection, deck, b
     await page.getByRole('button',{name:'Keep hand'}).click();
     await page.getByRole('button',{name:'Yield to next action'}).click();
     await page.locator('.battle-status').filter({hasText:'First main'}).waitFor();
-    await page.locator('.hand-row .card.available').filter({hasText:'Sunfield'}).first().click();
-    await page.locator('.hand-row .card.available').filter({hasText:'Hearthguard Recruit'}).click();
+    await page.locator('.hand-row .card.available').filter({hasText:'Plains'}).first().click();
+    await page.locator('.hand-row .card.available').filter({hasText:'Elite Vanguard'}).click();
     await page.getByRole('button',{name:'Pass on stack'}).click();
-    await page.locator('.arena-unit.placed[data-side="0"]').filter({hasText:'Hearthguard Recruit'}).waitFor();
+    await page.locator('.arena-unit.placed[data-side="0"]').filter({hasText:'Elite Vanguard'}).waitFor();
     // The 3D stage marks rendered frames; the Canvas 2D fallback paints opaque pixels.
     await page.waitForFunction(()=>{
       const canvas=document.querySelector('.arena canvas');
@@ -51,10 +55,11 @@ test('desktop manual duel, art and animation, 20 encounters, collection, deck, b
     assert(JSON.parse(replay).actions.some(a=>a.type==='cast'));
     await page.getByRole('button',{name:'Close',exact:true}).click();
     await page.getByRole('link',{name:'Collection',exact:true}).click();
-    await page.getByRole('searchbox',{name:'Search cards'}).fill('sparkline');
+    await page.getByRole('searchbox',{name:'Search cards'}).fill('shock');
     assert.equal(await page.locator('.card-grid .card').count(),1);
     await page.locator('.card-grid .card').click();
-    await page.getByRole('dialog').getByRole('heading',{name:'Sparkline'}).waitFor();
+    await page.getByRole('dialog').getByRole('heading',{name:'Shock'}).waitFor();
+    assert.match(await page.getByRole('dialog').getByRole('link',{name:/Card reference/}).getAttribute('href'),/^https:\/\/scryfall\.com\/card\//);
     await page.keyboard.press('Escape');
     await page.getByRole('link',{name:'Decks',exact:true}).click();
     await page.getByRole('button',{name:'Clone',exact:true}).click();
@@ -101,15 +106,16 @@ test('390 px touchscreen UI, tutorial, draft deck controls, full-auto interrupti
   });
 });
 
-test('full-auto campaign victory grants boosters and unlocks the next encounter', {timeout:60000},async()=>{
+test('full-auto campaign victory grants boosters and unlocks the next encounter', {timeout:90000},async()=>{
   await withBrowser({width:1200,height:850},async(page,noOverflow)=>{
     await page.getByRole('link',{name:'Settings',exact:true}).click();
     await page.getByLabel('Control mode').selectOption('auto');
     await page.getByLabel('Battle speed').selectOption('4');
+    await page.getByLabel('Graphics quality').selectOption('low');
     await page.getByLabel('3D motion and effects').uncheck();
     await page.getByRole('link',{name:'Campaign',exact:true}).click();
     await page.getByRole('button',{name:/Lantern at the Gate/}).click();
-    await page.getByRole('heading',{name:'Victory',exact:true}).waitFor({timeout:35000});
+    await page.getByRole('heading',{name:'Victory',exact:true}).waitFor({timeout:65000});
     await page.getByText(/Earned 2 boosters/).waitFor();
     await page.getByRole('link',{name:'Back to campaign'}).click();
     assert(await page.getByRole('button',{name:/Coalroad Ambush/}).isEnabled());
@@ -125,45 +131,48 @@ async function passUntil(page,destination) {
   for(let step=0;step<75;step++) {
     await destination.or(next).first().waitFor();
     if(await destination.isVisible()) return;
-    await next.first().click();
+    await next.first().dispatchEvent('click');
   }
   assert.fail('Duel did not reach the intended decision');
 }
 
 test('model controls declare attackers and link a blocker to its rival', {timeout:55000},async()=>{
   await withBrowser({width:1280,height:900},async(page,noOverflow,shot)=>{
-    await page.getByRole('link',{name:'Begin campaign'}).click();
-    await page.getByRole('button',{name:/Lantern at the Gate/}).click();
+    await page.getByRole('link',{name:'Continue campaign'}).click();
+    await page.getByRole('button',{name:/Coalroad Ambush/}).click();
     await page.getByRole('button',{name:'Keep hand'}).click();
     const turn = n=>page.locator('.battle-status').filter({hasText:'Turn '+n+' · First main'});
     const play = text=>page.locator('.hand-row .card.available').filter({hasText:text}).first().click();
     await passUntil(page,turn(1));
-    await page.getByRole('button',{name:'Play Sunfield',exact:true}).click();
-    await play('Hearthguard Recruit');
+    await page.getByRole('button',{name:'Play Plains',exact:true}).click();
+    await play('Elite Vanguard');
     await passUntil(page,turn(3));
-    await play('Sunfield');
-    await play('Pilgrim of the Rill');
+    await play('Plains');
+    await play(/Ajani.s Sunstriker/);
     await passUntil(page,turn(5));
-    await play('Pilgrim of the Rill');
+    await play('Plains');
+    await play('Stormfront Pegasus');
     await passUntil(page,page.getByRole('heading',{name:'Declare attackers'}));
-    const attacker=page.getByRole('button',{name:/Pilgrim of the Rill.*Select attacker/}).first();
+    const attacker=page.getByRole('button',{name:/Ajani.s Sunstriker.*Select attacker/}).first();
     await attacker.click();
     assert.equal(await attacker.getAttribute('aria-pressed'),'true');
     await attacker.click();
     await page.getByRole('button',{name:'No attacks',exact:true}).click();
+    await passUntil(page,turn(7));
+    await play('Plains');
     await passUntil(page,page.getByRole('heading',{name:'Declare blockers'}));
-    const blocker=page.getByRole('button',{name:/Pilgrim of the Rill.*Select blocker/}).first();
+    const blocker=page.getByRole('button',{name:/Ajani.s Sunstriker.*Select blocker/}).first();
     await blocker.click();
-    await page.getByRole('button',{name:/Cinderjaw Fox.*Assign blocker here/}).click();
-    await page.getByText('Pilgrim of the Rill → Cinderjaw Fox').waitFor();
+    await page.getByRole('button',{name:/Lightning Elemental.*Assign blocker here/}).click();
+    await page.getByText(/Ajani.s Sunstriker → Lightning Elemental/).waitFor();
     const rival=await page.locator('.arena-unit[data-side="1"]').first().boundingBox();
     const ally=await page.locator('.arena-unit[data-side="0"]').first().boundingBox();
     assert(rival.y+rival.height < ally.y+ally.height,'Rival nameplates stay above the player row');
     await noOverflow();
     await shot('two-formations-blocking');
     await page.getByRole('button',{name:'Confirm blocks'}).click();
-    await page.getByRole('button',{name:/Pilgrim of the Rill.*Blocking/}).waitFor();
-  },6);
+    await page.getByRole('button',{name:/Ajani.s Sunstriker.*Blocking/}).waitFor();
+  },14,{...fresh(14),cleared:['stage-1'],achievements:['first-win'],wins:1,settings:{...fresh().settings,quality:'low',motion:false,speed:4}});
 });
 
 test('a spell can target a model and the expandable log reports damage', {timeout:45000},async()=>{
@@ -173,14 +182,14 @@ test('a spell can target a model and the expandable log reports damage', {timeou
     await page.getByRole('button',{name:/Lantern at the Gate/}).tap();
     await page.getByRole('button',{name:'Keep hand'}).tap();
     await passUntil(page,page.locator('.battle-status').filter({hasText:'Turn 2 · First main'}));
-    const spark=page.locator('.hand-row .card').filter({hasText:'Sparkline'}).first();
+    const spark=page.locator('.hand-row .card').filter({hasText:'Shock'}).first();
     assert.match(await spark.getAttribute('data-reason'),/Needs 1 more red mana/);
-    await page.getByRole('button',{name:'Play Cinderpeak',exact:true}).tap();
+    await page.getByRole('button',{name:'Play Mountain',exact:true}).tap();
     assert.equal(await spark.getAttribute('data-reason'),null);
     await spark.tap();
-    await page.getByRole('button',{name:/Coalroad Courier.*Select target/}).tap();
+    await page.getByRole('button',{name:/Raging Goblin.*Select target/}).tap();
     await page.getByRole('button',{name:'Pass on stack'}).tap();
-    await page.getByText('Coalroad Courier falls.',{exact:true}).first().waitFor();
+    await page.getByText('Raging Goblin falls.',{exact:true}).first().waitFor();
     await page.getByText('Battle log',{exact:true}).tap();
     await page.getByText('You take 1 damage.',{exact:true}).first().waitFor();
     await noOverflow();

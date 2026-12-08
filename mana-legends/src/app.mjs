@@ -3,7 +3,7 @@ import { ACHIEVEMENTS, CHAPTERS, craft, craftCost, decodeSave, DEFAULT_SETTINGS,
   importDeck, openPack, SAVE_KEY, unlocked } from './progression.mjs';
 import { validateDeck } from './rules.mjs';
 import { createBattle } from './battle-ui.mjs';
-import { h,button,link,row,panel,note,field,select,cardTile,head,screen } from './ui.mjs';
+import { h,button,link,row,panel,note,field,select,cardTile,cardReference,head,screen } from './ui.mjs';
 
 const $ = id => document.getElementById(id);
 const main = $('main');
@@ -108,7 +108,7 @@ function visibleCards(query) {
 }
 function inspect(card,refresh) {
   const cost=craftCost(card.id),count=save.inventory[card.id]||0;
-  modal(card.name,cardTile(card),
+  modal(card.name,cardTile(card),cardReference(card),
     note(card.basic?'Basic lands are freely available.':count+' / 4 owned · '+save.shards+' crafting shards'),
     !card.basic&&button('Craft for '+cost+' shards',()=>{
       store(craft(save,card.id));dialog.close();refresh();announce(card.name+' crafted.');
@@ -172,7 +172,7 @@ function decks() {
     }));
   }
   function openImport(){
-    const input=h('textarea',{placeholder:'["land-w", "hearthguard-recruit", …]',maxlength:10000,rows:5});
+    const input=h('textarea',{placeholder:'["land-w", "elite-vanguard", …]',maxlength:10000,rows:5});
     const error=h('p',{role:'status',class:'muted'});
     modal('Import a deck',note('Paste a 40-card JSON list of card IDs. Export a deck to see the format.'),field('Deck JSON',input),error,
       button('Import cards',()=>{try{draft.cards=importDeck(input.value,save.inventory);dialog.close();update();}catch(e){error.textContent=e.message;}},'primary'));

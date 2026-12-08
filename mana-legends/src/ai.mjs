@@ -69,22 +69,24 @@ function score(s,who,d,spec,target,profile) {
   const committed = s.stack.some(item => item.controller !== who && item.target === target);
   switch (spec.op) {
     case 'counter': return s.stack.some(item => item.id === target && item.controller !== who) ? 7+profile.protection : -1;
-    case 'damage':
+    case 'drainDamage': case 'damage':
       if (isRival) return s.players[1-who].life <= spec.amount ? 30 : s.phase === 'end' ? 3+profile.aggression : profile.aggression-1;
       return hostile && spec.amount >= toughness-p.damage ? 6+power+profile.removal : -1;
     case 'destroy': case 'exile': case 'bounce': case 'wither':
       return hostile && (spec.op !== 'wither' || toughness-p.damage <= spec.amount) ?
         4+power+profile.removal+(combatant(target) ? 1 : 0) : -1;
-    case 'guard': case 'pump': case 'fury': case 'veil':
+    case 'dive': case 'kindle': case 'pump':
       return p?.controller === who && (committed || (combatant(target) && s.phase !== 'combatEnd' && s.phase !== 'damage')) ?
         6+profile.protection : -1;
     case 'equip': case 'grow': return p?.controller === who ? 3+power : -1;
     case 'draw': return s.players[who].library.length >= spec.amount && s.players[who].hand.length <= 7 ? 4+profile.conservation/2 : -1;
-    case 'ramp': return s.players[who].field.filter(p => lookup(p).type === 'Land').length < 7 ? 4+profile.mana : 1;
-    case 'gain': return s.players[who].life <= 10 ? 3 : -1;
-    case 'token': case 'wisp': case 'guardians': return 5+profile.aggression/2;
+    case 'explore': return s.players[who].library.length > 1 && s.players[who].hand.some(p=>lookup(p).type==='Land') ? 4+profile.mana : 1;
+    case 'gain': case 'revitalize': return s.players[who].life <= 10 || spec.op==='revitalize'&&s.players[who].library.length>1 ? 3 : -1;
+    case 'soldiers': case 'drakes': case 'goblins': case 'menaceTokens': return 5+profile.aggression/2;
     case 'steal': return s.players[1-who].life <= spec.amount ? 30 : 6;
+    case 'growTeam': return objects(s,who).length ? 3+objects(s,who).length : -1;
     case 'team': return s.phase === 'main1' && objects(s,who).length >= 2 ? 7 : -1;
+    case 'pestilence': return s.players[1-who].life===1&&s.players[who].life>1?30:-1;
     case 'sweep': return objects(s,1-who).filter(p => stats(s,p)[1]-p.damage <= spec.amount).length >
       objects(s,who).filter(p => stats(s,p)[1]-p.damage <= spec.amount).length ? 7 : -1;
     case 'revive': case 'recover': {
@@ -98,6 +100,8 @@ export function decide(s,profile = PRIORITIES) {
   const who = s.priority;
   const player = s.players[who];
   const result = {player:who};
+  if(s.choice==='legend') return {...result,type:'keepLegend',id:s.decision.ids.at(-1)};
+  if(s.choice==='ward') return {...result,type:'payWard'};
   if (s.choice === 'mulligan') {
     const lands = player.hand.filter(p => lookup(p).type === 'Land').length;
     return {...result,type:s.opening[who].count < 2 && (lands < 2 || lands > 5) ? 'mulligan' : 'keep'};

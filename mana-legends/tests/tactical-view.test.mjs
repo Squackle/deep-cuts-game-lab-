@@ -10,7 +10,7 @@ import { available, createMatch, manaForecast } from '../src/rules.mjs';
 test('camera keeps both full formations separated and inside the viewport',()=>{
   const match={
     players:[0,1].map(owner=>({field:Array.from({length:7},(_,i)=>({
-      id:owner+'-'+i,card:owner?'cinderjaw-fox':'hearthguard-recruit',
+      id:owner+'-'+i,card:owner?'goblin-piker':'elite-vanguard',
     }))})),
     combat:{attackers:['1-0','1-1','1-2','1-3','1-4'],blocks:{'1-2':['0-1']}},
     choice:'block',
@@ -35,7 +35,7 @@ test('hand explanations distinguish floating mana, ready sources, and color shor
   const match=createMatch({decks:[STARTERS[0].cards,STARTERS[3].cards],seed:10});
   match.choice=null;
   match.phase='main1';
-  match.players[0].hand=[{card:'hearthguard-recruit',id:'recruit'},{card:'pilgrim-of-the-rill',id:'pilgrim'}];
+  match.players[0].hand=[{card:'elite-vanguard',id:'recruit'},{card:'stormfront-pegasus',id:'pilgrim'}];
   match.players[0].field=[{card:'land-w',id:'source',tapped:false}];
   const [recruit,pilgrim]=match.players[0].hand;
   const potential=manaForecast(match,0);
@@ -48,6 +48,6 @@ test('hand explanations distinguish floating mana, ready sources, and color shor
 });
 test('every collectible references local art and the visible Dawn starters have distinct illustrations',()=>{
   assert(COLLECTIBLE.every(card=>existsSync(new URL(illustration(card)))));
-  const starters=['land-w','hearthguard-recruit','lantern-aerie','pilgrim-of-the-rill','sanctuary-lantern','stand-the-line'];
+  const starters=['land-w','elite-vanguard','stormfront-pegasus','ajanis-sunstriker','ajanis-welcome','tactical-advantage'];
   assert.equal(new Set(starters.map(id=>illustration(CARDS[id]))).size,starters.length);
 });

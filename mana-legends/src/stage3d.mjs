@@ -9,7 +9,7 @@ import { Kit, prim, blueprintFor, instantiate, disposeRig } from './models3d.mjs
 const {box,cyl,ball,cone,gem,rock,ring} = prim;
 const TEAM = [new THREE.Color('#8fd8c4'), new THREE.Color('#f0a48e')];
 const GOLD = new THREE.Color('#ffd98a');
-const SCALE = 1.12;
+const SCALE = .96;
 const ease = t => t < 0 ? 0 : t > 1 ? 1 : t*t*(3-2*t);
 const pulse = (t, a, b) => t <= a || t >= b ? 0 : Math.sin((t - a) / (b - a) * Math.PI);
 
@@ -223,6 +223,10 @@ function pose(rig, a, t, dt) {
   if (B.tail1) setRot(B.tail1, 0, Math.sin(t*3 + a.phase - 1)*.4, 0);
   if (B.neck0) { setRot(B.neck0, -strike*.5 + Math.sin(phase)*.05, Math.sin(phase*.4)*.1, 0); setRot(B.neck1, -strike*.3, 0, 0); }
   if (B.jaw) setRot(B.jaw, Math.max(strike, cast)*.55 + (Math.sin(phase*.4) > .9 ? .2 : 0), 0, 0);
+  if(L.body==='spider') for(const side of [-1,1])for(let i=0;i<4;i++){
+    const leg=B['spider'+side+'-'+i];
+    setRot(leg,0,side*Math.sin(phase+i*.8)*.055,side*stride*Math.sin(i*2.1)*.27);
+  }
   if (B.seg0) for (let i = 0; i < 5; i++) {
     setRot(B['seg'+i], Math.sin(t*1.8 + i*.9 + a.phase)*.12 + (i > 2 ? strike*.35 : -wind*.15), 0, Math.sin(t*1.3 + i*.7 + a.phase)*.1);
   }
@@ -475,13 +479,13 @@ export function makeStage(canvas, options) {
     camera.updateProjectionMatrix();
     return size !== canvas.width + 'x' + canvas.height;
   }
-  function placeCamera(t) {
+  function placeCamera() {
     const aspect = camera.aspect;
     const halfW = 3.3*xs + .8;
     const tanH = Math.tan(THREE.MathUtils.degToRad(camera.fov/2))*aspect;
-    const dist = Math.max(10.8, halfW/tanH * 1.02) - zoom*1.6;
+    const dist = Math.max(11.7, halfW/tanH * 1.09) - zoom*1.05;
     focus.lerp(focusTarget, .06);
-    const dir = new THREE.Vector3(.18, .4, 1).normalize();
+    const dir = new THREE.Vector3(.13, .59, 1).normalize();
     camera.position.copy(focus).addScaledVector(dir, dist);
     if (shake > 0) camera.position.add(new THREE.Vector3((Math.random()-.5)*shake, (Math.random()-.5)*shake, 0));
     camera.lookAt(focus.x, focus.y + .2, focus.z - .2);
@@ -520,7 +524,7 @@ export function makeStage(canvas, options) {
     const clock = now();
     zoom += (zoomTarget - zoom)*.05;
     shake *= .85; if (shake < .002) shake = 0;
-    placeCamera(t);
+    placeCamera();
     let busy = false;
     for (const a of actors.values()) {
       const f = a.formation;

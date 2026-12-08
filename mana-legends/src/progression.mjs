@@ -1,8 +1,8 @@
-import {CARDS, COLORS, COLLECTIBLE, LAND, RARITIES, STARTERS} from './cards.mjs';
+import {CARDS, COLORS, COLLECTIBLE, GROUPS, LAND, RARITIES, STARTERS, migrateCardId} from './cards.mjs';
 import {random, validateDeck} from './rules.mjs';
 
 export const SAVE_KEY = 'mana-legends-save';
-export const SAVE_VERSION = 2;
+export const SAVE_VERSION = 3;
 export const PACK_ODDS = {rare:0.875,mythic:0.125};
 export const PRIORITIES = {mana:1,removal:1,protection:1,aggression:1,conservation:1};
 export const DEFAULT_SETTINGS = {mode:'manual',speed:1,autoPay:true,motion:true,quality:'high',repeat:1,priorities:{...PRIORITIES}};
@@ -31,15 +31,15 @@ const profiles = {
 };
 function enemyDeck(color,index,boss) {
   if (color === 'C') {
-    const colossus = ['roadglass-compass','wayfarer-blade','ruin-sentinel','palekeep-colossus','ivory-astrolabe','archive-gate'];
+    const colossus=GROUPS.C;
     return [...Array(18).fill(LAND.C),...colossus.flatMap((id,i) => Array(i >= 4 ? 3 : 4).fill(id))];
   }
   const baseline = STARTERS.find(deck => deck.color === color).cards.slice();
   if (index <= 1) return baseline;
-  const pool = COLLECTIBLE.filter(card => card.color === color && !card.basic);
+  const pool=GROUPS[color];
   const replace = (from,to) => {
-    const position = baseline.lastIndexOf(pool[from].id);
-    if (position >= 0 && baseline.filter(id => id === pool[to].id).length < 4) baseline[position] = pool[to].id;
+    const position = baseline.lastIndexOf(pool[from]);
+    if (position >= 0 && baseline.filter(id => id === pool[to]).length < 4) baseline[position] = pool[to];
   };
   replace(0,5+(index % 8));
   replace(6,8+(index % 5));
@@ -79,24 +79,27 @@ export function fresh(seed = 27) {
 export function decodeSave(raw) {
   if (typeof raw !== 'string' || raw.length > 75000) throw Error('Invalid save size.');
   const parsed = JSON.parse(raw);
-  if (!parsed || typeof parsed !== 'object' || ![1,SAVE_VERSION].includes(parsed.version)) throw Error('Unknown save version.');
+  if (!parsed || typeof parsed !== 'object' || ![1,2,SAVE_VERSION].includes(parsed.version)) throw Error('Unknown save version.');
   const save = fresh();
   if (!between(parsed.rng,0,0xffffffff) || !between(parsed.packs,0,99999) || !between(parsed.shards,0,999999) ||
       !between(parsed.wins,0,999999) || !parsed.inventory || typeof parsed.inventory !== 'object' || Array.isArray(parsed.inventory)) {
     throw Error('Invalid collection counters.');
   }
   Object.assign(save,{rng:parsed.rng,packs:parsed.packs,shards:parsed.shards,wins:parsed.wins,inventory:{}});
-  for (const [id,count] of Object.entries(parsed.inventory)) {
-    if (!own(id) || CARDS[id].basic || !between(count,0,4)) throw Error('Invalid owned card.');
-    save.inventory[id] = count;
+  for(const [key,count] of Object.entries(parsed.inventory)){
+    const id=parsed.version<SAVE_VERSION?migrateCardId(key):key;
+    if(!own(id)||CARDS[id].basic||!between(count,0,4)||Object.hasOwn(save.inventory,id)) throw Error('Invalid owned card.');
+    save.inventory[id]=count;
   }
   if (!Array.isArray(parsed.decks) || parsed.decks.length < 1 || parsed.decks.length > 30) throw Error('Invalid deck list.');
   const ids = new Set();
   save.decks = parsed.decks.map((deck) => {
-    if (!deck || !validId(deck.id) || ids.has(deck.id) || typeof deck.name !== 'string' || !deck.name.trim() ||
-        deck.name.length > 36 || validateDeck(deck.cards,save.inventory)) throw Error('Invalid saved deck.');
+    if(!deck||!validId(deck.id)||ids.has(deck.id)||typeof deck.name!=='string'||!deck.name.trim()||
+      deck.name.length>36||!Array.isArray(deck.cards)||deck.cards.length!==40) throw Error('Invalid saved deck.');
+    const cards=parsed.version<SAVE_VERSION?deck.cards.map(migrateCardId):deck.cards.slice();
+    if(validateDeck(cards,save.inventory))throw Error('Invalid saved deck.');
     ids.add(deck.id);
-    return {id:deck.id,name:deck.name,cards:[...deck.cards],color:COLORS.includes(deck.color) ? deck.color : 'C'};
+    return {id:deck.id,name:deck.name,cards,color:COLORS.includes(deck.color)?deck.color:'C'};
   });
   if (!ids.has(parsed.active)) throw Error('Invalid active deck.');
   save.active = parsed.active;
@@ -104,7 +107,7 @@ export function decodeSave(raw) {
       parsed.cleared.some(id => !ENCOUNTERS.some(e => e.id === id)) ||
       new Set(parsed.cleared).size !== parsed.cleared.length) throw Error('Invalid campaign progress.');
   save.cleared = [...parsed.cleared];
-  if (parsed.version === SAVE_VERSION) {
+  if (parsed.version >= 2) {
     if (!Array.isArray(parsed.achievements) || parsed.achievements.length > ACHIEVEMENTS.length ||
         new Set(parsed.achievements).size !== parsed.achievements.length ||
         parsed.achievements.some(id => !ACHIEVEMENTS.some(a => a.id === id))) throw Error('Invalid achievements.');
@@ -126,9 +129,12 @@ export function decodeSave(raw) {
 export function importDeck(raw,inventory) {
   if (typeof raw !== 'string' || raw.length > 10000) throw Error('Deck import is too large.');
   const source = JSON.parse(raw);
-  const error = validateDeck(Array.isArray(source) ? source : source?.cards,inventory);
-  if (error) throw Error(error);
-  return [...(Array.isArray(source) ? source : source.cards)];
+  const input=Array.isArray(source)?source:source?.cards;
+  if(!Array.isArray(input)||input.length!==40)throw Error('Decks must contain exactly 40 cards.');
+  const cards=input.map(migrateCardId);
+  const error=validateDeck(cards,inventory);
+  if(error)throw Error(error);
+  return cards;
 }
 const step = s => (s.rng = random(s.rng));
 const poolPick = (s,index) => byRarity[index][step(s) % byRarity[index].length];
