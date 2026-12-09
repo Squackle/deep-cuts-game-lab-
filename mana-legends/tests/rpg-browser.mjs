@@ -144,7 +144,8 @@ test('touchscreen party, spellbook, ten summons, and a boss telegraph and interr
     await page.getByRole('link',{name:'Spellbook',exact:true}).tap();
     await page.getByRole('button',{name:'Iven Tideglass',exact:true}).tap();
     await page.getByText('Counterspell',{exact:true}).waitFor();
-    assert((await page.getByRole('link',{name:/Card reference/}).first().getAttribute('href')).includes('scryfall.com'));
+    const reference=await page.getByRole('link',{name:/Card reference/}).first().getAttribute('href');
+    assert.equal(new URL(reference).origin,'https://scryfall.com');
     await page.getByRole('link',{name:'Campaign',exact:true}).tap();
     await page.getByRole('button',{name:'Enter Wyrm at the Gate'}).tap();
     await page.waitForFunction(()=>Number(document.querySelector('canvas').dataset.frames)>0);
