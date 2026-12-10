@@ -1,14 +1,18 @@
 import { CARDS, COLORS, COLLECTIBLE, FACTIONS, RARITIES, STARTERS } from './cards.mjs';
 import { ACHIEVEMENTS, CHAPTERS, craft, craftCost, decodeSave, DEFAULT_SETTINGS, ENCOUNTERS, fresh,
-  importDeck, openPack, SAVE_KEY, unlocked } from './progression.mjs';
+  importDeck, openPack, readSave, SAVE_KEY, unlocked } from './progression.mjs';
 import { validateDeck } from './rules.mjs';
+import { deckProfile } from './coach.mjs';
 import { createBattle } from './battle-ui.mjs';
 import { h,button,link,row,panel,note,field,select,cardTile,cardReference,head,screen } from './ui.mjs';
 
 const $ = id => document.getElementById(id);
 const main = $('main');
 const dialog = $('modal');
+const BACKUP_KEY = SAVE_KEY + '-backup';
+const chapterArt = id => new URL('../assets/' + id + '.webp', import.meta.url).href;
 let save,saveWarning,toastTimer,battle,pulls = null;
+let persist = true;
 let filter = {search:'',color:'',type:'',rarity:'',owned:false};
 let deckFilter = {...filter};
 let draft;
@@ -16,7 +20,17 @@ const known = new Set(['home','campaign','training','collection','decks','packs'
 const makeSeed = () => crypto.getRandomValues(new Uint32Array(1))[0];
 try {
   const prior = localStorage.getItem(SAVE_KEY);
-  save = prior ? decodeSave(prior) : fresh(makeSeed());
+  const backup = localStorage.getItem(BACKUP_KEY);
+  if (prior) {
+    const loaded = readSave(prior, backup);
+    save = loaded.save;
+    if (loaded.recovered) {
+      saveWarning = 'The latest save could not be read. The previous save was restored.';
+      try { localStorage.setItem(SAVE_KEY, loaded.raw); } catch { /* the restored save still lives in this session */ }
+    } else {
+      try { localStorage.setItem(BACKUP_KEY, prior); } catch { /* a missing backup must not block play */ }
+    }
+  } else save = fresh(makeSeed());
 } catch {
   save = fresh(makeSeed());
   saveWarning = 'The local save could not be read. A fresh collection is open for this session.';
@@ -31,9 +45,20 @@ function announce(text) {
 }
 function store(next) {
   save=next;
-  if (!saveWarning) {
-    try { localStorage.setItem(SAVE_KEY,JSON.stringify(save)); }
-    catch {saveWarning='Local storage is unavailable. Progress will last for this session.';announce(saveWarning);}
+  if (persist) {
+    try {
+      const raw=JSON.stringify(save);
+      const current=localStorage.getItem(SAVE_KEY);
+      if (current && current!==raw) {
+        try { decodeSave(current); localStorage.setItem(BACKUP_KEY, current); }
+        catch { /* never replace the backup with a save this build cannot read */ }
+      }
+      localStorage.setItem(SAVE_KEY, raw);
+    } catch {
+      persist=false;
+      saveWarning='Local storage is unavailable. Progress will last for this session.';
+      announce(saveWarning);
+    }
   }
   $('pack-count').textContent=save.packs;
 }
@@ -42,7 +67,8 @@ function modal(title,...content) {
   if (!dialog.open) dialog.showModal();
 }
 function chapterCard(chapter,index) {
-  return h('a',{class:'chapter-art art-'+chapter.id,href:'#campaign/'+chapter.id},
+  return h('a',{class:'chapter-art',href:'#campaign/'+chapter.id},
+    h('img',{class:'chapter-photo',src:chapterArt(chapter.id),alt:'',loading:'lazy',decoding:'async',width:960,height:540}),
     h('small',{},'Chapter '+(index+1)+' · '+chapter.place),h('h3',{},chapter.name),h('span',{},chapter.description));
 }
 function home() {
@@ -51,7 +77,8 @@ function home() {
     h('h1',{id:'title'},'Mana',h('br'),h('em',{},'Legends')),
     h('p',{},'Build your deck, summon your champions and follow the Firstlight Road.'),
     row(link(save.cleared.length?'Continue campaign →':'Begin campaign →','#campaign','primary'),link('Training','#training','ghost')),
-    h('div',{style:'margin-top:14px'},h('a',{class:'text-button',href:'#tutorial'},'How to play ↗'))));
+    h('div',{style:'margin-top:14px'},h('a',{class:'text-button',href:'#tutorial'},'How to play ↗')),
+    !save.tutorial && save.wins===0 ? h('p',{class:'first-run'},'First duel: play a land, cast a spell, then attack. Training is safe to lose, and the field guide takes a few minutes.') : null));
   return h('div',{class:'shell home'},hero,
     h('div',{class:'section-heading'},h('h2',{},'The campaign'),h('a',{href:'#campaign'},'View all encounters →')),
     h('div',{class:'chapter-grid'},CHAPTERS.map(chapterCard)));
@@ -70,7 +97,8 @@ function start(build) {
   const deck=activeDeck();
   const validation=validateDeck(deck.cards,save.inventory);
   if (validation) {announce(validation);return;}
-  battle=createBattle({...build,deck,seed:makeSeed(),onSave:store,getSave:()=>save,onToast:announce,dialog:modal});
+  battle=createBattle({...build,deck,seed:makeSeed(),onSave:store,getSave:()=>save,onToast:announce,dialog:modal,
+    onAdvance:next=>start({stage:next,art:CHAPTERS[next.chapter].id})});
   if (location.hash==='#battle') render();else location.hash='battle';
 }
 function campaign(chapterId) {
@@ -80,10 +108,10 @@ function campaign(chapterId) {
       return h('button',{class:'button stage'+(e.boss?' boss':''),type:'button',disabled:!allowed,
         onClick:()=>reserveDuel({stage:e,art:chapter.id})},
         h('small',{},e.boss?'Boss battle':'Encounter '+e.id.split('-')[1]),h('strong',{},e.name),
-        h('b',{},cleared?'Cleared · '+e.style:allowed?'Ready · '+e.style:'Locked · clear previous encounter'));
+        h('b',{},cleared?'Cleared · '+e.style+' · a win awards 1 booster':allowed?'Ready · '+e.style+' · '+(e.boss?'first clear awards an extra booster':'a win awards 1 booster'):'Locked · clear the previous encounter'));
     }))));
   if (CHAPTERS.some(c=>c.id===chapterId)) requestAnimationFrame(()=>$('chapter-'+chapterId)?.scrollIntoView());
-  return screen(head('Solo adventure','Campaign',save.cleared.length+' of '+ENCOUNTERS.length+' encounters cleared. Victories earn boosters.',row(chooseDeck(),link('Training','#training'))),sections);
+  return screen(head('Solo adventure','Campaign',save.cleared.length+' of '+ENCOUNTERS.length+' encounters cleared. Every win awards a booster. The first clear of a boss awards one more, and achievements add their own.',row(chooseDeck(),link('Training','#training'))),sections);
 }
 function training() {
   return screen(head('Practice arena','Training','Try any saved deck against a starter champion. Training duels award no boosters.',chooseDeck()),
@@ -138,6 +166,8 @@ function decks() {
   const cards=h('div',{class:'card-grid'});
   const overview=h('div',{class:'deck-group'});
   const status=h('p',{class:'muted','aria-live':'polite'});
+  const summary=h('p',{class:'deck-summary'});
+  const curve=h('div',{class:'mana-curve','aria-hidden':'true'});
   const name=h('input',{type:'text',value:draft.name,maxlength:36,onInput:e=>{draft.name=e.target.value;updateStatus();}});
   const submit=button('Save and equip',()=>{
     const deck={...draft,name:draft.name.trim(),cards:[...draft.cards]};
@@ -149,7 +179,15 @@ function decks() {
   },'primary');
   function updateStatus() {
     const error=validateDeck(draft.cards,save.inventory);
+    const profile=deckProfile(draft.cards);
+    const colors=COLORS.filter(color=>profile.colors[color]).map(color=>FACTIONS[color].name+' '+profile.colors[color]).join(' · ');
     status.textContent=draft.cards.length+' / 40 cards'+(draft.cards.length===40&&error?' · '+error:'');
+    summary.textContent=profile.lands+' lands · '+profile.spells+' spells'+(colors?' · '+colors:'')+'. '+profile.landNote;
+    summary.className='deck-summary'+(profile.lands>=16&&profile.lands<=18?'':' notice');
+    const peak=Math.max(1,...profile.costs);
+    curve.replaceChildren(...profile.costs.map((count,index)=>h('span',{},
+      h('i',{style:'height:'+Math.max(2,Math.round(36*count/peak))+'px'}),
+      h('b',{},index===7?'7+':String(index)),String(count))));
     submit.disabled=!!error||!draft.name.trim();
   }
   function updateCards() {
@@ -184,7 +222,7 @@ function decks() {
   const actions=row(button('New deck',()=>{newDraft();render();},'',{disabled:save.decks.length>=30}),
     button('Clone',()=>{draft={...draft,id:'deck-'+makeSeed().toString(36),name:(draft.name+' Copy').slice(0,36),cards:[...draft.cards]};render();},'',{disabled:save.decks.length>=30}),
     button('Import',openImport),button('Export',openExport));
-  const sidebar=h('aside',{class:'panel deck-sidebar'},h('h3',{},'Deck list'),status,field('Deck name',name),overview,row(submit));
+  const sidebar=h('aside',{class:'panel deck-sidebar'},h('h3',{},'Deck list'),status,summary,curve,field('Deck name',name),overview,row(submit));
   if (save.decks.length>1&&save.decks.some(d=>d.id===draft.id)){
     sidebar.append(button('Delete deck',()=>modal('Delete '+draft.name+'?',note('You can export its card list before deleting.'),button('Delete saved deck',()=>{
       const list=save.decks.filter(d=>d.id!==draft.id);
@@ -208,7 +246,7 @@ function packs(){
           requestAnimationFrame(()=>document.querySelector('.reveal')?.scrollIntoView({block:'nearest'}));
         },'primary',{disabled:save.packs<1}))),
     reveal,h('section',{class:'panel progress-list'},h('h3',{},'Achievements'),
-      h('ul',{},ACHIEVEMENTS.map(a=>h('li',{},a.name+' · '+(save.achievements.includes(a.id)?'Unlocked':'Locked'))))));
+      h('ul',{},ACHIEVEMENTS.map(a=>h('li',{},a.name+' — '+a.detail+' · '+(save.achievements.includes(a.id)?'Unlocked':'Locked'))))));
 }
 function settings(){
   const change=(key,value)=>store({...save,settings:{...save.settings,[key]:value}});
@@ -219,6 +257,7 @@ function settings(){
         field('Battle speed',select([['1','1×'],['2','2×'],['4','4×']],String(save.settings.speed),v=>change('speed',Number(v)))),
         field('Auto-payment',h('input',{type:'checkbox',checked:save.settings.autoPay,onChange:e=>change('autoPay',e.target.checked)})),
         field('3D motion and effects',h('input',{type:'checkbox',checked:save.settings.motion,onChange:e=>change('motion',e.target.checked)})),
+        field('Turn hints',h('input',{type:'checkbox',checked:save.settings.hints!==false,onChange:e=>change('hints',e.target.checked)})),
         field('Graphics quality',select([['high','High · shadows and sharper models'],['low','Low · faster on older phones']],save.settings.quality||'high',v=>change('quality',v))),
         field('Repeat on cleared campaign stages',select([['1','Off'],['2','2 duels total'],['3','3 duels total']],String(save.settings.repeat),v=>change('repeat',Number(v))))),
       panel(h('h3',{},'Automation priorities'),

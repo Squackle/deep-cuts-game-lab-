@@ -53,7 +53,8 @@ nav a:hover,nav a.active{color:var(--gold);border-color:var(--goldwarm)}
 .section-heading{margin:32px 0 16px;display:flex;justify-content:space-between;align-items:end;gap:15px}
 .section-heading a{color:var(--gold);font-size:13px;white-space:nowrap}
 .chapter-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:15px}
-.chapter-art{position:relative;isolation:isolate;min-height:164px;display:flex;flex-direction:column;justify-content:flex-end;gap:4px;padding:16px 18px;border-radius:6px;border:1px solid #594e3b;background-position:center 46%;background-size:cover}
+.chapter-art{position:relative;isolation:isolate;min-height:164px;display:flex;flex-direction:column;justify-content:flex-end;gap:4px;padding:16px 18px;border-radius:6px;border:1px solid #594e3b;background:#142226;background-position:center 46%;background-size:cover;overflow:hidden}
+.chapter-photo{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center 46%;z-index:-2}
 .chapter-art:hover{border-color:var(--gold)}
 .chapter-art::before{background:linear-gradient(0deg,#0a151af2,#10181929 100%),linear-gradient(90deg,#0e1819b5,transparent)}
 .chapter-art small{font-size:9px;font-weight:700;letter-spacing:.19em;text-transform:uppercase;color:var(--gold)}
@@ -187,9 +188,9 @@ footer a:hover{color:var(--gold)}
 .mana-mark{border:1px solid #657770;border-radius:3px;font-size:10px;padding:1px 4px}
 .hand{margin-top:9px}
 .hand h2{font-size:22px;margin:0 0 5px}
-.hand-row{display:flex;gap:8px;overflow-x:auto;padding:3px 3px 7px;max-width:100%;min-height:42px}
+.hand-row{display:flex;gap:8px;overflow-x:auto;padding:10px 3px 8px;max-width:100%;min-height:42px}
 .hand-row .card{flex:0 0 135px}
-.hand-row .card.available{border-color:#f3d395;box-shadow:inset 0 0 0 1px #b19052}
+.hand-row .card.available{border-color:#f3d395;box-shadow:inset 0 0 0 1px #b19052;transform:translateY(-6px)}
 .hand-row .card.available .card-footer{background:#493b24}
 .hand-row .card-art,.hand-row .card[data-type=creature] .card-art{height:66px}
 dialog{color:var(--white);background:#152628;border:1px solid #9a8056;border-radius:9px;padding:21px;width:min(540px,calc(100% - 24px));max-height:calc(100% - 24px);overflow:auto;box-shadow:0 22px 65px #071013c0}
@@ -232,6 +233,7 @@ dialog .dialog-close{float:right;margin-left:7px}
  .card-grid{grid-template-columns:repeat(auto-fill,minmax(115px,1fr))}
  .training-choices{grid-template-columns:repeat(2,minmax(0,1fr))}
  .battle{width:calc(100% - 16px)}
+ .toast{top:58px;right:8px;bottom:auto;left:8px;max-width:none}
  .battle-layout{display:flex;flex-direction:column;gap:5px}
  .battle-layout>*,.battle-board>*,.battle-side>*{width:100%;min-width:0}
  .battle-board{display:contents}
@@ -250,7 +252,15 @@ dialog .dialog-close{float:right;margin-left:7px}
  footer{padding:15px 12px;font-size:8px;letter-spacing:.05em}
  footer a{font-size:10px}
 }
-@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;animation-duration:0s!important}.life-hit{animation:none}}
+.coach{margin:0 0 8px;color:#f6e7c4;font-size:14px;line-height:1.35}
+.key-hints{margin:8px 0 0;font-size:11px;line-height:1.35}
+.mana-curve{display:flex;align-items:flex-end;gap:4px;height:62px;margin:8px 0 4px}
+.mana-curve span{flex:1 1 0;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:2px;min-width:0;font-size:10px;color:#c9d2c8}
+.mana-curve i{display:block;width:100%;background:linear-gradient(#e7c98a,#8d6a3a);border-radius:2px 2px 0 0}
+.mana-curve b{font-weight:650;color:#e6d3a4}
+.deck-summary{margin:0 0 8px;font-size:13px;line-height:1.35}
+.first-run{margin-top:14px;max-width:46ch;color:#e7dcc4;font-size:14px;line-height:1.4}
+@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;animation-duration:0s!important}.life-hit{animation:none}.hand-row .card.available{transform:none}}
 /* 3D battlefield step tracker */
 .battle-turn{display:flex;flex-direction:column;align-items:center;gap:6px}
 .phase-track{display:flex;gap:3px;list-style:none;margin:0;padding:0;flex-wrap:wrap;justify-content:center}
