@@ -1,10 +1,16 @@
-# Mana Legends · Alpha 0.4
+# Mana Legends · RPG Alpha 0.5
 
-Mana Legends is a solo deckbuilding RPG for Deep Cuts Game Lab. The roster uses 84 published Magic: The Gathering cards with original illustrations, rules summaries and character designs. The rules engine implements the timing, combat and card abilities needed for this solo campaign. The Game Lab release target is `/mana-legends/`.
+`/mana-legends/` is a party RPG. Heroes have Magic color identities, a commander limits the party, and battles spend mana instead of cooldowns. Instants answer the enemy turn. Each hero draws a small deck of equipment, auras and instants. Seals are earned, duplicates awaken a hero, and the campaign crosses Dominaria, Innistrad and Kamigawa. The arena fights seeded ghost defenses. Sound is off until Settings enables it, and motion follows the reduced-motion setting.
 
-## Play
+The previous Alpha 0.4 deckbuilding engine remains in `mana-legends/src/` and is still covered by its own tests. A browser save under `mana-legends-save` migrates earned boosters and shards into seals and echoes. The original JSON is kept in `mana-legends-save-legacy`, and `mana-legends-save-backup` restores the last readable save. Rules version: `mana-legends-rpg-2`.
 
-Serve the Game Lab repository as static files and open `/mana-legends/`. Start with the field guide or take any of five 40-card starters into training. Campaign victories and achievements award free boosters. Basic lands are always available in the deck editor.
+# Mana Legends · Alpha 0.4 deckbuilding engine
+
+The `src/` roster uses 84 published Magic: The Gathering cards with original illustrations, rules summaries and character designs. That rules engine implements the timing, combat and card abilities needed for the solo deckbuilding campaign. It is no longer the page loaded by `/mana-legends/`.
+
+## Deckbuilding engine
+
+The notes below describe `mana-legends/src/`, which the unit tests still exercise directly. The live page at `/mana-legends/` loads the party RPG in `mana-legends/rpg/`. Start the deckbuilding engine from a test harness, or take any of five 40-card starters into training. Campaign victories and achievements award free boosters. Basic lands are always available in the deck editor.
 
 - **Manual** gives the player all casting and combat decisions. Tap a mana source directly, or use auto-payment. Switch auto-payment off to choose which floating mana pays generic costs when several mana types can cover them.
 - **Semi-auto** delegates attacker and blocker declarations. Casting and other choices remain manual.
