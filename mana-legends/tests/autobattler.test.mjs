@@ -17,7 +17,7 @@ function memory(initial = {}) {
 }
 
 test('roster is a swappable file of real creature cards', () => {
-  assert.equal(RULES_VERSION, 'mana-legends-1.0.0-autobattler');
+  assert.equal(RULES_VERSION, 'mana-legends-1.1.0-multiplayer');
   assert.ok(UNITS.length >= 20 && UNITS.length <= 30);
   const names = new Set();
   const colors = new Set();

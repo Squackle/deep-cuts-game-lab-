@@ -1,4 +1,4 @@
-import { ECONOMY, UNITS, capFor, cardById, copiesForStar, incomeFor, levelRow, poolMax, sellValue, shopOdds } from './roster.mjs';
+import { ECONOMY, RULES_VERSION, UNITS, capFor, cardById, copiesForStar, incomeFor, levelRow, poolMax, sellValue, shopOdds } from './roster.mjs';
 import { mixSeed, mulberry32 } from './rng.mjs';
 import { simulate } from './simulate.mjs';
 import { activeTraits } from './traits.mjs';
@@ -93,8 +93,9 @@ export function buildOpponent(seed, round) {
 export function freshRun(seed) {
   const safe = (seed >>> 0) || 1;
   const state = {
-    version: 'mana-legends-1.0.0-autobattler',
+    version: RULES_VERSION,
     seed: safe,
+    runId: crypto.randomUUID(),
     nextId: 1,
     round: 1,
     level: ECONOMY.startLevel,
@@ -108,6 +109,8 @@ export function freshRun(seed) {
     bench: [],
     board: [],
     opponent: null,
+    opponentLabel: 'AI board',
+    match: { source: 'ai', id: null, seed: null },
     lastResult: null,
     career: { wins: 0, bestRound: 0 },
     settings: { sound: false, motion: true },
@@ -251,7 +254,10 @@ export function fight(previous) {
   const state = structuredClone(previous);
   const boardA = toBoard(state.board, state.round, state.level);
   const boardB = state.opponent?.units?.length ? { ...state.opponent, round: state.round } : buildOpponent(state.seed, state.round);
-  const result = simulate(boardA, boardB, mixSeed(state.seed, 400000 + state.round));
+  const combatSeed = state.match?.source === 'player' && Number.isInteger(state.match.seed)
+    ? (state.match.seed >>> 0) || 1
+    : mixSeed(state.seed, 400000 + state.round);
+  const result = simulate(boardA, boardB, combatSeed);
   state.lastResult = result;
   state.opponent = boardB;
   state.career.bestRound = Math.max(state.career.bestRound || 0, state.round);
@@ -280,8 +286,19 @@ export function nextRound(previous) {
   state.lastResult = null;
   rollShop(state);
   state.opponent = buildOpponent(state.seed, state.round);
+  state.opponentLabel = 'AI board';
+  state.match = { source: 'ai', id: null, seed: null };
   const notice = won ? 'You won the fight. Income arrives.' : 'You lost ' + lifeLoss + ' life. Income arrives.';
   return ok(state, notice);
+}
+
+export function applyOpponent(previous, offer) {
+  if (!offer?.opponent?.units?.length || typeof offer.matchId !== 'string' || !Number.isInteger(offer.seed)) return previous;
+  const state = structuredClone(previous);
+  state.opponent = { ...offer.opponent, round: state.round };
+  state.opponentLabel = String(offer.name || 'Planeswalker').slice(0, 32);
+  state.match = { source: 'player', id: offer.matchId, seed: offer.seed >>> 0 };
+  return state;
 }
 
 export function restart(previous, seed) {

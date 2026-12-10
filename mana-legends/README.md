@@ -6,7 +6,9 @@ Sound is off until Settings enables it. Motion follows the reduced-motion settin
 
 Combat is a pure function, `simulate(boardA, boardB, seed)`, in `autobattler/simulate.mjs`. It does not touch the DOM. A board is JSON: `round`, `level`, `units` (`cardId`, `star`, `col`, `row`), and `traits`. A later server can import the same module and replay a saved pair of boards. This version does not create multiplayer, D1, or any other Cloudflare resource.
 
-The save key remains `mana-legends-save`. The rules version is `mana-legends-1.0.0-autobattler`. An older save is copied once to `mana-legends-save-backup` (or `mana-legends-save-legacy` if that backup key is already taken) and the run starts fresh. Wins and the best round persist inside the new save.
+The save key remains `mana-legends-save`. The rules version is `mana-legends-1.1.0-multiplayer`. A pre-autobattler save is copied once to `mana-legends-save-backup` (or `mana-legends-save-legacy` if that backup key is already taken) and the run starts fresh. A `1.0.0` autobattler save is upgraded in place. Wins and the best round persist.
+
+Async multiplayer stores board snapshots in the existing `MANA_DB` D1 binding through Pages Functions under `/api/mana-legends/`. A round can face another player's recent board. The server issues the combat seed and re-runs `simulate` before a result counts on the leaderboard. If that API is missing or offline, the round uses the local AI board.
 
 ```bash
 node --test mana-legends/tests/autobattler.test.mjs

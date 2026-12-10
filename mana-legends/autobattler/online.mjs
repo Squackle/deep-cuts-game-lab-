@@ -1,0 +1,100 @@
+import { ECONOMY, capFor, cardById } from './roster.mjs';
+import { simulate } from './simulate.mjs';
+import { activeTraits } from './traits.mjs';
+
+export const PLAYER_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const INSTANCE = /^[A-Za-z0-9_-]{1,40}$/;
+const BAD_NAME = /\b(fuck|shit|cunt|nigger|faggot|bitch)\b/i;
+export const SNAPSHOT_KEEP = 40;
+export const SNAPSHOT_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
+export const MAX_BOARD_BYTES = 8000;
+
+export function anonName(playerId) {
+  const n = Number.parseInt(String(playerId).replace(/-/g, '').slice(0, 4), 16) % 10000;
+  return 'Planeswalker #' + String(Number.isFinite(n) ? n : 0).padStart(4, '0');
+}
+
+function stripTags(input) {
+  let out = '';
+  for (let i = 0; i < input.length; i += 1) {
+    if (input[i] !== '<') { out += input[i]; continue; }
+    const close = input.indexOf('>', i + 1);
+    if (close < 0) return out;
+    i = close;
+  }
+  return out;
+}
+
+export function sanitizeName(input) {
+  if (typeof input !== 'string') return null;
+  const cleaned = stripTags(input).replace(/[^\p{L}\p{N} '.-]/gu, '').trim().slice(0, 24);
+  if (cleaned.length < 2 || BAD_NAME.test(cleaned)) return null;
+  return cleaned;
+}
+
+export function validateBoard(input) {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return { ok: false, error: 'A board object is required.' };
+  if (JSON.stringify(input).length > MAX_BOARD_BYTES) return { ok: false, error: 'That board is too large.' };
+  const round = input.round;
+  const level = input.level;
+  if (!Number.isInteger(round) || round < 1 || round > 16) return { ok: false, error: 'That round is not playable.' };
+  if (!Number.isInteger(level) || level < 2 || level > 7) return { ok: false, error: 'That level is not playable.' };
+  if (!Array.isArray(input.units) || input.units.length < 1) return { ok: false, error: 'The board needs at least one creature.' };
+  if (input.units.length > capFor(level) || input.units.length > ECONOMY.cols * ECONOMY.rows) {
+    return { ok: false, error: 'That board has more creatures than the level allows.' };
+  }
+  const seen = new Set();
+  const cells = new Set();
+  const units = [];
+  for (const unit of input.units) {
+    if (!unit || typeof unit !== 'object') return { ok: false, error: 'A creature on the board is invalid.' };
+    if (typeof unit.instanceId !== 'string' || !INSTANCE.test(unit.instanceId) || seen.has(unit.instanceId)) {
+      return { ok: false, error: 'A creature id is invalid.' };
+    }
+    let card;
+    try { card = cardById(unit.cardId); } catch { return { ok: false, error: 'Unknown creature.' }; }
+    if (![1, 2, 3].includes(unit.star)) return { ok: false, error: card.name + ' has an illegal star level.' };
+    if (!Number.isInteger(unit.col) || !Number.isInteger(unit.row) || unit.col < 0 || unit.row < 0 || unit.col >= ECONOMY.cols || unit.row >= ECONOMY.rows) {
+      return { ok: false, error: card.name + ' is off the board.' };
+    }
+    const cell = unit.col + ':' + unit.row;
+    if (cells.has(cell)) return { ok: false, error: 'Two creatures share a cell.' };
+    seen.add(unit.instanceId);
+    cells.add(cell);
+    units.push({ instanceId: unit.instanceId, cardId: card.id, star: unit.star, col: unit.col, row: unit.row });
+  }
+  return { ok: true, board: { round, level, units, traits: activeTraits(units) } };
+}
+
+export function pickOpponent(rows, playerId, round, level, rng = Math.random) {
+  const eligible = rows.filter(row => row.playerId !== playerId && row.round === round && Math.abs(row.level - level) <= 1);
+  if (!eligible.length) return null;
+  eligible.sort((a, b) => Math.abs(a.level - level) - Math.abs(b.level - level) || b.createdAt - a.createdAt);
+  const nearest = Math.abs(eligible[0].level - level);
+  const pool = eligible.filter(row => Math.abs(row.level - level) === nearest).slice(0, 15);
+  return pool[Math.floor(rng() * pool.length)] || null;
+}
+
+export function rankLeaderboard(rows) {
+  return [...rows].sort((a, b) => (b.bestRound - a.bestRound) || (b.wins - a.wins) || (a.updatedAt - b.updatedAt));
+}
+
+export function pruneSnapshots(rows, { now, round, level, keep = SNAPSHOT_KEEP, maxAgeMs = SNAPSHOT_MAX_AGE_MS }) {
+  const expired = new Set(rows.filter(row => now - row.createdAt > maxAgeMs).map(row => row.id));
+  const bucket = rows
+    .filter(row => !expired.has(row.id) && row.round === round && row.level === level)
+    .sort((a, b) => b.createdAt - a.createdAt || b.id - a.id);
+  for (const row of bucket.slice(keep)) expired.add(row.id);
+  return rows.filter(row => !expired.has(row.id));
+}
+
+export function verifyFight(boardA, boardB, seed) {
+  const result = simulate(boardA, boardB, seed >>> 0);
+  return {
+    winner: result.winner,
+    healthLoss: result.healthLoss,
+    survivors: result.survivors,
+    round: result.round,
+    ticks: result.ticks,
+  };
+}

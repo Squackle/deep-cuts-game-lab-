@@ -1,5 +1,5 @@
 {
-  "rulesVersion": "mana-legends-1.0.0-autobattler",
+  "rulesVersion": "mana-legends-1.1.0-multiplayer",
   "balance": {
     "hpPerToughness": 28,
     "atkPerPower": 8,

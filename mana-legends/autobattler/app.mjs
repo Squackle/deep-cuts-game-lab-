@@ -1,6 +1,7 @@
-import { buy, fight, nextRound, place, recall, reroll, restart, sell } from './economy.mjs';
+import { applyOpponent, buy, fight, nextRound, place, recall, reroll, restart, sell, toBoard } from './economy.mjs';
 import { baseStats, cardById, intent, rowName, sellValue } from './roster.mjs';
 import { dismissCoach, openSave, updateSettings, writeSave } from './save.mjs';
+import { fetchLeaderboard, fetchOpponent, postSnapshot, saveDisplayName, submitResult } from './remote.mjs';
 import { makeSound } from './sound.mjs';
 import { activeTraits, applyBonus, bonusFrom } from './traits.mjs';
 
@@ -13,6 +14,8 @@ let state = openSave(localStorage);
 let selected = null;
 let playing = false;
 let timer = 0;
+let sought = '';
+const ladder = document.querySelector('#leaderboard');
 sound.setEnabled(state.settings.sound);
 
 function el(tag, attrs = {}, ...kids) {
@@ -200,7 +203,7 @@ function render() {
         state.phase === 'shop' ? el('button', { type: 'button', onClick: () => act(() => reroll(state)) }, 'Reroll shop for 2 mana') : null,
         next, again)),
     el('div', { class: 'boards' },
-      el('div', {}, boardGrid('Enemy board', state.opponent.units, 'B'), traitList(state.opponent.units, 'Enemy traits')),
+      el('div', {}, boardGrid(state.opponentLabel || 'AI board', state.opponent.units, 'B'), traitList(state.opponent.units, 'Enemy traits')),
       el('div', {}, boardGrid('Your board', state.board, 'A'), traitList(state.board, 'Your traits'))),
     el('div', { class: 'dock' },
       state.phase === 'shop' ? el('section', {}, el('h2', {}, 'Bench'), benchRow(), selectedCard()) : null,
@@ -208,6 +211,7 @@ function render() {
       logList())));
   if (!playing) floatsFor(result);
   if (!state.coachSeen && !coach.open) coach.showModal();
+  seekOpponent();
 }
 
 function act(change) {
@@ -229,9 +233,49 @@ function onFight() {
   persist(result.state);
   playing = motionOn();
   render();
+  void reportFight(result.state);
   if (playing) playback(result.state.lastResult);
   else if (result.state.phase === 'victory') sound.play('victory');
   else if (result.state.phase === 'defeat') sound.play('defeat');
+}
+
+function seekOpponent() {
+  if (state.phase !== 'shop') return;
+  const key = state.runId + ':' + state.round + ':' + state.level;
+  if (sought === key) return;
+  sought = key;
+  const round = state.round;
+  const level = state.level;
+  const runId = state.runId;
+  void fetchOpponent(round, level, runId).then(offer => {
+    if (!offer?.opponent || state.phase !== 'shop' || state.round !== round || state.runId !== runId) return;
+    const next = applyOpponent(state, offer);
+    if (next === state) return;
+    persist(next);
+    render();
+  }).catch(() => {});
+}
+
+async function reportFight(saved) {
+  const board = toBoard(saved.board, saved.round, saved.level);
+  await postSnapshot(board, saved.runId);
+  if (saved.match?.source === 'player' && saved.match.id) await submitResult(saved.match.id);
+}
+
+async function showLeaderboard() {
+  const list = ladder.querySelector('#leader-list');
+  list.replaceChildren(el('li', {}, 'Loading verified runs…'));
+  ladder.showModal();
+  const data = await fetchLeaderboard();
+  if (!data) {
+    list.replaceChildren(el('li', { class: 'empty-note' }, 'Leaderboard unavailable. You can still play offline.'));
+    return;
+  }
+  if (!data.rows?.length) {
+    list.replaceChildren(el('li', { class: 'empty-note' }, 'No verified runs yet.'));
+    return;
+  }
+  list.replaceChildren(...data.rows.map((row, index) => el('li', {}, (index + 1) + '. ' + row.name + ' · round ' + row.bestRound + ' · ' + row.wins + ' wins')));
 }
 
 function playback(result) {
@@ -268,6 +312,8 @@ function showEvent(event) {
   }
 }
 
+document.querySelector('#open-leaderboard').addEventListener('click', () => { void showLeaderboard(); });
+ladder.querySelector('#close-leaderboard').addEventListener('click', () => ladder.close());
 document.querySelector('#open-settings').addEventListener('click', () => {
   settings.querySelector('[name=sound]').checked = state.settings.sound;
   settings.querySelector('[name=motion]').checked = state.settings.motion;
@@ -287,6 +333,11 @@ settings.querySelector('#new-run').addEventListener('click', () => {
   settings.close();
   render();
   say('A new run begins.');
+});
+settings.querySelector('#save-name').addEventListener('click', async () => {
+  const name = settings.querySelector('[name=display-name]').value;
+  const saved = await saveDisplayName(name);
+  say(saved?.name ? 'Name saved as ' + saved.name + '.' : 'That name was not saved.');
 });
 settings.querySelector('#close-settings').addEventListener('click', () => settings.close());
 coach.querySelector('#start-run').addEventListener('click', () => {

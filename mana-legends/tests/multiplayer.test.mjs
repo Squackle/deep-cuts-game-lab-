@@ -1,0 +1,167 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import test from 'node:test';
+import { getOpponent, getLeaderboard, postName, postResult, postSnapshot } from '../../functions/api/mana-legends/service.mjs';
+import { SCHEMA } from '../../functions/api/mana-legends/schema.mjs';
+import { applyOpponent, freshRun, fight } from '../autobattler/economy.mjs';
+import { anonName, pickOpponent, pruneSnapshots, rankLeaderboard, sanitizeName, validateBoard, verifyFight } from '../autobattler/online.mjs';
+import { SAVE_KEY, openSave } from '../autobattler/save.mjs';
+import { RULES_VERSION } from '../autobattler/roster.mjs';
+import { simulate } from '../autobattler/simulate.mjs';
+
+const A = '11111111-1111-4111-8111-111111111111';
+const B = '22222222-2222-4222-8222-222222222222';
+const RUN_A = '33333333-3333-4333-8333-333333333333';
+const RUN_B = '44444444-4444-4444-8444-444444444444';
+
+function board(cardId, star = 1) {
+  return { round: 1, level: 2, units: [{ instanceId: 'u1', cardId, star, col: 0, row: 0 }] };
+}
+
+function memoryStore() {
+  const snapshots = [];
+  const matches = [];
+  const players = new Map();
+  const rates = new Map();
+  let seq = 1;
+  return {
+    async allow(key, limit, now) {
+      const windowStart = Math.floor(now / 60000) * 60000;
+      const row = rates.get(key);
+      if (!row || row.window !== windowStart) { rates.set(key, { hits: 1, window: windowStart }); return true; }
+      if (row.hits >= limit) return false;
+      row.hits += 1;
+      return true;
+    },
+    async upsertPlayer(id, now) {
+      if (!players.has(id)) players.set(id, { id, displayName: null, bestRound: 0, wins: 0, updatedAt: now });
+    },
+    async insertSnapshot({ playerId, runId, board: saved, createdAt }) {
+      snapshots.push({ id: seq++, playerId, runId, round: saved.round, level: saved.level, board: saved, createdAt, name: players.get(playerId)?.displayName || null });
+    },
+    async prune() {},
+    async recentSnapshots(round, minLevel, maxLevel, since) {
+      return snapshots.filter(row => row.round === round && row.level >= minLevel && row.level <= maxLevel && row.createdAt >= since);
+    },
+    async insertMatch(row) { matches.push({ ...row, verifiedWinner: null }); },
+    async getMatch(id) { return matches.find(row => row.id === id) || null; },
+    async latestSnapshot(playerId, runId, round) {
+      const rows = snapshots.filter(row => row.playerId === playerId && row.runId === runId && row.round === round);
+      return rows.length ? { board: rows.at(-1).board } : null;
+    },
+    async markMatch(id, winner, now) {
+      const match = matches.find(row => row.id === id);
+      if (match && !match.verifiedWinner) { match.verifiedWinner = winner; match.verifiedAt = now; }
+    },
+    async recordScore(playerId, bestRound, addWin, now) {
+      const player = players.get(playerId);
+      player.bestRound = Math.max(player.bestRound, bestRound);
+      player.wins += addWin;
+      player.updatedAt = now;
+    },
+    async setName(id, name, now) {
+      const player = players.get(id);
+      player.displayName = name;
+      player.updatedAt = now;
+    },
+    async leaderboard() { return [...players.values()].filter(row => row.bestRound > 0); },
+  };
+}
+
+function request(path, body, method = 'POST') {
+  return new Request('https://lab.test' + path, {
+    method,
+    headers: { Origin: 'https://lab.test', 'Content-Type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+}
+
+test('board validation rejects unknown cards, illegal stars, and crowded levels', () => {
+  assert.equal(validateBoard(board('not-a-card')).ok, false);
+  assert.equal(validateBoard(board('llanowar-elves', 4)).ok, false);
+  const crowded = { round: 1, level: 2, units: [0, 1, 2, 3].map(col => ({ instanceId: 'u' + col, cardId: 'llanowar-elves', star: 1, col, row: 0 })) };
+  assert.equal(validateBoard(crowded).ok, false);
+  const ok = validateBoard(board('llanowar-elves'));
+  assert.equal(ok.ok, true);
+  assert.equal(ok.board.units[0].cardId, 'llanowar-elves');
+  assert.equal(sanitizeName('<b>Serra</b>'), 'Serra');
+  assert.equal(sanitizeName('<script'), null);
+  assert.equal(sanitizeName('fuck'), null);
+  assert.match(anonName(A), /^Planeswalker #\d{4}$/);
+});
+
+test('opponent matching prefers another player at the same level and falls back by one', () => {
+  const rows = [
+    { playerId: A, round: 1, level: 2, createdAt: 5 },
+    { playerId: B, round: 1, level: 3, createdAt: 9 },
+    { playerId: B, round: 1, level: 2, createdAt: 4 },
+    { playerId: B, round: 2, level: 2, createdAt: 8 },
+  ];
+  assert.equal(pickOpponent(rows, A, 1, 2, () => 0).createdAt, 4);
+  assert.equal(pickOpponent(rows.filter(row => row.playerId === B), B, 1, 2, () => 0), null);
+  assert.equal(pickOpponent([{ playerId: B, round: 1, level: 1, createdAt: 3 }], A, 1, 2, () => 0).level, 1);
+});
+
+test('the server re-simulates the same seed the client used', async () => {
+  const store = memoryStore();
+  const now = 1_000_000;
+  assert.equal((await postSnapshot(store, request('/api/mana-legends/snapshot', { playerId: B, runId: RUN_B, board: board('typhoid-rats') }), now)).status, 200);
+  const offered = await getOpponent(store, request('/api/mana-legends/opponent?playerId=' + A + '&runId=' + RUN_A + '&round=1&level=2', undefined, 'GET'), now);
+  const offer = await offered.json();
+  assert.equal(offer.opponent.units[0].cardId, 'typhoid-rats');
+  assert.notEqual(offer.name, '');
+  const mine = board('baneslayer-angel', 3);
+  await postSnapshot(store, request('/api/mana-legends/snapshot', { playerId: A, runId: RUN_A, board: mine }), now + 1);
+  const rejected = await postResult(store, request('/api/mana-legends/result', { playerId: A, matchId: offer.matchId, winner: 'A' }), now + 2);
+  assert.equal(rejected.status, 400);
+  const posted = await postResult(store, request('/api/mana-legends/result', { playerId: A, matchId: offer.matchId }), now + 3);
+  const body = await posted.json();
+  const local = simulate(validateBoard(mine).board, offer.opponent, offer.seed);
+  assert.equal(body.verified, true);
+  assert.equal(body.winner, local.winner);
+  assert.deepEqual(body.healthLoss, local.healthLoss);
+  assert.equal(verifyFight(validateBoard(mine).board, offer.opponent, offer.seed).winner, local.winner);
+  const run = freshRun(8);
+  const faced = applyOpponent(run, offer);
+  faced.board = [{ instanceId: 'p', cardId: 'baneslayer-angel', star: 3, col: 0, row: 0 }];
+  assert.equal(fight(faced).state.lastResult.winner, local.winner);
+});
+
+test('leaderboard ranks by best round and then wins', async () => {
+  const ranked = rankLeaderboard([
+    { name: 'late', bestRound: 4, wins: 1, updatedAt: 3 },
+    { name: 'deep', bestRound: 8, wins: 0, updatedAt: 9 },
+    { name: 'deep-wins', bestRound: 8, wins: 2, updatedAt: 4 },
+  ]);
+  assert.deepEqual(ranked.map(row => row.name), ['deep-wins', 'deep', 'late']);
+  const older = pruneSnapshots([
+    { id: 1, round: 1, level: 2, createdAt: 10 },
+    { id: 2, round: 1, level: 2, createdAt: 20 },
+    { id: 3, round: 1, level: 2, createdAt: 30 },
+    { id: 4, round: 2, level: 2, createdAt: 5 },
+  ], { now: 100, round: 1, level: 2, keep: 2, maxAgeMs: 1000 });
+  assert.deepEqual(older.map(row => row.id), [2, 3, 4]);
+  const store = memoryStore();
+  await postName(store, request('/api/mana-legends/name', { playerId: A, name: 'Serra' }), 5);
+  await postSnapshot(store, request('/api/mana-legends/snapshot', { playerId: A, runId: RUN_A, board: board('llanowar-elves') }), 6);
+  await getOpponent(store, request('/api/mana-legends/opponent?playerId=' + B + '&runId=' + RUN_B + '&round=1&level=2', undefined, 'GET'), 7);
+  const listed = await (await getLeaderboard(store)).json();
+  assert.deepEqual(listed.rows, []);
+  const sql = readFileSync(new URL('../../db/mana-legends.sql', import.meta.url), 'utf8');
+  for (const statement of SCHEMA) assert.ok(sql.includes(statement), statement.slice(0, 48));
+});
+
+test('a 1.0 autobattler save upgrades without discarding the run', () => {
+  const old = freshRun(3);
+  const seed = old.seed;
+  old.version = 'mana-legends-1.0.0-autobattler';
+  delete old.runId;
+  delete old.match;
+  delete old.opponentLabel;
+  const storage = { map: new Map([[SAVE_KEY, JSON.stringify(old)]]), getItem(key) { return this.map.get(key) ?? null; }, setItem(key, value) { this.map.set(key, String(value)); } };
+  const loaded = openSave(storage, () => 99);
+  assert.equal(loaded.version, RULES_VERSION);
+  assert.equal(loaded.seed, seed);
+  assert.equal(loaded.match.source, 'ai');
+  assert.match(loaded.runId, /^[0-9a-f-]{36}$/i);
+});

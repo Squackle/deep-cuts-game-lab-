@@ -1,4 +1,5 @@
 import { freshRun, restart } from './economy.mjs';
+import { PLAYER_ID } from './online.mjs';
 import { ECONOMY, RULES_VERSION, UNITS, capFor, cardById, poolMax } from './roster.mjs';
 
 export const SAVE_KEY = 'mana-legends-save';
@@ -60,6 +61,10 @@ export function validSave(save) {
     if (cells.has(cell)) return false;
     cells.add(cell);
   }
+  if (!PLAYER_ID.test(save.runId || '')) return false;
+  if (typeof save.opponentLabel !== 'string' || save.opponentLabel.length < 1 || save.opponentLabel.length > 32) return false;
+  if (!plain(save.match) || (save.match.source !== 'ai' && save.match.source !== 'player')) return false;
+  if (save.match.source === 'player' && (!PLAYER_ID.test(save.match.id || '') || !integer(save.match.seed, 0, 0xffffffff))) return false;
   if (!plain(save.opponent) || !Array.isArray(save.opponent.units) || !integer(save.opponent.round, 1, 99)) return false;
   if (save.lastResult !== null && !plain(save.lastResult)) return false;
   try {
@@ -87,12 +92,26 @@ function commit(storage, save) {
   return save;
 }
 
+function upgradeAutobattler(parsed) {
+  if (!parsed || parsed.version !== 'mana-legends-1.0.0-autobattler') return null;
+  const next = {
+    ...parsed,
+    version: RULES_VERSION,
+    runId: PLAYER_ID.test(parsed.runId || '') ? parsed.runId : crypto.randomUUID(),
+    opponentLabel: typeof parsed.opponentLabel === 'string' ? parsed.opponentLabel.slice(0, 32) : 'AI board',
+    match: parsed.match?.source === 'player' || parsed.match?.source === 'ai' ? parsed.match : { source: 'ai', id: null, seed: null },
+  };
+  return validSave(next) ? next : null;
+}
+
 export function openSave(storage, seedSource = randomSeed) {
   const make = () => freshRun(seedSource() || 1);
   const raw = storage.getItem(SAVE_KEY);
   if (raw == null) return commit(storage, make());
   const parsed = tryParse(raw);
   if (validSave(parsed)) return parsed;
+  const upgraded = upgradeAutobattler(parsed);
+  if (upgraded) return commit(storage, upgraded);
   archiveOnce(storage, raw);
   const backup = storage.getItem(BACKUP_KEY);
   const recovered = tryParse(backup);
