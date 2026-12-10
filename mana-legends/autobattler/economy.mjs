@@ -1,0 +1,299 @@
+import { ECONOMY, UNITS, capFor, cardById, copiesForStar, incomeFor, levelRow, poolMax, sellValue, shopOdds } from './roster.mjs';
+import { mixSeed, mulberry32 } from './rng.mjs';
+import { simulate } from './simulate.mjs';
+import { activeTraits } from './traits.mjs';
+
+function ok(state, notice = '') {
+  return { ok: true, state, notice, error: '' };
+}
+function fail(previous, error) {
+  return { ok: false, state: previous, notice: '', error };
+}
+
+export function emptyPool() {
+  return Object.fromEntries(UNITS.map(card => [card.id, poolMax(card)]));
+}
+
+function pickTier(rng, level) {
+  const odds = shopOdds(level);
+  let roll = rng() * 100;
+  for (let i = 0; i < odds.length; i++) {
+    roll -= odds[i];
+    if (roll < 0) return i + 1;
+  }
+  for (let i = odds.length - 1; i >= 0; i--) if (odds[i] > 0) return i + 1;
+  return 1;
+}
+
+function offerFrom(rng, pool, level) {
+  const first = pickTier(rng, level);
+  for (let step = 0; step < 5; step++) {
+    const tier = ((first - 1 + step) % 5) + 1;
+    const choices = UNITS.filter(card => card.cost === tier && pool[card.id] > 0);
+    if (!choices.length) continue;
+    const card = choices[Math.floor(rng() * choices.length)];
+    pool[card.id] -= 1;
+    return { cardId: card.id, sold: false };
+  }
+  return { cardId: null, sold: true };
+}
+
+function restoreOffer(state, offer) {
+  if (!offer?.cardId || offer.sold) return;
+  const card = cardById(offer.cardId);
+  state.pool[card.id] = Math.min(poolMax(card), (state.pool[card.id] || 0) + 1);
+}
+
+export function rollShop(state) {
+  for (const offer of state.shop || []) restoreOffer(state, offer);
+  const rng = mulberry32(mixSeed(state.seed, state.round * 10000 + state.shopRolls));
+  state.shop = Array.from({ length: ECONOMY.shopSize }, () => offerFrom(rng, state.pool, state.level));
+  return state;
+}
+
+export function toBoard(units, round, level) {
+  const placed = units.map(unit => ({
+    instanceId: unit.instanceId,
+    cardId: unit.cardId,
+    star: unit.star,
+    col: unit.col,
+    row: unit.row,
+  }));
+  return { round, level, units: placed, traits: activeTraits(placed) };
+}
+
+export function buildOpponent(seed, round) {
+  const rng = mulberry32(mixSeed(seed, 800000 + round));
+  const level = Math.min(7, 1 + round);
+  const cap = capFor(level);
+  let mana = 2 + round * 3;
+  const chosen = [];
+  let guard = 0;
+  while (chosen.length < cap && mana > 0 && guard++ < 40) {
+    const tier = pickTier(rng, level);
+    const affordable = UNITS.filter(card => card.cost <= mana && (card.cost === tier || chosen.length + 1 === cap));
+    const choices = affordable.filter(card => card.cost === tier);
+    const pool = choices.length ? choices : UNITS.filter(card => card.cost <= mana);
+    if (!pool.length) break;
+    const card = pool[Math.floor(rng() * pool.length)];
+    mana -= card.cost;
+    chosen.push(card);
+  }
+  chosen.sort((a, b) => b.toughness - a.toughness || b.power - a.power || (a.id < b.id ? -1 : 1));
+  const units = chosen.map((card, index) => ({
+    instanceId: 'opp-' + round + '-' + index,
+    cardId: card.id,
+    star: round >= 6 && index === 0 ? 2 : 1,
+    col: index % ECONOMY.cols,
+    row: Math.floor(index / ECONOMY.cols),
+  }));
+  return { round, level, units, traits: activeTraits(units) };
+}
+
+export function freshRun(seed) {
+  const safe = (seed >>> 0) || 1;
+  const state = {
+    version: 'mana-legends-1.0.0-autobattler',
+    seed: safe,
+    nextId: 1,
+    round: 1,
+    level: ECONOMY.startLevel,
+    xp: ECONOMY.startXp,
+    mana: incomeFor(1) + ECONOMY.startBonus,
+    health: ECONOMY.startHealth,
+    phase: 'shop',
+    shopRolls: 0,
+    pool: emptyPool(),
+    shop: [],
+    bench: [],
+    board: [],
+    opponent: null,
+    lastResult: null,
+    career: { wins: 0, bestRound: 0 },
+    settings: { sound: false, motion: true },
+    coachSeen: false,
+  };
+  rollShop(state);
+  state.opponent = buildOpponent(state.seed, state.round);
+  return state;
+}
+
+function completesMerge(state, cardId) {
+  const copies = [...state.bench, ...state.board].filter(unit => unit.cardId === cardId && unit.star === 1).length;
+  return copies >= 2;
+}
+
+function mergeNotice(merges) {
+  return merges.map(merge => cardById(merge.cardId).name + ' merges into ' + merge.star + ' stars.').join(' ');
+}
+
+export function mergeAll(state) {
+  const merges = [];
+  let guard = 0;
+  while (guard++ < 12) {
+    const groups = new Map();
+    const all = [
+      ...state.bench.map(unit => ({ ...unit, zone: 'bench' })),
+      ...state.board.map(unit => ({ ...unit, zone: 'board' })),
+    ];
+    for (const unit of all) {
+      if (unit.star >= 3) continue;
+      const key = unit.cardId + ':' + unit.star;
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(unit);
+    }
+    const found = [...groups.values()].find(list => list.length >= 3);
+    if (!found) break;
+    found.sort((a, b) => {
+      if (a.zone !== b.zone) return a.zone === 'bench' ? -1 : 1;
+      if (a.zone === 'board' && b.zone === 'board') return a.row - b.row || a.col - b.col || (a.instanceId < b.instanceId ? -1 : 1);
+      return a.instanceId < b.instanceId ? -1 : 1;
+    });
+    const chosen = found.slice(0, 3);
+    const spot = chosen.filter(unit => unit.zone === 'board').sort((a, b) => a.row - b.row || a.col - b.col)[0];
+    const remove = new Set(chosen.map(unit => unit.instanceId));
+    state.bench = state.bench.filter(unit => !remove.has(unit.instanceId));
+    state.board = state.board.filter(unit => !remove.has(unit.instanceId));
+    const merged = { instanceId: 'u' + state.nextId++, cardId: chosen[0].cardId, star: chosen[0].star + 1 };
+    if (spot) state.board.push({ ...merged, col: spot.col, row: spot.row });
+    else state.bench.push(merged);
+    merges.push(merged);
+  }
+  return merges;
+}
+
+export function buy(previous, index) {
+  const offer = previous.shop[index];
+  if (!offer || offer.sold || !offer.cardId) return fail(previous, 'That shop slot is empty.');
+  const card = cardById(offer.cardId);
+  if (previous.mana < card.cost) return fail(previous, 'You need ' + card.cost + ' mana.');
+  if (previous.bench.length >= ECONOMY.benchSize && !completesMerge(previous, card.id)) return fail(previous, 'The bench is full.');
+  const state = structuredClone(previous);
+  state.mana -= card.cost;
+  state.shop[index] = { ...offer, sold: true };
+  state.bench.push({ instanceId: 'u' + state.nextId++, cardId: card.id, star: 1 });
+  const merges = mergeAll(state);
+  return ok(state, mergeNotice(merges));
+}
+
+export function reroll(previous) {
+  if (previous.mana < ECONOMY.rerollCost) return fail(previous, 'Reroll costs ' + ECONOMY.rerollCost + ' mana.');
+  const state = structuredClone(previous);
+  state.mana -= ECONOMY.rerollCost;
+  state.shopRolls += 1;
+  rollShop(state);
+  return ok(state);
+}
+
+export function sell(previous, instanceId) {
+  const unit = previous.board.find(entry => entry.instanceId === instanceId) || previous.bench.find(entry => entry.instanceId === instanceId);
+  if (!unit) return fail(previous, 'Select a creature to sell.');
+  const card = cardById(unit.cardId);
+  const value = sellValue(card, unit.star);
+  const state = structuredClone(previous);
+  state.mana += value;
+  state.pool[card.id] = Math.min(poolMax(card), state.pool[card.id] + copiesForStar(unit.star));
+  state.board = state.board.filter(entry => entry.instanceId !== instanceId);
+  state.bench = state.bench.filter(entry => entry.instanceId !== instanceId);
+  return ok(state, 'Sold ' + card.name + ' for ' + value + ' mana.');
+}
+
+export function place(previous, instanceId, col, row) {
+  if (!Number.isInteger(col) || !Number.isInteger(row) || col < 0 || row < 0 || col >= ECONOMY.cols || row >= ECONOMY.rows) {
+    return fail(previous, 'That cell is off the board.');
+  }
+  const fromBench = previous.bench.findIndex(unit => unit.instanceId === instanceId);
+  const fromBoard = previous.board.findIndex(unit => unit.instanceId === instanceId);
+  if (fromBench < 0 && fromBoard < 0) return fail(previous, 'Select a creature first.');
+  const state = structuredClone(previous);
+  const occupant = state.board.findIndex(unit => unit.col === col && unit.row === row && unit.instanceId !== instanceId);
+  if (fromBench >= 0) {
+    const moving = state.bench[fromBench];
+    if (occupant >= 0) {
+      const swapped = state.board[occupant];
+      state.bench[fromBench] = { instanceId: swapped.instanceId, cardId: swapped.cardId, star: swapped.star };
+      state.board[occupant] = { instanceId: moving.instanceId, cardId: moving.cardId, star: moving.star, col, row };
+      return ok(state);
+    }
+    if (state.board.length >= capFor(state.level)) return fail(state, 'Your level fields ' + capFor(state.level) + ' creatures. Sell, bench, or merge one.');
+    state.bench.splice(fromBench, 1);
+    state.board.push({ ...moving, col, row });
+    return ok(state);
+  }
+  const moving = state.board[fromBoard];
+  if (occupant >= 0) {
+    const swapped = state.board[occupant];
+    const previousCol = moving.col;
+    const previousRow = moving.row;
+    moving.col = col;
+    moving.row = row;
+    swapped.col = previousCol;
+    swapped.row = previousRow;
+    return ok(state);
+  }
+  moving.col = col;
+  moving.row = row;
+  return ok(state);
+}
+
+export function recall(previous, instanceId) {
+  const index = previous.board.findIndex(unit => unit.instanceId === instanceId);
+  if (index < 0) return fail(previous, 'That creature is not on the board.');
+  if (previous.bench.length >= ECONOMY.benchSize) return fail(previous, 'The bench is full.');
+  const state = structuredClone(previous);
+  const [unit] = state.board.splice(index, 1);
+  state.bench.push({ instanceId: unit.instanceId, cardId: unit.cardId, star: unit.star });
+  return ok(state);
+}
+
+export function fight(previous) {
+  if (!previous.board.length) return fail(previous, 'Place at least one creature.');
+  const state = structuredClone(previous);
+  const boardA = toBoard(state.board, state.round, state.level);
+  const boardB = state.opponent?.units?.length ? { ...state.opponent, round: state.round } : buildOpponent(state.seed, state.round);
+  const result = simulate(boardA, boardB, mixSeed(state.seed, 400000 + state.round));
+  state.lastResult = result;
+  state.opponent = boardB;
+  state.career.bestRound = Math.max(state.career.bestRound || 0, state.round);
+  if (result.winner === 'A') {
+    state.phase = state.round >= ECONOMY.roundsToWin ? 'victory' : 'resolve';
+    if (state.phase === 'victory') state.career.wins = (state.career.wins || 0) + 1;
+  } else {
+    state.health = Math.max(0, state.health - result.healthLoss.A);
+    state.phase = state.health <= 0 ? 'defeat' : 'resolve';
+  }
+  return ok(state);
+}
+
+export function nextRound(previous) {
+  if (previous.phase !== 'resolve') return fail(previous, 'The fight is not over.');
+  const state = structuredClone(previous);
+  const won = state.lastResult?.winner === 'A';
+  const lifeLoss = won ? 0 : state.lastResult?.healthLoss?.A || 0;
+  state.lastLog = (state.lastResult?.log || state.lastLog || []).slice(-80);
+  state.round += 1;
+  state.xp += ECONOMY.xpPerRound;
+  state.level = levelRow(state.xp).level;
+  state.mana += incomeFor(state.round) + (won ? ECONOMY.winBonus : 0);
+  state.phase = 'shop';
+  state.shopRolls = 0;
+  state.lastResult = null;
+  rollShop(state);
+  state.opponent = buildOpponent(state.seed, state.round);
+  const notice = won ? 'You won the fight. Income arrives.' : 'You lost ' + lifeLoss + ' life. Income arrives.';
+  return ok(state, notice);
+}
+
+export function restart(previous, seed) {
+  const next = freshRun(seed);
+  next.career = {
+    wins: previous?.career?.wins || 0,
+    bestRound: previous?.career?.bestRound || 0,
+  };
+  next.settings = {
+    sound: previous?.settings?.sound === true,
+    motion: previous?.settings?.motion !== false,
+  };
+  next.coachSeen = previous?.coachSeen === true;
+  return next;
+}

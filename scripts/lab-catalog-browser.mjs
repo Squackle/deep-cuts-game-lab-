@@ -70,24 +70,17 @@ for (const [name, width, height, mobile] of [
         await page.getByRole("heading", { name: "Mana Legends", exact: true }).waitFor();
         assert.equal(await page.title(), "Mana Legends · Deep Cuts Game Lab");
       }
-      await page.getByRole("link", { name: "Begin campaign" }).click();
-      await page.getByRole("button", { name: "Enter Lantern Crossing" }).click();
-      await page.locator(".actor-hit.party").first().waitFor();
-      const attack = page.getByRole("button", { name: "Attack", exact: true });
-      const pass = page.getByRole("button", { name: "Pass priority" });
-      for (let step = 0; step < 8 && !(await attack.isVisible()); step++) {
-        if (await pass.isVisible()) await pass.click();
-        else await page.waitForTimeout(200);
-      }
-      await attack.click();
-      const foe = page.getByRole("button", { name: /^Select / }).first();
-      if (await foe.isVisible()) {
-        const meter = page.locator(".actor-hit.enemy [role=meter]").first();
-        const hp = Number(await meter.getAttribute("aria-valuenow"));
-        await foe.click();
-        await page.waitForFunction(initial => Number(document.querySelector(".actor-hit.enemy [role=meter]").getAttribute("aria-valuenow")) < initial, hp);
-      }
-      assert.equal(await page.locator(".actor-hit.party").count(), 4, "The RPG opens with four active party slots");
+      await page.getByRole("button", { name: "Start the run" }).click();
+      await page.getByRole("button", { name: /^Buy / }).first().click();
+      await page.getByRole("button", { name: /^Bench / }).first().click();
+      await page.getByRole("button", { name: "Place on front, column 1" }).click();
+      await page.getByRole("button", { name: "Fight", exact: true }).click();
+      await page.getByRole("list", { name: "Combat log" }).getByText(/deals \d+ damage/).first().waitFor();
+      await page.getByRole("button", { name: "Next round" }).click();
+      await page.getByText("Round 2", { exact: true }).waitFor();
+      await page.getByRole("button", { name: "Settings", exact: true }).click();
+      assert.equal(await page.getByRole("checkbox", { name: "Sound effects" }).isChecked(), false);
+      await page.getByRole("button", { name: "Close", exact: true }).click();
       assert.deepEqual(errors, [], "Catalog and game boot without runtime errors");
     } finally {
       await context.close();

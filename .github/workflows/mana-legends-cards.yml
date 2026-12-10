@@ -1,11 +1,10 @@
 name: Mana Legends card check
-# Verifies every real Magic printing Mana Legends uses (name, cost, type line, rarity, P/T) and its art credit against Scryfall.
+# Verifies every auto battler creature id against Scryfall.
 on:
   pull_request:
     paths:
-      - "mana-legends/src/prints.mjs"
-      - "mana-legends/src/scryfall-art.mjs"
-      - "mana-legends/tools/scryfall-art.mjs"
+      - "mana-legends/autobattler/game.json"
+      - "mana-legends/tools/verify-roster.mjs"
       - ".github/workflows/mana-legends-cards.yml"
   workflow_dispatch:
 permissions:
@@ -19,5 +18,5 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: "24"
-      - name: Check printings against Scryfall
-        run: node mana-legends/tools/scryfall-art.mjs
+      - name: Check the roster against Scryfall
+        run: node mana-legends/tools/verify-roster.mjs
