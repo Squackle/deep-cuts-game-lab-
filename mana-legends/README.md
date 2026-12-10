@@ -2,7 +2,7 @@
 
 `/mana-legends/` is a single-player auto battler. Each round you spend mana on a shop of real Magic creatures, place them on a 4×4 board, and merge three copies into the next star. Colors on the board are traits: white shields, blue ability speed, black lifesteal, red attack speed, and green health, at 2, 4, and 6 creatures. The boards then fight on their own. A loss costs life equal to the surviving enemy creatures plus the round. Clear 8 boards, or fall to 0 life.
 
-Sound is off until Settings enables it. Motion follows the reduced-motion setting. The roster and the balance numbers live in `autobattler/game.json`, so a later balance pass can replace that file.
+Sound is off until Settings enables it. Motion follows the reduced-motion setting. The roster and the balance numbers live in `autobattler/game-data.mjs`, so a later balance pass can replace that module.
 
 Combat is a pure function, `simulate(boardA, boardB, seed)`, in `autobattler/simulate.mjs`. It does not touch the DOM. A board is JSON: `round`, `level`, `units` (`cardId`, `star`, `col`, `row`), and `traits`. A later server can import the same module and replay a saved pair of boards. This version does not create multiplayer, D1, or any other Cloudflare resource.
 
