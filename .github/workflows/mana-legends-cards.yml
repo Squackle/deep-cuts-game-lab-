@@ -1,5 +1,5 @@
 name: Mana Legends card check
-# Verifies every auto battler creature against Scryfall's named-card endpoint.
+# Verifies every auto battler creature id against Scryfall.
 on:
   pull_request:
     paths:
