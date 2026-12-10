@@ -14,9 +14,20 @@ export function anonName(playerId) {
   return 'Planeswalker #' + String(Number.isFinite(n) ? n : 0).padStart(4, '0');
 }
 
+function stripTags(input) {
+  let out = '';
+  for (let i = 0; i < input.length; i += 1) {
+    if (input[i] !== '<') { out += input[i]; continue; }
+    const close = input.indexOf('>', i + 1);
+    if (close < 0) return out;
+    i = close;
+  }
+  return out;
+}
+
 export function sanitizeName(input) {
   if (typeof input !== 'string') return null;
-  const cleaned = input.replace(/<[^>]*>/g, '').replace(/[^\p{L}\p{N} '.-]/gu, '').trim().slice(0, 24);
+  const cleaned = stripTags(input).replace(/[^\p{L}\p{N} '.-]/gu, '').trim().slice(0, 24);
   if (cleaned.length < 2 || BAD_NAME.test(cleaned)) return null;
   return cleaned;
 }

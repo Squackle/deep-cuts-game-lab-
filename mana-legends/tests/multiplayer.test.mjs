@@ -85,6 +85,7 @@ test('board validation rejects unknown cards, illegal stars, and crowded levels'
   assert.equal(ok.ok, true);
   assert.equal(ok.board.units[0].cardId, 'llanowar-elves');
   assert.equal(sanitizeName('<b>Serra</b>'), 'Serra');
+  assert.equal(sanitizeName('<script'), null);
   assert.equal(sanitizeName('fuck'), null);
   assert.match(anonName(A), /^Planeswalker #\d{4}$/);
 });
