@@ -1,0 +1,23 @@
+name: Mana Legends card check
+# Verifies every real Magic printing Mana Legends uses (name, cost, type line, rarity, P/T) and its art credit against Scryfall.
+on:
+  pull_request:
+    paths:
+      - "mana-legends/src/prints.mjs"
+      - "mana-legends/src/scryfall-art.mjs"
+      - "mana-legends/tools/scryfall-art.mjs"
+      - ".github/workflows/mana-legends-cards.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  scryfall:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+      - name: Check printings against Scryfall
+        run: node mana-legends/tools/scryfall-art.mjs

@@ -102,6 +102,54 @@ const specification={
   'darksteel-myr':['',K('indestructible')],
   'boggart-brute':['',K('menace')],
   'ambush-viper':['',K('flash','deathtouch')],
+
+  // Alpha 0.4 expansion
+  'savannah-lions':['',{}],
+  'glory-seeker':['',{}],
+  'suntail-hawk':['',K('flying')],
+  'standing-troops':['',K('vigilance')],
+  'silvercoat-lion':['',{}],
+  'isamaru-hound-of-konda':['',{}],
+  'wall-of-omens':['Draw one card on arrival.',{...K('defender'),enter:F('draw',1)}],
+  'angel-of-mercy':['Gain 3 life on arrival.',{...K('flying'),enter:F('gain',3)}],
+  'wind-drake':['',K('flying')],
+  'air-elemental':['',K('flying')],
+  'horned-turtle':['',{}],
+  'coral-merfolk':['',{}],
+  'tolarian-scholar':['',{}],
+  cancel:['Stop a spell from resolving.',E('counter',0,'spell')],
+  divination:['Take two cards from your library.',E('draw',2)],
+  'walking-corpse':['',{}],
+  'yargle-glutton-of-urborg':['',{}],
+  'raise-dead':['Recover a creature card from your graveyard into your hand.',E('recover',0,'grave')],
+  'doom-blade':['Destroy a nonblack creature.',E('destroy',0,'nonblack')],
+  'cast-down':['Destroy a nonlegendary creature.',E('destroy',0,'nonlegendary')],
+  'lightning-bolt':['Hit a target for 3 damage.',E('damage',3,'any')],
+  'lightning-strike':['Hit a target for 3 damage.',E('damage',3,'any')],
+  'volcanic-hammer':['Hit a target for 3 damage.',E('damage',3,'any')],
+  'hill-giant':['',{}],
+  'gray-ogre':['',{}],
+  'brute-force':['Give a creature +3/+3 for the rest of the turn.',E('pump',3,'creature')],
+  'prodigal-pyromancer':['Tap: hit a target for 1 damage.',A('',F('damage',1,'any'),true)],
+  'kamahl-pit-fighter':['Tap: hit a target for 3 damage.',{...K('haste'),...A('',F('damage',3,'any'),true)}],
+  'grizzly-bears':['',{}],
+  'centaur-courser':['',{}],
+  'spined-wurm':['',{}],
+  'craw-wurm':['',{}],
+  'kalonian-tusker':['',{}],
+  'garruks-companion':['',K('trample')],
+  'colossal-dreadmaw':['',K('trample')],
+  'titanic-growth':['Give a creature +4/+4 for the rest of the turn.',E('pump',4,'creature')],
+  'elvish-visionary':['Draw one card on arrival.',{enter:F('draw',1)}],
+  'elvish-mystic':['Tap for one green mana.',{mana:['G']}],
+  'field-creeper':['',{}],
+  'bronze-sable':['',{}],
+  bonesplitter:['The equipped creature gains +2/+0. Spend {1} at sorcery timing to equip.',{equip:'1',bonus:[2,0]}],
+  watchwolf:['',{}],
+  'lightning-helix':['Hit a target for 3 and recover 3 life.',E('drainDamage',3,'any')],
+  terminate:['Destroy a creature on the field.',E('destroy',0,'creature')],
+  putrefy:['Destroy an artifact or creature on the field.',E('destroy',0,'artifactOrCreature')],
+  'woolly-thoctar':['',{}],
 };
 const xArtColors=['W','W','W','U','B','R','G'];
 const typeOf=t=>t.includes('Creature')?'Creature':t.includes('Land')?'Land':t.includes('Artifact')?'Artifact':t.includes('Enchantment')?'Enchantment':t;
@@ -129,7 +177,7 @@ export const COLLECTIBLE=Object.freeze(PRINTS.map((row,index)=>{
     ...(type==='Creature'?{power,toughness,model:model++,keywords:[]}:{}),...abilities});
 }));
 export const CARDS=Object.freeze(Object.fromEntries([...COLLECTIBLE,...tokens.map(card=>Object.freeze({...card,model:model++}))].map(card=>[card.id,card])));
-export const LEGACY_IDS=Object.freeze(Object.fromEntries(PRINTS.map(row=>[row[9],row[0]])));
+export const LEGACY_IDS=Object.freeze(Object.fromEntries(PRINTS.filter(row=>row[9]).map(row=>[row[9],row[0]])));
 export const migrateCardId=id=>typeof id==='string'&&Object.hasOwn(LEGACY_IDS,id)?LEGACY_IDS[id]:id;
 export const GROUPS=Object.freeze(Object.fromEntries(COLORS.map((color,i)=>[
   color,COLLECTIBLE.slice(i===5?71:6+i*13,i===5?77:19+i*13).map(card=>card.id),

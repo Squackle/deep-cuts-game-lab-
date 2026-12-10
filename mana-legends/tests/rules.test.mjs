@@ -26,11 +26,11 @@ function combat(a,b) {
   return s;
 }
 
-test('84 verified collectible printings and original creature rigs, and five legal unrestricted starters', () => {
+test('130 verified collectible printings and original creature rigs, and five legal unrestricted starters', () => {
   const inventory=fresh().inventory;
-  assert.equal(COLLECTIBLE.length,84);
+  assert.equal(COLLECTIBLE.length,130);
   const creatures=Object.values(CARDS).filter(card=>card.type==='Creature');
-  assert.equal(creatures.length,44);
+  assert.equal(creatures.length,76);
   assert.equal(new Set(creatures.map(card=>blueprintFor(card))).size,creatures.length);
   assert(creatures.every(card=>blueprintFor(card).bones.length>0));
   for (const deck of STARTERS) assert.equal(validateDeck(deck.cards,inventory),'');
@@ -377,4 +377,24 @@ test('a version 2 collection and saved deck migrate by slot with progress intact
   assert.deepEqual(updated.decks[0].cards.slice(-2),['elite-vanguard','elite-vanguard']);
   for(const key of ['active','packs','wins','shards','cleared','achievements'])assert.deepEqual(updated[key],old[key]);
   assert.deepEqual(importDeck(JSON.stringify(old.decks[0].cards),updated.inventory),updated.decks[0].cards);
+});
+
+test('Alpha 0.4 cards: Doom Blade, Cast Down, Putrefy targets and tapped damage abilities follow Oracle text', () => {
+  let s=main();
+  s.players[1].field=[placed('rats','typhoid-rats',1),placed('bear','grizzly-bears',1),placed('yargle','yargle-glutton-of-urborg',1),placed('tome','jayemdae-tome',1)];
+  assert.deepEqual(legalTargets(s,0,'nonblack'),['bear'],'Doom Blade: target nonblack creature');
+  assert.deepEqual(legalTargets(s,0,'nonlegendary'),['rats','bear'],'Cast Down: target nonlegendary creature');
+  assert.deepEqual(legalTargets(s,0,'artifactOrCreature'),['rats','bear','yargle','tome'],'Putrefy: artifact or creature');
+  s.players[0].field=[placed('pyro','prodigal-pyromancer',0,{entered:s.turn})];
+  assert(!available(s,0).some(a=>a.id==='pyro'&&a.type==='ability'),'Summoning sickness stops a {T} ability');
+  s.players[0].field[0].entered=0;
+  const ping=available(s,0).find(a=>a.id==='pyro'&&a.type==='ability');
+  assert(ping.targets.includes('player-1'),'Any target includes players');
+  s=action(s,'ability',{id:'pyro',target:'rats'});
+  assert.equal(s.players[0].field[0].tapped,true);
+  s=passes(s);
+  assert.equal(s.players[1].field.some(p=>p.id==='rats'),false);
+  s.players[0].hand=[object('helix','lightning-helix')];s.players[0].mana.R=1;s.players[0].mana.W=1;
+  s=action(s,'cast',{id:'helix',target:'player-1',auto:false});s=passes(s);
+  assert.deepEqual([s.players[0].life,s.players[1].life],[23,17],'Lightning Helix: 3 damage and gain 3 life');
 });
