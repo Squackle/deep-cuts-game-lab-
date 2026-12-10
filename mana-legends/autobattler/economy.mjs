@@ -115,6 +115,7 @@ export function freshRun(seed) {
     career: { wins: 0, bestRound: 0 },
     settings: { sound: false, motion: true },
     coachSeen: false,
+    ledger: { reported: false, buys: {}, sells: {}, stars: {} },
   };
   rollShop(state);
   state.opponent = buildOpponent(state.seed, state.round);
@@ -165,6 +166,21 @@ export function mergeAll(state) {
   return merges;
 }
 
+function ensureLedger(state) {
+  if (!state.ledger || typeof state.ledger !== 'object') state.ledger = { reported: false, buys: {}, sells: {}, stars: {} };
+  state.ledger.buys ||= {};
+  state.ledger.sells ||= {};
+  state.ledger.stars ||= {};
+  return state.ledger;
+}
+
+function noteStars(state) {
+  const ledger = ensureLedger(state);
+  for (const unit of [...state.bench, ...state.board]) {
+    ledger.stars[unit.cardId] = Math.max(ledger.stars[unit.cardId] || 0, unit.star);
+  }
+}
+
 export function buy(previous, index) {
   const offer = previous.shop[index];
   if (!offer || offer.sold || !offer.cardId) return fail(previous, 'That shop slot is empty.');
@@ -176,6 +192,9 @@ export function buy(previous, index) {
   state.shop[index] = { ...offer, sold: true };
   state.bench.push({ instanceId: 'u' + state.nextId++, cardId: card.id, star: 1 });
   const merges = mergeAll(state);
+  const ledger = ensureLedger(state);
+  ledger.buys[card.id] = (ledger.buys[card.id] || 0) + 1;
+  noteStars(state);
   return ok(state, mergeNotice(merges));
 }
 
@@ -198,6 +217,8 @@ export function sell(previous, instanceId) {
   state.pool[card.id] = Math.min(poolMax(card), state.pool[card.id] + copiesForStar(unit.star));
   state.board = state.board.filter(entry => entry.instanceId !== instanceId);
   state.bench = state.bench.filter(entry => entry.instanceId !== instanceId);
+  const ledger = ensureLedger(state);
+  ledger.sells[card.id] = (ledger.sells[card.id] || 0) + 1;
   return ok(state, 'Sold ' + card.name + ' for ' + value + ' mana.');
 }
 
