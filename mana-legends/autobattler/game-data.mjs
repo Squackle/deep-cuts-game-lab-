@@ -1,4 +1,5 @@
-{
+// Roster and balance for Mana Legends. The Pages Functions bundler on this project cannot import JSON.
+export default {
   "rulesVersion": "mana-legends-1.1.0-multiplayer",
   "balance": {
     "hpPerToughness": 28,
@@ -882,4 +883,4 @@
       "art": "https://cards.scryfall.io/art_crop/front/b/e/beda7acd-e970-4222-9577-5133765d6052.jpg?1783923239"
     }
   ]
-}
+};

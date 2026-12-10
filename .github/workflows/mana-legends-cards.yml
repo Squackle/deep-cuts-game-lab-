@@ -3,7 +3,7 @@ name: Mana Legends card check
 on:
   pull_request:
     paths:
-      - "mana-legends/autobattler/game.json"
+      - "mana-legends/autobattler/game-data.mjs"
       - "mana-legends/tools/verify-roster.mjs"
       - ".github/workflows/mana-legends-cards.yml"
   workflow_dispatch:

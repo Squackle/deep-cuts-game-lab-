@@ -2,7 +2,7 @@
 // Each scryfallId was pinned from https://api.scryfall.com/cards/named?exact=<name>.
 // CI looks the ids up in one collection request so a per-card rate limit does not fail the check.
 // The page does not call Scryfall.
-import game from '../autobattler/game.json' with { type: 'json' };
+import game from '../autobattler/game-data.mjs';
 
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 const headers = {

@@ -1,4 +1,4 @@
-import game from './game.json' with { type: 'json' };
+import game from './game-data.mjs';
 
 export const RULES_VERSION = game.rulesVersion;
 export const BALANCE = game.balance;
