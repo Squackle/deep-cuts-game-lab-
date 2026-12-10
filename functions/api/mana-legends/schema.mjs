@@ -65,12 +65,34 @@ export const SCHEMA = [
 )`,
 ];
 
+const SCHEMA_SQL = SCHEMA.join(';\n');
+
+export async function applySchema(db) {
+  let last = null;
+  for (let attempt = 0; attempt < 4; attempt++) {
+    try {
+      if (typeof db.exec === 'function') {
+        try {
+          await db.exec(SCHEMA_SQL);
+          return attempt;
+        } catch (error) {
+          last = error;
+        }
+      }
+      for (const sql of SCHEMA) await db.prepare(sql).run();
+      return attempt;
+    } catch (error) {
+      last = error;
+      if (attempt < 3) await new Promise(resolve => setTimeout(resolve, 30 * (attempt + 1)));
+    }
+  }
+  throw last;
+}
+
 let ready = null;
 export function ensureSchema(db) {
   if (!ready) {
-    ready = (async () => {
-      for (const sql of SCHEMA) await db.prepare(sql).run();
-    })().catch(error => {
+    ready = applySchema(db).catch(error => {
       ready = null;
       throw error;
     });

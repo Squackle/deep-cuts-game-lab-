@@ -40,17 +40,16 @@ export async function fetchLeaderboard() {
   catch { return null; }
 }
 
-export function sendBalance(payload) {
+export function sendBalance(payload, { beacon = false } = {}) {
   const body = JSON.stringify(payload);
-  try {
-    if (typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function') {
+  if (beacon && typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function') {
+    try {
       const blob = new Blob([body], { type: 'application/json' });
       if (navigator.sendBeacon('/api/mana-legends/balance', blob)) return;
-    }
-  } catch { /* fetch below */ }
-  try {
-    void fetch('/api/mana-legends/balance', { method: 'POST', body, keepalive: true, headers: { 'Content-Type': 'application/json' } });
-  } catch { /* the run still ends offline */ }
+    } catch { /* fetch below */ }
+  }
+  const post = () => fetch('/api/mana-legends/balance', { method: 'POST', body, keepalive: true, headers: { 'Content-Type': 'application/json' } });
+  post().then(response => { if (!response.ok) return post(); }).catch(() => {});
 }
 
 export async function saveDisplayName(name, id = playerId()) {

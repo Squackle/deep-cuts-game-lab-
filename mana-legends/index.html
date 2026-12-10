@@ -25,6 +25,7 @@
     <button type="button" id="open-settings" class="icon-button" aria-label="Settings">Settings</button>
   </header>
   <main id="main" tabindex="-1"></main>
+  <p id="round-banner" class="round-banner" hidden></p>
   <p id="toast" class="toast" role="status" aria-live="polite"></p>
   <dialog id="coach" aria-labelledby="coach-title">
     <h2 id="coach-title">Shop and merge</h2>
@@ -40,6 +41,7 @@
     <h2 id="settings-title">Settings</h2>
     <label><input type="checkbox" name="sound"> Sound effects</label>
     <label><input type="checkbox" name="motion" checked> Battle motion</label>
+    <label>Volume <input name="volume" type="range" min="0" max="100" value="70"></label>
     <label>Display name <input name="display-name" maxlength="24" autocomplete="nickname"></label>
     <button type="button" id="save-name">Save name</button>
     <div class="actions">
