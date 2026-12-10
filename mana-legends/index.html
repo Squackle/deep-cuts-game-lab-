@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex">
   <meta name="theme-color" content="#101820">
-  <meta name="description" content="Mana Legends is a single-player auto battler from Deep Cuts Game Lab.">
+  <meta name="description" content="Mana Legends is an auto battler from Deep Cuts Game Lab. Rounds can face another player's saved board, and stay playable offline.">
   <title>Mana Legends · Deep Cuts Game Lab</title>
   <link rel="icon" type="image/svg+xml" href="/lab/favicon.svg">
   <link rel="stylesheet" href="./styles.css">
@@ -21,6 +21,7 @@
       <span id="hud-mana">0 mana</span>
       <span id="hud-life">0 life</span>
     </p>
+    <button type="button" id="open-leaderboard" class="icon-button">Leaderboard</button>
     <button type="button" id="open-settings" class="icon-button" aria-label="Settings">Settings</button>
   </header>
   <main id="main" tabindex="-1"></main>
@@ -30,10 +31,17 @@
     <p>Buy creatures with mana. Mana grows each round. Place them on your board. Three copies of the same creature merge into the next star. Colors on the board grant traits at 2, 4, and 6. Then both boards fight on their own.</p>
     <button type="button" id="start-run" class="primary">Start the run</button>
   </dialog>
+  <dialog id="leaderboard" aria-labelledby="leader-title">
+    <h2 id="leader-title">Leaderboard</h2>
+    <ol id="leader-list" class="leader-list"></ol>
+    <button type="button" id="close-leaderboard" class="primary">Close</button>
+  </dialog>
   <dialog id="settings" aria-labelledby="settings-title">
     <h2 id="settings-title">Settings</h2>
     <label><input type="checkbox" name="sound"> Sound effects</label>
     <label><input type="checkbox" name="motion" checked> Battle motion</label>
+    <label>Display name <input name="display-name" maxlength="24" autocomplete="nickname"></label>
+    <button type="button" id="save-name">Save name</button>
     <div class="actions">
       <button type="button" id="new-run">New run</button>
       <button type="button" id="close-settings" class="primary">Close</button>
@@ -42,7 +50,7 @@
   <footer>
     <span>DEEP CUTS GAME LAB</span>
     <a href="/">Back to Game Lab</a>
-    <span>AUTOBATTLER 1.0.0</span>
+    <span>AUTOBATTLER 1.1.0</span>
   </footer>
   <noscript>Enable JavaScript to play Mana Legends.</noscript>
   <script type="module" src="./autobattler/app.mjs"></script>

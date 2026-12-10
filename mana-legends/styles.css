@@ -88,6 +88,9 @@ dialog h2 { font-size: 1.8rem; margin-bottom: 8px; }
 dialog p { color: var(--muted); }
 dialog label { display: flex; gap: 8px; align-items: center; margin: 10px 0; }
 dialog .actions { margin-top: 12px; }
+.leader-list { margin: 8px 0 12px; padding-left: 1.2rem; }
+.leader-list li { margin: 4px 0; }
+dialog input { width: 100%; min-height: 36px; margin-top: 4px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 4px; background: #101820; }
 footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; padding: 12px; border-top: 1px solid var(--line); color: #a9b6b8; font-size: 11px; letter-spacing: .08em; }
 footer a { letter-spacing: 0; font-size: 13px; }
 .top-meta, .dock { display: grid; gap: 10px; align-content: start; }

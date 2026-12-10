@@ -40,7 +40,7 @@ async function play(viewport, reduced) {
     const assetErrors = [];
     page.on('pageerror', error => errors.push(error.message));
     page.on('response', response => {
-      if (response.status() >= 400 && response.url().includes('/mana-legends/')) assetErrors.push(response.url());
+      if (response.status() >= 400 && response.url().includes('/mana-legends/') && !response.url().includes('/api/mana-legends/')) assetErrors.push(response.url());
     });
     await page.addInitScript(({ key, save }) => {
       localStorage.setItem(key, JSON.stringify(save));
@@ -56,6 +56,9 @@ async function play(viewport, reduced) {
     await page.getByRole('list', { name: 'Combat log' }).getByText(/deals \d+ damage/).first().waitFor();
     await page.getByRole('button', { name: 'Next round' }).click();
     await page.getByText('Round 2', { exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Leaderboard', exact: true }).click();
+    await page.getByText(/No verified runs yet\.|Leaderboard unavailable\./).waitFor();
+    await page.getByRole('button', { name: 'Close', exact: true }).click();
     await page.getByRole('button', { name: 'Settings' }).click();
     assert.equal(await page.getByRole('checkbox', { name: 'Sound effects' }).isChecked(), false);
     await page.getByRole('button', { name: 'Close' }).click();
