@@ -1,0 +1,115 @@
+import { freshRun, restart } from './economy.mjs';
+import { ECONOMY, RULES_VERSION, UNITS, capFor, cardById, poolMax } from './roster.mjs';
+
+export const SAVE_KEY = 'mana-legends-save';
+export const BACKUP_KEY = 'mana-legends-save-backup';
+export const LEGACY_KEY = 'mana-legends-save-legacy';
+const MAX_BYTES = 200000;
+const phases = new Set(['shop', 'resolve', 'victory', 'defeat']);
+const ids = new Set(UNITS.map(card => card.id));
+
+export function randomSeed() {
+  const buf = new Uint32Array(1);
+  globalThis.crypto.getRandomValues(buf);
+  return buf[0] || 1;
+}
+
+function plain(value) {
+  return !!value && Object.getPrototypeOf(value) === Object.prototype;
+}
+function integer(value, low, high) {
+  return Number.isInteger(value) && value >= low && value <= high;
+}
+function tryParse(raw) {
+  if (typeof raw !== 'string' || raw.length > MAX_BYTES) return null;
+  try {
+    const parsed = JSON.parse(raw);
+    return plain(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+export function validSave(save) {
+  if (!plain(save) || save.version !== RULES_VERSION) return false;
+  if (!integer(save.seed, 1, 0xffffffff) || !integer(save.nextId, 1, 1000000)) return false;
+  if (!integer(save.round, 1, 99) || !integer(save.level, 2, 7) || !integer(save.xp, 0, 100000)) return false;
+  if (!integer(save.mana, 0, 100000) || !integer(save.health, 0, ECONOMY.startHealth)) return false;
+  if (!phases.has(save.phase)) return false;
+  if (!plain(save.career) || !integer(save.career.wins, 0, 1000000) || !integer(save.career.bestRound, 0, 99)) return false;
+  if (!plain(save.settings) || typeof save.settings.sound !== 'boolean' || typeof save.settings.motion !== 'boolean') return false;
+  if (typeof save.coachSeen !== 'boolean') return false;
+  if (!plain(save.pool) || !Array.isArray(save.shop) || !Array.isArray(save.bench) || !Array.isArray(save.board)) return false;
+  if (save.shop.length !== ECONOMY.shopSize || save.bench.length > ECONOMY.benchSize || save.board.length > ECONOMY.cols * ECONOMY.rows) return false;
+  if (save.board.length > capFor(save.level)) return false;
+  for (const card of UNITS) if (!integer(save.pool[card.id], 0, poolMax(card))) return false;
+  const seen = new Set();
+  for (const offer of save.shop) {
+    if (!plain(offer) || typeof offer.sold !== 'boolean') return false;
+    if (offer.cardId !== null && !ids.has(offer.cardId)) return false;
+  }
+  for (const unit of [...save.bench, ...save.board]) {
+    if (!plain(unit) || typeof unit.instanceId !== 'string' || seen.has(unit.instanceId)) return false;
+    if (!ids.has(unit.cardId) || ![1, 2, 3].includes(unit.star)) return false;
+    seen.add(unit.instanceId);
+  }
+  const cells = new Set();
+  for (const unit of save.board) {
+    if (!integer(unit.col, 0, ECONOMY.cols - 1) || !integer(unit.row, 0, ECONOMY.rows - 1)) return false;
+    const cell = unit.col + ':' + unit.row;
+    if (cells.has(cell)) return false;
+    cells.add(cell);
+  }
+  if (!plain(save.opponent) || !Array.isArray(save.opponent.units) || !integer(save.opponent.round, 1, 99)) return false;
+  if (save.lastResult !== null && !plain(save.lastResult)) return false;
+  try {
+    for (const unit of save.opponent.units) cardById(unit.cardId);
+  } catch {
+    return false;
+  }
+  return true;
+}
+
+function archiveOnce(storage, raw) {
+  if (!storage.getItem(BACKUP_KEY)) storage.setItem(BACKUP_KEY, raw);
+  else if (!storage.getItem(LEGACY_KEY)) storage.setItem(LEGACY_KEY, raw);
+}
+
+function commit(storage, save) {
+  const bytes = JSON.stringify(save);
+  if (!validSave(save)) throw new Error('Refusing to store an invalid Mana Legends run.');
+  const current = storage.getItem(SAVE_KEY);
+  const currentSave = tryParse(current);
+  const backup = storage.getItem(BACKUP_KEY);
+  const backupSave = tryParse(backup);
+  if (current && validSave(currentSave) && current !== bytes && (!backup || validSave(backupSave))) storage.setItem(BACKUP_KEY, current);
+  storage.setItem(SAVE_KEY, bytes);
+  return save;
+}
+
+export function openSave(storage, seedSource = randomSeed) {
+  const make = () => freshRun(seedSource() || 1);
+  const raw = storage.getItem(SAVE_KEY);
+  if (raw == null) return commit(storage, make());
+  const parsed = tryParse(raw);
+  if (validSave(parsed)) return parsed;
+  archiveOnce(storage, raw);
+  const backup = storage.getItem(BACKUP_KEY);
+  const recovered = tryParse(backup);
+  if (backup && backup !== raw && validSave(recovered)) return commit(storage, recovered);
+  return commit(storage, make());
+}
+
+export function writeSave(storage, save) {
+  return commit(storage, save);
+}
+
+export function updateSettings(save, patch) {
+  return { ...save, settings: { ...save.settings, ...patch } };
+}
+
+export function dismissCoach(save) {
+  return { ...save, coachSeen: true };
+}
+
+export { freshRun, restart };
