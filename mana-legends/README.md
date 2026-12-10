@@ -1,4 +1,4 @@
-# Mana Legends · Alpha 0.3
+# Mana Legends · Alpha 0.4
 
 Mana Legends is a solo deckbuilding RPG for Deep Cuts Game Lab. The roster uses 84 published Magic: The Gathering cards with original illustrations, rules summaries and character designs. The rules engine implements the timing, combat and card abilities needed for this solo campaign. The Game Lab release target is `/mana-legends/`.
 
@@ -24,7 +24,7 @@ Serve the Game Lab repository as static files and open `/mana-legends/`. Start w
 | `src/arena.mjs` | Formation layout, shared with the Canvas 2D fallback. Each side has five front slots and six rear slots. Creatures in combat move to the front. Battlefield rows keep additional units within reach. |
 | `src/app.mjs`, `src/battle-ui.mjs`, `src/ui.mjs` | Responsive title, campaign, collection, deck editor, boosters, settings, field guide, training and battle screens. Local images and browser storage. Exported replays carry the rules version, starting decks, seed and actions. |
 
-The game runs in a static browser without a dependency install. It uses four local cover and battlefield images, 84 individual card illustrations, four additional token illustrations and programmatic 3D geometry. Runtime requests are limited to the same-origin game files. The save key is `mana-legends-save`. Progress persists within a browser origin. Collections and deck slots migrate to corresponding cards by ID. Deck names, quantities and campaign progress are preserved. The new cards can change how a migrated deck plays. Active duels remain in memory. Replay exports require their matching rules build, and Alpha 0.3 exports use `mana-legends-0.3.0`.
+The game runs in a static browser without a dependency install. It uses four local cover and battlefield images, local fallback illustrations for all 130 collectibles, four additional token illustrations and programmatic 3D geometry. By default each card shows its printed art crop from `cards.scryfall.io` with the artist credit; Settings → Card art switches to the local lab illustrations, and any image that fails to load falls back to the local one. All other runtime requests are limited to the same-origin game files. The save key is `mana-legends-save`. Progress persists within a browser origin. Collections and deck slots migrate to corresponding cards by ID. Deck names, quantities and campaign progress are preserved. The new cards can change how a migrated deck plays. Active duels remain in memory. Replay exports require their matching rules build, and Alpha 0.4 exports use `mana-legends-0.4.0`.
 
 ## Rules implemented
 
@@ -47,7 +47,9 @@ The implementation uses Wizards’ November 6, 2026 rules, especially 103.5 and 
 
 ## Card sources and artwork
 
-The Game Lab owner authorized the roster update. Scryfall’s print records supplied the printed names, costs, type lines, rarity and stats in `src/prints.mjs`. Each collectible links to its corresponding record from the in-game inspector. Gatherer returned HTTP 403 during verification. The game ships original rules summaries, illustrations and model designs inspired by the cards’ subjects. [Scryfall API documentation](https://scryfall.com/docs/api)
+The Game Lab owner authorized the roster update. Scryfall’s print records supplied the printed names, costs, type lines, rarity and stats in `src/prints.mjs`. Each collectible links to its corresponding record from the in-game inspector. Alpha 0.4 adds 46 more printings (130 collectibles, 76 creatures) and gives each of the 20 campaign opponents an authored 40-card list, including two-color factions in later chapters.
+
+`node mana-legends/tools/scryfall-art.mjs` re-checks every row of `src/prints.mjs` (name, cost, type line, rarity, power/toughness at the exact set and collector number) against the Scryfall collection API and fails on any mismatch. `--write` regenerates `src/scryfall-art.mjs` (art crop URL and artist per card). The `Mana Legends card check` workflow runs it on pull requests that touch the card files. Card images and artist names are from Scryfall; Magic: The Gathering is © Wizards of the Coast, and this free fan game is unofficial. Gatherer returned HTTP 403 during verification. The game ships original rules summaries, illustrations and model designs inspired by the cards’ subjects. [Scryfall API documentation](https://scryfall.com/docs/api)
 
 The Game Lab main menu and legacy catalog both open `/mana-legends/`. The shared tile uses the original cover at `/mana-legends/assets/firstlight-cover.webp`. [Game Lab issue #414](https://github.com/Squackle/deep-cuts-game-lab-/issues/414)
 

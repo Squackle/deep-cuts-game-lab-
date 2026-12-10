@@ -1,6 +1,6 @@
 import {CARDS, COLORS, LAND} from './cards.mjs';
 
-export const RULES_VERSION = 'mana-legends-0.3.0';
+export const RULES_VERSION = 'mana-legends-0.4.0';
 export const MAX_ACTIONS = 10000;
 const MAX_TURNS = 150;
 export const PHASES = {
@@ -266,6 +266,9 @@ export function legalTargets(s,who,target,sourceColors = []) {
     enemy:p => creature(p) && p.controller !== who,
     smallEnemy:p => creature(p) && p.controller !== who && stats(s,p)[0] <= 3,
     any:creature, artifact, material:p=>artifact(p)||card(p).type==='Enchantment',
+    nonblack:p=>creature(p)&&!colorsOf(card(p)).includes('B'),
+    nonlegendary:p=>creature(p)&&!card(p).legendary,
+    artifactOrCreature:p=>creature(p)||artifact(p),
   };
   const ids = pool.filter(match[target]).map(p => p.id);
   return target === 'any' ? [...ids,playerId(0),playerId(1)] : ids;

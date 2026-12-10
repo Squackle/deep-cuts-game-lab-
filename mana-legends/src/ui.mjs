@@ -1,5 +1,5 @@
 import { cardRules, printLabel, referenceUrl } from './cards.mjs';
-import { illustration } from './card-art.mjs';
+import { cardArt } from './card-art.mjs';
 
 export function h(tag, attributes = {}, ...children) {
   const element = document.createElement(tag);
@@ -28,6 +28,13 @@ export function select(options,value,change,attrs={}) {
   node.value=value;
   return node;
 }
+function artFrame(card){
+  const art=cardArt(card);
+  const img=h('img',{src:art.src,alt:'',loading:'lazy',decoding:'async',width:240,height:240,referrerpolicy:'no-referrer'});
+  if(art.fallback)img.addEventListener('error',()=>{img.src=art.fallback;credit?.remove();},{once:true});
+  const credit=art.artist?h('span',{class:'art-credit'},'Art: '+art.artist):null;
+  return h('span',{class:'card-art'},img,credit);
+}
 export function cardTile(card,{onClick,amount,available,selected,shards,action,reason}={}) {
   const pips=card.cost?.match(/\d+|[WUBRGC]/g)||[];
   return h(onClick?'button':'article',{type:onClick?'button':null,
@@ -37,7 +44,7 @@ export function cardTile(card,{onClick,amount,available,selected,shards,action,r
     h('span',{class:'card-title'},h('span',{},card.name),
       pips.length?h('span',{class:'mana-string','aria-label':'Mana cost '+pips.join(' ')},
         pips.map(pip=>h('span',{class:'cost-pip','data-mana':pip,'aria-hidden':'true'},pip))):null),
-    h('span',{class:'card-art'},h('img',{src:illustration(card),alt:'',loading:'lazy',decoding:'async',width:240,height:240})),
+    artFrame(card),
     h('span',{class:'card-type'},card.typeLine || card.type),
     h('span',{class:'card-description'},cardRules(card)),
     h('span',{class:'card-footer'},h('span',{class:action?'card-action':null},action??(shards?'+'+shards+' shards':amount??card.rarity??'Token')),

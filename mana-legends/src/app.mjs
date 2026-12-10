@@ -4,6 +4,7 @@ import { ACHIEVEMENTS, CHAPTERS, craft, craftCost, decodeSave, DEFAULT_SETTINGS,
 import { validateDeck } from './rules.mjs';
 import { deckProfile } from './coach.mjs';
 import { createBattle } from './battle-ui.mjs';
+import { setArtSource } from './card-art.mjs';
 import { h,button,link,row,panel,note,field,select,cardTile,cardReference,head,screen } from './ui.mjs';
 
 const $ = id => document.getElementById(id);
@@ -35,6 +36,7 @@ try {
   save = fresh(makeSeed());
   saveWarning = 'The local save could not be read. A fresh collection is open for this session.';
 }
+setArtSource(save.settings.cardArt);
 if (!saveWarning && matchMedia('(prefers-reduced-motion: reduce)').matches && !save.tutorial && save.wins===0) save.settings.motion = false;
 
 function announce(text) {
@@ -258,6 +260,7 @@ function settings(){
         field('Auto-payment',h('input',{type:'checkbox',checked:save.settings.autoPay,onChange:e=>change('autoPay',e.target.checked)})),
         field('3D motion and effects',h('input',{type:'checkbox',checked:save.settings.motion,onChange:e=>change('motion',e.target.checked)})),
         field('Turn hints',h('input',{type:'checkbox',checked:save.settings.hints!==false,onChange:e=>change('hints',e.target.checked)})),
+        field('Card art',select([['scryfall','Printed card art · Scryfall'],['lab','Lab illustrations']],save.settings.cardArt||'scryfall',v=>{setArtSource(v);change('cardArt',v);})),
         field('Graphics quality',select([['high','High · shadows and sharper models'],['low','Low · faster on older phones']],save.settings.quality||'high',v=>change('quality',v))),
         field('Repeat on cleared campaign stages',select([['1','Off'],['2','2 duels total'],['3','3 duels total']],String(save.settings.repeat),v=>change('repeat',Number(v))))),
       panel(h('h3',{},'Automation priorities'),
