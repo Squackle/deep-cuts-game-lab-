@@ -87,6 +87,29 @@ test('desktop motion still reaches the next round', { timeout: 60000 }, async ()
   await play({ width: 1280, height: 800 }, false);
 });
 
+test('touch drag moves a bench creature onto the board', { timeout: 60000 }, async () => {
+  const browser = await chromium.launch({
+    executablePath: process.env.CHROMIUM_PATH || undefined,
+    headless: true,
+    args: ['--no-sandbox', '--disable-dev-shm-usage'],
+  });
+  try {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+    await page.addInitScript(({ key, save }) => {
+      localStorage.setItem(key, JSON.stringify(save));
+    }, { key: SAVE_KEY, save: preparedSave() });
+    await page.goto(base, { waitUntil: 'domcontentloaded' });
+    const unit = page.getByRole('button', { name: /Bench 1: Llanowar Elves/ });
+    const cell = page.getByRole('button', { name: 'Empty front, column 1' });
+    await unit.dragTo(cell);
+    await page.getByRole('button', { name: /Llanowar Elves, 1 star, front column 1/ }).waitFor();
+    const width = await page.evaluate(() => document.documentElement.scrollWidth);
+    assert.ok(width <= 390, 'drag overflow ' + width);
+  } finally {
+    await browser.close();
+  }
+});
+
 test('balance page is unlinked and renders at desktop and phone widths', { timeout: 60000 }, async () => {
   const browser = await chromium.launch({
     executablePath: process.env.CHROMIUM_PATH || undefined,

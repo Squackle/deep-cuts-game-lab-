@@ -35,7 +35,7 @@ test("Chromium desktop and emulated touch Hive acceptance",{timeout:60000,skip:!
   await new Promise((ok,fail)=>{server.once("error",fail);server.listen(0,"127.0.0.1",ok)});
   const origin="http://127.0.0.1:"+server.address().port;
   browser=spawn(chrome,["--headless","--no-sandbox","--disable-dev-shm-usage","--disable-background-networking","--no-first-run","--no-proxy-server","--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1","--remote-debugging-port=0","--user-data-dir="+profile,"about:blank"],{stdio:"ignore"});
-  const port=await until(async()=>{try{return (await readFile(join(profile,"DevToolsActivePort"),"utf8")).split("\n")[0]}catch{return false}},"Chrome debugger");
+  const port=await until(async()=>{try{return (await readFile(join(profile,"DevToolsActivePort"),"utf8")).split("\n")[0]}catch{return false}},"Chrome debugger",25000);
   const targets=await (await fetch("http://127.0.0.1:"+port+"/json/list")).json();
   socket=new WebSocket(targets.find(x=>x.type==="page").webSocketDebuggerUrl);
   await new Promise((ok,fail)=>{socket.addEventListener("open",ok,{once:true});socket.addEventListener("error",fail,{once:true})});
