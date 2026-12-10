@@ -30,14 +30,17 @@ async function withBrowser(viewport,exercise,seed=10,initialSave=null) {
 test('desktop manual duel, art and animation, 20 encounters, collection, deck, booster and persistence',async()=>{
   await withBrowser({width:1440,height:960},async(page,noOverflow,shot)=>{
     await page.getByRole('heading',{name:'Mana Legends',exact:true}).waitFor();
+    await page.getByText('play a land, cast a spell, then attack').waitFor();
     await noOverflow();await shot('desktop-home');
     await page.getByRole('link',{name:'Begin campaign'}).click();
     await page.getByRole('heading',{name:'Campaign',exact:true}).waitFor();
     assert.equal(await page.locator('.stage').count(),20);
     assert.equal(await page.locator('.stage:disabled').count(),19);
     await page.getByRole('button',{name:/Lantern at the Gate/}).click();
+    await page.getByText(/\d+ lands? and \d+ spells?/).waitFor();
     await page.getByRole('button',{name:'Keep hand'}).click();
     await page.getByRole('button',{name:'Yield to next action'}).click();
+    await page.getByText('Play a land first').waitFor();
     await page.locator('.battle-status').filter({hasText:'First main'}).waitFor();
     await page.locator('.hand-row .card.available').filter({hasText:'Plains'}).first().click();
     await page.locator('.hand-row .card.available').filter({hasText:'Elite Vanguard'}).click();
@@ -62,6 +65,7 @@ test('desktop manual duel, art and animation, 20 encounters, collection, deck, b
     assert.match(await page.getByRole('dialog').getByRole('link',{name:/Card reference/}).getAttribute('href'),/^https:\/\/scryfall\.com\/card\//);
     await page.keyboard.press('Escape');
     await page.getByRole('link',{name:'Decks',exact:true}).click();
+    await page.getByText('16 to 18 lands is the usual range for a 40-card deck.').waitFor();
     await page.getByRole('button',{name:'Clone',exact:true}).click();
     await page.getByRole('textbox',{name:'Deck name'}).fill('Firstlight Test');
     await page.getByRole('button',{name:'Save and equip'}).click();

@@ -5,7 +5,7 @@ export const SAVE_KEY = 'mana-legends-save';
 export const SAVE_VERSION = 3;
 export const PACK_ODDS = {rare:0.875,mythic:0.125};
 export const PRIORITIES = {mana:1,removal:1,protection:1,aggression:1,conservation:1};
-export const DEFAULT_SETTINGS = {mode:'manual',speed:1,autoPay:true,motion:true,quality:'high',repeat:1,priorities:{...PRIORITIES}};
+export const DEFAULT_SETTINGS = {mode:'manual',speed:1,autoPay:true,motion:true,quality:'high',repeat:1,hints:true,priorities:{...PRIORITIES}};
 export const CHAPTERS = [
   {id:'firstlight',name:'The Firstlight Road',place:'The borderlands',description:'Answer the lantern call. Learn the rhythm of the frontier.',color:'W'},
   {id:'mirror',name:'The Drowned Archive',place:'The mist coast',description:'Outwit tidekeepers in the ruins beneath the moon.',color:'U'},
@@ -55,11 +55,11 @@ export const ENCOUNTERS = encounters.map(([name,color,style,boss],i) => {
   };
 });
 export const ACHIEVEMENTS = [
-  {id:'first-win',name:'First Light',test:s => s.cleared.length >= 1},
-  {id:'three-wins',name:'Trailblazer',test:s => s.cleared.length >= 3},
-  {id:'ten-wins',name:'Wayfarer',test:s => s.cleared.length >= 10},
-  {id:'first-boss',name:'Crownbreaker',test:s => ENCOUNTERS.some(e => e.boss && s.cleared.includes(e.id))},
-  {id:'campaign',name:'Mana Legend',test:s => s.cleared.length === ENCOUNTERS.length},
+  {id:'first-win',name:'First Light',detail:'Clear 1 encounter for an extra booster',test:s => s.cleared.length >= 1},
+  {id:'three-wins',name:'Trailblazer',detail:'Clear 3 encounters for an extra booster',test:s => s.cleared.length >= 3},
+  {id:'ten-wins',name:'Wayfarer',detail:'Clear 10 encounters for an extra booster',test:s => s.cleared.length >= 10},
+  {id:'first-boss',name:'Crownbreaker',detail:'Clear a boss for an extra booster',test:s => ENCOUNTERS.some(e => e.boss && s.cleared.includes(e.id))},
+  {id:'campaign',name:'Mana Legend',detail:'Clear all 20 encounters for an extra booster',test:s => s.cleared.length === ENCOUNTERS.length},
 ];
 const between = (n,min,max) => Number.isInteger(n) && n >= min && n <= max;
 const validId = value => typeof value === 'string' && /^[a-zA-Z0-9-]{1,36}$/.test(value);
@@ -122,9 +122,21 @@ export function decodeSave(raw) {
   if ([1,2,4].includes(settings.speed)) configured.speed = settings.speed;
   if ([1,2,3].includes(settings.repeat)) configured.repeat = settings.repeat;
   if (['high','low'].includes(settings.quality)) configured.quality = settings.quality;
-  for (const key of ['autoPay','motion']) if (typeof settings[key] === 'boolean') configured[key] = settings[key];
+  for (const key of ['autoPay','motion','hints']) if (typeof settings[key] === 'boolean') configured[key] = settings[key];
   for (const key of Object.keys(PRIORITIES)) if (between(settings.priorities?.[key],0,2)) configured.priorities[key] = settings.priorities[key];
   return save;
+}
+export function readSave(primary, backup) {
+  try {
+    return {save:decodeSave(primary), recovered:false};
+  } catch (error) {
+    if (!backup || backup === primary) throw error;
+    try {
+      return {save:decodeSave(backup), recovered:true, raw:backup};
+    } catch {
+      throw error;
+    }
+  }
 }
 export function importDeck(raw,inventory) {
   if (typeof raw !== 'string' || raw.length > 10000) throw Error('Deck import is too large.');

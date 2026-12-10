@@ -1,9 +1,9 @@
 import { CARDS, COLORS, FACTIONS, cardRules, costText } from './cards.mjs';
 import { act, attackOptions, available, canBlock, createMatch, has, manaForecast, parseCost, payment, permanent, PHASES, random, stats, summoningSick } from './rules.mjs';
-import { reward } from './progression.mjs';
+import { ENCOUNTERS, reward, unlocked } from './progression.mjs';
 import { decide } from './ai.mjs';
 import { arenaFormation } from './arena.mjs';
-import { makeStage } from './stage3d.mjs';
+import { coachLine, mulliganAdvice } from './coach.mjs';
 import { eventText, handAction } from './battle-view.mjs';
 import { h,button,link,row,panel,note,field,select,cardTile,cardReference } from './ui.mjs';
 
@@ -12,7 +12,7 @@ const title = object => CARDS[object.card].name;
 const STEP_GROUPS = [['Untap',['untap']],['Upkeep',['upkeep']],['Draw',['draw']],['Main 1',['main1']],
   ['Combat',['combat','attackers','blockers','firstDamage','damage','combatEnd']],['Main 2',['main2']],['End',['end','cleanup']]];
 const matchesId = id => object => object.id === id;
-export function createBattle({stage,training,art,deck,seed,getSave,onSave,onToast,dialog}) {
+export function createBattle({stage,training,art,deck,seed,getSave,onSave,onToast,dialog,onAdvance}) {
   const repeat = !training && getSave().cleared.includes(stage.id) ? getSave().settings.repeat : 1;
   let setup = {decks:[deck.cards,stage.deck],seed,first:seed%2,opponent:stage.name};
   let match=createMatch(setup);
@@ -245,6 +245,16 @@ export function createBattle({stage,training,art,deck,seed,getSave,onSave,onToas
         status.length?h('span',{class:'permanent-state'},status.join(' · ')):null);
     });
   }
+  function namedPlayable(handMoves) {
+    const move=handMoves.find(item=>item.type==='cast')||handMoves.find(item=>item.type==='land');
+    const object=move&&hand().find(matchesId(move.id));
+    return object?title(object):'';
+  }
+  function nextEncounter() {
+    if (training||!onAdvance||!stage?.id) return null;
+    const next=ENCOUNTERS[ENCOUNTERS.findIndex(encounter=>encounter.id===stage.id)+1];
+    return next&&unlocked(getSave(),next)?next:null;
+  }
   function openReplay() {
     const output=h('textarea',{readonly:true,rows:6},JSON.stringify({version:match.rules,setup,actions:counter}));
     dialog('Duel replay',note('The rules version, seed, decks and recorded actions can reproduce this duel.'),
@@ -253,8 +263,12 @@ export function createBattle({stage,training,art,deck,seed,getSave,onSave,onToas
   function controls(handMoves,legal) {
     if (match.finished) {
       const title=match.winner===0?'Victory':match.winner===1?'Defeat':'Draw';
+      const next=nextEncounter();
       return [h('h2',{},title),note(rewardText||(training?'Training duel complete.':'This encounter awarded no boosters.')),
-        row(button('Rematch',()=>{loops=repeat;newDuel();},'primary'),link(training?'Training':'Campaign',training?'#training':'#campaign'),button('Replay JSON',openReplay,'small'))];
+        row(next?button('Next: '+next.name,()=>onAdvance(next),'primary'):null,
+          button('Rematch',()=>{loops=repeat;newDuel();},next?'':'primary'),
+          link(training?'Training':'Campaign',training?'#training':'#campaign'),
+          button('Replay JSON',openReplay,'small'))];
     }
     if (automationPaused) return [
       h('h2',{},'Paused'),note(error||'Duel paused. Switch to manual or resume automation.'),
@@ -270,7 +284,7 @@ export function createBattle({stage,training,art,deck,seed,getSave,onSave,onToas
         row(match.decision.ids.map((id,index)=>button(describe(id)+' · Copy '+(index+1),()=>commit({type:'keepLegend',id}),'small')))];
     }
     if (match.choice==='mulligan') return [
-      h('h2',{},'Opening hand'),note('Keep your hand or draw seven again. A mulligan puts one more card on the bottom.'),
+      h('h2',{},'Opening hand'),note(mulliganAdvice(hand(), match.opening[0].count)+' Keep this hand, or draw seven again.'),
       row(button('Keep hand',()=>commit({type:'keep'}),'primary'),button('Mulligan',()=>commit({type:'mulligan'})))];
     if (match.choice==='bottom'||match.choice==='discard'){
       const bottom=match.choice==='bottom';
@@ -372,7 +386,19 @@ export function createBattle({stage,training,art,deck,seed,getSave,onSave,onToas
         selected:selecting?picked.has(object.id):undefined,action:status.label,reason:selecting?null:status.reason});
       tile.dataset.hand=object.id;return tile;
     }));
-    refs.controls.replaceChildren(...controls(handMoves,legal),error?h('p',{class:'notice',role:'status'},error):'');
+    const advice=coachLine({
+      hints:getSave().settings.hints!==false,finished:!!match.finished,paused:automationPaused,mode,
+      human:humanChoice(),priority:match.priority,active:match.active,choice:match.choice,stack:match.stack.length,
+      top:match.stack.length?title(match.stack.at(-1)):'',targeting:!!spell,
+      playableLands:handMoves.filter(move=>move.type==='land').length,
+      playableSpells:handMoves.filter(move=>move.type==='cast').length,
+      playableName:namedPlayable(handMoves),picked:picked.size,selectingBlocker:!!selectedBlocker,
+      phase:match.phase,handLands:hand().some(object=>CARDS[object.card].type==='Land'),
+      handSpells:hand().some(object=>CARDS[object.card].type!=='Land'),
+    });
+    refs.controls.replaceChildren(...[advice?h('p',{class:'coach'},advice):null,...controls(handMoves,legal),
+      error?h('p',{class:'notice',role:'status'},error):null,
+      match.finished?null:h('p',{class:'key-hints muted'},'Keyboard: Space passes priority, Y yields, A toggles full auto, Esc cancels a target.')].filter(Boolean));
     refs.reports.replaceChildren(...reports(potential));
     const feed=latestEvent || 'The duel is starting.';
     if(refs.latest.textContent!==feed) refs.latest.textContent=feed;
@@ -441,21 +467,27 @@ export function createBattle({stage,training,art,deck,seed,getSave,onSave,onToas
     afterMount(){
       mounted=true;
       document.addEventListener('keydown',onKey);
-      if(!arena)arena=makeStage(root.querySelector('canvas'),{
-        art,speed:()=>speed,quality:()=>getSave().settings.quality||'high',
-        motion:()=>getSave().settings.motion&&!matchMedia('(prefers-reduced-motion: reduce)').matches,
-        onLayout(positions){
-          const byId=new Map(positions.map(position=>[position.id,position]));
-          for(const el of refs.figures.children){
-            const pos=byId.get(el.dataset.object);
-            if(!pos)continue;
-            el.style.setProperty('--unit-x',pos.x+'px');
-            el.style.setProperty('--unit-y',pos.y+'px');
-            el.style.setProperty('--unit-h',Math.max(pos.height,30)+'px');
-            el.classList.add('placed');
-          }
-        },
-      });
+      if(!arena){
+        import('./stage3d.mjs').then(({makeStage})=>{
+          if(!mounted||arena||!root) return;
+          arena=makeStage(root.querySelector('canvas'),{
+            art,speed:()=>speed,quality:()=>getSave().settings.quality||'high',
+            motion:()=>getSave().settings.motion&&!matchMedia('(prefers-reduced-motion: reduce)').matches,
+            onLayout(positions){
+              const byId=new Map(positions.map(position=>[position.id,position]));
+              for(const el of refs.figures.children){
+                const pos=byId.get(el.dataset.object);
+                if(!pos)continue;
+                el.style.setProperty('--unit-x',pos.x+'px');
+                el.style.setProperty('--unit-y',pos.y+'px');
+                el.style.setProperty('--unit-h',Math.max(pos.height,30)+'px');
+                el.classList.add('placed');
+              }
+            },
+          });
+          render();
+        }).catch(()=>onToast('The battlefield view could not load. Cards still work; refresh to retry the 3D stage.'));
+      }
       render();
     },
     pause(){mounted=false;document.removeEventListener('keydown',onKey);clearTimeout(timer);arena?.close();arena=null;},
