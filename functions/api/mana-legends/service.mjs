@@ -1,3 +1,4 @@
+import { BALANCE_MAX_AGE_MS, BALANCE_ROW_CAP, aggregateBalance, hasPersonalData, judgeVerified, validateBalance } from '../../../mana-legends/autobattler/balance.mjs';
 import { ECONOMY } from '../../../mana-legends/autobattler/roster.mjs';
 import {
   PLAYER_ID, SNAPSHOT_KEEP, SNAPSHOT_MAX_AGE_MS, anonName, pickOpponent, rankLeaderboard, sanitizeName, validateBoard, verifyFight,
@@ -46,6 +47,15 @@ async function readBody(request) {
 
 function clientIp(request) {
   return (request.headers.get('CF-Connecting-IP') || 'local').slice(0, 64);
+}
+
+const balanceHits = [];
+function allowBalancePost(now) {
+  const cutoff = now - 60000;
+  while (balanceHits.length && balanceHits[0] < cutoff) balanceHits.shift();
+  if (balanceHits.length >= 40) return false;
+  balanceHits.push(now);
+  return true;
 }
 
 export async function postSnapshot(store, request, now = Date.now()) {
@@ -133,6 +143,34 @@ export async function getLeaderboard(store) {
     wins: row.wins,
   }));
   return json({ rows });
+}
+
+export async function postBalance(store, request, now = Date.now()) {
+  if (!sameOrigin(request)) return json({ error: 'Same-origin requests only.' }, 403);
+  const parsed = await readBody(request);
+  if (parsed.error) return parsed.error;
+  if (hasPersonalData(parsed.body)) return json({ error: 'Personal data is not accepted.' }, 400);
+  const checked = validateBalance(parsed.body);
+  if (!checked.ok) return json({ error: checked.error }, 400);
+  if (!allowBalancePost(now)) return json({ error: 'Too many run summaries. Try again shortly.' }, 429);
+  if (await store.findBalanceRun(checked.run.runId)) return json({ ok: true, already: true });
+  const judged = judgeVerified(checked.run, await store.verifiedMatches(checked.run.runId));
+  await store.insertBalance(judged, now);
+  await store.pruneBalance(now);
+  return json({ ok: true, verified: judged.verified === 1, placement: judged.placement });
+}
+
+export async function getBalance(store, now = Date.now()) {
+  const runs = await store.recentBalance(now - BALANCE_MAX_AGE_MS);
+  const body = aggregateBalance(runs);
+  return new Response(JSON.stringify(body), {
+    status: 200,
+    headers: {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': 'public, max-age=180',
+      'X-Robots-Tag': 'noindex',
+    },
+  });
 }
 
 export async function postName(store, request, now = Date.now()) {
@@ -231,6 +269,63 @@ export function createD1Store(db) {
     async setName(playerId, name, now) {
       await ensureSchema(db);
       await db.prepare('UPDATE mana_players SET display_name = ?, updated_at = ? WHERE id = ?').bind(name, now, playerId).run();
+    },
+    async findBalanceRun(runId) {
+      await ensureSchema(db);
+      const row = await db.prepare('SELECT run_id FROM mana_balance_runs WHERE run_id = ?').bind(runId).first();
+      return row ? { runId: row.run_id } : null;
+    },
+    async verifiedMatches(runId) {
+      await ensureSchema(db);
+      const query = await db.prepare('SELECT round, verified_winner FROM mana_matches WHERE run_id = ? AND verified_winner IS NOT NULL').bind(runId).all();
+      return (query.results || []).map(row => ({ round: row.round, winner: row.verified_winner }));
+    },
+    async insertBalance(run, now) {
+      await ensureSchema(db);
+      const statements = [
+        db.prepare(`INSERT INTO mana_balance_runs
+          (run_id, placement, round_reached, boards_cleared, verified, phase, board_json, traits_json, items_json, created_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+          .bind(run.runId, run.placement, run.roundReached, run.boardsCleared, run.verified, run.phase, JSON.stringify({ units: run.units }), JSON.stringify(run.traits), JSON.stringify(run.items || []), now),
+      ];
+      for (const row of run.shop) {
+        statements.push(db.prepare(`INSERT INTO mana_balance_shop
+          (run_id, card_id, buys, sells, on_board, star2, star3)
+          VALUES (?, ?, ?, ?, ?, ?, ?)`)
+          .bind(run.runId, row.cardId, row.buys, row.sells, row.onBoard, row.star2, row.star3));
+      }
+      if (statements.length === 1) await statements[0].run();
+      else await db.batch(statements);
+    },
+    async pruneBalance(now) {
+      await ensureSchema(db);
+      const cutoff = now - BALANCE_MAX_AGE_MS;
+      await db.prepare('DELETE FROM mana_balance_shop WHERE run_id IN (SELECT run_id FROM mana_balance_runs WHERE created_at < ?)').bind(cutoff).run();
+      await db.prepare('DELETE FROM mana_balance_runs WHERE created_at < ?').bind(cutoff).run();
+    },
+    async recentBalance(since) {
+      await ensureSchema(db);
+      const runs = await db.prepare(`SELECT run_id, placement, round_reached, boards_cleared, verified, phase, board_json, traits_json, items_json
+        FROM mana_balance_runs WHERE created_at >= ? ORDER BY created_at DESC LIMIT ?`).bind(since, BALANCE_ROW_CAP).all();
+      const shop = await db.prepare(`SELECT run_id, card_id, buys, sells, on_board, star2, star3 FROM mana_balance_shop
+        WHERE run_id IN (SELECT run_id FROM mana_balance_runs WHERE created_at >= ? ORDER BY created_at DESC LIMIT ?)`).bind(since, BALANCE_ROW_CAP).all();
+      const byRun = new Map();
+      for (const row of shop.results || []) {
+        if (!byRun.has(row.run_id)) byRun.set(row.run_id, []);
+        byRun.get(row.run_id).push({ cardId: row.card_id, buys: row.buys, sells: row.sells, onBoard: row.on_board, star2: row.star2, star3: row.star3 });
+      }
+      return (runs.results || []).map(row => ({
+        runId: row.run_id,
+        placement: row.placement,
+        roundReached: row.round_reached,
+        boardsCleared: row.boards_cleared,
+        verified: row.verified,
+        phase: row.phase,
+        units: JSON.parse(row.board_json).units || [],
+        traits: JSON.parse(row.traits_json),
+        items: JSON.parse(row.items_json),
+        shop: byRun.get(row.run_id) || [],
+      }));
     },
     async leaderboard() {
       await ensureSchema(db);

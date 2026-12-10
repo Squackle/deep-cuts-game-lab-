@@ -39,6 +39,30 @@ export const SCHEMA = [
   hits INTEGER NOT NULL,
   window_start INTEGER NOT NULL
 )`,
+  `CREATE TABLE IF NOT EXISTS mana_balance_runs (
+  run_id TEXT PRIMARY KEY,
+  placement INTEGER NOT NULL,
+  round_reached INTEGER NOT NULL,
+  boards_cleared INTEGER NOT NULL,
+  verified INTEGER NOT NULL,
+  phase TEXT NOT NULL,
+  board_json TEXT NOT NULL,
+  traits_json TEXT NOT NULL,
+  items_json TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+)`,
+  `CREATE INDEX IF NOT EXISTS mana_balance_runs_created
+  ON mana_balance_runs (created_at)`,
+  `CREATE TABLE IF NOT EXISTS mana_balance_shop (
+  run_id TEXT NOT NULL,
+  card_id TEXT NOT NULL,
+  buys INTEGER NOT NULL,
+  sells INTEGER NOT NULL,
+  on_board INTEGER NOT NULL,
+  star2 INTEGER NOT NULL,
+  star3 INTEGER NOT NULL,
+  PRIMARY KEY (run_id, card_id)
+)`,
 ];
 
 let ready = null;

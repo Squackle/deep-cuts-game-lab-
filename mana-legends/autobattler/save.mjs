@@ -67,6 +67,8 @@ export function validSave(save) {
   if (save.match.source === 'player' && (!PLAYER_ID.test(save.match.id || '') || !integer(save.match.seed, 0, 0xffffffff))) return false;
   if (!plain(save.opponent) || !Array.isArray(save.opponent.units) || !integer(save.opponent.round, 1, 99)) return false;
   if (save.lastResult !== null && !plain(save.lastResult)) return false;
+  if (!plain(save.ledger) || typeof save.ledger.reported !== 'boolean') return false;
+  if (!validCounts(save.ledger.buys, 0, 400) || !validCounts(save.ledger.sells, 0, 400) || !validCounts(save.ledger.stars, 1, 3)) return false;
   try {
     for (const unit of save.opponent.units) cardById(unit.cardId);
   } catch {
@@ -92,14 +94,29 @@ function commit(storage, save) {
   return save;
 }
 
+function validCounts(map, low, high) {
+  if (!plain(map)) return false;
+  const keys = Object.keys(map);
+  if (keys.length > UNITS.length) return false;
+  for (const key of keys) if (!ids.has(key) || !integer(map[key], low, high)) return false;
+  return true;
+}
+
+function emptyLedger() {
+  return { reported: false, buys: {}, sells: {}, stars: {} };
+}
+
 function upgradeAutobattler(parsed) {
-  if (!parsed || parsed.version !== 'mana-legends-1.0.0-autobattler') return null;
+  if (!parsed || (parsed.version !== 'mana-legends-1.0.0-autobattler' && parsed.version !== 'mana-legends-1.1.0-multiplayer')) return null;
   const next = {
     ...parsed,
     version: RULES_VERSION,
     runId: PLAYER_ID.test(parsed.runId || '') ? parsed.runId : crypto.randomUUID(),
     opponentLabel: typeof parsed.opponentLabel === 'string' ? parsed.opponentLabel.slice(0, 32) : 'AI board',
     match: parsed.match?.source === 'player' || parsed.match?.source === 'ai' ? parsed.match : { source: 'ai', id: null, seed: null },
+    ledger: validCounts(parsed.ledger?.buys, 0, 400) && validCounts(parsed.ledger?.sells, 0, 400) && validCounts(parsed.ledger?.stars, 1, 3)
+      ? { reported: parsed.ledger.reported === true, buys: parsed.ledger.buys, sells: parsed.ledger.sells, stars: parsed.ledger.stars }
+      : emptyLedger(),
   };
   return validSave(next) ? next : null;
 }

@@ -86,3 +86,30 @@ test('phone shop, merge, fight, and next round', { timeout: 60000 }, async () =>
 test('desktop motion still reaches the next round', { timeout: 60000 }, async () => {
   await play({ width: 1280, height: 800 }, false);
 });
+
+test('balance page is unlinked and renders at desktop and phone widths', { timeout: 60000 }, async () => {
+  const browser = await chromium.launch({
+    executablePath: process.env.CHROMIUM_PATH || undefined,
+    headless: true,
+    args: ['--no-sandbox', '--disable-dev-shm-usage'],
+  });
+  try {
+    const origin = new URL(base).origin;
+    for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 }]) {
+      const page = await browser.newPage({ viewport });
+      const errors = [];
+      page.on('pageerror', error => errors.push(error.message));
+      await page.goto(origin + '/mana-legends/', { waitUntil: 'domcontentloaded' });
+      assert.equal(await page.locator('a[href="/mana-legends/balance/"]').count(), 0);
+      await page.goto(origin + '/mana-legends/balance/', { waitUntil: 'domcontentloaded' });
+      await page.getByRole('heading', { name: 'Balance', exact: true }).waitFor();
+      await page.getByText(/No runs recorded yet|Balance stats are unavailable/).waitFor();
+      const width = await page.evaluate(() => document.documentElement.scrollWidth);
+      assert.ok(width <= viewport.width, 'balance overflow ' + width);
+      assert.deepEqual(errors, []);
+      await page.close();
+    }
+  } finally {
+    await browser.close();
+  }
+});

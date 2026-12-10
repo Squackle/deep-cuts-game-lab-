@@ -1,7 +1,8 @@
+import { payloadFromRun, runHasProgress } from './balance.mjs';
 import { applyOpponent, buy, fight, nextRound, place, recall, reroll, restart, sell, toBoard } from './economy.mjs';
 import { baseStats, cardById, intent, rowName, sellValue } from './roster.mjs';
 import { dismissCoach, openSave, updateSettings, writeSave } from './save.mjs';
-import { fetchLeaderboard, fetchOpponent, postSnapshot, saveDisplayName, submitResult } from './remote.mjs';
+import { fetchLeaderboard, fetchOpponent, postSnapshot, saveDisplayName, sendBalance, submitResult } from './remote.mjs';
 import { makeSound } from './sound.mjs';
 import { activeTraits, applyBonus, bonusFrom } from './traits.mjs';
 
@@ -260,6 +261,14 @@ async function reportFight(saved) {
   const board = toBoard(saved.board, saved.round, saved.level);
   await postSnapshot(board, saved.runId);
   if (saved.match?.source === 'player' && saved.match.id) await submitResult(saved.match.id);
+  if (saved.phase === 'victory' || saved.phase === 'defeat') reportBalance(saved);
+}
+
+function reportBalance(saved) {
+  if (!saved?.ledger || saved.ledger.reported || !runHasProgress(saved)) return;
+  saved.ledger.reported = true;
+  persist(saved);
+  sendBalance(payloadFromRun(saved));
 }
 
 async function showLeaderboard() {
@@ -328,6 +337,7 @@ settings.querySelector('[name=motion]').addEventListener('change', event => {
   render();
 });
 settings.querySelector('#new-run').addEventListener('click', () => {
+  reportBalance(state);
   persist(restart(state, crypto.getRandomValues(new Uint32Array(1))[0] || 1));
   selected = null;
   settings.close();
@@ -345,4 +355,5 @@ coach.querySelector('#start-run').addEventListener('click', () => {
   coach.close();
 });
 window.addEventListener('pointerdown', () => sound.unlock(), { once: true });
+window.addEventListener('pagehide', () => reportBalance(state));
 render();
