@@ -29,7 +29,13 @@
   <p id="toast" class="toast" role="status" aria-live="polite"></p>
   <dialog id="coach" aria-labelledby="coach-title">
     <h2 id="coach-title">Shop and merge</h2>
-    <p>Buy creatures with mana. Mana grows each round. Place them on your board. Three copies of the same creature merge into the next star. Colors on the board grant traits at 2, 4, and 6. Then both boards fight on their own.</p>
+    <ol class="coach-steps">
+      <li><b>Buy</b> creatures from the shop with mana. You get more mana each round.</li>
+      <li><b>Place</b> them on your board. Drag them, or tap one and then tap a cell. Your level sets how many can fight.</li>
+      <li><b>Merge</b> three copies of a creature into a stronger star. A <span class="coach-badge">2/3</span> badge means one more copy merges it.</li>
+      <li><b>Fight.</b> The boards battle on their own. Two or more creatures of one color turn on a trait.</li>
+    </ol>
+    <p>Win the round 8 fight before your life reaches 0.</p>
     <button type="button" id="start-run" class="primary">Start the run</button>
   </dialog>
   <dialog id="leaderboard" aria-labelledby="leader-title">

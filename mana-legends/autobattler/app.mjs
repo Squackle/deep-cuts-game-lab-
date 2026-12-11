@@ -2,11 +2,12 @@ import { ARTISTS } from './artists.mjs';
 import { payloadFromRun, runHasProgress } from './balance.mjs';
 import { installDrag } from './drag.mjs';
 import { applyOpponent, buy, fight, nextRound, place, recall, reroll, restart, sell, toBoard } from './economy.mjs';
-import { baseStats, cardById, intent, rowName, sellValue } from './roster.mjs';
+import { ECONOMY, baseStats, cardById, intent, rowName, sellValue } from './roster.mjs';
 import { dismissCoach, openSave, updateSettings, writeSave } from './save.mjs';
 import { fetchLeaderboard, fetchOpponent, postSnapshot, saveDisplayName, sendBalance, submitResult } from './remote.mjs';
 import { makeSound } from './sound.mjs';
 import { activeTraits, applyBonus, bonusFrom } from './traits.mjs';
+import { boardCount, enemyRows, eventKeys, makeLifeTracker, mergeHint, traitGoal, unitKey } from './view.mjs';
 
 const sound = makeSound();
 const main = document.querySelector('#main');
@@ -21,6 +22,8 @@ let sought = '';
 let seekTries = 0;
 let seekTimer = 0;
 let bannerTimer = 0;
+// Life and shields during and after the fight on screen. Display only.
+let life = null;
 sound.setVolume((state.settings.volume ?? 70) / 100);
 const ladder = document.querySelector('#leaderboard');
 sound.setEnabled(state.settings.sound);
@@ -45,8 +48,15 @@ function motionOn() {
   return state.settings.motion && !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
 
-function say(message) {
+let toastTimer = 0;
+// Messages float near the bottom of the screen, where the player is looking,
+// then fade. Errors stay a little longer.
+function say(message, tone = 'info') {
+  clearTimeout(toastTimer);
   toast.textContent = message || '';
+  toast.dataset.tone = tone;
+  toast.classList.toggle('show', !!message);
+  if (message) toastTimer = setTimeout(() => toast.classList.remove('show'), tone === 'error' ? 3200 : 2400);
 }
 
 function persist(next) {
@@ -85,7 +95,11 @@ function unitButton(unit, label, onClick, extra = {}) {
   const card = cardById(unit.cardId);
   const plan = intent(card);
   const stats = shownStats(card, unit.star, extra.boardUnits || state.board);
-  const hp = extra.side ? finalHp(extra.side, unit.instanceId, stats.hp) : stats.hp;
+  const key = unitKey(extra.side || 'A', unit.instanceId);
+  const tracked = extra.side && life?.get(key);
+  const maxHp = tracked ? tracked.max : stats.hp;
+  const hp = tracked ? tracked.hp : extra.side ? finalHp(extra.side, unit.instanceId, stats.hp) : stats.hp;
+  const shield = tracked ? tracked.shield : 0;
   const pressed = selected === unit.instanceId;
   const draggable = !extra.side && state.phase === 'shop';
   const button = el('button', {
@@ -93,7 +107,7 @@ function unitButton(unit, label, onClick, extra = {}) {
     class: 'cell filled c-' + card.colors.join('') + (pressed ? ' selected' : '') + (hp <= 0 ? ' down' : ''),
     'aria-label': label,
     'aria-pressed': pressed ? 'true' : 'false',
-    'data-unit': unit.instanceId,
+    'data-unit': key,
     'data-card': card.id,
     'data-color': card.colors[0] || 'C',
     'data-drag': draggable ? 'unit:' + unit.instanceId : null,
@@ -102,22 +116,28 @@ function unitButton(unit, label, onClick, extra = {}) {
     el('span', { class: 'intent-icon', 'aria-hidden': 'true', title: plan.label }, plan.icon),
     el('span', { class: 'unit-name' }, card.name),
     el('span', { class: 'unit-star', 'aria-hidden': 'true' }, stars(unit.star)),
-    el('span', { class: 'hp', role: 'meter', 'aria-hidden': 'true', 'aria-valuemin': '0', 'aria-valuemax': String(stats.hp), 'aria-valuenow': String(hp) },
-      el('span', { style: 'width:' + Math.max(0, Math.round(hp / stats.hp * 100)) + '%' })));
+    extra.hint ? el('span', { class: 'merge-badge ' + extra.hint.kind, 'aria-hidden': 'true' }, extra.hint.text) : null,
+    el('span', { class: 'hp', role: 'meter', 'aria-hidden': 'true', 'aria-valuemin': '0', 'aria-valuemax': String(maxHp), 'aria-valuenow': String(hp) },
+      el('span', { class: 'hp-fill', style: 'width:' + pct(hp, maxHp) + '%' }),
+      el('span', { class: 'shield-fill', style: 'width:' + pct(shield, maxHp) + '%' })));
   return button;
+}
+
+function pct(value, max) {
+  return Math.max(0, Math.min(100, Math.round(value / Math.max(1, max) * 100)));
 }
 
 function emptyCell(row, col) {
   const name = rowName(row);
   const label = selected ? 'Place on ' + name + ', column ' + (col + 1) : 'Empty ' + name + ', column ' + (col + 1);
   return el('button', {
-    type: 'button', class: 'cell empty', 'aria-label': label,
+    type: 'button', class: 'cell empty' + (selected ? ' target' : ''), 'aria-label': label,
     onClick: () => { if (selected) act(() => place(state, selected, col, row)); },
   }, el('span', { class: 'empty-mark', 'aria-hidden': 'true' }, selected ? '+' : ''));
 }
 
 function boardGrid(title, units, side) {
-  const rows = side === 'B' ? [3, 2, 1, 0] : [0, 1, 2, 3];
+  const rows = side === 'B' ? enemyRows(units) : [0, 1, 2, 3];
   const cells = [];
   for (const row of rows) {
     for (let col = 0; col < 4; col++) {
@@ -130,16 +150,30 @@ function boardGrid(title, units, side) {
       const plan = intent(card);
       const label = (side === 'B' ? 'Enemy ' : '') + card.name + ', ' + unit.star + (unit.star > 1 ? ' stars' : ' star') + ', ' + rowName(row) + ' column ' + (col + 1) + '. ' + plan.label;
       if (side === 'A' && state.phase === 'shop') {
-        cells.push(unitButton(unit, label, () => { selected = selected === unit.instanceId ? null : unit.instanceId; render(); }, { boardUnits: state.board }));
+        cells.push(unitButton(unit, label, () => { selected = selected === unit.instanceId ? null : unit.instanceId; render(); }, { boardUnits: state.board, hint: pairHint(unit) }));
       } else cells.push(unitButton(unit, label, () => {}, { side, boardUnits: side === 'B' ? state.opponent.units : state.board }));
     }
   }
-  return el('section', { class: 'board-wrap' }, el('h2', {}, title), el('div', { class: 'board', role: 'list', 'aria-label': title, 'data-side': side }, ...cells));
+  let count = null;
+  if (side === 'A' && state.phase === 'shop') {
+    const { used, cap } = boardCount(state);
+    count = el('span', { class: 'board-count' + (used >= cap ? ' full' : ''), 'aria-label': used + ' of ' + cap + ' creatures fielded' }, used + '/' + cap);
+  }
+  return el('section', { class: 'board-wrap' }, el('h2', {}, title, count ? ' ' : null, count),
+    el('div', { class: 'board', role: 'list', 'aria-label': title, 'data-side': side, style: '--rows:' + rows.length }, ...cells));
 }
 
 function traitList(units, label) {
-  return el('ul', { class: 'traits', 'aria-label': label }, ...activeTraits(units).map(trait => el('li', { class: trait.tier ? 'on t-' + trait.tier : 'off' },
-    el('b', {}, trait.color), ' ', trait.name, ' ', String(trait.count), trait.tier ? ' · ' + trait.label : '')));
+  const shown = activeTraits(units).filter(trait => trait.count > 0);
+  if (!shown.length) {
+    return el('ul', { class: 'traits', 'aria-label': label }, el('li', { class: 'off hint' }, 'Field 2 of a color for a trait'));
+  }
+  return el('ul', { class: 'traits', 'aria-label': label }, ...shown.map(trait => {
+    const goal = traitGoal(trait);
+    const progress = goal ? String(trait.count) + '/' + goal.count : String(trait.count);
+    return el('li', { class: (trait.tier ? 'on t-' + trait.tier : 'off') + ' tc-' + trait.color, title: goal ? 'Next at ' + goal.count + ': ' + goal.label : 'Top tier' },
+      el('b', {}, trait.color), ' ', trait.name, ' ', progress, trait.tier ? ' · ' + trait.label : '');
+  }));
 }
 
 function shopRow() {
@@ -147,16 +181,29 @@ function shopRow() {
     if (!offer.cardId || offer.sold) return el('button', { type: 'button', class: 'offer sold', disabled: true }, 'Sold');
     const card = cardById(offer.cardId);
     const plan = intent(card);
+    const hint = mergeHint(state, card.id);
     return el('button', {
-      type: 'button', class: 'offer c-' + card.colors.join(''),
-      'aria-label': 'Buy ' + card.name + ' for ' + card.cost + ' mana, shop ' + (index + 1),
+      type: 'button', class: 'offer c-' + card.colors.join('') + (hint ? ' hint-' + hint.kind : ''),
+      'aria-label': 'Buy ' + card.name + ' for ' + card.cost + ' mana, shop ' + (index + 1) + (hint ? ', ' + hint.label : ''),
       'data-drag': 'shop:' + index,
       'data-card': card.id,
       'data-color': card.colors[0] || 'C',
       disabled: state.mana < card.cost,
       onClick: () => { if (act(() => buy(state, index))) sound.play('buy'); },
-    }, portrait(card, true), el('span', { class: 'unit-name' }, card.name), el('span', { class: 'cost' }, card.cost + ' mana'), el('span', { class: 'intent-icon', 'aria-hidden': 'true' }, plan.icon));
+    }, portrait(card, true),
+      hint ? el('span', { class: 'merge-badge ' + hint.kind, 'aria-hidden': 'true' }, hint.text) : null,
+      el('span', { class: 'unit-name' }, card.name), el('span', { class: 'cost' }, card.cost + ' mana'), el('span', { class: 'intent-icon', 'aria-hidden': 'true' }, plan.icon));
   }));
+}
+
+function shopSection() {
+  return el('section', { class: 'shop-tray', 'data-drop': 'shop' },
+    el('div', { class: 'tray-head' },
+      el('h2', {}, 'Shop'),
+      el('span', { class: 'tray-mana', 'aria-hidden': 'true' }, state.mana + ' mana'),
+      el('button', { type: 'button', class: 'reroll', disabled: state.mana < ECONOMY.rerollCost, onClick: () => { if (act(() => reroll(state))) sound.play('reroll'); } }, 'Reroll shop for ' + ECONOMY.rerollCost + ' mana')),
+    el('p', { class: 'sell-hint' }, 'Drop here to sell'),
+    shopRow());
 }
 
 function benchRow() {
@@ -166,9 +213,16 @@ function benchRow() {
     return unitButton(unit, 'Bench ' + (index + 1) + ': ' + card.name + ', ' + unit.star + (unit.star > 1 ? ' stars' : ' star') + '. ' + plan.label, () => {
       selected = selected === unit.instanceId ? null : unit.instanceId;
       render();
-    }, { lazy: true });
+    }, { lazy: true, hint: pairHint(unit) });
   });
-  return el('div', { class: 'bench', 'aria-label': 'Bench', 'data-drop': 'bench' }, ...slots, slots.length ? null : el('p', { class: 'empty-note' }, 'The bench is empty.'));
+  return el('div', { class: 'bench', 'aria-label': 'Bench', 'data-drop': 'bench' }, ...slots, slots.length ? null : el('p', { class: 'empty-note' }, 'Creatures you buy wait here. Drag or tap one, then tap a board cell.'));
+}
+
+// A small "2/3" badge on a creature when one more copy would merge it.
+function pairHint(unit) {
+  if (unit.star >= 3) return null;
+  const same = [...state.bench, ...state.board].filter(entry => entry.cardId === unit.cardId && entry.star === unit.star).length;
+  return same === 2 ? { kind: 'pair', text: '2/3' } : null;
 }
 
 function selectedCard() {
@@ -176,8 +230,14 @@ function selectedCard() {
   if (!unit || state.phase !== 'shop') return null;
   const card = cardById(unit.cardId);
   const onBoard = state.board.some(entry => entry.instanceId === unit.instanceId);
+  const stats = shownStats(card, unit.star, onBoard ? state.board : []);
   return el('div', { class: 'selected-actions' },
-    el('p', {}, card.name + ' · ' + card.ability.text),
+    el('p', { class: 'selected-name' }, el('b', {}, card.name + ' ' + stars(unit.star)), ' · ' + card.ability.text),
+    el('p', { class: 'stat-line' },
+      el('span', {}, 'Life ' + stats.hp),
+      el('span', {}, 'Attack ' + stats.atk),
+      el('span', {}, 'Every ' + stats.interval + ' beats'),
+      stats.shield ? el('span', {}, 'Shield ' + stats.shield) : null),
     el('p', { class: 'credit' }, 'Art: ' + (ARTISTS[card.id] || 'Scryfall') + ' via Scryfall'),
     el('button', { type: 'button', onClick: () => act(() => sell(state, unit.instanceId)) }, 'Sell ' + card.name + ' for ' + sellValue(card, unit.star) + ' mana'),
     onBoard ? el('button', { type: 'button', onClick: () => act(() => recall(state, unit.instanceId)) }, 'Move to bench') : null);
@@ -191,8 +251,13 @@ function logList() {
 function floatsFor(result) {
   if (!result) return;
   const recent = result.events.filter(event => event.kind === 'damage' || event.kind === 'heal').slice(-8);
+  const last = new Map();
   for (const event of recent) {
-    const host = main.querySelector('[data-unit="' + (event.targetId || event.sourceId) + '"]');
+    const keys = eventKeys(event);
+    last.set(keys.target || keys.source, event);
+  }
+  for (const [id, event] of last) {
+    const host = main.querySelector('[data-unit="' + id + '"]');
     if (!host) continue;
     host.append(el('span', { class: 'float ' + (event.kind === 'heal' ? 'heal' : 'hit') }, event.kind === 'heal' ? '+' + event.amount : String(event.amount)));
   }
@@ -206,32 +271,43 @@ function render() {
   document.querySelector('#hud-round').textContent = 'Round ' + state.round;
   document.querySelector('#hud-level').textContent = 'Level ' + state.level;
   const result = state.lastResult;
-  const banner = result && !playing ? el('p', { class: 'banner', role: 'status' }, result.winner === 'A' ? 'You win this fight.' : 'You lose ' + result.healthLoss.A + ' life.') : null;
-  const next = !playing && state.phase === 'resolve' ? el('button', { type: 'button', class: 'primary', onClick: () => act(() => nextRound(state)) }, 'Next round') : null;
+  document.body.classList.toggle('shop-phase', state.phase === 'shop');
+  const banner = result && !playing ? resultBanner(result) : null;
+  const next = !playing && state.phase === 'resolve' ? el('button', { type: 'button', class: 'primary', onClick: () => { life = null; act(() => nextRound(state)); } }, 'Next round') : null;
   const again = !playing && (state.phase === 'defeat' || state.phase === 'victory')
-    ? el('button', { type: 'button', class: 'primary', onClick: () => { persist(restart(state, crypto.getRandomValues(new Uint32Array(1))[0] || 1)); selected = null; render(); say(state.phase === 'victory' ? 'A new run begins.' : 'A new run begins.'); } }, 'New run')
+    ? el('button', { type: 'button', class: 'primary', onClick: () => { life = null; persist(restart(state, crypto.getRandomValues(new Uint32Array(1))[0] || 1)); selected = null; render(); say('A new run begins.'); } }, 'New run')
     : null;
+  const skip = playing ? el('button', { type: 'button', onClick: skipFight }, 'Skip to result') : null;
   const outcome = state.phase === 'victory' ? 'You cleared eight opposing boards.' : state.phase === 'defeat' ? 'Your life total is 0.' : '';
+  const empty = state.phase === 'shop' && state.board.length === 0;
   main.replaceChildren(el('div', { class: 'play' },
     el('div', { class: 'top-meta' },
       el('p', { class: 'career' }, 'Best round ' + state.career.bestRound + ' · Wins ' + state.career.wins),
       banner,
-      outcome ? el('p', { class: 'banner' }, outcome) : null,
+      outcome ? el('p', { class: 'banner ' + (state.phase === 'victory' ? 'win' : 'loss') }, outcome) : null,
       el('div', { class: 'actions' },
-        state.phase === 'shop' ? el('button', { type: 'button', class: 'primary', disabled: state.board.length === 0, onClick: onFight }, 'Fight') : null,
-        state.phase === 'shop' ? el('button', { type: 'button', onClick: () => { if (act(() => reroll(state))) sound.play('reroll'); } }, 'Reroll shop for 2 mana') : null,
+        state.phase === 'shop' ? el('button', { type: 'button', class: 'primary', disabled: empty, onClick: onFight }, 'Fight') : null,
+        skip,
         el('button', { type: 'button', onClick: toggleSpeed }, state.settings.speed === 2 ? 'Speed 2×' : 'Speed 1×'),
-        next, again)),
+        next, again),
+      empty ? el('p', { class: 'fight-hint' }, 'Place a creature on your board to fight.') : null),
     el('div', { class: 'boards' },
       el('div', {}, boardGrid(state.opponentLabel || 'AI board', state.opponent.units, 'B'), traitList(state.opponent.units, 'Enemy traits')),
       el('div', {}, boardGrid('Your board', state.board, 'A'), traitList(state.board, 'Your traits'))),
     el('div', { class: 'dock' },
-      state.phase === 'shop' ? el('section', { 'data-drop': 'bench' }, el('h2', {}, 'Bench'), benchRow(), selectedCard()) : null,
-      state.phase === 'shop' ? el('section', { 'data-drop': 'shop' }, el('h2', {}, 'Shop'), el('p', { class: 'sell-hint' }, 'Drag a creature here to sell'), shopRow()) : null,
+      state.phase === 'shop' ? el('section', { 'data-drop': 'bench' }, el('h2', {}, 'Bench ', el('span', { class: 'board-count' }, state.bench.length + '/' + ECONOMY.benchSize)), benchRow(), selectedCard()) : null,
+      state.phase === 'shop' ? shopSection() : null,
       logList())));
   if (!playing) floatsFor(result);
   if (!state.coachSeen && !coach.open) coach.showModal();
   seekOpponent();
+}
+
+function resultBanner(result) {
+  if (result.winner === 'A') return el('p', { class: 'banner win', role: 'status' }, 'You win this fight.');
+  const enemies = result.survivors?.B ?? 0;
+  const why = enemies ? ' ' + enemies + (enemies === 1 ? ' enemy' : ' enemies') + ' survived, plus ' + result.round + ' for the round.' : '';
+  return el('p', { class: 'banner loss', role: 'status' }, (result.winner === 'draw' ? 'A draw. ' : '') + 'You lose ' + result.healthLoss.A + ' life.' + why);
 }
 
 function unitPositions() {
@@ -267,11 +343,11 @@ function flyMerges(before) {
 }
 
 function commit(result, before) {
-  if (!result?.ok) { say(result?.error || ''); return false; }
+  if (!result?.ok) { say(result?.error || '', 'error'); return false; }
   const id = selected && (result.state.board.some(unit => unit.instanceId === selected) || result.state.bench.some(unit => unit.instanceId === selected));
   if (!id) selected = null;
   persist(result.state);
-  say(result.notice || '');
+  say(result.notice || '', /merges into/.test(result.notice || '') ? 'good' : 'info');
   render();
   flyMerges(before);
   return true;
@@ -307,19 +383,37 @@ function flashRound() {
 function onFight() {
   if (playing) return;
   const result = fight(state);
-  if (!result.ok) { say(result.error); return; }
+  if (!result.ok) { say(result.error, 'error'); return; }
   selected = null;
   persist(result.state);
   playing = motionOn();
   const outcome = result.state;
+  life = makeLifeTracker(outcome.lastResult.opening);
+  if (!playing) for (const event of outcome.lastResult.events) life.apply(event);
   requestAnimationFrame(() => {
     flashRound();
     render();
     void reportFight(outcome);
     if (playing) playback(outcome.lastResult);
-    else if (outcome.phase === 'victory') sound.play('victory');
-    else if (outcome.phase === 'defeat') sound.play('defeat');
+    else fightEndCue(outcome);
   });
+}
+
+function fightEndCue(saved) {
+  if (saved.phase === 'victory') sound.play('victory');
+  else if (saved.phase === 'defeat') sound.play('defeat');
+  else sound.play(saved.lastResult?.winner === 'A' ? 'merge' : 'sell');
+}
+
+let pending = [];
+function skipFight() {
+  if (!playing) return;
+  clearTimeout(timer);
+  for (const event of pending) life?.apply(event);
+  pending = [];
+  playing = false;
+  render();
+  fightEndCue(state);
 }
 
 function seekOpponent() {
@@ -385,16 +479,37 @@ async function showLeaderboard() {
 function playback(result) {
   const ticks = [...new Set(result.events.map(event => event.tick))];
   const groups = [];
-  const size = Math.max(1, Math.ceil(ticks.length / 36));
+  const size = Math.max(1, Math.ceil(ticks.length / 40));
   for (let i = 0; i < ticks.length; i += size) groups.push(new Set(ticks.slice(i, i + size)));
+  pending = [...result.events];
   let index = 0;
   const step = () => {
     const group = groups[index++];
-    if (!group) { playing = false; render(); return; }
-    for (const event of result.events) if (group.has(event.tick)) showEvent(event);
-    timer = setTimeout(step, state.settings.speed === 2 ? 22 : 46);
+    if (!group) { playing = false; pending = []; render(); fightEndCue(state); return; }
+    const now = pending.filter(event => group.has(event.tick));
+    pending = pending.filter(event => !group.has(event.tick));
+    for (const event of now) showEvent(event);
+    timer = setTimeout(step, state.settings.speed === 2 ? 40 : 85);
   };
   step();
+}
+
+// Moves a unit's life and shield bars to what the fight log says now.
+function paintLife(id) {
+  const entry = life?.get(id);
+  const meter = entry && main.querySelector('[data-unit="' + id + '"] .hp');
+  if (!meter) return;
+  meter.setAttribute('aria-valuenow', String(entry.hp));
+  meter.querySelector('.hp-fill').style.width = pct(entry.hp, entry.max) + '%';
+  meter.querySelector('.shield-fill').style.width = pct(entry.shield, entry.max) + '%';
+}
+
+function pulse(host, name, ms) {
+  if (!host) return;
+  host.classList.remove(name);
+  void host.offsetWidth;
+  host.classList.add(name);
+  setTimeout(() => host.classList.remove(name), ms);
 }
 
 function burst(host, color) {
@@ -415,11 +530,17 @@ function shake() {
 }
 
 function showEvent(event) {
-  const host = main.querySelector('[data-unit="' + (event.targetId || event.sourceId) + '"]');
+  for (const id of life?.apply(event) || []) paintLife(id);
+  const keys = eventKeys(event);
+  const host = keys.target || keys.source ? main.querySelector('[data-unit="' + (keys.target || keys.source) + '"]') : null;
   const color = host?.dataset.color || 'C';
+  if (event.kind === 'damage' && motionOn()) {
+    const attacker = keys.source && main.querySelector('[data-unit="' + keys.source + '"]');
+    if (attacker && attacker !== host) pulse(attacker, 'lunge-' + (event.side === 'A' ? 'B' : 'A'), 200);
+  }
   if (event.kind === 'damage' || event.kind === 'heal') {
     if (host) {
-      host.classList.add(event.kind === 'heal' ? 'glow' : 'flash');
+      pulse(host, event.kind === 'heal' ? 'glow' : 'flash', 180);
       const node = el('span', { class: 'float ' + (event.kind === 'heal' ? 'heal' : 'hit') }, event.kind === 'heal' ? '+' + event.amount : String(event.amount));
       host.append(node);
       setTimeout(() => node.remove(), 700);
@@ -434,7 +555,7 @@ function showEvent(event) {
     sound.play('ability');
     burst(host, color);
   }
-  const meter = event.targetId && main.querySelector('[data-unit="' + event.targetId + '"] .hp');
+  const meter = keys.target && main.querySelector('[data-unit="' + keys.target + '"] .hp');
   if (event.kind === 'death' && meter) {
     meter.setAttribute('aria-valuenow', '0');
     meter.firstChild.style.width = '0%';
@@ -468,6 +589,9 @@ settings.querySelector('[name=volume]').addEventListener('input', event => {
 });
 settings.querySelector('#new-run').addEventListener('click', () => {
   reportBalance(state);
+  clearTimeout(timer);
+  playing = false;
+  life = null;
   persist(restart(state, crypto.getRandomValues(new Uint32Array(1))[0] || 1));
   selected = null;
   settings.close();
@@ -502,7 +626,7 @@ installDrag(main, {
     const before = unitPositions();
     if (action === 'buy' || action === 'buy-place') {
       let result = buy(state, source.index);
-      if (!result.ok) { say(result.error); return; }
+      if (!result.ok) { say(result.error, 'error'); return; }
       if (action === 'buy-place') {
         const previousIds = new Set([...state.bench, ...state.board].map(unit => unit.instanceId));
         const created = [...result.state.bench, ...result.state.board].filter(unit => !previousIds.has(unit.instanceId));
