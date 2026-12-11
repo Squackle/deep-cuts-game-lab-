@@ -240,3 +240,33 @@ body.shake { animation: shake .18s linear; }
 @media (prefers-reduced-motion: reduce) {
   .lunge-A, .lunge-B, .offer.hint-merge, .toast { animation: none !important; transition: none !important; }
 }
+/* Turn-sideways screen for phones held upright */
+.rotate-gate { position: fixed; inset: 0; z-index: 60; display: grid; place-content: center; justify-items: center; gap: 12px; padding: 24px; text-align: center; background: radial-gradient(ellipse at 50% 30%, #243846 0%, transparent 60%), var(--bg); }
+.rotate-gate[hidden] { display: none; }
+.rotate-gate h2 { font-size: 1.6rem; color: var(--gold); }
+.rotate-gate p { max-width: 280px; color: var(--muted); }
+.rotate-gate .rotate-note { font-size: 13px; }
+.rotate-phone { width: 46px; height: 78px; margin-bottom: 8px; border: 3px solid var(--gold); border-radius: 9px; box-shadow: inset 0 -8px 0 -5px var(--gold); animation: turn-phone 2.4s ease-in-out infinite; }
+@keyframes turn-phone { 0%, 25% { transform: rotate(0deg); } 55%, 85% { transform: rotate(-90deg); } 100% { transform: rotate(0deg); } }
+body.rotate-needed { overflow: hidden; }
+@media (prefers-reduced-motion: reduce) { .rotate-phone { animation: none; transform: rotate(-90deg); } }
+.no-motion .rotate-phone { animation: none; transform: rotate(-90deg); }
+/* Phones in landscape: boards side by side, shop tray along the bottom */
+@media (orientation: landscape) and (max-height: 520px) {
+  .topbar { padding: 4px 10px; }
+  .logo { font-size: 17px; }
+  .icon-button { min-height: 40px; padding: 6px 10px; }
+  .play { margin-top: 6px; gap: 8px; }
+  .boards { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 10px; }
+  .cell { min-height: 54px; }
+  .unit-name { font-size: 10px; }
+  html { scroll-padding-bottom: 116px; }
+  body.shop-phase { padding-bottom: 104px; }
+  body.shop-phase .shop-tray {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 8; padding: 4px max(8px, env(safe-area-inset-right)) calc(6px + env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
+    border-top: 1px solid var(--line); background: #0d1620f7; box-shadow: 0 -8px 20px #0008;
+  }
+  body.shop-phase .shop-tray .tray-head { margin-bottom: 4px; }
+  body.shop-phase .shop-tray .offer { min-height: 54px; }
+  body.shop-phase .toast { bottom: 112px; }
+}

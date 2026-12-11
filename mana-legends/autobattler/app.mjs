@@ -7,7 +7,7 @@ import { dismissCoach, openSave, updateSettings, writeSave } from './save.mjs';
 import { fetchLeaderboard, fetchOpponent, postSnapshot, saveDisplayName, sendBalance, submitResult } from './remote.mjs';
 import { makeSound } from './sound.mjs';
 import { activeTraits, applyBonus, bonusFrom } from './traits.mjs';
-import { boardCount, enemyRows, eventKeys, makeLifeTracker, mergeHint, traitGoal, unitKey } from './view.mjs';
+import { boardCount, enemyRows, eventKeys, makeLifeTracker, mergeHint, ROTATE_QUERY, traitGoal, unitKey } from './view.mjs';
 
 const sound = makeSound();
 const main = document.querySelector('#main');
@@ -608,6 +608,16 @@ coach.querySelector('#start-run').addEventListener('click', () => {
   persist(dismissCoach(state));
   coach.close();
 });
+const rotateGate = document.querySelector('#rotate-gate');
+const uprightQuery = window.matchMedia(ROTATE_QUERY);
+function applyRotateGate() {
+  const upright = uprightQuery.matches;
+  rotateGate.hidden = !upright;
+  document.body.classList.toggle('rotate-needed', upright);
+  for (const node of document.querySelectorAll('body > header, body > main, body > footer')) node.inert = upright;
+}
+uprightQuery.addEventListener('change', applyRotateGate);
+applyRotateGate();
 window.addEventListener('pointerdown', () => sound.unlock(), { once: true });
 window.addEventListener('pagehide', () => {
   if (!state?.ledger || state.ledger.reported || !runHasProgress(state)) return;
