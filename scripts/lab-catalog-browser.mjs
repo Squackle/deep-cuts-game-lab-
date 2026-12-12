@@ -74,7 +74,6 @@ for (const [name, width, height, mobile] of [
       if (mobile) {
         // Mana Legends is landscape-only on phones: upright shows the turn-sideways screen until the phone turns.
         const gate = page.locator("#rotate-gate");
-        console.log("DIAG", name, JSON.stringify(await page.evaluate(() => ({ mtp: navigator.maxTouchPoints, ots: "ontouchstart" in window, coarse: matchMedia("(pointer: coarse)").matches, anyCoarse: matchMedia("(any-pointer: coarse)").matches, hoverNone: matchMedia("(hover: none)").matches, ua: navigator.userAgent }))));
         await gate.waitFor({ state: "visible" });
         if (artifactDir) await page.screenshot({ path: join(artifactDir, name + "-mana-legends-upright.png") });
         await page.setViewportSize({ width: height, height: width });
