@@ -7,7 +7,7 @@ import { dismissCoach, openSave, updateSettings, writeSave } from './save.mjs';
 import { fetchLeaderboard, fetchOpponent, postSnapshot, saveDisplayName, sendBalance, submitResult } from './remote.mjs';
 import { makeSound } from './sound.mjs';
 import { activeTraits, applyBonus, bonusFrom } from './traits.mjs';
-import { boardCount, enemyRows, eventKeys, makeLifeTracker, mergeHint, ROTATE_QUERY, traitGoal, unitKey } from './view.mjs';
+import { boardCount, enemyRows, eventKeys, makeLifeTracker, mergeHint, needsTurn, traitGoal, unitKey } from './view.mjs';
 
 const sound = makeSound();
 const main = document.querySelector('#main');
@@ -609,14 +609,22 @@ coach.querySelector('#start-run').addEventListener('click', () => {
   coach.close();
 });
 const rotateGate = document.querySelector('#rotate-gate');
-const uprightQuery = window.matchMedia(ROTATE_QUERY);
+const coarseQuery = window.matchMedia('(pointer: coarse)');
+const portraitQuery = window.matchMedia('(orientation: portrait)');
 function applyRotateGate() {
-  const upright = uprightQuery.matches;
+  const upright = needsTurn({
+    coarse: coarseQuery.matches,
+    orientationType: screen.orientation?.type,
+    portraitMedia: portraitQuery.matches,
+    shortSide: Math.min(screen.width, screen.height),
+  });
   rotateGate.hidden = !upright;
   document.body.classList.toggle('rotate-needed', upright);
   for (const node of document.querySelectorAll('body > header, body > main, body > footer')) node.inert = upright;
 }
-uprightQuery.addEventListener('change', applyRotateGate);
+for (const query of [coarseQuery, portraitQuery]) query.addEventListener('change', applyRotateGate);
+screen.orientation?.addEventListener?.('change', applyRotateGate);
+window.addEventListener('resize', applyRotateGate);
 applyRotateGate();
 window.addEventListener('pointerdown', () => sound.unlock(), { once: true });
 window.addEventListener('pagehide', () => {

@@ -92,4 +92,10 @@ export function makeLifeTracker(opening) {
 export const BENCH_SIZE = ECONOMY.benchSize;
 
 // Phones held upright get the turn-sideways screen; tablets and desktops never do.
-export const ROTATE_QUERY = '(orientation: portrait) and (pointer: coarse) and (max-width: 599px)';
+// Goes by how the device is held (screen orientation), not by page layout, so a page
+// that briefly lays out wider than the screen still gets the screen.
+export function needsTurn({ coarse, orientationType, portraitMedia, shortSide }) {
+  if (!coarse || !(shortSide > 0) || shortSide >= 600) return false;
+  if (typeof orientationType === 'string' && orientationType) return orientationType.startsWith('portrait');
+  return Boolean(portraitMedia);
+}

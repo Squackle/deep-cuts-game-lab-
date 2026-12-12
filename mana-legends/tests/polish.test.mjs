@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { buildOpponent, freshRun, restart } from '../autobattler/economy.mjs';
 import { simulate } from '../autobattler/simulate.mjs';
-import { boardCount, copiesOwned, enemyRows, eventKeys, makeLifeTracker, mergeHint, traitGoal, unitKey } from '../autobattler/view.mjs';
+import { boardCount, copiesOwned, enemyRows, eventKeys, makeLifeTracker, mergeHint, needsTurn, traitGoal, unitKey } from '../autobattler/view.mjs';
 import { activeTraits } from '../autobattler/traits.mjs';
 
 test('enemy rows hide empty back rows and keep the front row', () => {
@@ -69,4 +69,17 @@ test('events on boards that share instance ids land on the right side', () => {
   const keys = eventKeys(hit);
   assert.equal(keys.target, unitKey(hit.side, hit.targetId));
   assert.notEqual(keys.source.slice(0, 1), keys.target.slice(0, 1));
+});
+
+test('turn-sideways screen follows how a phone is held', () => {
+  const phone = { coarse: true, shortSide: 390 };
+  assert.equal(needsTurn({ ...phone, orientationType: 'portrait-primary' }), true);
+  assert.equal(needsTurn({ ...phone, orientationType: 'landscape-primary' }), false);
+  // Layout can claim landscape when a page lays out wider than the screen; the device orientation wins.
+  assert.equal(needsTurn({ ...phone, orientationType: 'portrait-primary', portraitMedia: false }), true);
+  // Browsers without screen.orientation fall back to the media query.
+  assert.equal(needsTurn({ ...phone, portraitMedia: true }), true);
+  assert.equal(needsTurn({ ...phone, portraitMedia: false }), false);
+  assert.equal(needsTurn({ coarse: false, shortSide: 390, orientationType: 'portrait-primary' }), false);
+  assert.equal(needsTurn({ coarse: true, shortSide: 820, orientationType: 'portrait-primary' }), false);
 });
