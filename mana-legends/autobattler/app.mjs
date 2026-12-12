@@ -613,7 +613,7 @@ const coarseQuery = window.matchMedia('(pointer: coarse)');
 const portraitQuery = window.matchMedia('(orientation: portrait)');
 function applyRotateGate() {
   const upright = needsTurn({
-    coarse: coarseQuery.matches,
+    coarse: coarseQuery.matches || navigator.maxTouchPoints > 0,
     orientationType: screen.orientation?.type,
     portraitMedia: portraitQuery.matches,
     shortSide: Math.min(screen.width, screen.height),
