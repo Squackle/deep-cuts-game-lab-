@@ -22,14 +22,13 @@ function preparedSave() {
   return save;
 }
 
-async function play(viewport, reduced) {
+async function play(viewport, reduced, touch = false) {
     const browser = await chromium.launch({
     executablePath: process.env.CHROMIUM_PATH || undefined,
     headless: true,
     args: ['--no-sandbox', '--disable-dev-shm-usage'],
   });
   try {
-    const touch = viewport.width < 500;
     const page = await browser.newPage({
       viewport,
       hasTouch: touch,
@@ -79,8 +78,37 @@ test('desktop shop, merge, fight, and next round', { timeout: 60000 }, async () 
   await play({ width: 1280, height: 800 }, true);
 });
 
-test('phone shop, merge, fight, and next round', { timeout: 60000 }, async () => {
-  await play({ width: 390, height: 844 }, true);
+test('phone landscape shop, merge, fight, and next round', { timeout: 60000 }, async () => {
+  await play({ width: 844, height: 390 }, true, true);
+});
+
+test('phone held upright asks the player to turn it sideways', { timeout: 60000 }, async () => {
+  const browser = await chromium.launch({
+    executablePath: process.env.CHROMIUM_PATH || undefined,
+    headless: true,
+    args: ['--no-sandbox', '--disable-dev-shm-usage'],
+  });
+  try {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    await page.addInitScript(({ key, save }) => {
+      localStorage.setItem(key, JSON.stringify(save));
+    }, { key: SAVE_KEY, save: preparedSave() });
+    await page.goto(base, { waitUntil: 'domcontentloaded' });
+    await page.getByRole('heading', { name: 'Turn your phone sideways' }).waitFor();
+    assert.equal(await page.locator('#main').evaluate(node => node.inert), true);
+    await page.setViewportSize({ width: 844, height: 390 });
+    await page.getByRole('heading', { name: 'Turn your phone sideways' }).waitFor({ state: 'hidden' });
+    await page.getByRole('button', { name: 'Buy Llanowar Elves for 1 mana, shop 1' }).waitFor();
+    if (shots) {
+      await mkdir(shots, { recursive: true });
+      await page.screenshot({ path: join(shots, 'mana-legends-landscape-844.png') });
+    }
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+  }
 });
 
 test('desktop motion still reaches the next round', { timeout: 60000 }, async () => {
@@ -94,7 +122,7 @@ test('touch drag moves a bench creature onto the board', { timeout: 60000 }, asy
     args: ['--no-sandbox', '--disable-dev-shm-usage'],
   });
   try {
-    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+    const page = await browser.newPage({ viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true });
     await page.addInitScript(({ key, save }) => {
       localStorage.setItem(key, JSON.stringify(save));
     }, { key: SAVE_KEY, save: preparedSave() });
@@ -104,7 +132,7 @@ test('touch drag moves a bench creature onto the board', { timeout: 60000 }, asy
     await unit.dragTo(cell);
     await page.getByRole('button', { name: /Llanowar Elves, 1 star, front column 1/ }).waitFor();
     const width = await page.evaluate(() => document.documentElement.scrollWidth);
-    assert.ok(width <= 390, 'drag overflow ' + width);
+    assert.ok(width <= 844, 'drag overflow ' + width);
   } finally {
     await browser.close();
   }
