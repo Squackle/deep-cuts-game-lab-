@@ -71,6 +71,14 @@ for (const [name, width, height, mobile] of [
         assert.equal(await page.title(), "Mana Legends · Deep Cuts Game Lab");
       }
       await page.getByRole("button", { name: "Start the run" }).click();
+      if (mobile) {
+        // Mana Legends is landscape-only on phones: upright shows the turn-sideways screen until the phone turns.
+        const gate = page.locator("#rotate-gate");
+        await gate.waitFor({ state: "visible" });
+        if (artifactDir) await page.screenshot({ path: join(artifactDir, name + "-mana-legends-upright.png") });
+        await page.setViewportSize({ width: height, height: width });
+        await gate.waitFor({ state: "hidden" });
+      }
       await page.getByRole("button", { name: /^Buy / }).first().click();
       await page.getByRole("button", { name: /^Bench / }).first().click();
       await page.getByRole("button", { name: "Place on front, column 1" }).click();
@@ -78,6 +86,7 @@ for (const [name, width, height, mobile] of [
       await page.getByRole("list", { name: "Combat log" }).getByText(/deals \d+ damage/).first().waitFor();
       await page.getByRole("button", { name: "Next round" }).click();
       await page.getByText("Round 2", { exact: true }).waitFor();
+      if (artifactDir) await page.screenshot({ path: join(artifactDir, name + "-mana-legends-round-2.png") });
       await page.getByRole("button", { name: "Settings", exact: true }).click();
       assert.equal(await page.getByRole("checkbox", { name: "Sound effects" }).isChecked(), false);
       await page.getByRole("button", { name: "Close", exact: true }).click();

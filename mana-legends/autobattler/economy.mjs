@@ -332,6 +332,9 @@ export function restart(previous, seed) {
     sound: previous?.settings?.sound === true,
     motion: previous?.settings?.motion !== false,
   };
+  // Volume and fight speed are preferences, not run state, so they carry over.
+  if (Number.isFinite(previous?.settings?.volume)) next.settings.volume = Math.min(100, Math.max(0, previous.settings.volume));
+  if (previous?.settings?.speed === 2) next.settings.speed = 2;
   next.coachSeen = previous?.coachSeen === true;
   return next;
 }

@@ -91,7 +91,7 @@ export function simulate(boardA, boardB, seed) {
       const amount = dead.ability.onLeave * dead.star;
       const allies = living(dead.side);
       for (const ally of allies) ally.hp = Math.min(ally.maxHp, ally.hp + amount);
-      if (allies.length) push(tick, { kind: 'heal', side: dead.side, sourceId: dead.instanceId, sourceName: dead.name, amount, text: dead.name + ' leaves the battlefield and restores ' + amount + ' life.' });
+      if (allies.length) push(tick, { kind: 'heal', side: dead.side, sourceId: dead.instanceId, sourceName: dead.name, amount, hps: hpMap(allies), text: dead.name + ' leaves the battlefield and restores ' + amount + ' life.' });
     }
     const devils = units.filter(unit => unit.hp > 0 && unit.ability?.kind === 'on_death_ping').sort(compareId);
     for (const devil of devils) {
@@ -126,7 +126,7 @@ export function simulate(boardA, boardB, seed) {
     } else defender.hp = Math.max(0, nextHp);
     push(tick, {
       kind: 'damage', side: defender.side, sourceId: attacker.instanceId, targetId: defender.instanceId,
-      sourceName: attacker.name, targetName: defender.name, amount: dealt, icon: '⚔',
+      sourceName: attacker.name, targetName: defender.name, amount: dealt, hp: defender.hp, shield: defender.shield, icon: '⚔',
       text: attacker.name + ' deals ' + dealt + ' damage to ' + defender.name + '.',
     });
     if (absorbed) push(tick, { kind: 'absorb', side: defender.side, targetId: defender.instanceId, targetName: defender.name, amount: absorbed, text: defender.name + ' prevents ' + absorbed + ' damage.' });
@@ -136,7 +136,7 @@ export function simulate(boardA, boardB, seed) {
       attacker.hp = Math.min(attacker.maxHp, attacker.hp + heal);
       const viaLink = attacker.keywords.includes('lifelink');
       push(tick, {
-        kind: 'heal', side: attacker.side, sourceId: attacker.instanceId, sourceName: attacker.name, amount: heal, icon: '♥',
+        kind: 'heal', side: attacker.side, sourceId: attacker.instanceId, sourceName: attacker.name, amount: heal, hps: hpMap([attacker]), icon: '♥',
         text: viaLink ? possessive(attacker.name) + ' lifelink gains ' + heal + ' life.' : attacker.name + ' drains ' + heal + ' life.',
       });
     }
@@ -167,12 +167,12 @@ export function simulate(boardA, boardB, seed) {
       const target = ability.target === 'self' ? unit : allyWeakest(unit);
       const amount = ability.amount * unit.star;
       target.shield += amount;
-      push(tick, { kind: 'shield', side: unit.side, sourceId: unit.instanceId, targetId: target.instanceId, sourceName: unit.name, targetName: target.name, amount, icon: '⛨', text: unit.name + ' gives ' + target.name + ' a shield of ' + amount + '.' });
+      push(tick, { kind: 'shield', side: unit.side, sourceId: unit.instanceId, targetId: target.instanceId, sourceName: unit.name, targetName: target.name, amount, shield: target.shield, icon: '⛨', text: unit.name + ' gives ' + target.name + ' a shield of ' + amount + '.' });
     } else if (kind === 'enter_heal') {
       const amount = ability.amount * unit.star;
       const allies = living(unit.side);
       for (const ally of allies) ally.hp = Math.min(ally.maxHp, ally.hp + amount);
-      push(tick, { kind: 'heal', side: unit.side, sourceId: unit.instanceId, sourceName: unit.name, amount, icon: '♥', text: unit.name + ' restores ' + amount + ' life to each ally.' });
+      push(tick, { kind: 'heal', side: unit.side, sourceId: unit.instanceId, sourceName: unit.name, amount, hps: hpMap(allies), icon: '♥', text: unit.name + ' restores ' + amount + ' life to each ally.' });
     } else if (kind === 'enter_drain') {
       const blacks = units.filter(entry => entry.side === unit.side && entry.hp > 0 && entry.colors.includes('B')).length;
       const amount = ability.mode === 'devotion' ? (ability.amount + blacks) * unit.star : ability.amount * unit.star;
@@ -202,7 +202,7 @@ export function simulate(boardA, boardB, seed) {
       if (shielded[0]) {
         const amount = shielded[0].shield;
         shielded[0].shield = 0;
-        push(tick, { kind: 'ability', side: unit.side, sourceId: unit.instanceId, targetName: shielded[0].name, sourceName: unit.name, amount, icon: '⛨', text: unit.name + ' destroys a shield of ' + amount + ' on ' + shielded[0].name + '.' });
+        push(tick, { kind: 'ability', side: unit.side, sourceId: unit.instanceId, targetId: shielded[0].instanceId, targetName: shielded[0].name, sourceName: unit.name, amount, shield: 0, icon: '⛨', text: unit.name + ' destroys a shield of ' + amount + ' on ' + shielded[0].name + '.' });
       }
     } else if (kind === 'stun_fliers') {
       const fliers = foesOf(unit).filter(foe => foe.keywords.includes('flying'));
@@ -355,6 +355,11 @@ function makeCombatant(unit, bonus) {
 
 function scaledCooldown(unit) {
   return Math.max(4, Math.round(unit.ability.cooldown * (1 - (unit.abilityHaste || 0))));
+}
+
+// Display only: the life each listed unit has after a heal. Outcomes never read it.
+function hpMap(list) {
+  return Object.fromEntries(list.map(unit => [unit.instanceId, unit.hp]));
 }
 
 function snapshot(unit) {
