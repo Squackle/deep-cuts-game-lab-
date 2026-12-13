@@ -11,8 +11,8 @@ Targets from the brief: 60 fps on capable devices, 30 fps on low-end phones. Not
 | Scene | Graphics | Draw calls | Triangles |
 | --- | --- | --- | --- |
 | Home / empty field | High | 47 | 61k |
-| Round 1 fight, 4 v 4 plus commanders | High | 318–406 | 191k–253k |
-| Round 1 fight, 4 v 4 plus commanders | Battery saver | 178–218 | 80k–107k |
+| Round 1 fight, 2–4 creatures and tokens a side plus commanders | High | 318–457 | 191k–264k |
+| Round 1 fight, 2–4 creatures and tokens a side plus commanders | Battery saver | 178–218 | 80k–107k |
 | Round 8 boss, 7 v 7 plus commanders (worst case) | High | 736–756 | 386k–394k |
 | Round 8 boss, 7 v 7 plus commanders (worst case) | Battery saver | 463–495 | 197k |
 
