@@ -296,3 +296,34 @@ test('a new run asks for a commander first', { timeout: 60000 }, async () => {
     await browser.close();
   }
 });
+
+test('shop cards explain themselves and can be bought from their info card', { timeout: 60000 }, async () => {
+  const browser = await chromium.launch({
+    executablePath: process.env.CHROMIUM_PATH || undefined,
+    headless: true,
+    args: ['--no-sandbox', '--disable-dev-shm-usage'],
+  });
+  try {
+    for (const [viewport, touch] of [[{ width: 1280, height: 800 }, false], [{ width: 844, height: 390 }, true]]) {
+      const page = await newPage(browser, { viewport, hasTouch: touch, isMobile: touch, reducedMotion: 'reduce' });
+      const errors = [];
+      page.on('pageerror', error => errors.push(error.message));
+      await page.addInitScript(({ key, save }) => {
+        localStorage.setItem(key, JSON.stringify(save));
+      }, { key: SAVE_KEY, save: preparedSave() });
+      await page.goto(base, { waitUntil: 'domcontentloaded' });
+      const offer = page.getByRole('button', { name: 'Buy Llanowar Elves for 1 mana, shop 1' });
+      assert.match(await offer.getAttribute('aria-description'), /each of your creatures attacks 1 beat faster/);
+      await page.getByRole('button', { name: 'What does Llanowar Elves do?' }).first().click();
+      await page.getByText(/At the start of the fight: each of your creatures attacks 1 beat faster/).waitFor();
+      await page.getByRole('button', { name: 'Buy for 1 mana' }).click();
+      await page.getByRole('button', { name: /Llanowar Elves, 2 stars/ }).waitFor();
+      // Edgar's chip reports his plan.
+      assert.match(await page.getByRole('button', { name: /^Your commander: Edgar Markov/ }).getAttribute('aria-label'), /Plan: Vampire swarm/);
+      assert.deepEqual(errors, []);
+      await page.close();
+    }
+  } finally {
+    await browser.close();
+  }
+});

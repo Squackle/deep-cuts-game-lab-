@@ -137,6 +137,9 @@ const variants={
   'atraxa':{body:'humanoid',race:'angel',skin:'#efe6da',weapon:'spear',offhand:'shield',helm:'halo',robe:false,ears:'',fins:false,hunch:0,collar:false,
     wings:'feather',flying:true,horns:'',tail:'',ranged:false,palette:['#f2efe4','#3f6f5a','#c8b07a','#b8f3ff']},
   'vampire-token':{weapon:'dagger',offhand:'',helm:'hood',palette:['#3a1820','#1d1a24','#a89bb7','#ff8c9a']},
+  'niv-mizzet':{palette:['#b8322a','#2a5c9c','#e8c66a','#7fd4ff'],horns:'crown'},
+  'rafiq':{body:'humanoid',race:'human',weapon:'sword',offhand:'shield',helm:'helm',robe:false,collar:true,palette:['#3f6f9a','#2f5d3a','#e8dcb8','#fff2b0']},
+  'korvold':{palette:['#3e4a2a','#5b1f24','#c9a35a','#ff9a5c'],horns:'crown'},
 };
 export function creatureLook(card) {
   const words = creatureWords(card);

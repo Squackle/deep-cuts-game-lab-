@@ -1,6 +1,6 @@
 import { ECONOMY, MAX_LEVEL, RULES_VERSION, UNITS, capFor, cardById, copiesForStar, incomeFor, interestFor, levelRow, poolMax, sellValue, shopOdds } from './roster.mjs';
 import { mixSeed, mulberry32 } from './rng.mjs';
-import { COMMANDERS, isCommander } from './commanders.mjs';
+import { COMMANDERS, isCommander, treasureFor } from './commanders.mjs';
 import { simulate } from './simulate.mjs';
 import { activeTraits } from './traits.mjs';
 
@@ -240,7 +240,9 @@ export function incomePreview(state, won) {
   const base = incomeFor(state.round + 1);
   const win = won ? ECONOMY.winBonus : 0;
   const interest = interestFor(state.mana);
-  return { base, win, interest, total: base + win + interest };
+  // Korvold: mana for your creatures that died in the last fight.
+  const treasure = treasureFor(state.commander, state.lastResult);
+  return { base, win, interest, treasure, total: base + win + interest + treasure };
 }
 
 export function sell(previous, instanceId) {
@@ -360,6 +362,7 @@ export function nextRound(previous) {
   const parts = [pay.base + ' income'];
   if (pay.win) parts.push(pay.win + ' for the win');
   if (pay.interest) parts.push(pay.interest + ' interest');
+  if (pay.treasure) parts.push(pay.treasure + ' from Korvold');
   const notice = (won ? 'You won the fight. ' : 'You lost ' + lifeLoss + ' life. ') + '+' + pay.total + ' mana (' + parts.join(', ') + ')' + (keep ? '. Shop kept.' : '.');
   return ok(state, notice);
 }

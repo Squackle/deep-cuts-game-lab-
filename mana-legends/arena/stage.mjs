@@ -11,7 +11,7 @@ const ease = t => t < 0 ? 0 : t > 1 ? 1 : t*t*(3-2*t);
 const pulse = (t, a, b) => t <= a || t >= b ? 0 : Math.sin((t - a) / (b - a) * Math.PI);
 export const CELL = { x: 1.3, z: 1.12 };
 export const TICK_MS = 230;
-const SPELL_COLOR = { breath: '#ff8a3a', thirst: '#ff4d6d', proliferate: '#7cf2c8' };
+const SPELL_COLOR = { breath: '#ff8a3a', thirst: '#ff4d6d', proliferate: '#7cf2c8', spark: '#7fd4ff', outburst: '#ff6a2a', courage: '#ffe08a', fling: '#c86a2a' };
 
 // World position of a field cell. Field row 0 (your back row) is nearest the camera.
 export function cellToWorld(x, y) {
@@ -471,7 +471,7 @@ export function makeArena(canvas, options = {}) {
           const ally = actorFor(event.side, id);
           if (!ally) continue;
           after(.2, () => {
-            ally.hp = hp; paintBar(ally);
+            ally.hp = hp; if (hp > ally.maxHp) ally.maxHp = hp; paintBar(ally);
             particles.burst(head(ally), '#9dffb8', 8, {up:1.4, gravity:.2, life:.7, spread:.4});
           });
         }
@@ -502,6 +502,16 @@ export function makeArena(canvas, options = {}) {
         } else if (event.spellKind === 'thirst' && caster && target) {
           after(.45, () => bolt(head(target), head(caster), '#ff4d6d', .4, .12));
           particles.burst(head(target), '#ff4d6d', 18, {up:1, life:.8, spread:.4});
+        } else if ((event.spellKind === 'spark' || event.spellKind === 'outburst') && caster && target) {
+          const big = event.spellKind === 'outburst';
+          for (let i = 0; i < (big ? 4 : 1); i++) after(i * .06, () => bolt(head(caster), head(target), i % 2 ? '#ff6a2a' : '#7fd4ff', big ? .38 : .26, big ? .14 : .1));
+          if (big) shake = Math.max(shake, .08);
+        } else if (event.spellKind === 'courage') {
+          const ally = event.allyId ? actorFor(event.side, event.allyId) : null;
+          if (ally) { sigil(ally.holder.position, color); particles.burst(head(ally), color, 22, {up:1.8, gravity:.1, life:1, spread:.4}); spawnNumber(head(ally).add(new THREE.Vector3(.25, .5, 0)), '+' + event.amount + '⚔', '#ffe08a'); }
+        } else if (event.spellKind === 'fling') {
+          const ally = event.allyId ? actorFor(event.side, event.allyId) : null;
+          if (ally && target) { bolt(head(ally), head(target), '#ff9a5c', .45, .2); shake = Math.max(shake, .1); }
         } else if (event.spellKind === 'proliferate') {
           for (const actor of actors.values()) {
             if (actor.side !== event.side || actor.commander || actor.dead) continue;

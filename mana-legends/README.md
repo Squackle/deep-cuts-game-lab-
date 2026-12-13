@@ -4,15 +4,24 @@
 
 ## Commanders
 
-A run starts by choosing a commander. The commander stands on a dais behind your half of the field. It is not a creature on the board: it has a passive and casts its own spell on a timer during every fight. The spell gets stronger each round. The first three commanders are the three most-built commanders on EDHREC of all time, as best known when this was written: The Ur-Dragon, Edgar Markov and Atraxa, Praetors' Voice. The EDHREC site could not be reached from the build environment, so that ranking was not re-checked against the live site. Names, colors and art credits were checked against Scryfall. Opponents get a random commander.
+A run starts by choosing a commander. The commander stands on a dais behind your half of the field. It is not a creature on the board: it has a passive and casts its own spell on a timer during every fight, and the spell gets stronger each round. Each commander rewards a different way to build a board (its plan). In the shop, a card that suits your commander's plan carries a ✦ tag saying why, and the chip beside your commander shows how well your board follows the plan.
 
-| Commander | Passive | Spell |
-| --- | --- | --- |
-| The Ur-Dragon (WUBRG) | Every color you field counts one extra creature toward its trait. | **Dragon's Fire** burns the enemy with the highest attack. |
-| Edgar Markov (RWB) | Each fight starts with a lifelink Vampire token on your back row. It grows each round. | **Sorin's Thirst** drains the weakest enemy and heals your weakest creature by the same amount. |
-| Atraxa, Praetors' Voice (GWUB) | Creatures with flying, vigilance, deathtouch or lifelink get +35% attack. | **Tezzeret's Gambit** proliferates: every creature you have gains attack, and shields grow. |
+The first three are the three most-built commanders on EDHREC of all time, as best known when this was written: The Ur-Dragon, Edgar Markov and Atraxa, Praetors' Voice. The EDHREC site could not be reached from the build environment, so that ranking was not re-checked against the live site. The other three are well-known commanders picked because their cards point at strategies the first three don't cover. Names, colors and art credits were checked against Scryfall. Opponents get a random commander.
 
-These effects are original game mechanics inspired by the cards. They are not the cards' Oracle text and make no Magic rules claims. The numbers are in `autobattler/commanders.mjs`.
+| Commander | Plan | Passive | Spell |
+| --- | --- | --- | --- |
+| The Ur-Dragon (WUBRG) | Rainbow: field many colors | Every color you field counts one extra creature toward its color bonus. | **Dragon's Fire** burns the enemy with the highest attack, +30% for each color you field. |
+| Edgar Markov (RWB) | Vampire swarm | One lifelink Vampire token, plus one for each Vampire you field (up to 3). Your Vampires get +20% life and attack, and lifelink. | **Sorin's Thirst** drains the weakest enemy and heals your weakest creature. |
+| Atraxa, Praetors' Voice (GWUB) | Keywords | Creatures with flying, vigilance, deathtouch or lifelink get +35% attack. | **Tezzeret's Gambit** gives every creature more attack and grows shields. |
+| Niv-Mizzet, Parun (UR) | Spells | Each ability your creatures use makes Niv-Mizzet hit a random enemy. Abilities recharge 35% faster. | **Ral's Outburst** blasts the enemy standing farthest back. |
+| Rafiq of the Many (GWU) | Go tall | +16% life and attack for each open space under your creature limit (up to +48%). | **Unflinching Courage** gives your strongest creature more attack and lifelink. |
+| Korvold, Fae-Cursed King (BRG) | Sacrifice | Each of your deaths gives your other creatures more attack. After the fight, +1 mana per creature of yours that died (up to 3). | **Fling** sacrifices your creature with the least life and hurls it at the enemy with the highest attack. |
+
+These effects are original game mechanics inspired by the cards. They are not the cards' Oracle text and make no Magic rules claims. The numbers are in `autobattler/commanders.mjs`. In a 36,000-fight check on random AI boards each commander wins 47–55% of its fights, and a board built to its plan wins more often than an unplanned board with the same commander (Korvold's plan pays in mana instead).
+
+## Card text
+
+Every creature explains itself: the shop card shows its ability in a few words, the ⓘ button opens its full rules with the numbers for its star level, and the same text is read out to screen readers. `autobattler/cardtext.mjs` builds that text from the same data `simulate()` reads, so it can't drift from the rules. 2.1 also scaled ability numbers to 2.0's larger life totals (a 1-damage ping meant nothing against 60-life creatures), made Thragtusk's opening heal raise life past full, and raised the Vigilance shield to 20.
 
 ## The arena
 
@@ -28,7 +37,7 @@ Sound is off until Settings enables it. Motion follows the reduced-motion settin
 
 Combat is a pure function, `simulate(boardA, boardB, seed)`, in `autobattler/simulate.mjs`. It does not touch the DOM. A board is JSON: `round`, `level`, `units` (`cardId`, `star`, `col`, `row`), `traits`, and an optional `commander` id. The result lists `move`, `damage`, `heal`, `death` and `commander` events by tick, and the arena plays them back. The Pages Function imports that same module and replays a saved pair of boards, so the 2.0 movement and commander rules apply to verified online results too.
 
-The save key remains `mana-legends-save`. The rules version is `mana-legends-2.0.0-arena`. A pre-autobattler save is copied once to `mana-legends-save-backup` (or `mana-legends-save-legacy` if that backup key is already taken) and the run starts fresh. A `1.0.0` to `1.3.0` autobattler save is upgraded in place: it keeps its board and asks for a commander. Wins and the best round persist.
+The save key remains `mana-legends-save`. The rules version is `mana-legends-2.1.0-commanders`. A pre-autobattler save is copied once to `mana-legends-save-backup` (or `mana-legends-save-legacy` if that backup key is already taken) and the run starts fresh. A `1.0.0` to `2.0.0` autobattler save is upgraded in place; one without a commander asks for one. Wins and the best round persist.
 
 Placement treats the run as an 8-board lobby. Clearing every board is 1st. Clearing none is 8th. Placement is 9 minus the boards cleared, clamped to 1 through 8, and top 4 is placement 1 to 4. At the end of a run the client sends one anonymous summary: the final board, star levels, an empty items list, active trait breakpoints, and shop buys versus sells. It does not send a player id, a display name, or an IP address. Aggregates are at `/api/mana-legends/balance`. The page `/mana-legends/balance/` is not linked from the game.
 

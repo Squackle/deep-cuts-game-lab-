@@ -17,7 +17,7 @@ function memory(initial = {}) {
 }
 
 test('roster is a swappable file of real creature cards', () => {
-  assert.equal(RULES_VERSION, 'mana-legends-2.0.0-arena');
+  assert.equal(RULES_VERSION, 'mana-legends-2.1.0-commanders');
   assert.ok(UNITS.length >= 20 && UNITS.length <= 30);
   const names = new Set();
   const colors = new Set();
@@ -155,7 +155,7 @@ test('combat is a pure function of the two boards and the seed', () => {
   assert.equal(first.winner, 'A');
   assert.equal(first.healthLoss.A, 0);
   assert.equal(first.healthLoss.B, lossAmount(first.survivors.A, 4));
-  assert.equal(first.opening.find(entry => entry.instanceId === 'angel').shield, 12 + BALANCE.vigilanceShield);
+  assert.equal(first.opening.find(entry => entry.instanceId === 'angel').shield, cardById('baneslayer-angel').ability.amount + BALANCE.vigilanceShield);
   // The flying angel goes for the back line: its first hit lands on the bear.
   const firstHit = first.events.find(event => event.kind === 'damage' && event.sourceName === 'Baneslayer Angel');
   assert.equal(firstHit.targetName, 'Runeclaw Bear');

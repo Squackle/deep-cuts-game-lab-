@@ -42,7 +42,7 @@ test('interest pays one mana per ten held, up to the cap', () => {
   assert.equal(interestFor(80), ECONOMY.interestMax);
   const run = freshRun(4);
   run.mana = 21;
-  assert.deepEqual(incomePreview(run, true), { base: incomeFor(2), win: ECONOMY.winBonus, interest: 2, total: incomeFor(2) + ECONOMY.winBonus + 2 });
+  assert.deepEqual(incomePreview(run, true), { base: incomeFor(2), win: ECONOMY.winBonus, interest: 2, treasure: 0, total: incomeFor(2) + ECONOMY.winBonus + 2 });
 });
 
 test('the next round adds interest on banked mana and names each part', () => {

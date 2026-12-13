@@ -110,7 +110,7 @@ function emptyLedger() {
 }
 
 // Older autobattler saves that can be carried forward in place.
-const UPGRADABLE = new Set(['mana-legends-1.0.0-autobattler', 'mana-legends-1.1.0-multiplayer', 'mana-legends-1.2.0-balance', 'mana-legends-1.3.0-economy']);
+const UPGRADABLE = new Set(['mana-legends-1.0.0-autobattler', 'mana-legends-1.1.0-multiplayer', 'mana-legends-1.2.0-balance', 'mana-legends-1.3.0-economy', 'mana-legends-2.0.0-arena']);
 
 function upgradeAutobattler(parsed) {
   if (!parsed || !UPGRADABLE.has(parsed.version)) return null;

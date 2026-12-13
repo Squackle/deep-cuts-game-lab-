@@ -1,9 +1,10 @@
 import { ARTISTS } from './artists.mjs';
 import { payloadFromRun, runHasProgress } from './balance.mjs';
-import { COMMANDERS, VAMPIRE_TOKEN, commanderById } from './commanders.mjs';
+import { cardSentence, describeCard } from './cardtext.mjs';
+import { COMMANDERS, VAMPIRE_TOKEN, commanderById, commanderFit, planStatus } from './commanders.mjs';
 import { installDrag } from './drag.mjs';
 import { applyOpponent, buy, buyXp, chooseCommander, fight, incomePreview, nextRound, place, recall, reroll, restart, sell, toBoard, toggleLock } from './economy.mjs';
-import { ECONOMY, MAX_LEVEL, baseStats, cardById, intent, rowName, sellValue, xpProgress } from './roster.mjs';
+import { ECONOMY, MAX_LEVEL, baseStats, capFor, cardById, intent, rowName, sellValue, xpProgress } from './roster.mjs';
 import { dismissCoach, openSave, updateSettings, writeSave } from './save.mjs';
 import { fetchLeaderboard, fetchOpponent, postSnapshot, saveDisplayName, sendBalance, submitResult } from './remote.mjs';
 import { fieldCell } from './simulate.mjs';
@@ -119,7 +120,7 @@ function commanderCard(id) {
   if (!commander) return null;
   return {
     id: commander.id, name: commander.name, typeLine: commander.typeLine, colors: commander.colors, cost: 6, toughness: 6,
-    keywords: commander.id === 'atraxa' ? ['flying', 'vigilance', 'deathtouch', 'lifelink'] : commander.id === 'the-ur-dragon' ? ['flying'] : [],
+    keywords: commander.id === 'atraxa' ? ['flying', 'vigilance', 'deathtouch', 'lifelink'] : /Dragon/.test(commander.typeLine) ? ['flying'] : [],
     legendary: true,
   };
 }
@@ -305,25 +306,60 @@ function doLevel() {
 }
 function doLock() { if (state.phase === 'shop' && !playing) act(() => toggleLock(state)); }
 
+// What the player owns and fields, for the commander's fit tags.
+function fitContext() {
+  const owned = [...state.board, ...state.bench].map(unit => unit.cardId);
+  const colors = new Set(state.board.flatMap(unit => cardById(unit.cardId).colors));
+  return { owned, colors };
+}
+
 function shopOffers() {
+  const context = fitContext();
   return el('div', { class: 'shop', 'aria-label': 'Shop' }, ...state.shop.map((offer, index) => {
-    if (!offer.cardId || offer.sold) return el('div', { class: 'offer sold', 'aria-hidden': 'true' }, 'Sold');
+    if (!offer.cardId || offer.sold) return el('div', { class: 'offer-slot' }, el('div', { class: 'offer sold', 'aria-hidden': 'true' }, 'Sold'));
     const card = cardById(offer.cardId);
     const hint = mergeHint(state, card.id);
     const base = baseStats(card, 1);
-    return el('button', {
-      type: 'button', class: 'offer c-' + card.colors.join('') + (hint ? ' hint-' + hint.kind : ''),
+    const text = describeCard(card, 1);
+    const fit = commanderFit(state.commander, card, context);
+    const buyButton = el('button', {
+      type: 'button', class: 'offer c-' + card.colors.join('') + (hint ? ' hint-' + hint.kind : '') + (fit ? ' fits' : ''),
       'aria-label': 'Buy ' + card.name + ' for ' + card.cost + ' mana, shop ' + (index + 1) + (hint ? ', ' + hint.label : ''),
-      'aria-description': 'Life ' + base.hp + ', attack ' + base.atk + '. ' + card.ability.text,
+      'aria-description': 'Life ' + base.hp + ', attack ' + base.atk + '. ' + cardSentence(card, 1) + (fit ? ' Fits your commander: ' + fit + '.' : ''),
+      title: card.name + ' — ' + cardSentence(card, 1),
       'data-drag': 'shop:' + index, 'data-color': card.colors[0] || 'C',
       disabled: state.mana < card.cost,
       onClick: () => { if (act(() => buy(state, index))) sound.play('buy'); },
     }, portrait(card, true),
     el('span', { class: 'cost-pip', 'aria-hidden': 'true' }, String(card.cost)),
     hint ? el('span', { class: 'merge-badge ' + hint.kind, 'aria-hidden': 'true' }, hint.text) : null,
+    fit ? el('span', { class: 'fit-badge', 'aria-hidden': 'true' }, '✦', el('span', { class: 'fit-word' }, ' ' + fit)) : null,
+    el('span', { class: 'offer-text', 'aria-hidden': 'true' }, text.short),
     el('span', { class: 'cell-name' }, card.name),
     el('span', { class: 'offer-stats', 'aria-hidden': 'true' }, '♥' + base.hp + ' ⚔' + base.atk + ' ' + intent(card).icon));
+    const about = el('button', {
+      type: 'button', class: 'offer-about', 'aria-label': 'What does ' + card.name + ' do?',
+      onClick: () => { inspected = 'shop:' + index; selected = null; render(); },
+    }, 'i');
+    return el('div', { class: 'offer-slot' }, buyButton, about);
   }));
+}
+
+// Full rules for a card: role, then each ability and keyword on its own line.
+function rulesBlock(card, star) {
+  const info = describeCard(card, star);
+  return el('div', { class: 'rules' },
+    el('p', { class: 'rules-role' }, info.role),
+    el('ul', { class: 'rules-lines' }, ...info.lines.map(line => el('li', {},
+      line.name === 'Ability' || line.name === 'Vanilla' ? null : el('b', {}, line.name + '. '), line.text))));
+}
+
+function commanderInfo(commander) {
+  return [
+    el('p', { class: 'plan-line' }, el('b', {}, 'Plan: ' + commander.plan.name + '. '), commander.plan.text),
+    el('p', {}, el('b', {}, commander.passive.name + '. '), commander.passive.text),
+    el('p', {}, el('b', {}, commander.spell.name + '. '), commander.spell.text),
+  ];
 }
 
 function infoCard() {
@@ -331,21 +367,37 @@ function infoCard() {
   if (inspected?.startsWith('commander:')) {
     const commander = commanderById(inspected.split(':')[1]);
     if (!commander) return null;
-    return el('div', { class: 'info' },
+    return el('div', { class: 'info floating' },
       el('p', { class: 'info-name' }, el('b', {}, commander.name)),
-      el('p', {}, el('b', {}, commander.passive.name + ': '), commander.passive.text),
-      el('p', {}, el('b', {}, commander.spell.name + ': '), commander.spell.text),
+      ...commanderInfo(commander),
       el('p', { class: 'credit' }, 'Art: ' + commander.artist + ' via Scryfall'),
       el('button', { type: 'button', class: 'tool', onClick: () => { inspected = null; render(); } }, 'Done'));
+  }
+  if (inspected?.startsWith('shop:')) {
+    const index = Number(inspected.split(':')[1]);
+    const offer = state.shop[index];
+    if (!offer?.cardId || offer.sold) return null;
+    const card = cardById(offer.cardId);
+    const stats = shownStats(card, 1, []);
+    const fit = commanderFit(state.commander, card, fitContext());
+    return el('div', { class: 'info floating' },
+      el('p', { class: 'info-name' }, el('b', {}, card.name), ' · ' + card.cost + ' mana'),
+      statLine(stats, card),
+      rulesBlock(card, 1),
+      fit ? el('p', { class: 'fit-line' }, '✦ Fits ' + commanderById(state.commander).name.split(',')[0] + ': ' + fit) : null,
+      el('div', { class: 'info-actions' },
+        el('button', { type: 'button', class: 'tool primary-ish', disabled: state.mana < card.cost, onClick: () => { inspected = null; if (act(() => buy(state, index))) sound.play('buy'); } }, 'Buy for ' + card.cost + ' mana'),
+        el('button', { type: 'button', class: 'tool', onClick: () => { inspected = null; render(); } }, 'Done')));
   }
   if (inspected?.startsWith('B:')) {
     const unit = state.opponent?.units?.find(entry => 'B:' + entry.instanceId === inspected);
     if (!unit) return null;
     const card = cardById(unit.cardId);
     const stats = shownStats(card, unit.star, state.opponent.units);
-    return el('div', { class: 'info enemy' },
-      el('p', { class: 'info-name' }, el('b', {}, 'Enemy ' + card.name + ' ' + stars(unit.star)), ' · ' + card.ability.text),
+    return el('div', { class: 'info enemy floating' },
+      el('p', { class: 'info-name' }, el('b', {}, 'Enemy ' + card.name + ' ' + stars(unit.star))),
       statLine(stats, card),
+      rulesBlock(card, unit.star),
       el('button', { type: 'button', class: 'tool', onClick: () => { inspected = null; render(); } }, 'Done'));
   }
   const unit = selected && findUnit(selected);
@@ -354,19 +406,19 @@ function infoCard() {
   const onBoard = state.board.some(entry => entry.instanceId === unit.instanceId);
   const stats = shownStats(card, unit.star, onBoard ? state.board : []);
   return el('div', { class: 'info' },
-    el('p', { class: 'info-name' }, el('b', {}, card.name + ' ' + stars(unit.star)), ' · ' + card.ability.text),
+    el('p', { class: 'info-name' }, el('b', {}, card.name + ' ' + stars(unit.star))),
     statLine(stats, card),
+    rulesBlock(card, unit.star),
     el('p', { class: 'credit' }, 'Art: ' + (ARTISTS[card.id] || 'Scryfall') + ' via Scryfall'),
     el('div', { class: 'info-actions' },
       el('button', { type: 'button', class: 'tool', 'aria-keyshortcuts': 'E', onClick: () => { if (act(() => sell(state, unit.instanceId))) sound.play('sell'); } }, 'Sell ' + card.name + ' for ' + sellValue(card, unit.star) + ' mana'),
       onBoard ? el('button', { type: 'button', class: 'tool', onClick: () => act(() => recall(state, unit.instanceId)) }, 'Move to bench') : null));
 }
 
-function statLine(stats, card) {
-  const reach = /Wizard|Shaman|Druid|Cleric|Archer|Warlock/.test(card.typeLine) ? 'Ranged 3' : /Dragon/.test(card.typeLine) ? 'Ranged 2' : 'Melee';
+function statLine(stats) {
   return el('p', { class: 'stat-line' },
-    el('span', {}, 'Life ' + stats.hp), el('span', {}, 'Attack ' + stats.atk), el('span', {}, 'Every ' + stats.interval + ' beats'),
-    el('span', {}, reach), card.keywords.includes('flying') ? el('span', {}, 'Flies') : null, stats.shield ? el('span', {}, 'Shield ' + stats.shield) : null);
+    el('span', {}, 'Life ' + stats.hp), el('span', {}, 'Attack ' + stats.atk), el('span', {}, 'Attacks every ' + stats.interval + ' beats'),
+    stats.shield ? el('span', {}, 'Shield ' + stats.shield) : null);
 }
 
 function traitChips(units, label) {
@@ -382,10 +434,15 @@ function traitChips(units, label) {
 function commanderChip(id, side) {
   const commander = commanderById(id);
   if (!commander) return null;
+  const units = side === 'A' ? state.board : state.opponent?.units || [];
+  const level = side === 'A' ? state.level : state.opponent?.level;
+  const status = planStatus(commander.id, units.map(unit => cardById(unit.cardId)), capFor(level));
   return el('button', {
-    type: 'button', class: 'commander-chip side-' + side, 'aria-label': (side === 'A' ? 'Your commander: ' : 'Enemy commander: ') + commander.name + '. Spell: ' + commander.spell.name,
+    type: 'button', class: 'commander-chip side-' + side,
+    'aria-label': (side === 'A' ? 'Your commander: ' : 'Enemy commander: ') + commander.name + '. Plan: ' + commander.plan.name + (status ? ', ' + status : '') + '. Spell: ' + commander.spell.name,
     onClick: () => { inspected = 'commander:' + commander.id; selected = null; render(); },
-  }, el('img', { src: commander.art, alt: '', loading: 'lazy', draggable: 'false' }), el('span', {}, el('b', {}, commander.name.split(',')[0]), el('small', {}, commander.spell.name)));
+  }, el('img', { src: commander.art, alt: '', loading: 'lazy', draggable: 'false' }),
+  el('span', {}, el('b', {}, commander.name.split(',')[0]), el('small', {}, commander.plan.name + (status ? ' · ' + status : ''))));
 }
 
 function renderArenaChrome() {
@@ -672,8 +729,9 @@ function renderCommanderList() {
     el('span', { class: 'commander-text' },
       el('b', { class: 'commander-name' }, commander.name),
       el('span', { class: 'commander-colors', 'aria-label': 'Colors ' + commander.colors.join(' ') }, ...commander.colors.map(color => el('i', { class: 'pip pip-' + color }, color))),
-      el('span', {}, el('em', {}, commander.passive.name + '. '), commander.passive.text),
-      el('span', {}, el('em', {}, commander.spell.name + '. '), commander.spell.text)))));
+      el('span', { class: 'commander-plan' }, el('em', {}, commander.plan.name + '. '), el('span', { class: 'plan-text' }, commander.plan.text))))));
+  const chosen = commanderById(pick);
+  fill(coach.querySelector('#commander-detail'), el('h3', {}, chosen.name), ...commanderInfo(chosen));
 }
 
 function openCoachIfNeeded() {

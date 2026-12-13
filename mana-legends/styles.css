@@ -136,7 +136,22 @@ body.dragging .sell-hint { display: block; }
 .xp-bar { position: absolute; left: 8px; right: 8px; bottom: 4px; height: 3px; border-radius: 99px; background: #31424d; overflow: hidden; }
 .xp-bar span { display: block; height: 100%; background: var(--teal); }
 .shop { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
-.offer { position: relative; min-height: 84px; border-radius: 10px; overflow: hidden; }
+.offer-slot { position: relative; display: grid; }
+.offer { position: relative; min-height: 92px; border-radius: 10px; overflow: hidden; width: 100%; }
+.offer .offer-text { position: absolute; left: 4px; right: 4px; bottom: 32px; z-index: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10px; font-weight: 700; color: #ffe7b0; text-shadow: 0 1px 2px #000, 0 0 4px #000; }
+.offer .cell-name { right: 4px; }
+.fit-badge { position: absolute; z-index: 2; top: 24px; left: 3px; max-width: calc(100% - 6px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 5px; border-radius: 99px; background: #0d2a26e6; color: #8ff5d2; font: 700 10px/16px system-ui, sans-serif; border: 1px solid #7cf2c888; pointer-events: none; }
+.offer.fits { border-color: #7cf2c8aa; }
+.offer-slot .merge-badge { right: 32px; }
+.offer-about { position: absolute; z-index: 3; right: 3px; top: 3px; width: 26px; height: 26px; padding: 0; border-radius: 50%; border: 1px solid #ebcc93aa; background: #0b131ae6; color: var(--gold); font: italic 700 14px/24px Georgia, serif; cursor: pointer; }
+.offer-about:hover, .offer-about:focus-visible { background: var(--gold); color: #261b12; }
+.rules { display: grid; gap: 4px; }
+.rules-role { color: var(--muted); font-size: 12px; margin: 0; }
+.rules-lines { display: grid; gap: 4px; margin: 0; padding-left: 16px; }
+.rules-lines b { color: #ffe7b0; }
+.fit-line { margin: 0; color: #8ff5d2; font-weight: 600; }
+.plan-line b { color: #8ff5d2; }
+.info .tool.primary-ish { border-color: var(--gold); color: var(--gold); }
 .offer.sold { display: grid; place-items: center; color: var(--muted); border: 2px dashed #3d516088; background: transparent; cursor: default; }
 .offer:not(.sold):not(:disabled):hover { transform: translateY(-2px); }
 .offer .offer-stats { position: absolute; left: 4px; bottom: 18px; z-index: 1; font-size: 10px; color: #f1ece0; text-shadow: 0 1px 2px #000; }
@@ -206,10 +221,16 @@ dialog input:not([type=checkbox]):not([type=radio]), dialog select { width: 100%
 .commander-option.picked { border-color: var(--gold); box-shadow: 0 0 0 2px var(--gold), 0 0 18px #ebcc9360; }
 .commander-option input { position: absolute; opacity: 0; }
 .commander-option:focus-within { outline: 2px solid var(--teal); outline-offset: 2px; }
-.commander-option img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; }
+.commander-option img { width: 100%; aspect-ratio: 2 / 1; object-fit: cover; object-position: center 30%; }
 .commander-text { display: grid; gap: 4px; padding: 8px; font-size: 12px; color: var(--muted); }
 .commander-name { color: var(--ink); font: 15px Georgia, serif; }
 .commander-text em { color: var(--gold); font-style: normal; font-weight: 600; }
+.commander-plan em { color: #8ff5d2; }
+.commander-detail { margin-top: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: #0f1820; font-size: 13px; }
+.commander-detail h3 { margin: 0 0 4px; font-size: 1rem; color: var(--gold); }
+.commander-detail p { margin: 4px 0 0; color: var(--ink); }
+.commander-detail b { color: var(--gold); }
+.commander-detail .plan-line b { color: #8ff5d2; }
 .commander-colors { display: flex; gap: 3px; }
 .pip { width: 16px; height: 16px; border-radius: 50%; display: grid; place-items: center; font: 700 9px system-ui, sans-serif; font-style: normal; color: #1a1410; }
 .pip-W { background: #f4efd6; } .pip-U { background: #7eb6d6; } .pip-B { background: #a58cc0; } .pip-R { background: #e07a5f; } .pip-G { background: #7dba7a; }
@@ -248,8 +269,20 @@ body.rotate-needed { overflow: hidden; }
   .panel { padding: 6px 8px calc(8px + env(safe-area-inset-bottom)); gap: 6px; }
   .panel h2 { font-size: 1rem; }
   .shop { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; }
-  .offer { min-height: 62px; }
+  .offer { min-height: 74px; }
   .offer .offer-stats { bottom: 16px; }
+  .offer .offer-text { bottom: 29px; }
+  .fit-badge { top: 3px; left: 24px; padding: 0 4px; }
+  .fit-badge .fit-word { display: none; }
+  .offer-slot .merge-badge { top: 26px; right: 3px; }
+  .offer-about { width: 24px; height: 24px; font-size: 13px; line-height: 22px; }
+  /* The info card floats over the arena so the shop and Fight stay in reach. */
+  .panel > .info.floating { position: fixed; z-index: 30; left: 8px; top: calc(var(--bar-h) + 6px); width: min(440px, calc(100vw - var(--panel-w) - 24px)); max-height: calc(100dvh - var(--bar-h) - 16px); overflow: auto; box-shadow: 0 10px 30px #000c; }
+  .commander-list { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+  .commander-option img { display: none; }
+  .commander-option .plan-text, .commander-option .commander-colors { display: none; }
+  .commander-option .commander-text { gap: 2px; }
+  .commander-detail { margin-top: 6px; padding: 6px 8px; font-size: 11px; }
   .tray-tools .tool { min-height: 36px; font-size: 13px; }
   button.primary.big { min-height: 44px; font-size: 1.05rem; }
   .commander-chip { min-height: 30px; }
@@ -261,7 +294,6 @@ body.rotate-needed { overflow: hidden; }
   #coach .coach-lead { display: none; }
   #coach .coach-goal { margin: 6px 0 0; font-size: 12px; }
   #coach h2 { font-size: 1.25rem; }
-  .commander-option img { height: 54px; aspect-ratio: auto; object-position: center 30%; }
   .commander-text { font-size: 11px; padding: 6px; }
 }
 /* Narrow screens that are not phones on their side (tablets upright, small windows): stack */
