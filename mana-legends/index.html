@@ -5,81 +5,127 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="robots" content="noindex">
   <meta name="theme-color" content="#101820">
-  <meta name="description" content="Mana Legends is a 3D merge-and-fight auto battler from Deep Cuts Game Lab. Pick a commander, build a board of Magic creatures and watch them battle.">
+  <meta name="description" content="Mana Legends is a 3D merge-and-fight auto battler from Deep Cuts Game Lab. Pick a commander, build a board of Magic creatures and watch your miniatures battle.">
   <title>Mana Legends · Deep Cuts Game Lab</title>
   <link rel="icon" type="image/svg+xml" href="/lab/favicon.svg">
   <link rel="preconnect" href="https://cards.scryfall.io">
   <link rel="stylesheet" href="./styles.css">
 </head>
-<body>
+<body class="screen-game">
   <a class="skip-link" href="#main">Skip to content</a>
-  <header class="topbar">
-    <a class="logo" href="/" aria-label="Back to Game Lab"><span aria-hidden="true">Mana <b>Legends</b></span></a>
-    <h1 class="sr-only">Mana Legends</h1>
-    <p class="hud">
-      <span id="hud-round">Round 1</span>
-      <span id="hud-life" class="hud-life">40 life</span>
-      <span id="hud-mana" class="hud-mana">0 mana</span>
-      <span id="hud-level">Level 2</span>
-    </p>
-    <button type="button" id="open-leaderboard" class="icon-button">Leaderboard</button>
-    <button type="button" id="open-settings" class="icon-button" aria-label="Settings">Settings</button>
-  </header>
+  <h1 class="sr-only">Mana Legends</h1>
   <main id="main" tabindex="-1">
-    <div class="game">
-      <section class="arena-wrap" id="arena-wrap" aria-label="Battlefield">
-        <canvas id="arena" aria-hidden="true"></canvas>
-        <div id="cells" class="cells"></div>
-        <div class="arena-top" id="arena-top"></div>
-        <div class="arena-bottom" id="arena-bottom"></div>
-        <p id="banner" class="banner" role="status" hidden></p>
-      </section>
-      <section class="bench-wrap" data-drop="bench" aria-label="Bench">
+    <section class="arena-wrap" id="arena-wrap" aria-label="Battlefield">
+      <canvas id="arena" aria-hidden="true"></canvas>
+      <div id="cells" class="cells"></div>
+      <div id="overlay" class="overlay" aria-hidden="true"></div>
+    </section>
+
+    <header class="hud" aria-label="Run status">
+      <button type="button" id="open-home" class="hud-button" aria-label="Menu"><span aria-hidden="true">☰</span></button>
+      <div class="hud-round">
+        <span id="hud-round">Round 1</span>
+        <span id="round-pips" class="round-pips" aria-hidden="true"></span>
+      </div>
+      <span id="hud-life" class="hud-stat life">40 life</span>
+      <span id="hud-mana" class="hud-stat mana">0 mana</span>
+      <span id="hud-level" class="hud-stat level">Level 2</span>
+      <span id="hud-mode" class="hud-mode" hidden></span>
+      <button type="button" id="open-settings" class="hud-button" aria-label="Settings"><span aria-hidden="true">⚙</span></button>
+    </header>
+
+    <div class="side side-a" id="side-a"></div>
+    <div class="side side-b" id="side-b"></div>
+
+    <section class="tray" id="tray" aria-label="Shop and bench">
+      <div class="bench-row" data-drop="bench" aria-label="Bench">
         <h2 class="sr-only">Bench</h2>
         <div id="bench" class="bench"></div>
-      </section>
-      <aside class="panel" id="panel"></aside>
-    </div>
+      </div>
+      <div class="shop-row" data-drop="shop">
+        <h2 class="sr-only">Shop</h2>
+        <div class="shop-tools" id="shop-tools"></div>
+        <div class="shop" id="shop" aria-label="Shop"></div>
+        <div class="fight-box" id="fight-box"></div>
+      </div>
+    </section>
+
+    <section class="battle-bar" id="battle-bar" aria-label="Battle controls" hidden></section>
+    <aside class="info-sheet" id="info" aria-live="polite" hidden></aside>
+    <section class="results" id="results" aria-label="Fight results" hidden></section>
   </main>
+
+  <section id="home" class="screen home" aria-labelledby="home-title" hidden>
+    <div class="home-inner">
+      <p class="home-kicker">Deep Cuts Game Lab</p>
+      <h2 id="home-title" class="home-title">Mana <b>Legends</b></h2>
+      <p class="home-sub">Recruit miniature legends, merge them into stars and let your commander's spells turn the battle.</p>
+      <div class="home-actions" id="home-actions"></div>
+      <nav class="home-menu" aria-label="Menu" id="home-menu"></nav>
+      <p class="home-foot">An unofficial fan prototype. Wizards of the Coast, Magic: The Gathering, and their logos are trademarks of Wizards of the Coast LLC. Card art © Wizards of the Coast, shown via Scryfall. 3D figures are original procedural models.</p>
+      <a class="home-back" href="/">Back to Game Lab</a>
+    </div>
+  </section>
+
+  <section id="pick" class="screen pick" aria-labelledby="pick-title" hidden>
+    <div class="pick-head">
+      <button type="button" class="ghost-button" id="pick-back">‹ Back</button>
+      <h2 id="pick-title">Choose your commander</h2>
+      <span id="pick-mode" class="pick-mode"></span>
+    </div>
+    <div class="pick-body">
+      <div id="commander-list" class="commander-list" role="radiogroup" aria-label="Commanders"></div>
+      <div class="pick-stage" aria-hidden="true"></div>
+      <div id="commander-detail" class="commander-detail" aria-live="polite"></div>
+    </div>
+    <div class="pick-foot">
+      <div id="arena-choice" class="arena-choice" role="radiogroup" aria-label="Battlefield"></div>
+      <button type="button" id="start-run" class="primary big">Start the run</button>
+    </div>
+  </section>
+
+  <div id="tutorial" class="tutorial" role="dialog" aria-modal="false" aria-labelledby="tutorial-title" hidden>
+    <p class="tutorial-step" id="tutorial-step"></p>
+    <h2 id="tutorial-title"></h2>
+    <p id="tutorial-text"></p>
+    <div class="tutorial-actions">
+      <button type="button" id="tutorial-next" class="primary" hidden>Got it</button>
+      <button type="button" id="tutorial-skip" class="ghost-button">Skip tutorial</button>
+    </div>
+  </div>
+
   <p id="round-banner" class="round-banner" hidden></p>
+  <p id="spell-banner" class="spell-banner" hidden></p>
   <p id="toast" class="toast" role="status" aria-live="polite"></p>
+
   <div id="rotate-gate" class="rotate-gate" role="dialog" aria-modal="true" aria-labelledby="rotate-title" hidden>
     <div class="rotate-phone" aria-hidden="true"></div>
     <h2 id="rotate-title">Turn your phone sideways</h2>
     <p>Mana Legends plays in landscape on phones.</p>
     <p class="rotate-note">If the screen doesn't turn, check that rotation lock is off.</p>
   </div>
-  <dialog id="coach" aria-labelledby="coach-title">
-    <h2 id="coach-title">Choose your commander</h2>
-    <p class="coach-lead">Your commander stands behind your board and casts a spell on its own in every fight. Each one rewards a different way to build your board.</p>
-    <div id="commander-list" class="commander-list" role="radiogroup" aria-label="Commanders"></div>
-    <div id="commander-detail" class="commander-detail" aria-live="polite"></div>
-    <details id="coach-how" class="coach-how">
-      <summary>How to play</summary>
-      <ol class="coach-steps">
-        <li><b>Buy</b> creatures from the shop with mana. You get more each round.</li>
-        <li><b>Place</b> them on your half of the field. Drag them, or tap one and then tap a tile. Your level sets how many can fight.</li>
-        <li><b>Merge</b> three copies into a stronger star. A <span class="coach-badge">2/3</span> badge means one more copy merges it.</li>
-        <li><b>Watch.</b> Creatures walk to their targets and fight. Casters and dragons attack from range; fliers go for the back row.</li>
-        <li><b>Bank or spend.</b> Every 10 mana you hold pays 1 interest. Level up to field more, or lock a shop you like.</li>
-      </ol>
-    </details>
-    <p class="coach-goal">Win the round 8 fight before your life reaches 0.</p>
-    <button type="button" id="start-run" class="primary">Start the run</button>
-  </dialog>
-  <dialog id="leaderboard" aria-labelledby="leader-title">
-    <h2 id="leader-title">Leaderboard</h2>
-    <ol id="leader-list" class="leader-list"></ol>
-    <button type="button" id="close-leaderboard" class="primary">Close</button>
-  </dialog>
+
   <dialog id="settings" aria-labelledby="settings-title">
     <h2 id="settings-title">Settings</h2>
-    <label><input type="checkbox" name="sound"> Sound effects</label>
-    <label><input type="checkbox" name="motion" checked> Battle motion</label>
-    <label>Volume <input name="volume" type="range" min="0" max="100" value="70"></label>
-    <label>Graphics <select name="quality"><option value="high">High</option><option value="low">Battery saver</option></select></label>
-    <label>Display name <input name="display-name" maxlength="24" autocomplete="nickname"></label>
-    <button type="button" id="save-name">Save name</button>
+    <fieldset>
+      <legend>Sound</legend>
+      <label class="check"><input type="checkbox" name="sound"> Sound effects</label>
+      <label>Effects volume <input name="volume" type="range" min="0" max="100" value="70"></label>
+      <label>Music volume <input name="music" type="range" min="0" max="100" value="45"></label>
+    </fieldset>
+    <fieldset>
+      <legend>Display</legend>
+      <label class="check"><input type="checkbox" name="motion" checked> Battle motion</label>
+      <label>Effects <select name="effects"><option value="full">Full</option><option value="low">Low (fewer particles, no flashes)</option></select></label>
+      <label>Graphics <select name="quality"><option value="high">High</option><option value="low">Battery saver</option></select></label>
+      <label>Fight speed <select name="speed"><option value="1">1×</option><option value="2">2×</option><option value="3">3×</option></select></label>
+    </fieldset>
+    <fieldset>
+      <legend>Player</legend>
+      <label>Display name for recorded boards <input name="display-name" maxlength="24" autocomplete="nickname"></label>
+      <button type="button" id="save-name">Save name</button>
+      <button type="button" id="replay-tutorial">Replay the tutorial</button>
+    </fieldset>
     <details class="shortcuts">
       <summary>Keyboard shortcuts</summary>
       <ul id="shortcut-list"></ul>
@@ -89,6 +135,15 @@
       <button type="button" id="close-settings" class="primary">Close</button>
     </div>
   </dialog>
+
+  <dialog id="panel-dialog" class="panel-dialog" aria-labelledby="panel-title">
+    <div class="panel-head">
+      <h2 id="panel-title"></h2>
+      <button type="button" id="close-panel" class="ghost-button" aria-label="Close">✕</button>
+    </div>
+    <div id="panel-body" class="panel-body"></div>
+  </dialog>
+
   <noscript>Enable JavaScript to play Mana Legends.</noscript>
   <script type="module" src="./autobattler/app.mjs"></script>
 </body>
