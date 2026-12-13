@@ -1,0 +1,208 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { cardSentence, describeCard } from '../autobattler/cardtext.mjs';
+import { COMMANDERS, commanderById, commanderFit, deathBonus, sparkDamage, spellPower, treasureFor } from '../autobattler/commanders.mjs';
+import { chooseCommander, freshRun, incomePreview } from '../autobattler/economy.mjs';
+import { validateBoard, verifyFight } from '../autobattler/online.mjs';
+import { BALANCE, UNITS, baseStats, cardById } from '../autobattler/roster.mjs';
+import { fieldCell, reachOf, simulate, stepTicks } from '../autobattler/simulate.mjs';
+
+const unit = (cardId, star, col, row, instanceId = cardId + col + row) => ({ instanceId, cardId, star, col, row });
+const baseHp = id => baseStats(cardById(id), 1).hp;
+const board = (units, commander, round = 1) => ({ round, level: 4, units, ...(commander ? { commander } : {}) });
+
+// Replays move events to track where every creature stands.
+function positions(result) {
+  const at = new Map(result.opening.map(entry => [entry.key ?? entry.instanceId ?? entry.id, { x: entry.x, y: entry.y }]));
+  return { at, moves: result.events.filter(event => event.kind === 'move') };
+}
+
+test('board cells map onto one shared 4 by 8 field', () => {
+  assert.deepEqual(fieldCell('A', 0, 0), { x: 0, y: 3 });
+  assert.deepEqual(fieldCell('A', 3, 3), { x: 3, y: 0 });
+  assert.deepEqual(fieldCell('B', 0, 0), { x: 0, y: 4 });
+  assert.deepEqual(fieldCell('B', 2, 3), { x: 2, y: 7 });
+  assert.equal(reachOf(cardById('llanowar-elves')), 3);
+  assert.equal(reachOf(cardById('thundermaw-hellkite')), 2);
+  assert.equal(reachOf(cardById('runeclaw-bear')), 1);
+  assert.equal(stepTicks(cardById('runeclaw-bear')), BALANCE.walkStep);
+  assert.equal(stepTicks(cardById('goblin-guide')), BALANCE.hasteStep);
+  assert.equal(stepTicks(cardById('serra-angel')), BALANCE.flyStep);
+});
+
+test('melee creatures walk one cell at a time before they fight', () => {
+  const result = simulate(board([unit('runeclaw-bear', 1, 1, 2, 'a1')]), board([unit('runeclaw-bear', 1, 1, 2, 'b1')]), 7);
+  const moves = result.events.filter(event => event.kind === 'move');
+  assert.ok(moves.length >= 2, 'expected the bears to close the gap');
+  const last = new Map([['a1', fieldCell('A', 1, 2)], ['b1', fieldCell('B', 1, 2)]]);
+  const lastTick = new Map();
+  for (const move of moves) {
+    const from = last.get(move.sourceId);
+    assert.equal(Math.max(Math.abs(from.x - move.x), Math.abs(from.y - move.y)), 1, 'one cell per step');
+    if (lastTick.has(move.sourceId)) assert.ok(move.tick - lastTick.get(move.sourceId) >= BALANCE.walkStep);
+    last.set(move.sourceId, { x: move.x, y: move.y });
+    lastTick.set(move.sourceId, move.tick);
+  }
+  const firstHit = result.events.find(event => event.kind === 'damage');
+  assert.ok(firstHit.tick > moves[0].tick, 'nobody hits before walking into reach');
+  assert.equal(firstHit.via, 'melee');
+  const a = last.get('a1'), b = last.get('b1');
+  assert.ok(Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y)) <= 1, 'melee hits come from an adjacent cell');
+  assert.ok(positions(result).moves.length === moves.length);
+});
+
+test('casters shoot from range without walking', () => {
+  // Llanowar Elves (a Druid) on the front row is three cells from a bear on the enemy back row.
+  const result = simulate(board([unit('llanowar-elves', 1, 0, 0, 'elf')]), board([unit('runeclaw-bear', 1, 0, 2, 'bear')]), 3);
+  const shot = result.events.find(event => event.kind === 'damage' && event.sourceId === 'elf');
+  assert.ok(shot);
+  assert.equal(shot.via, 'shot');
+  assert.ok(!result.events.some(event => event.kind === 'move' && event.sourceId === 'elf' && event.tick < shot.tick));
+});
+
+test('commanders cast their spell on schedule, scaled by round', () => {
+  for (const commander of COMMANDERS) {
+    const round = 3;
+    const mine = board([unit('thragtusk', 1, 1, 1, 'a1'), unit('rumbling-baloth', 1, 2, 1, 'a2')], commander.id, round);
+    const theirs = board([unit('thragtusk', 1, 1, 1, 'b1'), unit('rumbling-baloth', 1, 2, 1, 'b2')], null, round);
+    const result = simulate(mine, theirs, 11);
+    const casts = result.events.filter(event => event.kind === 'commander');
+    const own = casts.filter(event => event.spellKind === commander.spell.kind);
+    assert.ok(own.length >= 1, commander.name + ' never cast');
+    assert.equal(own[0].tick, commander.spell.first);
+    assert.equal(own[0].side, 'A');
+    assert.equal(own[0].spell, commander.spell.name);
+    // Dragon's Fire grows with the colors fielded (green only here); Fling adds the
+    // sacrificed creature's attack; Niv-Mizzet's sparks come between his spells.
+    const spells = casts.filter(event => event.spellKind === commander.spell.kind);
+    const expected = commander.spell.kind === 'breath' ? Math.round(spellPower(commander, round) * (1 + commander.passive.perColor)) : spellPower(commander, round);
+    if (commander.spell.kind === 'fling') assert.ok(spells[0].amount > expected);
+    else assert.equal(spells[0].amount, expected);
+    if (own[1]) assert.equal(own[1].tick - own[0].tick, commander.spell.every);
+    assert.equal(result.commanders.A.id, commander.id);
+    assert.equal(result.commanders.B ?? null, null);
+  }
+});
+
+test('Edgar Markov opens with a lifelink Vampire token', () => {
+  const result = simulate(board([unit('runeclaw-bear', 1, 0, 0, 'a1')], 'edgar-markov'), board([unit('runeclaw-bear', 1, 0, 0, 'b1')]), 2);
+  const token = result.opening.find(entry => entry.token);
+  assert.ok(token, 'no token in the opening');
+  assert.equal(token.side, 'A');
+  assert.ok(result.events.some(event => event.kind === 'heal' && event.sourceId === token.instanceId), 'the token has lifelink');
+  const plain = simulate(board([unit('runeclaw-bear', 1, 0, 0, 'a1')]), board([unit('runeclaw-bear', 1, 0, 0, 'b1')]), 2);
+  assert.equal(plain.opening.some(entry => entry.token), false);
+});
+
+test('fights with commanders replay exactly and last long enough to watch', () => {
+  const mine = board([unit('serra-angel', 1, 0, 1), unit('goblin-guide', 2, 1, 0), unit('llanowar-elves', 1, 2, 2)], 'the-ur-dragon', 4);
+  const theirs = board([unit('thragtusk', 1, 1, 0), unit('vampire-nighthawk', 1, 2, 1), unit('reflector-mage', 1, 3, 3)], 'atraxa', 4);
+  const one = simulate(mine, theirs, 99);
+  assert.deepEqual(simulate(mine, theirs, 99), one);
+  assert.deepEqual(verifyFight(mine, theirs, 99), { winner: one.winner, healthLoss: one.healthLoss, survivors: one.survivors, round: one.round, ticks: one.ticks });
+  assert.ok(one.ticks >= 30, 'fight over in ' + one.ticks + ' ticks');
+  assert.ok(one.ticks <= BALANCE.maxTicks);
+});
+
+test('the server accepts a known commander and refuses an unknown one', () => {
+  const units = [unit('runeclaw-bear', 1, 0, 0, 'u1')];
+  const ok = validateBoard({ round: 1, level: 2, units, commander: 'atraxa' });
+  assert.equal(ok.ok, true);
+  assert.equal(ok.board.commander, 'atraxa');
+  assert.equal(validateBoard({ round: 1, level: 2, units }).ok, true);
+  assert.equal(validateBoard({ round: 1, level: 2, units, commander: 'not-a-commander' }).ok, false);
+});
+
+test('a run picks its commander once', () => {
+  const run = freshRun(5);
+  assert.equal(run.commander, null);
+  const picked = chooseCommander(run, 'edgar-markov');
+  assert.equal(picked.ok, true);
+  assert.equal(picked.state.commander, 'edgar-markov');
+  assert.equal(chooseCommander(picked.state, 'atraxa').ok, false);
+  assert.equal(chooseCommander(run, 'nobody').ok, false);
+  assert.ok(commanderById('the-ur-dragon'));
+});
+
+test('Edgar makes a token for each Vampire, up to three, and his Vampires gain lifelink', () => {
+  const vampires = [unit('child-of-night', 1, 0, 0, 'v1'), unit('adanto-vanguard', 1, 1, 0, 'v2'), unit('vampire-nighthawk', 1, 2, 0, 'v3')];
+  const foe = board([unit('thragtusk', 1, 1, 0, 'b1')]);
+  const one = simulate(board([unit('runeclaw-bear', 1, 0, 0, 'a1')], 'edgar-markov'), foe, 4);
+  assert.equal(one.opening.filter(entry => entry.token).length, 1);
+  const many = simulate(board(vampires, 'edgar-markov'), foe, 4);
+  assert.equal(many.opening.filter(entry => entry.token).length, 3);
+  const adanto = many.events.find(event => event.kind === 'heal' && event.sourceId === 'v2');
+  assert.ok(adanto, 'Adanto Vanguard has lifelink under Edgar');
+});
+
+test('Niv-Mizzet strikes whenever one of your creatures uses its ability', () => {
+  const mine = board([unit('viashino-pyromancer', 1, 0, 1, 'p1'), unit('runeclaw-bear', 1, 1, 0, 'a1')], 'niv-mizzet', 2);
+  const theirs = board([unit('thragtusk', 1, 1, 0, 'b1'), unit('rumbling-baloth', 1, 2, 0, 'b2')], null, 2);
+  const result = simulate(mine, theirs, 6);
+  const sparks = result.events.filter(event => event.kind === 'commander' && event.spellKind === 'spark');
+  const casts = result.events.filter(event => event.kind === 'ability' && event.sourceId === 'p1');
+  assert.ok(sparks.length >= 1);
+  assert.equal(sparks.length, casts.length, 'one spark per ability used');
+  assert.equal(sparks[0].amount, sparkDamage(2));
+});
+
+test('Rafiq rewards open spaces under the creature limit', () => {
+  const lone = [unit('centaur-courser', 1, 1, 0, 'c1')];
+  const foe = board([unit('runeclaw-bear', 1, 1, 0, 'b1')]);
+  const plain = simulate({ round: 1, level: 4, units: lone }, foe, 1).opening.find(entry => entry.instanceId === 'c1');
+  const tall = simulate({ round: 1, level: 4, units: lone, commander: 'rafiq' }, foe, 1).opening.find(entry => entry.instanceId === 'c1');
+  const rafiq = commanderById('rafiq');
+  // Level 4 fields 5; one creature leaves 4 open, which caps at maxSlots.
+  const boost = 1 + rafiq.passive.perSlot * rafiq.passive.maxSlots;
+  assert.equal(tall.hp, Math.round(plain.hp * boost));
+  assert.equal(tall.atk, Math.round(plain.atk * boost));
+});
+
+test('Korvold feeds on deaths and pays mana for them', () => {
+  const mine = board([unit('llanowar-elves', 1, 0, 0, 'f1'), unit('typhoid-rats', 1, 1, 0, 'f2'), unit('thragtusk', 1, 2, 1, 'a1')], 'korvold', 3);
+  const theirs = board([unit('rumbling-baloth', 2, 1, 0, 'b1'), unit('centaur-courser', 2, 2, 0, 'b2')], null, 3);
+  const result = simulate(mine, theirs, 8);
+  const feeds = result.events.filter(event => event.kind === 'ability' && event.sourceId === 'A-commander');
+  const deaths = result.events.filter(event => event.kind === 'death' && event.side === 'A');
+  assert.ok(deaths.length >= 1);
+  assert.ok(feeds.length >= 1);
+  assert.match(feeds[0].text, new RegExp('\\+' + deathBonus(3) + ' attack'));
+  assert.equal(treasureFor('korvold', result), Math.min(3, deaths.length));
+  assert.equal(treasureFor('atraxa', result), 0);
+  const run = { ...freshRun(3), commander: 'korvold', lastResult: result, phase: 'resolve' };
+  assert.equal(incomePreview(run, result.winner === 'A').treasure, Math.min(3, deaths.length));
+});
+
+test('shop cards say why they suit your commander', () => {
+  const card = id => cardById(id);
+  assert.equal(commanderFit('edgar-markov', card('adanto-vanguard')), 'Vampire');
+  assert.equal(commanderFit('edgar-markov', card('runeclaw-bear')), null);
+  assert.equal(commanderFit('atraxa', card('typhoid-rats')), 'Deathtouch');
+  assert.equal(commanderFit('niv-mizzet', card('guttersnipe')), 'Ability');
+  assert.equal(commanderFit('niv-mizzet', card('runeclaw-bear')), null);
+  assert.equal(commanderFit('rafiq', card('runeclaw-bear'), { owned: ['runeclaw-bear'] }), 'Merge');
+  assert.equal(commanderFit('rafiq', card('serra-angel')), 'Big');
+  assert.equal(commanderFit('korvold', card('mayhem-devil')), 'Death value');
+  assert.equal(commanderFit('the-ur-dragon', card('runeclaw-bear'), { colors: new Set(['G']) }), null);
+  assert.equal(commanderFit('the-ur-dragon', card('typhoid-rats'), { colors: new Set(['G']) }), 'New color');
+  for (const commander of COMMANDERS) assert.ok(commander.plan.name && commander.plan.text, commander.name);
+});
+
+test('every creature says what it does, with numbers for its stars', () => {
+  for (const card of UNITS) {
+    const info = describeCard(card, 1);
+    assert.ok(info.short && info.short.length <= 22, card.name + ': ' + info.short);
+    assert.ok(info.role && info.lines.length >= 1, card.name);
+    for (const line of info.lines) assert.ok(line.text && !/undefined|NaN/.test(line.text), card.name + ': ' + line.text);
+  }
+  assert.match(describeCard(cardById('llanowar-elves')).lines[0].text, /each of your creatures attacks 1 beat faster/);
+  assert.match(describeCard(cardById('typhoid-rats')).lines[0].text, /drops to 30% life or less is destroyed/);
+  assert.match(describeCard(cardById('viashino-pyromancer'), 2).lines[0].text, /deals 20 damage/);
+  assert.match(cardSentence(cardById('serra-angel'), 1), /Flying: .*Vigilance: .*blocks 20 damage/);
+});
+
+test('Thragtusk raises its allies past full life', () => {
+  const result = simulate(board([unit('thragtusk', 1, 1, 0, 't1'), unit('child-of-night', 1, 2, 0, 'a1')]), board([unit('runeclaw-bear', 1, 1, 0, 'b1')]), 2);
+  const bear = result.opening.find(entry => entry.instanceId === 'a1');
+  assert.equal(bear.hp, baseHp('child-of-night') + cardById('thragtusk').ability.amount);
+});

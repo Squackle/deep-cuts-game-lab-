@@ -1,5 +1,6 @@
-import { ECONOMY, RULES_VERSION, UNITS, capFor, cardById, copiesForStar, incomeFor, levelRow, poolMax, sellValue, shopOdds } from './roster.mjs';
+import { ECONOMY, MAX_LEVEL, RULES_VERSION, UNITS, capFor, cardById, copiesForStar, incomeFor, interestFor, levelRow, poolMax, sellValue, shopOdds } from './roster.mjs';
 import { mixSeed, mulberry32 } from './rng.mjs';
+import { COMMANDERS, isCommander, treasureFor } from './commanders.mjs';
 import { simulate } from './simulate.mjs';
 import { activeTraits } from './traits.mjs';
 
@@ -51,7 +52,7 @@ export function rollShop(state) {
   return state;
 }
 
-export function toBoard(units, round, level) {
+export function toBoard(units, round, level, commander = null) {
   const placed = units.map(unit => ({
     instanceId: unit.instanceId,
     cardId: unit.cardId,
@@ -59,7 +60,9 @@ export function toBoard(units, round, level) {
     col: unit.col,
     row: unit.row,
   }));
-  return { round, level, units: placed, traits: activeTraits(placed) };
+  const board = { round, level, units: placed, traits: activeTraits(placed) };
+  if (isCommander(commander)) board.commander = commander;
+  return board;
 }
 
 export function buildOpponent(seed, round) {
@@ -87,7 +90,8 @@ export function buildOpponent(seed, round) {
     col: index % ECONOMY.cols,
     row: Math.floor(index / ECONOMY.cols),
   }));
-  return { round, level, units, traits: activeTraits(units) };
+  const commander = COMMANDERS[Math.floor(rng() * COMMANDERS.length)].id;
+  return { round, level, units, traits: activeTraits(units), commander };
 }
 
 export function freshRun(seed) {
@@ -104,6 +108,8 @@ export function freshRun(seed) {
     health: ECONOMY.startHealth,
     phase: 'shop',
     shopRolls: 0,
+    shopLocked: false,
+    commander: null,
     pool: emptyPool(),
     shop: [],
     bench: [],
@@ -207,6 +213,38 @@ export function reroll(previous) {
   return ok(state);
 }
 
+// Spend mana for XP now instead of waiting for the passive XP each round.
+export function buyXp(previous) {
+  if (previous.phase !== 'shop') return fail(previous, 'Level up between fights.');
+  if (previous.level >= MAX_LEVEL) return fail(previous, 'You are at the top level.');
+  if (previous.mana < ECONOMY.xpBuyCost) return fail(previous, 'Leveling up costs ' + ECONOMY.xpBuyCost + ' mana.');
+  const state = structuredClone(previous);
+  state.mana -= ECONOMY.xpBuyCost;
+  state.xp += ECONOMY.xpBuyAmount;
+  state.level = levelRow(state.xp).level;
+  const notice = state.level > previous.level
+    ? 'Level ' + state.level + '. You can field ' + capFor(state.level) + ' creatures.'
+    : '+' + ECONOMY.xpBuyAmount + ' XP.';
+  return ok(state, notice);
+}
+
+// A locked shop is kept for the next round instead of rolling a new one.
+export function toggleLock(previous) {
+  const state = structuredClone(previous);
+  state.shopLocked = !previous.shopLocked;
+  return ok(state, state.shopLocked ? 'Shop locked for next round.' : 'Shop unlocked.');
+}
+
+// What the next round pays, given the current mana and the fight just played.
+export function incomePreview(state, won) {
+  const base = incomeFor(state.round + 1);
+  const win = won ? ECONOMY.winBonus : 0;
+  const interest = interestFor(state.mana);
+  // Korvold: mana for your creatures that died in the last fight.
+  const treasure = treasureFor(state.commander, state.lastResult);
+  return { base, win, interest, treasure, total: base + win + interest + treasure };
+}
+
 export function sell(previous, instanceId) {
   const unit = previous.board.find(entry => entry.instanceId === instanceId) || previous.bench.find(entry => entry.instanceId === instanceId);
   if (!unit) return fail(previous, 'Select a creature to sell.');
@@ -270,10 +308,19 @@ export function recall(previous, instanceId) {
   return ok(state);
 }
 
+// A run starts by choosing one commander. It cannot change until the next run.
+export function chooseCommander(previous, id) {
+  if (!isCommander(id)) return fail(previous, 'Choose one of the three commanders.');
+  if (previous.commander) return fail(previous, 'Your commander is set for this run.');
+  const state = structuredClone(previous);
+  state.commander = id;
+  return ok(state);
+}
+
 export function fight(previous) {
   if (!previous.board.length) return fail(previous, 'Place at least one creature.');
   const state = structuredClone(previous);
-  const boardA = toBoard(state.board, state.round, state.level);
+  const boardA = toBoard(state.board, state.round, state.level, state.commander);
   const boardB = state.opponent?.units?.length ? { ...state.opponent, round: state.round } : buildOpponent(state.seed, state.round);
   const combatSeed = state.match?.source === 'player' && Number.isInteger(state.match.seed)
     ? (state.match.seed >>> 0) || 1
@@ -298,18 +345,25 @@ export function nextRound(previous) {
   const won = state.lastResult?.winner === 'A';
   const lifeLoss = won ? 0 : state.lastResult?.healthLoss?.A || 0;
   state.lastLog = (state.lastResult?.log || state.lastLog || []).slice(-80);
+  const pay = incomePreview(state, won);
   state.round += 1;
   state.xp += ECONOMY.xpPerRound;
   state.level = levelRow(state.xp).level;
-  state.mana += incomeFor(state.round) + (won ? ECONOMY.winBonus : 0);
+  state.mana += pay.total;
   state.phase = 'shop';
   state.shopRolls = 0;
   state.lastResult = null;
-  rollShop(state);
+  const keep = state.shopLocked && state.shop.some(offer => offer.cardId && !offer.sold);
+  state.shopLocked = false;
+  if (!keep) rollShop(state);
   state.opponent = buildOpponent(state.seed, state.round);
   state.opponentLabel = 'AI board';
   state.match = { source: 'ai', id: null, seed: null };
-  const notice = won ? 'You won the fight. Income arrives.' : 'You lost ' + lifeLoss + ' life. Income arrives.';
+  const parts = [pay.base + ' income'];
+  if (pay.win) parts.push(pay.win + ' for the win');
+  if (pay.interest) parts.push(pay.interest + ' interest');
+  if (pay.treasure) parts.push(pay.treasure + ' from Korvold');
+  const notice = (won ? 'You won the fight. ' : 'You lost ' + lifeLoss + ' life. ') + '+' + pay.total + ' mana (' + parts.join(', ') + ')' + (keep ? '. Shop kept.' : '.');
   return ok(state, notice);
 }
 
@@ -335,6 +389,7 @@ export function restart(previous, seed) {
   // Volume and fight speed are preferences, not run state, so they carry over.
   if (Number.isFinite(previous?.settings?.volume)) next.settings.volume = Math.min(100, Math.max(0, previous.settings.volume));
   if (previous?.settings?.speed === 2) next.settings.speed = 2;
+  if (previous?.settings?.quality === 'low') next.settings.quality = 'low';
   next.coachSeen = previous?.coachSeen === true;
   return next;
 }

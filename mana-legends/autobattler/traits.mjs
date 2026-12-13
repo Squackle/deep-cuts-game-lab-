@@ -9,8 +9,10 @@ export function countColors(units) {
 }
 
 // Highest met threshold only. Multicolor units add one to each of their colors.
-export function activeTraits(units) {
+// extra adds to a color's count (a commander passive), e.g. { R: 1 }.
+export function activeTraits(units, extra = {}) {
   const counts = countColors(units);
+  for (const color of COLORS) counts[color] += extra?.[color] || 0;
   return COLORS.map(color => {
     const table = TRAIT_TABLE[color];
     const count = counts[color] || 0;

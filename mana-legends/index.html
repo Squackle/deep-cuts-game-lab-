@@ -2,29 +2,45 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="robots" content="noindex">
   <meta name="theme-color" content="#101820">
-  <meta name="description" content="Mana Legends is an auto battler from Deep Cuts Game Lab. Rounds can face another player's saved board, and stay playable offline.">
+  <meta name="description" content="Mana Legends is a 3D merge-and-fight auto battler from Deep Cuts Game Lab. Pick a commander, build a board of Magic creatures and watch them battle.">
   <title>Mana Legends · Deep Cuts Game Lab</title>
   <link rel="icon" type="image/svg+xml" href="/lab/favicon.svg">
+  <link rel="preconnect" href="https://cards.scryfall.io">
   <link rel="stylesheet" href="./styles.css">
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to content</a>
   <header class="topbar">
-    <a class="logo" href="#main" aria-label="Mana Legends home"><span aria-hidden="true">Mana <b>Legends</b></span></a>
+    <a class="logo" href="/" aria-label="Back to Game Lab"><span aria-hidden="true">Mana <b>Legends</b></span></a>
     <h1 class="sr-only">Mana Legends</h1>
     <p class="hud">
       <span id="hud-round">Round 1</span>
+      <span id="hud-life" class="hud-life">40 life</span>
+      <span id="hud-mana" class="hud-mana">0 mana</span>
       <span id="hud-level">Level 2</span>
-      <span id="hud-mana">0 mana</span>
-      <span id="hud-life">0 life</span>
     </p>
     <button type="button" id="open-leaderboard" class="icon-button">Leaderboard</button>
     <button type="button" id="open-settings" class="icon-button" aria-label="Settings">Settings</button>
   </header>
-  <main id="main" tabindex="-1"></main>
+  <main id="main" tabindex="-1">
+    <div class="game">
+      <section class="arena-wrap" id="arena-wrap" aria-label="Battlefield">
+        <canvas id="arena" aria-hidden="true"></canvas>
+        <div id="cells" class="cells"></div>
+        <div class="arena-top" id="arena-top"></div>
+        <div class="arena-bottom" id="arena-bottom"></div>
+        <p id="banner" class="banner" role="status" hidden></p>
+      </section>
+      <section class="bench-wrap" data-drop="bench" aria-label="Bench">
+        <h2 class="sr-only">Bench</h2>
+        <div id="bench" class="bench"></div>
+      </section>
+      <aside class="panel" id="panel"></aside>
+    </div>
+  </main>
   <p id="round-banner" class="round-banner" hidden></p>
   <p id="toast" class="toast" role="status" aria-live="polite"></p>
   <div id="rotate-gate" class="rotate-gate" role="dialog" aria-modal="true" aria-labelledby="rotate-title" hidden>
@@ -34,14 +50,21 @@
     <p class="rotate-note">If the screen doesn't turn, check that rotation lock is off.</p>
   </div>
   <dialog id="coach" aria-labelledby="coach-title">
-    <h2 id="coach-title">Shop and merge</h2>
-    <ol class="coach-steps">
-      <li><b>Buy</b> creatures from the shop with mana. You get more mana each round.</li>
-      <li><b>Place</b> them on your board. Drag them, or tap one and then tap a cell. Your level sets how many can fight.</li>
-      <li><b>Merge</b> three copies of a creature into a stronger star. A <span class="coach-badge">2/3</span> badge means one more copy merges it.</li>
-      <li><b>Fight.</b> The boards battle on their own. Two or more creatures of one color turn on a trait.</li>
-    </ol>
-    <p>Win the round 8 fight before your life reaches 0.</p>
+    <h2 id="coach-title">Choose your commander</h2>
+    <p class="coach-lead">Your commander stands behind your board and casts a spell on its own in every fight. Each one rewards a different way to build your board.</p>
+    <div id="commander-list" class="commander-list" role="radiogroup" aria-label="Commanders"></div>
+    <div id="commander-detail" class="commander-detail" aria-live="polite"></div>
+    <details id="coach-how" class="coach-how">
+      <summary>How to play</summary>
+      <ol class="coach-steps">
+        <li><b>Buy</b> creatures from the shop with mana. You get more each round.</li>
+        <li><b>Place</b> them on your half of the field. Drag them, or tap one and then tap a tile. Your level sets how many can fight.</li>
+        <li><b>Merge</b> three copies into a stronger star. A <span class="coach-badge">2/3</span> badge means one more copy merges it.</li>
+        <li><b>Watch.</b> Creatures walk to their targets and fight. Casters and dragons attack from range; fliers go for the back row.</li>
+        <li><b>Bank or spend.</b> Every 10 mana you hold pays 1 interest. Level up to field more, or lock a shop you like.</li>
+      </ol>
+    </details>
+    <p class="coach-goal">Win the round 8 fight before your life reaches 0.</p>
     <button type="button" id="start-run" class="primary">Start the run</button>
   </dialog>
   <dialog id="leaderboard" aria-labelledby="leader-title">
@@ -54,18 +77,18 @@
     <label><input type="checkbox" name="sound"> Sound effects</label>
     <label><input type="checkbox" name="motion" checked> Battle motion</label>
     <label>Volume <input name="volume" type="range" min="0" max="100" value="70"></label>
+    <label>Graphics <select name="quality"><option value="high">High</option><option value="low">Battery saver</option></select></label>
     <label>Display name <input name="display-name" maxlength="24" autocomplete="nickname"></label>
     <button type="button" id="save-name">Save name</button>
+    <details class="shortcuts">
+      <summary>Keyboard shortcuts</summary>
+      <ul id="shortcut-list"></ul>
+    </details>
     <div class="actions">
       <button type="button" id="new-run">New run</button>
       <button type="button" id="close-settings" class="primary">Close</button>
     </div>
   </dialog>
-  <footer>
-    <span>DEEP CUTS GAME LAB</span>
-    <a href="/">Back to Game Lab</a>
-    <span>AUTOBATTLER 1.2.0</span>
-  </footer>
   <noscript>Enable JavaScript to play Mana Legends.</noscript>
   <script type="module" src="./autobattler/app.mjs"></script>
 </body>

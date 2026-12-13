@@ -99,3 +99,36 @@ export function needsTurn({ coarse, orientationType, portraitMedia, shortSide })
   if (typeof orientationType === 'string' && orientationType) return orientationType.startsWith('portrait');
   return Boolean(portraitMedia);
 }
+
+// Damage each creature dealt in a fight, highest first, from the event log.
+// Damage events carry the defender's side, so the source is on the other side.
+export function damageReport(result) {
+  const totals = new Map();
+  for (const event of result?.events || []) {
+    if (event.kind !== 'damage' || !event.sourceId || !event.side) continue;
+    const side = other(event.side);
+    const key = unitKey(side, event.sourceId);
+    const entry = totals.get(key) || { key, side, id: event.sourceId, name: event.sourceName || 'A creature', damage: 0 };
+    entry.damage += event.amount || 0;
+    totals.set(key, entry);
+  }
+  return [...totals.values()].sort((a, b) => b.damage - a.damage || (a.key < b.key ? -1 : 1));
+}
+
+// Keys a desktop player can press during the shop. Never fires while typing in a field.
+export const SHORTCUTS = [
+  { key: 'd', label: 'D', action: 'reroll', text: 'Reroll the shop' },
+  { key: 'f', label: 'F', action: 'level', text: 'Level up' },
+  { key: 'l', label: 'L', action: 'lock', text: 'Lock or unlock the shop' },
+  { key: 'e', label: 'E', action: 'sell', text: 'Sell the selected creature' },
+  { key: ' ', label: 'Space', action: 'fight', text: 'Fight, next round, or skip the fight' },
+  { key: 'escape', label: 'Esc', action: 'clear', text: 'Clear the selection' },
+];
+
+export function shortcutFor(event) {
+  if (event.ctrlKey || event.metaKey || event.altKey) return null;
+  const tag = event.target?.tagName;
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || event.target?.isContentEditable) return null;
+  const key = String(event.key || '').toLowerCase();
+  return SHORTCUTS.find(entry => entry.key === key)?.action || null;
+}

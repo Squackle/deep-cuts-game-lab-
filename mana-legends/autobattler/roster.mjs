@@ -29,6 +29,20 @@ export function incomeFor(round) {
   return ECONOMY.incomeBase + ECONOMY.incomePerRound * round;
 }
 
+// One mana for every full interestStep held when the round ends, up to interestMax.
+export function interestFor(mana) {
+  return Math.min(ECONOMY.interestMax, Math.floor(Math.max(0, mana) / ECONOMY.interestStep));
+}
+
+export const MAX_LEVEL = ECONOMY.levelUps.at(-1).level;
+
+// XP progress inside the current level: { have, need } or null at the top level.
+export function xpProgress(xp) {
+  const row = levelRow(xp);
+  const next = ECONOMY.levelUps.find(entry => entry.level === row.level + 1);
+  return next ? { have: xp - row.xp, need: next.xp - row.xp, level: row.level } : null;
+}
+
 export function shopOdds(level) {
   return ECONOMY.shopOdds[String(level)] || ECONOMY.shopOdds['7'];
 }
