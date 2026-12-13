@@ -40,6 +40,7 @@ export function validSave(save) {
   if (!plain(save.career) || !integer(save.career.wins, 0, 1000000) || !integer(save.career.bestRound, 0, 99)) return false;
   if (!plain(save.settings) || typeof save.settings.sound !== 'boolean' || typeof save.settings.motion !== 'boolean') return false;
   if (typeof save.coachSeen !== 'boolean') return false;
+  if (typeof save.shopLocked !== 'boolean') return false;
   if (!plain(save.pool) || !Array.isArray(save.shop) || !Array.isArray(save.bench) || !Array.isArray(save.board)) return false;
   if (save.shop.length !== ECONOMY.shopSize || save.bench.length > ECONOMY.benchSize || save.board.length > ECONOMY.cols * ECONOMY.rows) return false;
   if (save.board.length > capFor(save.level)) return false;
@@ -106,11 +107,15 @@ function emptyLedger() {
   return { reported: false, buys: {}, sells: {}, stars: {} };
 }
 
+// Older autobattler saves that can be carried forward in place.
+const UPGRADABLE = new Set(['mana-legends-1.0.0-autobattler', 'mana-legends-1.1.0-multiplayer', 'mana-legends-1.2.0-balance']);
+
 function upgradeAutobattler(parsed) {
-  if (!parsed || (parsed.version !== 'mana-legends-1.0.0-autobattler' && parsed.version !== 'mana-legends-1.1.0-multiplayer')) return null;
+  if (!parsed || !UPGRADABLE.has(parsed.version)) return null;
   const next = {
     ...parsed,
     version: RULES_VERSION,
+    shopLocked: parsed.shopLocked === true,
     runId: PLAYER_ID.test(parsed.runId || '') ? parsed.runId : crypto.randomUUID(),
     opponentLabel: typeof parsed.opponentLabel === 'string' ? parsed.opponentLabel.slice(0, 32) : 'AI board',
     match: parsed.match?.source === 'player' || parsed.match?.source === 'ai' ? parsed.match : { source: 'ai', id: null, seed: null },

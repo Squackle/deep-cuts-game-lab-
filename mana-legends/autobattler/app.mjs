@@ -1,13 +1,13 @@
 import { ARTISTS } from './artists.mjs';
 import { payloadFromRun, runHasProgress } from './balance.mjs';
 import { installDrag } from './drag.mjs';
-import { applyOpponent, buy, fight, nextRound, place, recall, reroll, restart, sell, toBoard } from './economy.mjs';
-import { ECONOMY, baseStats, cardById, intent, rowName, sellValue } from './roster.mjs';
+import { applyOpponent, buy, buyXp, fight, incomePreview, nextRound, place, recall, reroll, restart, sell, toBoard, toggleLock } from './economy.mjs';
+import { ECONOMY, MAX_LEVEL, baseStats, cardById, intent, rowName, sellValue, xpProgress } from './roster.mjs';
 import { dismissCoach, openSave, updateSettings, writeSave } from './save.mjs';
 import { fetchLeaderboard, fetchOpponent, postSnapshot, saveDisplayName, sendBalance, submitResult } from './remote.mjs';
 import { makeSound } from './sound.mjs';
 import { activeTraits, applyBonus, bonusFrom } from './traits.mjs';
-import { boardCount, enemyRows, eventKeys, makeLifeTracker, mergeHint, needsTurn, traitGoal, unitKey } from './view.mjs';
+import { SHORTCUTS, boardCount, damageReport, enemyRows, eventKeys, makeLifeTracker, mergeHint, needsTurn, shortcutFor, traitGoal, unitKey } from './view.mjs';
 
 const sound = makeSound();
 const main = document.querySelector('#main');
@@ -16,6 +16,10 @@ const coach = document.querySelector('#coach');
 const settings = document.querySelector('#settings');
 let state = openSave(localStorage);
 let selected = null;
+// An enemy creature being looked at during the shop. Display only.
+let inspected = null;
+// How many combat log lines have played so far, while a fight is on screen.
+let revealed = 0;
 let playing = false;
 let timer = 0;
 let sought = '';
@@ -100,7 +104,7 @@ function unitButton(unit, label, onClick, extra = {}) {
   const maxHp = tracked ? tracked.max : stats.hp;
   const hp = tracked ? tracked.hp : extra.side ? finalHp(extra.side, unit.instanceId, stats.hp) : stats.hp;
   const shield = tracked ? tracked.shield : 0;
-  const pressed = selected === unit.instanceId;
+  const pressed = extra.side ? !!extra.looking : selected === unit.instanceId;
   const draggable = !extra.side && state.phase === 'shop';
   const button = el('button', {
     type: 'button',
@@ -151,7 +155,12 @@ function boardGrid(title, units, side) {
       const label = (side === 'B' ? 'Enemy ' : '') + card.name + ', ' + unit.star + (unit.star > 1 ? ' stars' : ' star') + ', ' + rowName(row) + ' column ' + (col + 1) + '. ' + plan.label;
       if (side === 'A' && state.phase === 'shop') {
         cells.push(unitButton(unit, label, () => { selected = selected === unit.instanceId ? null : unit.instanceId; render(); }, { boardUnits: state.board, hint: pairHint(unit) }));
-      } else cells.push(unitButton(unit, label, () => {}, { side, boardUnits: side === 'B' ? state.opponent.units : state.board }));
+      } else {
+        const look = side === 'B' && state.phase === 'shop'
+          ? () => { inspected = inspected === unit.instanceId ? null : unit.instanceId; selected = null; render(); }
+          : () => {};
+        cells.push(unitButton(unit, label, look, { side, boardUnits: side === 'B' ? state.opponent.units : state.board, looking: side === 'B' && inspected === unit.instanceId }));
+      }
     }
   }
   let count = null;
@@ -182,9 +191,11 @@ function shopRow() {
     const card = cardById(offer.cardId);
     const plan = intent(card);
     const hint = mergeHint(state, card.id);
+    const base = baseStats(card, 1);
     return el('button', {
       type: 'button', class: 'offer c-' + card.colors.join('') + (hint ? ' hint-' + hint.kind : ''),
       'aria-label': 'Buy ' + card.name + ' for ' + card.cost + ' mana, shop ' + (index + 1) + (hint ? ', ' + hint.label : ''),
+      'aria-description': 'Life ' + base.hp + ', attack ' + base.atk + '. ' + card.ability.text,
       'data-drag': 'shop:' + index,
       'data-card': card.id,
       'data-color': card.colors[0] || 'C',
@@ -192,16 +203,53 @@ function shopRow() {
       onClick: () => { if (act(() => buy(state, index))) sound.play('buy'); },
     }, portrait(card, true),
       hint ? el('span', { class: 'merge-badge ' + hint.kind, 'aria-hidden': 'true' }, hint.text) : null,
-      el('span', { class: 'unit-name' }, card.name), el('span', { class: 'cost' }, card.cost + ' mana'), el('span', { class: 'intent-icon', 'aria-hidden': 'true' }, plan.icon));
+      el('span', { class: 'unit-name' }, card.name),
+      el('span', { class: 'cost' }, card.cost + ' mana', el('span', { class: 'offer-stats', title: 'Life and attack at 1 star' }, ' · ♥' + base.hp + ' ⚔' + base.atk)),
+      el('span', { class: 'intent-icon', 'aria-hidden': 'true' }, plan.icon));
   }));
 }
+
+function interestNote() {
+  const pay = incomePreview(state, false);
+  if (!pay.interest) {
+    const short = ECONOMY.interestStep - (state.mana % ECONOMY.interestStep);
+    return el('span', { class: 'interest', title: 'Bank ' + ECONOMY.interestStep + ' mana for +1 next round' }, ' · ' + short + ' to interest');
+  }
+  return el('span', { class: 'interest on', title: '+1 mana next round for every ' + ECONOMY.interestStep + ' you hold, up to ' + ECONOMY.interestMax }, ' · +' + pay.interest + ' interest');
+}
+
+function levelButton() {
+  const progress = xpProgress(state.xp);
+  if (!progress) return el('span', { class: 'level-max' }, 'Top level');
+  const label = 'Level up for ' + ECONOMY.xpBuyCost + ' mana, ' + progress.have + ' of ' + progress.need + ' XP to level ' + (state.level + 1);
+  return el('button', {
+    type: 'button', class: 'level-up', 'aria-label': label, 'aria-keyshortcuts': 'F', title: 'Buy ' + ECONOMY.xpBuyAmount + ' XP (F)',
+    disabled: state.mana < ECONOMY.xpBuyCost, onClick: doLevel,
+  }, 'Level up · ' + ECONOMY.xpBuyCost, el('span', { class: 'xp-bar', 'aria-hidden': 'true' }, el('span', { style: 'width:' + pct(progress.have, progress.need) + '%' })));
+}
+
+function doReroll() { if (state.phase === 'shop' && act(() => reroll(state))) sound.play('reroll'); }
+function doLevel() {
+  if (state.phase !== 'shop') return;
+  const before = state.level;
+  if (act(() => buyXp(state)) && state.level > before) sound.play('merge');
+}
+function doLock() { if (state.phase === 'shop') act(() => toggleLock(state)); }
 
 function shopSection() {
   return el('section', { class: 'shop-tray', 'data-drop': 'shop' },
     el('div', { class: 'tray-head' },
       el('h2', {}, 'Shop'),
-      el('span', { class: 'tray-mana', 'aria-hidden': 'true' }, state.mana + ' mana'),
-      el('button', { type: 'button', class: 'reroll', disabled: state.mana < ECONOMY.rerollCost, onClick: () => { if (act(() => reroll(state))) sound.play('reroll'); } }, 'Reroll shop for ' + ECONOMY.rerollCost + ' mana')),
+      el('span', { class: 'tray-mana', 'aria-hidden': 'true' }, state.mana + ' mana', interestNote()),
+      levelButton(),
+      el('button', {
+        type: 'button', class: 'lock' + (state.shopLocked ? ' on' : ''), 'aria-pressed': state.shopLocked ? 'true' : 'false',
+        'aria-label': 'Lock shop for next round', 'aria-keyshortcuts': 'L', title: 'Keep these offers next round (L)', onClick: doLock,
+      }, state.shopLocked ? 'Locked' : 'Lock'),
+      el('button', {
+        type: 'button', class: 'reroll', 'aria-label': 'Reroll shop for ' + ECONOMY.rerollCost + ' mana', 'aria-keyshortcuts': 'D', title: 'Reroll (D)',
+        disabled: state.mana < ECONOMY.rerollCost, onClick: doReroll,
+      }, 'Reroll · ' + ECONOMY.rerollCost)),
     el('p', { class: 'sell-hint' }, 'Drop here to sell'),
     shopRow());
 }
@@ -225,9 +273,25 @@ function pairHint(unit) {
   return same === 2 ? { kind: 'pair', text: '2/3' } : null;
 }
 
+function inspectedCard() {
+  const unit = inspected && state.phase === 'shop' && state.opponent?.units?.find(entry => entry.instanceId === inspected);
+  if (!unit) return null;
+  const card = cardById(unit.cardId);
+  const stats = shownStats(card, unit.star, state.opponent.units);
+  return el('div', { class: 'selected-actions inspect' },
+    el('p', { class: 'selected-name' }, el('b', {}, 'Enemy ' + card.name + ' ' + stars(unit.star)), ' · ' + card.ability.text),
+    el('p', { class: 'stat-line' },
+      el('span', {}, 'Life ' + stats.hp),
+      el('span', {}, 'Attack ' + stats.atk),
+      el('span', {}, 'Every ' + stats.interval + ' beats'),
+      stats.shield ? el('span', {}, 'Shield ' + stats.shield) : null),
+    el('p', { class: 'credit' }, intent(card).label + ' · ' + card.typeLine),
+    el('button', { type: 'button', onClick: () => { inspected = null; render(); } }, 'Done'));
+}
+
 function selectedCard() {
   const unit = selected && findUnit(selected);
-  if (!unit || state.phase !== 'shop') return null;
+  if (!unit || state.phase !== 'shop') return inspectedCard();
   const card = cardById(unit.cardId);
   const onBoard = state.board.some(entry => entry.instanceId === unit.instanceId);
   const stats = shownStats(card, unit.star, onBoard ? state.board : []);
@@ -239,13 +303,40 @@ function selectedCard() {
       el('span', {}, 'Every ' + stats.interval + ' beats'),
       stats.shield ? el('span', {}, 'Shield ' + stats.shield) : null),
     el('p', { class: 'credit' }, 'Art: ' + (ARTISTS[card.id] || 'Scryfall') + ' via Scryfall'),
-    el('button', { type: 'button', onClick: () => act(() => sell(state, unit.instanceId)) }, 'Sell ' + card.name + ' for ' + sellValue(card, unit.star) + ' mana'),
+    el('button', { type: 'button', 'aria-keyshortcuts': 'E', onClick: () => act(() => sell(state, unit.instanceId)) }, 'Sell ' + card.name + ' for ' + sellValue(card, unit.star) + ' mana'),
     onBoard ? el('button', { type: 'button', onClick: () => act(() => recall(state, unit.instanceId)) }, 'Move to bench') : null);
 }
 
 function logList() {
-  const lines = state.lastResult?.log || state.lastLog || ['Buy creatures, place them, and merge three copies. Then the boards fight.'];
+  let lines = state.lastResult?.log || state.lastLog || ['Buy creatures, place them, and merge three copies. Then the boards fight.'];
+  if (playing) lines = lines.slice(0, revealed);
   return el('section', { class: 'combat-log-wrap' }, el('h2', {}, 'Combat log'), el('ol', { class: 'combat-log', 'aria-label': 'Combat log' }, ...lines.map(line => el('li', {}, line))));
+}
+
+function appendLog(text) {
+  const list = main.querySelector('.combat-log');
+  if (!list || !text) return;
+  list.append(el('li', {}, text));
+  list.scrollTop = list.scrollHeight;
+}
+
+// Who did the damage in the fight just played, your side next to theirs.
+function damageSummary(result) {
+  if (!result || playing) return null;
+  const rows = damageReport(result);
+  if (!rows.length) return null;
+  const top = Math.max(...rows.map(row => row.damage), 1);
+  const column = (side, title) => {
+    const mine = rows.filter(row => row.side === side).slice(0, 4);
+    return el('div', { class: 'dmg-col' }, el('h3', {}, title),
+      mine.length ? el('ol', {}, ...mine.map(row => el('li', { class: 'dmg-row side-' + side },
+        el('span', { class: 'dmg-name' }, row.name),
+        el('span', { class: 'dmg-bar', 'aria-hidden': 'true' }, el('span', { style: 'width:' + pct(row.damage, top) + '%' })),
+        el('span', { class: 'dmg-num' }, String(row.damage)))))
+        : el('p', { class: 'empty-note' }, 'No damage dealt.'));
+  };
+  return el('section', { class: 'damage-summary', 'aria-label': 'Damage dealt' }, el('h2', {}, 'Damage dealt'),
+    el('div', { class: 'dmg-cols' }, column('A', 'Yours'), column('B', 'Theirs')));
 }
 
 function floatsFor(result) {
@@ -263,13 +354,28 @@ function floatsFor(result) {
   }
 }
 
+// Rendering replaces the buttons, so focus would drop to the page. Put it back
+// on the button with the same name, or on the main area, so keyboard play keeps its place.
+function focusMemo() {
+  const active = document.activeElement;
+  if (!active || !main.contains(active)) return null;
+  return active.getAttribute('aria-label') || active.textContent;
+}
+function restoreFocus(memo) {
+  if (memo == null || main.contains(document.activeElement)) return;
+  const match = [...main.querySelectorAll('button:not([disabled])')].find(node => (node.getAttribute('aria-label') || node.textContent) === memo);
+  (match || main).focus({ preventScroll: true });
+}
+
 function render() {
+  const memo = focusMemo();
   clearTimeout(timer);
   document.body.classList.toggle('no-motion', !motionOn());
   document.querySelector('#hud-mana').textContent = state.mana + ' mana';
   document.querySelector('#hud-life').textContent = state.health + ' life';
   document.querySelector('#hud-round').textContent = 'Round ' + state.round;
-  document.querySelector('#hud-level').textContent = 'Level ' + state.level;
+  const progress = xpProgress(state.xp);
+  document.querySelector('#hud-level').textContent = 'Level ' + state.level + (progress ? ' · ' + progress.have + '/' + progress.need + ' XP' : state.level >= MAX_LEVEL ? ' · max' : '');
   const result = state.lastResult;
   document.body.classList.toggle('shop-phase', state.phase === 'shop');
   const banner = result && !playing ? resultBanner(result) : null;
@@ -286,7 +392,7 @@ function render() {
       banner,
       outcome ? el('p', { class: 'banner ' + (state.phase === 'victory' ? 'win' : 'loss') }, outcome) : null,
       el('div', { class: 'actions' },
-        state.phase === 'shop' ? el('button', { type: 'button', class: 'primary', disabled: empty, onClick: onFight }, 'Fight') : null,
+        state.phase === 'shop' ? el('button', { type: 'button', class: 'primary', disabled: empty, 'aria-keyshortcuts': 'Space', onClick: onFight }, 'Fight') : null,
         skip,
         el('button', { type: 'button', onClick: toggleSpeed }, state.settings.speed === 2 ? 'Speed 2×' : 'Speed 1×'),
         next, again),
@@ -297,8 +403,10 @@ function render() {
     el('div', { class: 'dock' },
       state.phase === 'shop' ? el('section', { 'data-drop': 'bench' }, el('h2', {}, 'Bench ', el('span', { class: 'board-count' }, state.bench.length + '/' + ECONOMY.benchSize)), benchRow(), selectedCard()) : null,
       state.phase === 'shop' ? shopSection() : null,
+      damageSummary(result),
       logList())));
   if (!playing) floatsFor(result);
+  restoreFocus(memo);
   if (!state.coachSeen && !coach.open) coach.showModal();
   seekOpponent();
 }
@@ -354,6 +462,7 @@ function commit(result, before) {
 }
 
 function act(change) {
+  inspected = null;
   clearTimeout(timer);
   playing = false;
   const before = unitPositions();
@@ -385,6 +494,8 @@ function onFight() {
   const result = fight(state);
   if (!result.ok) { say(result.error, 'error'); return; }
   selected = null;
+  inspected = null;
+  revealed = 0;
   persist(result.state);
   playing = motionOn();
   const outcome = result.state;
@@ -482,6 +593,7 @@ function playback(result) {
   const size = Math.max(1, Math.ceil(ticks.length / 40));
   for (let i = 0; i < ticks.length; i += size) groups.push(new Set(ticks.slice(i, i + size)));
   pending = [...result.events];
+  revealed = 0;
   let index = 0;
   const step = () => {
     const group = groups[index++];
@@ -530,6 +642,7 @@ function shake() {
 }
 
 function showEvent(event) {
+  if (event.text) { revealed += 1; appendLog(event.text); }
   for (const id of life?.apply(event) || []) paintLife(id);
   const keys = eventKeys(event);
   const host = keys.target || keys.source ? main.querySelector('[data-unit="' + (keys.target || keys.source) + '"]') : null;
@@ -620,13 +733,35 @@ function applyRotateGate() {
   });
   rotateGate.hidden = !upright;
   document.body.classList.toggle('rotate-needed', upright);
-  for (const node of document.querySelectorAll('body > header, body > main, body > footer')) node.inert = upright;
+  for (const node of document.querySelectorAll('body > .skip-link, body > header, body > main, body > footer')) node.inert = upright;
 }
 for (const query of [coarseQuery, portraitQuery]) query.addEventListener('change', applyRotateGate);
 screen.orientation?.addEventListener?.('change', applyRotateGate);
 window.addEventListener('resize', applyRotateGate);
 applyRotateGate();
 window.addEventListener('pointerdown', () => sound.unlock(), { once: true });
+window.addEventListener('keydown', event => {
+  if (document.querySelector('dialog[open]') || !rotateGate.hidden) return;
+  const action = shortcutFor(event);
+  if (!action) return;
+  // Space on a focused button already presses that button.
+  if (action === 'fight' && event.target?.closest?.('button, a, [role=button]')) return;
+  event.preventDefault();
+  sound.unlock();
+  if (action === 'reroll') doReroll();
+  else if (action === 'level') doLevel();
+  else if (action === 'lock') doLock();
+  else if (action === 'clear') { if (selected || inspected) { selected = null; inspected = null; render(); } }
+  else if (action === 'sell') {
+    if (state.phase === 'shop' && selected) { if (act(() => sell(state, selected))) sound.play('sell'); }
+    else say('Select one of your creatures to sell it.');
+  } else if (action === 'fight') {
+    if (playing) skipFight();
+    else if (state.phase === 'shop') onFight();
+    else if (state.phase === 'resolve') { life = null; act(() => nextRound(state)); }
+  }
+});
+settings.querySelector('#shortcut-list')?.replaceChildren(...SHORTCUTS.map(entry => el('li', {}, el('kbd', {}, entry.label), ' ' + entry.text)));
 window.addEventListener('pagehide', () => {
   if (!state?.ledger || state.ledger.reported || !runHasProgress(state)) return;
   state.ledger.reported = true;

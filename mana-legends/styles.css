@@ -270,3 +270,38 @@ body.rotate-needed { overflow: hidden; }
   body.shop-phase .shop-tray .offer { min-height: 54px; }
   body.shop-phase .toast { bottom: 112px; }
 }
+/* 1.3 economy: level up, lock, interest, shop stats, inspect, damage summary */
+.tray-head { flex-wrap: wrap; }
+.tray-head .tray-mana { flex: 1 1 auto; }
+.interest { color: var(--muted); }
+.interest.on { color: #bfe8a8; }
+.tray-head .level-up, .tray-head .lock {
+  position: relative; min-height: 40px; padding: 6px 12px; border: 1px solid var(--line); border-radius: 4px; background: #1b2b38; cursor: pointer;
+}
+.tray-head .reroll { margin-left: 0; }
+.tray-head .lock.on { border-color: var(--gold); color: var(--gold); background: #2a2113; }
+.level-max { color: var(--muted); font-size: 13px; }
+.xp-bar { position: absolute; left: 6px; right: 6px; bottom: 3px; height: 3px; border-radius: 99px; background: #31424d; overflow: hidden; }
+.xp-bar span { display: block; height: 100%; background: var(--teal); }
+.offer-stats { color: #d8e2df; }
+.selected-actions.inspect { padding: 6px 8px; border: 1px dashed #d4544a99; border-radius: 6px; }
+.damage-summary h2 { margin-bottom: 4px; }
+.dmg-cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.dmg-col h3 { margin: 0 0 4px; color: var(--muted); font: 600 12px system-ui, sans-serif; letter-spacing: .06em; text-transform: uppercase; }
+.dmg-col ol { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; }
+.dmg-row { display: grid; grid-template-columns: minmax(0, 1fr) 70px 34px; align-items: center; gap: 6px; font-size: 12px; }
+.dmg-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dmg-bar { height: 6px; border-radius: 99px; background: #31424d; overflow: hidden; }
+.dmg-bar span { display: block; height: 100%; background: #d4544a; }
+.dmg-row.side-A .dmg-bar span { background: #5fbf7a; }
+.dmg-num { text-align: right; color: var(--gold); font-variant-numeric: tabular-nums; }
+.shortcuts { margin: 10px 0; color: var(--muted); }
+.shortcuts summary { cursor: pointer; color: var(--ink); }
+.shortcuts ul { margin: 6px 0 0; padding-left: 1rem; }
+.shortcuts li { margin: 3px 0; }
+kbd { display: inline-block; min-width: 1.6em; padding: 0 5px; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; background: #101820; color: var(--ink); font: 600 12px system-ui, sans-serif; text-align: center; }
+@media (max-width: 699px), (orientation: landscape) and (max-height: 520px) {
+  .tray-head { gap: 6px; }
+  .tray-head .level-up, .tray-head .lock, .tray-head .reroll { min-height: 36px; padding: 4px 9px; font-size: 13px; }
+}
+@media (max-width: 699px) { .tray-head .interest { display: none; } }

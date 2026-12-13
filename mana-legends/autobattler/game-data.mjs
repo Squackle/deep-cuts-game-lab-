@@ -1,6 +1,6 @@
 // Roster and balance for Mana Legends. The Pages Functions bundler on this project cannot import JSON.
 export default {
-  "rulesVersion": "mana-legends-1.2.0-balance",
+  "rulesVersion": "mana-legends-1.3.0-economy",
   "balance": {
     "hpPerToughness": 28,
     "atkPerPower": 8,
@@ -27,6 +27,10 @@ export default {
     "startXp": 0,
     "roundsToWin": 8,
     "rerollCost": 2,
+    "xpBuyCost": 4,
+    "xpBuyAmount": 4,
+    "interestStep": 10,
+    "interestMax": 2,
     "shopSize": 5,
     "benchSize": 8,
     "cols": 4,

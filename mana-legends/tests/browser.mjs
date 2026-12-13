@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import { mkdir } from 'node:fs/promises';
-import { join } from 'node:path';
+import { mkdir, readFile } from 'node:fs/promises';
+import { extname, join, resolve } from 'node:path';
 import test from 'node:test';
 import { freshRun } from '../autobattler/economy.mjs';
 import { SAVE_KEY } from '../autobattler/save.mjs';
@@ -8,6 +8,30 @@ import { SAVE_KEY } from '../autobattler/save.mjs';
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const base = process.env.MANA_BROWSER_URL || 'http://127.0.0.1:4173/mana-legends/';
 const shots = process.env.MANA_BROWSER_SHOTS;
+// MANA_BROWSER_ROOT=<repo root> serves the files straight from disk, so the
+// test runs without a local web server. The API answers 503, as when offline.
+const diskRoot = process.env.MANA_BROWSER_ROOT ? resolve(process.env.MANA_BROWSER_ROOT) : '';
+const TYPES = { '.html': 'text/html', '.mjs': 'text/javascript', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.webp': 'image/webp', '.png': 'image/png' };
+
+async function newPage(browser, options) {
+  const page = await browser.newPage(options);
+  if (!diskRoot) return page;
+  const origin = new URL(base).origin;
+  await page.route('**/*', async route => {
+    const url = new URL(route.request().url());
+    if (url.origin !== origin) return route.fulfill({ status: 404, body: '' });
+    if (url.pathname.startsWith('/api/')) return route.fulfill({ status: 503, body: '' });
+    let file = join(diskRoot, decodeURIComponent(url.pathname));
+    if (!file.startsWith(diskRoot)) return route.fulfill({ status: 403, body: '' });
+    if (file.endsWith('/')) file += 'index.html';
+    try {
+      await route.fulfill({ status: 200, body: await readFile(file), contentType: TYPES[extname(file)] || 'application/octet-stream' });
+    } catch {
+      await route.fulfill({ status: 404, body: '' });
+    }
+  });
+  return page;
+}
 
 function preparedSave() {
   const save = freshRun(21);
@@ -29,7 +53,7 @@ async function play(viewport, reduced, touch = false) {
     args: ['--no-sandbox', '--disable-dev-shm-usage'],
   });
   try {
-    const page = await browser.newPage({
+    const page = await newPage(browser, {
       viewport,
       hasTouch: touch,
       isMobile: touch,
@@ -39,7 +63,7 @@ async function play(viewport, reduced, touch = false) {
     const assetErrors = [];
     page.on('pageerror', error => errors.push(error.message));
     page.on('response', response => {
-      if (response.status() >= 400 && response.url().includes('/mana-legends/') && !response.url().includes('/api/mana-legends/')) assetErrors.push(response.url());
+      if (response.status() >= 400 && response.url().includes('/mana-legends/') && !response.url().includes('/api/')) assetErrors.push(response.url());
     });
     await page.addInitScript(({ key, save }) => {
       localStorage.setItem(key, JSON.stringify(save));
@@ -89,7 +113,7 @@ test('phone held upright asks the player to turn it sideways', { timeout: 60000 
     args: ['--no-sandbox', '--disable-dev-shm-usage'],
   });
   try {
-    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+    const page = await newPage(browser, { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
     await page.addInitScript(({ key, save }) => {
@@ -122,7 +146,7 @@ test('touch drag moves a bench creature onto the board', { timeout: 60000 }, asy
     args: ['--no-sandbox', '--disable-dev-shm-usage'],
   });
   try {
-    const page = await browser.newPage({ viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true });
+    const page = await newPage(browser, { viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true });
     await page.addInitScript(({ key, save }) => {
       localStorage.setItem(key, JSON.stringify(save));
     }, { key: SAVE_KEY, save: preparedSave() });
@@ -147,7 +171,7 @@ test('balance page is unlinked and renders at desktop and phone widths', { timeo
   try {
     const origin = new URL(base).origin;
     for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 }]) {
-      const page = await browser.newPage({ viewport });
+      const page = await newPage(browser, { viewport });
       const errors = [];
       page.on('pageerror', error => errors.push(error.message));
       await page.goto(origin + '/mana-legends/', { waitUntil: 'domcontentloaded' });
@@ -160,6 +184,48 @@ test('balance page is unlinked and renders at desktop and phone widths', { timeo
       assert.deepEqual(errors, []);
       await page.close();
     }
+  } finally {
+    await browser.close();
+  }
+});
+
+test('level up, shop lock, enemy inspection, shortcuts, and the damage summary', { timeout: 60000 }, async () => {
+  const browser = await chromium.launch({
+    executablePath: process.env.CHROMIUM_PATH || undefined,
+    headless: true,
+    args: ['--no-sandbox', '--disable-dev-shm-usage'],
+  });
+  try {
+    const page = await newPage(browser, { viewport: { width: 1280, height: 800 }, reducedMotion: 'reduce' });
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    await page.addInitScript(({ key, save }) => {
+      localStorage.setItem(key, JSON.stringify(save));
+    }, { key: SAVE_KEY, save: preparedSave() });
+    await page.goto(base, { waitUntil: 'domcontentloaded' });
+    await page.getByRole('button', { name: /^Level up for 4 mana, 0 of 2 XP/ }).click();
+    await page.getByText('Level 3 · 2/4 XP', { exact: true }).waitFor();
+    await page.getByText('8 mana', { exact: true }).waitFor();
+    const lock = page.getByRole('button', { name: 'Lock shop for next round' });
+    await lock.click();
+    assert.equal(await lock.getAttribute('aria-pressed'), 'true');
+    await page.locator('body').click({ position: { x: 4, y: 4 } });
+    await page.keyboard.press('l');
+    assert.equal(await page.getByRole('button', { name: 'Lock shop for next round' }).getAttribute('aria-pressed'), 'false');
+    await page.keyboard.press('d');
+    await page.getByText('6 mana', { exact: true }).waitFor();
+    const enemy = page.getByRole('button', { name: /^Enemy / }).first();
+    await enemy.click();
+    await page.getByText(/^Enemy .+ ★/).waitFor();
+    await page.getByRole('button', { name: 'Done', exact: true }).click();
+    await page.getByRole('button', { name: /^Bench 1: Llanowar Elves/ }).click();
+    await page.getByRole('button', { name: 'Place on front, column 1' }).click();
+    await page.locator('body').click({ position: { x: 4, y: 4 } });
+    await page.keyboard.press('Space');
+    await page.getByRole('region', { name: 'Damage dealt' }).waitFor();
+    await page.keyboard.press('Space');
+    await page.getByText('Round 2', { exact: true }).waitFor();
+    assert.deepEqual(errors, []);
   } finally {
     await browser.close();
   }
