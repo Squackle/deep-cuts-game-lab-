@@ -36,6 +36,7 @@ async function newPage(browser, options) {
 function preparedSave() {
   const save = freshRun(21);
   save.coachSeen = true;
+  save.commander = 'edgar-markov';
   save.mana = 12;
   save.nextId = 3;
   save.bench = [
@@ -46,11 +47,14 @@ function preparedSave() {
   return save;
 }
 
+// SwiftShader gives headless Chromium a software WebGL, so the 3D arena runs.
+const GL_ARGS = ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'];
+
 async function play(viewport, reduced, touch = false) {
-    const browser = await chromium.launch({
+  const browser = await chromium.launch({
     executablePath: process.env.CHROMIUM_PATH || undefined,
     headless: true,
-    args: ['--no-sandbox', '--disable-dev-shm-usage'],
+    args: ['--no-sandbox', '--disable-dev-shm-usage', ...(reduced ? [] : GL_ARGS)],
   });
   try {
     const page = await newPage(browser, {
@@ -77,6 +81,11 @@ async function play(viewport, reduced, touch = false) {
     await page.getByRole('button', { name: 'Place on front, column 1' }).click();
     await page.getByRole('button', { name: 'Fight', exact: true }).click();
     await page.getByRole('list', { name: 'Combat log' }).getByText(/deals \d+ damage/).first().waitFor();
+    if (!reduced) {
+      // The fight plays out in the arena; the log fills while it runs.
+      assert.equal(await page.locator('#arena').getAttribute('data-renderer'), 'webgl');
+      await page.getByRole('button', { name: 'Skip to result' }).click();
+    }
     await page.getByRole('button', { name: 'Next round' }).click();
     await page.getByText('Round 2', { exact: true }).waitFor();
     await page.getByRole('button', { name: 'Leaderboard', exact: true }).click();
@@ -225,6 +234,63 @@ test('level up, shop lock, enemy inspection, shortcuts, and the damage summary',
     await page.getByRole('region', { name: 'Damage dealt' }).waitFor();
     await page.keyboard.press('Space');
     await page.getByText('Round 2', { exact: true }).waitFor();
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+  }
+});
+
+test('a finger drag from the bench lands on the 3D field on a phone', { timeout: 60000 }, async () => {
+  const browser = await chromium.launch({
+    executablePath: process.env.CHROMIUM_PATH || undefined,
+    headless: true,
+    args: ['--no-sandbox', '--disable-dev-shm-usage', ...GL_ARGS],
+  });
+  try {
+    const page = await newPage(browser, { viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true });
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    await page.addInitScript(({ key, save }) => {
+      localStorage.setItem(key, JSON.stringify(save));
+    }, { key: SAVE_KEY, save: preparedSave() });
+    await page.goto(base, { waitUntil: 'domcontentloaded' });
+    await page.locator('#arena[data-renderer="webgl"]').waitFor();
+    // A wide, short arena turns the field sideways so the cells stay big enough to hit.
+    await page.locator('#arena-wrap.side-view').waitFor();
+    const cell = await page.getByRole('button', { name: 'Empty front, column 2' }).boundingBox();
+    assert.ok(cell.width >= 44 && cell.height >= 38, 'cell too small: ' + cell.width + 'x' + cell.height);
+    const unit = await page.getByRole('button', { name: /Bench 1: Llanowar Elves/ }).boundingBox();
+    const cdp = await page.context().newCDPSession(page);
+    const touch = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
+    const from = { x: unit.x + unit.width / 2, y: unit.y + unit.height / 2 };
+    // The dragged creature floats above the finger, so the finger ends below the cell.
+    const to = { x: cell.x + cell.width / 2, y: cell.y + cell.height / 2 + 46 };
+    await touch('touchStart', from.x, from.y);
+    for (let i = 1; i <= 12; i++) await touch('touchMove', from.x + (to.x - from.x) * i / 12, from.y + (to.y - from.y) * i / 12);
+    await touch('touchEnd');
+    await page.getByRole('button', { name: /Llanowar Elves, 1 star, front column 2/ }).waitFor();
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+  }
+});
+
+test('a new run asks for a commander first', { timeout: 60000 }, async () => {
+  const browser = await chromium.launch({
+    executablePath: process.env.CHROMIUM_PATH || undefined,
+    headless: true,
+    args: ['--no-sandbox', '--disable-dev-shm-usage'],
+  });
+  try {
+    const page = await newPage(browser, { viewport: { width: 1280, height: 800 }, reducedMotion: 'reduce' });
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    await page.goto(base, { waitUntil: 'domcontentloaded' });
+    await page.getByRole('heading', { name: 'Choose your commander' }).waitFor();
+    await page.getByRole('radio', { name: /Atraxa/ }).check();
+    await page.getByRole('button', { name: 'Start the run' }).click();
+    await page.getByRole('button', { name: /^Your commander: Atraxa, Praetors' Voice/ }).waitFor();
+    assert.equal(await page.locator('body').evaluate(() => document.body.textContent.includes('null')), false);
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();

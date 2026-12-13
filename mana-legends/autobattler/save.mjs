@@ -1,5 +1,6 @@
 import { freshRun, restart } from './economy.mjs';
 import { PLAYER_ID } from './online.mjs';
+import { isCommander } from './commanders.mjs';
 import { ECONOMY, RULES_VERSION, UNITS, capFor, cardById, poolMax } from './roster.mjs';
 
 export const SAVE_KEY = 'mana-legends-save';
@@ -41,6 +42,7 @@ export function validSave(save) {
   if (!plain(save.settings) || typeof save.settings.sound !== 'boolean' || typeof save.settings.motion !== 'boolean') return false;
   if (typeof save.coachSeen !== 'boolean') return false;
   if (typeof save.shopLocked !== 'boolean') return false;
+  if (save.commander !== null && !isCommander(save.commander)) return false;
   if (!plain(save.pool) || !Array.isArray(save.shop) || !Array.isArray(save.bench) || !Array.isArray(save.board)) return false;
   if (save.shop.length !== ECONOMY.shopSize || save.bench.length > ECONOMY.benchSize || save.board.length > ECONOMY.cols * ECONOMY.rows) return false;
   if (save.board.length > capFor(save.level)) return false;
@@ -108,7 +110,7 @@ function emptyLedger() {
 }
 
 // Older autobattler saves that can be carried forward in place.
-const UPGRADABLE = new Set(['mana-legends-1.0.0-autobattler', 'mana-legends-1.1.0-multiplayer', 'mana-legends-1.2.0-balance']);
+const UPGRADABLE = new Set(['mana-legends-1.0.0-autobattler', 'mana-legends-1.1.0-multiplayer', 'mana-legends-1.2.0-balance', 'mana-legends-1.3.0-economy']);
 
 function upgradeAutobattler(parsed) {
   if (!parsed || !UPGRADABLE.has(parsed.version)) return null;
@@ -116,6 +118,10 @@ function upgradeAutobattler(parsed) {
     ...parsed,
     version: RULES_VERSION,
     shopLocked: parsed.shopLocked === true,
+    commander: isCommander(parsed.commander) ? parsed.commander : null,
+    // A fight from the old rules cannot be replayed on the new field.
+    lastResult: null,
+    phase: parsed.phase === 'resolve' ? 'shop' : parsed.phase,
     runId: PLAYER_ID.test(parsed.runId || '') ? parsed.runId : crypto.randomUUID(),
     opponentLabel: typeof parsed.opponentLabel === 'string' ? parsed.opponentLabel.slice(0, 32) : 'AI board',
     match: parsed.match?.source === 'player' || parsed.match?.source === 'ai' ? parsed.match : { source: 'ai', id: null, seed: null },

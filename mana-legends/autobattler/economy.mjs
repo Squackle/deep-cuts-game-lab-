@@ -1,5 +1,6 @@
 import { ECONOMY, MAX_LEVEL, RULES_VERSION, UNITS, capFor, cardById, copiesForStar, incomeFor, interestFor, levelRow, poolMax, sellValue, shopOdds } from './roster.mjs';
 import { mixSeed, mulberry32 } from './rng.mjs';
+import { COMMANDERS, isCommander } from './commanders.mjs';
 import { simulate } from './simulate.mjs';
 import { activeTraits } from './traits.mjs';
 
@@ -51,7 +52,7 @@ export function rollShop(state) {
   return state;
 }
 
-export function toBoard(units, round, level) {
+export function toBoard(units, round, level, commander = null) {
   const placed = units.map(unit => ({
     instanceId: unit.instanceId,
     cardId: unit.cardId,
@@ -59,7 +60,9 @@ export function toBoard(units, round, level) {
     col: unit.col,
     row: unit.row,
   }));
-  return { round, level, units: placed, traits: activeTraits(placed) };
+  const board = { round, level, units: placed, traits: activeTraits(placed) };
+  if (isCommander(commander)) board.commander = commander;
+  return board;
 }
 
 export function buildOpponent(seed, round) {
@@ -87,7 +90,8 @@ export function buildOpponent(seed, round) {
     col: index % ECONOMY.cols,
     row: Math.floor(index / ECONOMY.cols),
   }));
-  return { round, level, units, traits: activeTraits(units) };
+  const commander = COMMANDERS[Math.floor(rng() * COMMANDERS.length)].id;
+  return { round, level, units, traits: activeTraits(units), commander };
 }
 
 export function freshRun(seed) {
@@ -105,6 +109,7 @@ export function freshRun(seed) {
     phase: 'shop',
     shopRolls: 0,
     shopLocked: false,
+    commander: null,
     pool: emptyPool(),
     shop: [],
     bench: [],
@@ -301,10 +306,19 @@ export function recall(previous, instanceId) {
   return ok(state);
 }
 
+// A run starts by choosing one commander. It cannot change until the next run.
+export function chooseCommander(previous, id) {
+  if (!isCommander(id)) return fail(previous, 'Choose one of the three commanders.');
+  if (previous.commander) return fail(previous, 'Your commander is set for this run.');
+  const state = structuredClone(previous);
+  state.commander = id;
+  return ok(state);
+}
+
 export function fight(previous) {
   if (!previous.board.length) return fail(previous, 'Place at least one creature.');
   const state = structuredClone(previous);
-  const boardA = toBoard(state.board, state.round, state.level);
+  const boardA = toBoard(state.board, state.round, state.level, state.commander);
   const boardB = state.opponent?.units?.length ? { ...state.opponent, round: state.round } : buildOpponent(state.seed, state.round);
   const combatSeed = state.match?.source === 'player' && Number.isInteger(state.match.seed)
     ? (state.match.seed >>> 0) || 1
@@ -372,6 +386,7 @@ export function restart(previous, seed) {
   // Volume and fight speed are preferences, not run state, so they carry over.
   if (Number.isFinite(previous?.settings?.volume)) next.settings.volume = Math.min(100, Math.max(0, previous.settings.volume));
   if (previous?.settings?.speed === 2) next.settings.speed = 2;
+  if (previous?.settings?.quality === 'low') next.settings.quality = 'low';
   next.coachSeen = previous?.coachSeen === true;
   return next;
 }

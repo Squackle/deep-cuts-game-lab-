@@ -1,3 +1,4 @@
+import { isCommander } from './commanders.mjs';
 import { ECONOMY, capFor, cardById } from './roster.mjs';
 import { simulate } from './simulate.mjs';
 import { activeTraits } from './traits.mjs';
@@ -63,7 +64,10 @@ export function validateBoard(input) {
     cells.add(cell);
     units.push({ instanceId: unit.instanceId, cardId: card.id, star: unit.star, col: unit.col, row: unit.row });
   }
-  return { ok: true, board: { round, level, units, traits: activeTraits(units) } };
+  if (input.commander !== undefined && input.commander !== null && !isCommander(input.commander)) return { ok: false, error: 'Unknown commander.' };
+  const board = { round, level, units, traits: activeTraits(units) };
+  if (isCommander(input.commander)) board.commander = input.commander;
+  return { ok: true, board };
 }
 
 export function pickOpponent(rows, playerId, round, level, rng = Math.random) {

@@ -1,10 +1,46 @@
 // Pure combat. No DOM, no storage, no network.
 // simulate(boardA, boardB, seed) -> result
 // A Pages Function can import this module and replay a saved board pair.
+//
+// The two 4 by 4 boards face each other on one 4 by 8 field. Side A fills
+// field rows 0-3 (its front row is field row 3), side B fills rows 4-7 (its
+// front row is field row 4). Creatures walk one cell at a time toward a target
+// and attack once it is in range. Each board's commander stands behind it and
+// casts its spell on a fixed schedule. Every step is an event, so the page can
+// replay the fight exactly.
 
 import { BALANCE, RULES_VERSION, baseStats, cardById, subtypes } from './roster.mjs';
-import { activeTraits, applyBonus, bonusFrom, traitLine } from './traits.mjs';
+import { activeTraits, applyBonus, bonusFrom, countColors, traitLine } from './traits.mjs';
 import { mulberry32 } from './rng.mjs';
+import { KEYWORD_SET, VAMPIRE_TOKEN, commanderById, extraColors, spellPower, tokenStats } from './commanders.mjs';
+
+export const FIELD = { cols: 4, rows: 8 };
+const RANGED_TYPES = new Set(['Wizard', 'Shaman', 'Druid', 'Cleric', 'Archer', 'Warlock']);
+
+// Field cell for a board cell. Exported for the page, which draws the same field.
+export function fieldCell(side, col, row) {
+  return side === 'A' ? { x: col, y: 3 - row } : { x: col, y: 4 + row };
+}
+
+// Attack reach in cells (Chebyshev distance) and beats per step.
+export function reachOf(card) {
+  const types = subtypes(card.typeLine);
+  if (types.some(type => RANGED_TYPES.has(type))) return 3;
+  if (types.includes('Dragon')) return 2;
+  return 1;
+}
+export function stepTicks(card) {
+  if (card.keywords.includes('flying')) return BALANCE.flyStep;
+  if (card.keywords.includes('haste')) return BALANCE.hasteStep;
+  return BALANCE.walkStep;
+}
+
+function gap(a, b) {
+  return Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));
+}
+function spread(a, b) {
+  return (a.x - b.x) ** 2 + (a.y - b.y) ** 2;
+}
 
 const REPEAT = new Set(['enter_ping', 'enter_stun', 'enter_shield']);
 
@@ -29,11 +65,31 @@ export function simulate(boardA, boardB, seed) {
     ...draft(boardA, 'A'),
     ...draft(boardB, 'B'),
   ];
-  const traits = { A: activeTraits(drafted.filter(unit => unit.side === 'A')), B: activeTraits(drafted.filter(unit => unit.side === 'B')) };
+  const commanders = { A: commanderById(boardA?.commander), B: commanderById(boardB?.commander) };
+  const traitsFor = side => {
+    const mine = drafted.filter(unit => unit.side === side);
+    return activeTraits(mine, extraColors(commanders[side]?.id, countColors(mine)));
+  };
+  const traits = { A: traitsFor('A'), B: traitsFor('B') };
   const bonus = { A: bonusFrom(traits.A), B: bonusFrom(traits.B) };
-  const units = drafted.map(unit => makeCombatant(unit, bonus[unit.side]));
+  const units = drafted.map(unit => makeCombatant(unit, bonus[unit.side], commanders[unit.side]));
   const events = [];
   let chain = 0;
+  // Edgar Markov: a Vampire token on the free back-row cell nearest the middle.
+  for (const side of ['A', 'B']) {
+    if (commanders[side]?.passive.kind !== 'vampire' || !units.some(unit => unit.side === side)) continue;
+    const taken = new Set(units.filter(unit => unit.side === side).map(unit => unit.col + ':' + unit.row));
+    let spot = null;
+    for (const row of [3, 2, 1, 0]) {
+      for (const col of [1, 2, 0, 3]) if (!spot && !taken.has(col + ':' + row)) spot = { col, row };
+      if (spot) break;
+    }
+    if (spot) units.push(makeToken(side, spot, round, bonus[side]));
+  }
+  const casters = {
+    A: commanders.A && units.some(unit => unit.side === 'A') ? commanderUnit('A', commanders.A) : null,
+    B: commanders.B && units.some(unit => unit.side === 'B') ? commanderUnit('B', commanders.B) : null,
+  };
 
   function push(tick, event) {
     events.push({ tick, ...event });
@@ -44,6 +100,10 @@ export function simulate(boardA, boardB, seed) {
   function foesOf(unit) {
     return living(unit.side === 'A' ? 'B' : 'A');
   }
+  // How deep a unit stands in its own half: 0 on the front line, larger further back.
+  function depth(unit) {
+    return unit.side === 'A' ? 3 - unit.y : unit.y - 4;
+  }
   function pick(unit, prefer) {
     let pool = foesOf(unit);
     if (!pool.length) return null;
@@ -52,16 +112,42 @@ export function simulate(boardA, boardB, seed) {
       if (fliers.length) pool = fliers;
     }
     if (prefer === 'weakest') {
-      return [...pool].sort((a, b) => a.hp - b.hp || a.row - b.row || a.col - b.col || compareId(a, b))[0];
+      return [...pool].sort((a, b) => a.hp - b.hp || depth(a) - depth(b) || a.x - b.x || compareId(a, b))[0];
+    }
+    if (prefer === 'strongest') {
+      return [...pool].sort((a, b) => b.atk - a.atk || b.hp - a.hp || compareId(a, b))[0];
     }
     const back = prefer === 'back' || (prefer !== 'front' && (unit.keywords.includes('flying') || unit.keywords.includes('unblockable')));
-    return [...pool].sort((a, b) => {
-      const row = back ? b.row - a.row : a.row - b.row;
-      if (row) return row;
-      const col = Math.abs(a.col - unit.col) - Math.abs(b.col - unit.col);
-      if (col) return col;
-      return compareId(a, b);
-    })[0];
+    if (back) {
+      return [...pool].sort((a, b) => depth(b) - depth(a) || Math.abs(a.x - unit.x) - Math.abs(b.x - unit.x) || compareId(a, b))[0];
+    }
+    return [...pool].sort((a, b) => gap(unit, a) - gap(unit, b) || spread(unit, a) - spread(unit, b) || compareId(a, b))[0];
+  }
+  // Fliers share the air: they block only other fliers. Walkers block walkers.
+  function blocked(unit, x, y) {
+    const air = unit.keywords.includes('flying');
+    return units.some(other => other !== unit && other.hp > 0 && other.x === x && other.y === y && other.keywords.includes('flying') === air);
+  }
+  // One step toward the target. Prefers the cell that closes the gap most, then
+  // the straightest line, then a fixed order, so the same fight always replays.
+  function step(unit, target, tick) {
+    const here = gap(unit, target);
+    let best = null;
+    for (const [dx, dy] of STEPS) {
+      const x = unit.x + dx;
+      const y = unit.y + dy;
+      if (x < 0 || y < 0 || x >= FIELD.cols || y >= FIELD.rows || blocked(unit, x, y)) continue;
+      const cell = { x, y };
+      const score = [gap(cell, target), spread(cell, target)];
+      if (score[0] > here) continue;
+      if (score[0] === here && score[1] >= spread(unit, target)) continue;
+      if (!best || score[0] < best.score[0] || (score[0] === best.score[0] && score[1] < best.score[1])) best = { x, y, score };
+    }
+    if (!best) return false;
+    unit.x = best.x;
+    unit.y = best.y;
+    push(tick, { kind: 'move', side: unit.side, sourceId: unit.instanceId, x: unit.x, y: unit.y, beats: unit.step });
+    return true;
   }
   function randomFoe(unit) {
     const pool = [...foesOf(unit)].sort(compareId);
@@ -127,6 +213,7 @@ export function simulate(boardA, boardB, seed) {
     push(tick, {
       kind: 'damage', side: defender.side, sourceId: attacker.instanceId, targetId: defender.instanceId,
       sourceName: attacker.name, targetName: defender.name, amount: dealt, hp: defender.hp, shield: defender.shield, icon: '⚔',
+      via: mode.via || (mode.fromAttack ? (mode.reach > 1 ? 'shot' : 'melee') : 'spell'),
       text: attacker.name + ' deals ' + dealt + ' damage to ' + defender.name + '.',
     });
     if (absorbed) push(tick, { kind: 'absorb', side: defender.side, targetId: defender.instanceId, targetName: defender.name, amount: absorbed, text: defender.name + ' prevents ' + absorbed + ' damage.' });
@@ -214,16 +301,49 @@ export function simulate(boardA, boardB, seed) {
     }
     if (kind !== 'draw_attack') notifySphinx(unit, tick);
   }
-  function attack(unit, tick) {
-    const target = pick(unit, 'auto');
+  function attack(unit, target, tick) {
     if (!target) return;
-    dealDamage(unit, target, unit.atk, tick, { fromAttack: true });
+    dealDamage(unit, target, unit.atk, tick, { fromAttack: true, reach: unit.reach });
     const riders = units.filter(entry => entry.side === unit.side && entry.hp > 0 && entry.ability?.kind === 'attack_ping').sort(compareId);
     for (const rider of riders) {
       const victim = target.hp > 0 ? target : pick(rider, 'front');
       if (victim) dealDamage(rider, victim, rider.ability.amount * rider.star, tick, { fromAttack: false });
     }
     unit.nextAttack = tick + unit.interval;
+  }
+
+  function castCommander(caster, tick) {
+    const commander = caster.commander;
+    const amount = spellPower(commander, round);
+    const spell = commander.spell;
+    const base = { kind: 'commander', side: caster.side, sourceId: caster.instanceId, sourceName: commander.name, spell: spell.name, spellKind: spell.kind, icon: '✦' };
+    if (spell.kind === 'breath') {
+      const target = pick(caster, 'strongest');
+      if (!target) return;
+      push(tick, { ...base, targetId: target.instanceId, targetName: target.name, amount, text: commander.name + ' casts ' + spell.name + ' at ' + target.name + '.' });
+      dealDamage(caster, target, amount, tick, { fromAttack: false, via: 'commander' });
+    } else if (spell.kind === 'thirst') {
+      const target = pick(caster, 'weakest');
+      if (!target) return;
+      push(tick, { ...base, targetId: target.instanceId, targetName: target.name, amount, text: commander.name + ' casts ' + spell.name + ' on ' + target.name + '.' });
+      const drained = dealDamage(caster, target, amount, tick, { fromAttack: false, via: 'commander' });
+      const ally = allyWeakest(caster);
+      if (ally && ally.hp > 0 && drained > 0) {
+        ally.hp = Math.min(ally.maxHp, ally.hp + drained);
+        push(tick, { kind: 'heal', side: caster.side, sourceId: caster.instanceId, sourceName: commander.name, amount: drained, hps: hpMap([ally]), icon: '♥', text: ally.name + ' drinks ' + drained + ' life.' });
+      }
+    } else if (spell.kind === 'proliferate') {
+      const allies = living(caster.side);
+      if (!allies.length) return;
+      const grow = {};
+      for (const ally of allies) {
+        ally.atk += amount;
+        if (ally.shield > 0) ally.shield += amount * 2;
+        grow[ally.instanceId] = ally.shield;
+      }
+      push(tick, { ...base, amount, shields: grow, text: commander.name + ' casts ' + spell.name + ': each creature gets +' + amount + ' attack and shields grow.' });
+    }
+    notifySphinx(caster, tick);
   }
 
   for (const side of ['A', 'B']) {
@@ -243,26 +363,48 @@ export function simulate(boardA, boardB, seed) {
     if (REPEAT.has(unit.ability?.kind)) unit.nextAbility = scaledCooldown(unit);
   }
   const opening = units.map(snapshot);
+  const commanderInfo = Object.fromEntries(['A', 'B'].filter(side => casters[side]).map(side => [side, {
+    id: casters[side].commander.id, name: casters[side].commander.name, spell: casters[side].commander.spell.name,
+  }]));
   let tick = 0;
   for (; tick <= BALANCE.maxTicks && living('A').length && living('B').length; tick++) {
-    const ready = units.filter(unit => unit.hp > 0 && unit.stun <= 0 && unit.nextAttack <= tick);
+    const ready = units.filter(unit => unit.hp > 0 && unit.stun <= 0 && Math.min(unit.nextAttack, unit.nextStep) <= tick);
     const aFirstThisTick = ((combatSeed + tick) & 1) === 0;
     ready.sort((a, b) => {
-      if (a.nextAttack !== b.nextAttack) return a.nextAttack - b.nextAttack;
       if (a.side !== b.side) return (a.side === 'A') === aFirstThisTick ? -1 : 1;
-      return a.row - b.row || a.col - b.col || compareId(a, b);
+      return depth(a) - depth(b) || a.x - b.x || compareId(a, b);
     });
     const acted = new Set();
     for (const unit of ready) {
       if (unit.hp <= 0 || unit.stun > 0 || acted.has(unit.instanceId)) continue;
       acted.add(unit.instanceId);
-      attack(unit, tick);
+      if (!unit.target || unit.target.hp <= 0) unit.target = pick(unit, 'auto');
+      const target = unit.target;
+      if (!target) continue;
+      // A closer enemy that walked into reach draws a melee unit's attack.
+      const near = unit.reach === 1 && gap(unit, target) > 1 && !unit.keywords.includes('flying') && !unit.keywords.includes('unblockable')
+        ? foesOf(unit).filter(foe => gap(unit, foe) <= 1).sort((a, b) => spread(unit, a) - spread(unit, b) || compareId(a, b))[0]
+        : null;
+      if (near) unit.target = near;
+      if (gap(unit, unit.target) <= unit.reach) {
+        if (unit.nextAttack <= tick) attack(unit, unit.target, tick);
+      } else if (unit.nextStep <= tick) {
+        step(unit, unit.target, tick);
+        unit.nextStep = tick + unit.step;
+        unit.nextAttack = Math.max(unit.nextAttack, tick + 1);
+      }
     }
     if (tick > 0) {
-      const casters = units.filter(unit => unit.hp > 0 && unit.stun <= 0 && REPEAT.has(unit.ability?.kind) && unit.nextAbility <= tick).sort(compareId);
-      for (const unit of casters) {
+      const casting = units.filter(unit => unit.hp > 0 && unit.stun <= 0 && REPEAT.has(unit.ability?.kind) && unit.nextAbility <= tick).sort(compareId);
+      for (const unit of casting) {
         cast(unit, tick);
         unit.nextAbility = tick + scaledCooldown(unit);
+      }
+      for (const side of aFirstThisTick ? ['A', 'B'] : ['B', 'A']) {
+        const caster = casters[side];
+        if (!caster || caster.nextSpell > tick || !living(side).length || !foesOf(caster).length) continue;
+        castCommander(caster, tick);
+        caster.nextSpell = tick + caster.commander.spell.every;
       }
     }
     for (const unit of units) if (unit.stun > 0) unit.stun -= 1;
@@ -295,6 +437,7 @@ export function simulate(boardA, boardB, seed) {
       B: winner === 'B' ? 0 : lossAmount(survivors.A.length, round),
     },
     traits: { A: traits.A, B: traits.B },
+    commanders: commanderInfo,
     opening,
     events,
     log: events.map(event => event.text).filter(Boolean),
@@ -321,11 +464,23 @@ function draft(board, side) {
   });
 }
 
-function makeCombatant(unit, bonus) {
+const STEPS = [[0, 1], [0, -1], [-1, 0], [1, 0], [-1, 1], [1, 1], [-1, -1], [1, -1]];
+
+function makeCombatant(unit, bonus, commander) {
   const stats = applyBonus(baseStats(unit.card, unit.star), bonus, unit.card);
   let shield = stats.shield;
   if (unit.card.keywords.includes('vigilance')) shield += BALANCE.vigilanceShield * unit.star;
+  if (commander?.passive.kind === 'keywords' && unit.card.keywords.some(word => KEYWORD_SET.includes(word))) {
+    stats.atk = Math.max(1, Math.round(stats.atk * (1 + commander.passive.bonus)));
+  }
+  const cell = fieldCell(unit.side, unit.col, unit.row);
   return {
+    x: cell.x,
+    y: cell.y,
+    reach: reachOf(unit.card),
+    step: stepTicks(unit.card),
+    nextStep: 0,
+    target: null,
     instanceId: unit.instanceId,
     cardId: unit.cardId,
     name: unit.card.name,
@@ -353,6 +508,28 @@ function makeCombatant(unit, bonus) {
   };
 }
 
+function makeToken(side, spot, round, bonus) {
+  const stats = tokenStats(round);
+  const cell = fieldCell(side, spot.col, spot.row);
+  const hp = Math.max(1, Math.round(stats.hp * (1 + (bonus.health || 0))));
+  return {
+    x: cell.x, y: cell.y, reach: 1, step: BALANCE.walkStep, nextStep: 0, target: null,
+    instanceId: side + '-vampire', cardId: VAMPIRE_TOKEN.id, name: VAMPIRE_TOKEN.name, star: 1, col: spot.col, row: spot.row, side,
+    colors: VAMPIRE_TOKEN.colors, keywords: VAMPIRE_TOKEN.keywords, subtypes: ['Vampire'], ability: null,
+    maxHp: hp, hp, atk: Math.max(1, Math.round(stats.atk * (1 + (bonus.damage || 0)))), interval: stats.interval, nextAttack: 2, nextAbility: Infinity,
+    shield: bonus.shield || 0, stun: 0, survive: false, lifesteal: bonus.lifesteal || 0, execute: bonus.execute || 0, abilityHaste: 0, gone: false, token: true,
+  };
+}
+
+// The commander acts like a creature that never takes damage and stands off the field.
+function commanderUnit(side, commander) {
+  return {
+    instanceId: side + '-commander', name: commander.name, side, commander, x: 1.5, y: side === 'A' ? -1 : FIELD.rows,
+    hp: 1, maxHp: 1, keywords: [], subtypes: [], colors: commander.colors, lifesteal: 0, execute: 0, atk: 0,
+    nextSpell: commander.spell.first,
+  };
+}
+
 function scaledCooldown(unit) {
   return Math.max(4, Math.round(unit.ability.cooldown * (1 - (unit.abilityHaste || 0))));
 }
@@ -364,14 +541,15 @@ function hpMap(list) {
 
 function snapshot(unit) {
   return {
-    instanceId: unit.instanceId, name: unit.name, side: unit.side, star: unit.star,
-    row: unit.row, col: unit.col, hp: unit.maxHp, shield: unit.shield, atk: unit.atk, interval: unit.interval,
+    instanceId: unit.instanceId, cardId: unit.cardId, name: unit.name, side: unit.side, star: unit.star,
+    row: unit.row, col: unit.col, x: unit.x, y: unit.y, hp: unit.maxHp, shield: unit.shield, atk: unit.atk, interval: unit.interval,
+    reach: unit.reach, token: unit.token === true,
   };
 }
 
 function publicUnit(unit) {
   return {
     instanceId: unit.instanceId, cardId: unit.cardId, name: unit.name, star: unit.star,
-    col: unit.col, row: unit.row, hp: unit.hp, maxHp: unit.maxHp,
+    col: unit.col, row: unit.row, x: unit.x, y: unit.y, hp: unit.hp, maxHp: unit.maxHp,
   };
 }
