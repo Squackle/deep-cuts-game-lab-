@@ -1,0 +1,38 @@
+# Mana Legends: multiplayer trust boundary (2.2 audit)
+
+Mana Legends' online parts are **asynchronous and unranked**. Nothing in the game is live play against another person, and nothing it records is a verified competitive score. The UI says so wherever another player's board or the leaderboard appears. 2.2 did not add any server code, tables, bindings or Cloudflare infrastructure. This page records what the existing Lab functions (`functions/api/mana-legends/*`) trust and what they do not.
+
+## What happens
+
+1. After each expedition fight the client posts its board (`POST /api/mana-legends/snapshot`): round, level, units, commander, plus a random per-browser player id and run id. There is no account, email or name.
+2. In the shop the client may ask for an opponent (`GET /api/mana-legends/opponent`). The server returns a board another browser recorded earlier at a similar round and level, with a match id and seed. The UI labels it "recorded" and the results screen says it was not live play.
+3. After the fight the client reports the match (`POST /api/mana-legends/result`). The server loads both stored boards and **re-runs the fight itself** with `simulate()` (same module as the client) and the stored seed. The winner the client claims is ignored.
+4. The Lab leaderboard (best round and wins per anonymous id, optional display name) is shown under Progression as "Lab leaderboard (unranked)".
+5. Finished runs send an anonymous balance summary (`POST /api/mana-legends/balance`). The server rejects any payload that looks like personal data.
+
+## What the server verifies
+
+- Board shape and legality: known card ids, stars 1–3, cells on the board, no duplicate cells, no more creatures than the level allows, round 1–16, level 2–7, size caps.
+- Fight outcomes: replayed server-side from stored boards. A client cannot claim a win the boards do not produce.
+- Rate limits per key in the Lab's own `mana_rate` table, and snapshot retention limits.
+- Display names are sanitized and length-capped.
+
+## What it cannot verify (why it stays unranked)
+
+- **Whether a board was reachable.** The server does not replay the shop: it cannot tell whether that player could have afforded those creatures, stars and that level by that round. A modified client can post a stronger board than the economy allows.
+- **Identity.** Player ids are random strings kept in the browser. Clearing storage makes a new player, and nothing stops one person from using many ids.
+- **Which client sent it.** No attestation. Rate limits slow automated posting but do not prevent it.
+
+Because of these limits the leaderboard is a Lab curiosity. It must not be promoted to the main site or treated as a score of record. The main site's verified leaderboards are a separate system that this Lab does not write to.
+
+## What 2.2 changed at the boundary
+
+- **Practice mode** never posts snapshots, never requests recorded opponents, never reports results and never sends balance data.
+- **The round 8 boss** is always the local AI, so the boss fight never depends on a recorded board.
+- **The rules changed** (Korvold's death bonus) along with `rulesVersion` (`mana-legends-2.2.0-diorama`). Stored snapshots are rules-independent boards, and the server always replays with the module it is deployed with. So client and server stay consistent as long as they deploy together, which Cloudflare Pages does.
+- **Profile, achievements, shards and the Planar Gate** are local to the browser (`localStorage`) and never sent anywhere. Cosmetics never reach `simulate()`.
+- **The UI** labels recorded boards "recorded", says the results came from a board recorded earlier and not live play, and titles the leaderboard "unranked".
+
+## Before anything here could become competitive
+
+It would need server-side replay of the whole run from its seed and action log (shop, rerolls, buys, merges, placements), authenticated identities from the main site, and website-developer review. Those belong to the main-site promotion process in `docs/MAIN-SITE-PROMOTION.md`. They are not part of this Lab release.
