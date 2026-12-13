@@ -1,0 +1,213 @@
+// Plays whole expeditions through the real economy and fight code, so balance
+// numbers come from the game itself rather than estimates.
+//
+//   node mana-legends/tools/balance-sim.mjs [runsPerCommander=200] [--json]
+//
+// Two scripted players:
+//  - novice: buys the first creature it can afford, fills the board in shop
+//    order, never levels up or rerolls.
+//  - planner: buys toward merges and its commander's plan, keeps interest,
+//    levels on a schedule, rerolls when rich, and stands melee in front.
+// Both face the game's own AI opponent (buildOpponent), as an offline run does.
+import { COMMANDERS, commanderFit } from '../autobattler/commanders.mjs';
+import { buy, buyXp, chooseCommander, fight, freshRun, nextRound, place, recall, reroll, sell } from '../autobattler/economy.mjs';
+import { mixSeed, mulberry32 } from '../autobattler/rng.mjs';
+import { ECONOMY, UNITS, capFor, cardById, shopOdds } from '../autobattler/roster.mjs';
+import { reachOf } from '../autobattler/simulate.mjs';
+import { activeTraits } from '../autobattler/traits.mjs';
+
+const runs = Number(process.argv[2]) || 200;
+const asJson = process.argv.includes('--json');
+// --ai=legacy replays the 2.1 opponent builder, for comparison.
+const legacy = process.argv.includes('--ai=legacy');
+const trace = process.argv.includes('--trace');
+
+// The 2.1 opponent, copied unchanged except for its exports.
+function legacyOpponent(seed, round) {
+  const rng = mulberry32(mixSeed(seed, 800000 + round));
+  const pickTier = level => {
+    const odds = shopOdds(level);
+    let roll = rng() * 100;
+    for (let i = 0; i < odds.length; i++) { roll -= odds[i]; if (roll < 0) return i + 1; }
+    for (let i = odds.length - 1; i >= 0; i--) if (odds[i] > 0) return i + 1;
+    return 1;
+  };
+  const level = Math.min(7, 1 + round);
+  const cap = capFor(level);
+  let mana = 2 + round * 3;
+  const chosen = [];
+  let guard = 0;
+  while (chosen.length < cap && mana > 0 && guard++ < 40) {
+    const tier = pickTier(level);
+    const affordable = UNITS.filter(card => card.cost <= mana && (card.cost === tier || chosen.length + 1 === cap));
+    const choices = affordable.filter(card => card.cost === tier);
+    const pool = choices.length ? choices : UNITS.filter(card => card.cost <= mana);
+    if (!pool.length) break;
+    const card = pool[Math.floor(rng() * pool.length)];
+    mana -= card.cost;
+    chosen.push(card);
+  }
+  chosen.sort((a, b) => b.toughness - a.toughness || b.power - a.power || (a.id < b.id ? -1 : 1));
+  const units = chosen.map((card, index) => ({
+    instanceId: 'opp-' + round + '-' + index, cardId: card.id, star: round >= 6 && index === 0 ? 2 : 1,
+    col: index % ECONOMY.cols, row: Math.floor(index / ECONOMY.cols),
+  }));
+  const commander = COMMANDERS[Math.floor(rng() * COMMANDERS.length)].id;
+  return { round, level, units, traits: activeTraits(units), commander };
+}
+
+const ok = (result, fallback) => (result.ok ? result.state : fallback);
+const power = unit => cardById(unit.cardId).cost * (unit.star === 3 ? 9 : unit.star === 2 ? 3 : 1);
+
+// Puts the chosen creatures on the field. The planner fields its strongest,
+// melee in front and ranged behind; the novice keeps what it has and fills
+// empty places from the bench in order.
+function arrange(state, smart) {
+  let next = state;
+  const cap = capFor(next.level);
+  const pool = [...next.board, ...next.bench];
+  const desired = (smart ? [...pool].sort((a, b) => power(b) - power(a)) : pool).slice(0, cap);
+  const keep = new Set(desired.map(unit => unit.instanceId));
+  // 1. Off the field with anything not chosen: to the bench, or sold if it is full.
+  for (const unit of next.board.filter(entry => !keep.has(entry.instanceId))) {
+    next = next.bench.length < ECONOMY.benchSize ? ok(recall(next, unit.instanceId), next) : ok(sell(next, unit.instanceId), next);
+  }
+  const cells = [];
+  for (let row = 0; row < ECONOMY.rows; row++) for (const col of [1, 2, 0, 3]) cells.push({ col, row });
+  const free = () => cells.find(cell => !next.board.some(unit => unit.col === cell.col && unit.row === cell.row));
+  // 2. Field the chosen bench creatures in empty places.
+  for (const unit of desired) {
+    if (next.board.some(entry => entry.instanceId === unit.instanceId)) continue;
+    const cell = free();
+    if (cell) next = ok(place(next, unit.instanceId, cell.col, cell.row), next);
+  }
+  if (!smart) return next;
+  // 3. Melee to the front rows, ranged behind: board-to-board swaps only.
+  const fielded = desired.filter(unit => next.board.some(entry => entry.instanceId === unit.instanceId));
+  const melee = fielded.filter(unit => reachOf(cardById(unit.cardId)) <= 1);
+  const ranged = fielded.filter(unit => reachOf(cardById(unit.cardId)) > 1);
+  [...melee, ...ranged].forEach((unit, index) => { next = ok(place(next, unit.instanceId, cells[index].col, cells[index].row), next); });
+  return next;
+}
+
+function shopNovice(state) {
+  let next = state;
+  for (let guard = 0; guard < 10; guard++) {
+    const index = next.shop.findIndex(offer => offer.cardId && !offer.sold && cardById(offer.cardId).cost <= next.mana);
+    if (index < 0 || next.bench.length + next.board.length >= ECONOMY.benchSize + capFor(next.level)) break;
+    next = ok(buy(next, index), next);
+  }
+  return arrange(next, false);
+}
+
+function wantScore(state, card) {
+  const owned = [...state.bench, ...state.board];
+  const same = owned.filter(unit => unit.cardId === card.id && unit.star === 1).length;
+  const colors = new Set(state.board.flatMap(unit => cardById(unit.cardId).colors));
+  let score = card.cost;
+  if (same >= 2) score += 20;
+  else if (same === 1) score += 6;
+  if (commanderFit(state.commander, card, { owned: owned.map(unit => unit.cardId), colors })) score += 5;
+  return score;
+}
+
+function shopPlanner(state) {
+  let next = state;
+  // Trim the bench: sell lone 1-star creatures that are not on the way to a merge.
+  for (const unit of [...next.bench].sort((a, b) => power(a) - power(b))) {
+    if (next.bench.length <= 4) break;
+    const copies = [...next.bench, ...next.board].filter(entry => entry.cardId === unit.cardId && entry.star === unit.star).length;
+    if (unit.star === 1 && copies === 1) next = ok(sell(next, unit.instanceId), next);
+  }
+  // Level on a schedule: early levels are cheap and add a creature to the field.
+  const target = Math.min(7, 2 + Math.floor(next.round / 2) + (next.round >= 6 ? 1 : 0));
+  while (next.level < target && next.mana >= ECONOMY.xpBuyCost + 2) next = ok(buyXp(next), next);
+  for (let pass = 0; pass < 3; pass++) {
+    for (let guard = 0; guard < 8; guard++) {
+      const options = next.shop.map((offer, index) => ({ offer, index }))
+        .filter(({ offer }) => offer.cardId && !offer.sold && cardById(offer.cardId).cost <= next.mana)
+        .map(entry => ({ ...entry, score: wantScore(next, cardById(entry.offer.cardId)) }))
+        .sort((a, b) => b.score - a.score);
+      if (!options.length) break;
+      const full = next.bench.length >= ECONOMY.benchSize;
+      if (full) {
+        // Sell the weakest bench creature that is not part of a pair.
+        const weakest = [...next.bench].filter(unit => unit.star === 1).sort((a, b) => power(a) - power(b))[0];
+        if (!weakest || options[0].score < 20) break;
+        next = ok(sell(next, weakest.instanceId), next);
+      }
+      // Keep 10 mana for interest once the board is decent, unless finishing a merge.
+      const keep = next.round >= 3 && next.board.length >= capFor(next.level) ? 10 : 0;
+      if (options[0].score < 20 && next.mana - cardById(options[0].offer.cardId).cost < keep) break;
+      next = ok(buy(next, options[0].index), next);
+    }
+    if (next.mana >= 14 && pass < 2) next = ok(reroll(next), next);
+    else break;
+  }
+  return arrange(next, true);
+}
+
+function playRun(commander, seed, smart) {
+  let state = ok(chooseCommander(freshRun(seed), commander), null);
+  const rounds = [];
+  for (let guard = 0; guard < 12; guard++) {
+    state = smart ? shopPlanner(state) : shopNovice(state);
+    if (!state.board.length) {
+      // Nothing affordable on the field: the run still has to fight.
+      const index = state.bench.length ? -1 : state.shop.findIndex(offer => offer.cardId && !offer.sold);
+      if (index >= 0) state = ok(buy(state, index), state);
+      state = arrange(state, smart);
+    }
+    if (legacy) state = { ...state, opponent: legacyOpponent(state.seed, state.round) };
+    const result = fight(state);
+    if (!result.ok) break;
+    state = result.state;
+    rounds.push(state.lastResult.winner === 'A');
+    if (trace) {
+      const show = units => units.map(unit => cardById(unit.cardId).name.split(' ')[0] + '★'.repeat(unit.star) + '@' + unit.col + unit.row).join(' ');
+      console.log('R' + state.round, state.lastResult.winner, 'L' + state.level, 'mana', state.mana, '| A', show(state.board), '| bench', state.bench.length, '| B L' + state.opponent.level, show(state.opponent.units));
+    }
+    if (state.phase === 'victory' || state.phase === 'defeat') break;
+    state = ok(nextRound(state), state);
+  }
+  return { victory: state.phase === 'victory', wins: state.record.wins, rounds, ended: rounds.length, health: state.health, reason: state.endReason };
+}
+
+if (trace) {
+  for (const smart of [false, true]) for (let index = 0; index < 3; index++) { console.log('--- ' + (smart ? 'planner' : 'novice') + ' run ' + index); playRun('edgar-markov', 1000 + index * 7919, smart); }
+  process.exit(0);
+}
+const report = {};
+for (const smart of [false, true]) {
+  const label = smart ? 'planner' : 'novice';
+  report[label] = { commanders: {}, byRound: Array.from({ length: ECONOMY.roundsToWin }, () => ({ played: 0, won: 0 })) };
+  for (const commander of COMMANDERS) {
+    let victories = 0, wins = 0, ended = 0, lostToLife = 0;
+    for (let index = 0; index < runs; index++) {
+      const run = playRun(commander.id, 1000 + index * 7919, smart);
+      if (run.victory) victories += 1;
+      if (run.reason === 'life') lostToLife += 1;
+      wins += run.wins;
+      ended += run.ended;
+      run.rounds.forEach((won, round) => { report[label].byRound[round].played += 1; if (won) report[label].byRound[round].won += 1; });
+    }
+    report[label].commanders[commander.id] = {
+      victoryRate: +(victories / runs).toFixed(3),
+      averageWins: +(wins / runs).toFixed(2),
+      averageFights: +(ended / runs).toFixed(2),
+      outOfLife: +(lostToLife / runs).toFixed(3),
+    };
+  }
+}
+
+if (asJson) console.log(JSON.stringify({ runs, report }, null, 2));
+else {
+  for (const [label, data] of Object.entries(report)) {
+    console.log('\n' + label + ' (' + runs + ' runs per commander)');
+    console.log('commander'.padEnd(16) + 'victory  avg wins  avg fights  out of life');
+    for (const [id, row] of Object.entries(data.commanders)) {
+      console.log(id.padEnd(16) + (row.victoryRate * 100).toFixed(1).padStart(6) + '%' + row.averageWins.toFixed(2).padStart(10) + row.averageFights.toFixed(2).padStart(12) + (row.outOfLife * 100).toFixed(1).padStart(12) + '%');
+    }
+    console.log('win rate by round: ' + data.byRound.map((row, index) => 'R' + (index + 1) + ' ' + (row.played ? Math.round(row.won / row.played * 100) + '%' : '-')).join('  '));
+  }
+}

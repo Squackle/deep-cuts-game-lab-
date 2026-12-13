@@ -71,6 +71,10 @@ export function validSave(save) {
   if (!plain(save.opponent) || !Array.isArray(save.opponent.units) || !integer(save.opponent.round, 1, 99)) return false;
   if (save.lastResult !== null && !plain(save.lastResult)) return false;
   if (!plain(save.ledger) || typeof save.ledger.reported !== 'boolean') return false;
+  if (!plain(save.record) || !integer(save.record.wins, 0, 99) || !integer(save.record.losses, 0, 99)) return false;
+  if (save.record.path !== undefined && (typeof save.record.path !== 'string' || !/^[WL]{0,99}$/.test(save.record.path))) return false;
+  if (save.endReason !== null && !['life', 'boss'].includes(save.endReason)) return false;
+  if (save.mode !== 'expedition' && save.mode !== 'practice') return false;
   if (!validCounts(save.ledger.buys, 0, 400) || !validCounts(save.ledger.sells, 0, 400) || !validCounts(save.ledger.stars, 1, 3)) return false;
   try {
     for (const unit of save.opponent.units) cardById(unit.cardId);
@@ -110,7 +114,7 @@ function emptyLedger() {
 }
 
 // Older autobattler saves that can be carried forward in place.
-const UPGRADABLE = new Set(['mana-legends-1.0.0-autobattler', 'mana-legends-1.1.0-multiplayer', 'mana-legends-1.2.0-balance', 'mana-legends-1.3.0-economy', 'mana-legends-2.0.0-arena']);
+const UPGRADABLE = new Set(['mana-legends-1.0.0-autobattler', 'mana-legends-1.1.0-multiplayer', 'mana-legends-1.2.0-balance', 'mana-legends-1.3.0-economy', 'mana-legends-2.0.0-arena', 'mana-legends-2.1.0-commanders']);
 
 function upgradeAutobattler(parsed) {
   if (!parsed || !UPGRADABLE.has(parsed.version)) return null;
@@ -125,10 +129,19 @@ function upgradeAutobattler(parsed) {
     runId: PLAYER_ID.test(parsed.runId || '') ? parsed.runId : crypto.randomUUID(),
     opponentLabel: typeof parsed.opponentLabel === 'string' ? parsed.opponentLabel.slice(0, 32) : 'AI board',
     match: parsed.match?.source === 'player' || parsed.match?.source === 'ai' ? parsed.match : { source: 'ai', id: null, seed: null },
+    record: plain(parsed.record) && integer(parsed.record.wins, 0, 99) && integer(parsed.record.losses, 0, 99) ? parsed.record : { wins: 0, losses: 0, path: '' },
+    endReason: null,
+    mode: parsed.mode === 'practice' ? 'practice' : 'expedition',
     ledger: validCounts(parsed.ledger?.buys, 0, 400) && validCounts(parsed.ledger?.sells, 0, 400) && validCounts(parsed.ledger?.stars, 1, 3)
       ? { reported: parsed.ledger.reported === true, buys: parsed.ledger.buys, sells: parsed.ledger.sells, stars: parsed.ledger.stars }
       : emptyLedger(),
   };
+  if (next.phase === 'shop' && next.round > ECONOMY.roundsToWin) {
+    // Under 2.1 a run could go past round 8 after a loss. An expedition is
+    // exactly 8 fights now, so such a run ends where it stands.
+    next.phase = 'defeat';
+    next.endReason = 'boss';
+  }
   return validSave(next) ? next : null;
 }
 

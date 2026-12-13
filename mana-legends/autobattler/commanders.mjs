@@ -94,7 +94,7 @@ export const COMMANDERS = [
     art: 'https://cards.scryfall.io/art_crop/front/6/0/607c1793-8e5a-4ebf-87c6-7f9c99bbd29a.jpg?1783906027',
     artist: 'Wisnu Tan',
     plan: { name: 'Sacrifice', text: 'Field cheap creatures to fall first. Every death makes the rest stronger and pays mana.' },
-    passive: { kind: 'sacrifice', name: 'Fae-Cursed', maxTreasure: 3, text: 'Whenever one of your creatures dies, your others get more attack. After the fight, gain 1 mana for each of your creatures that died (up to 3).' },
+    passive: { kind: 'sacrifice', name: 'Fae-Cursed', maxTreasure: 2, text: 'Whenever one of your creatures dies, your others get more attack. After the fight, gain 1 mana for each of your creatures that died (up to 2).' },
     spell: {
       kind: 'fling', name: 'Fling', first: 28, every: 40, base: 14, perRound: 7,
       text: 'Sacrifices your creature with the least life, if you have another, and hurls it at the enemy with the highest attack.',
@@ -150,7 +150,7 @@ export function tokenStats(round) {
 // Korvold: how much each death adds to the attack of your other creatures.
 export function deathBonus(round) {
   const safe = Number.isInteger(round) && round > 0 ? round : 1;
-  return 4 + safe;
+  return 1 + Math.floor(safe / 2);
 }
 
 // Niv-Mizzet: damage each time one of your creatures uses its ability.

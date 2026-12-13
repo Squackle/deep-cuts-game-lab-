@@ -17,7 +17,7 @@ function memory(initial = {}) {
 }
 
 test('roster is a swappable file of real creature cards', () => {
-  assert.equal(RULES_VERSION, 'mana-legends-2.1.0-commanders');
+  assert.equal(RULES_VERSION, 'mana-legends-2.2.0-diorama');
   assert.ok(UNITS.length >= 20 && UNITS.length <= 30);
   const names = new Set();
   const colors = new Set();
