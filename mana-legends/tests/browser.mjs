@@ -438,3 +438,50 @@ test('color preview, a real shop merge, fill, undo and persistence work with 3D 
     }
   } finally { await browser.close(); }
 });
+
+test('home features a live commander, mana flies into the flask, and the loser is struck for the life lost', { timeout: 120000 }, async () => {
+  const browser = await chromium.launch({
+    executablePath: process.env.CHROMIUM_PATH || undefined,
+    headless: true,
+    args: ['--no-sandbox', '--disable-dev-shm-usage', ...GL_ARGS],
+  });
+  try {
+    const page = await newPage(browser, { viewport: { width: 1280, height: 800 }, reducedMotion: 'no-preference' });
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    const save = preparedSave();
+    save.settings.speed = 3;
+    await seed(page, save);
+    await page.goto(base, { waitUntil: 'domcontentloaded' });
+    // The mana pill holds the flask.
+    await page.getByText('12 mana', { exact: true }).waitFor();
+    assert.equal(await page.locator('#mana-box #mana-flask').count(), 1);
+    // Selling refunds mana: blue blips fly from the sold creature into the flask
+    // and the count catches up with the save.
+    await page.getByRole('button', { name: /^Bench 1: Llanowar Elves/ }).click();
+    await page.getByRole('button', { name: /^Sell Llanowar Elves for \d+ mana/ }).click();
+    await page.waitForFunction(() => document.querySelectorAll('.mana-blip').length > 0);
+    await page.waitForFunction(() => !document.querySelector('.mana-blip') && document.querySelector('#hud-mana').textContent === window.__manaLegends.state.mana + ' mana');
+    assert.ok(await page.evaluate(() => window.__manaLegends.state.mana) > 12);
+    // The home screen: the run's card, and a featured commander posing in 3D.
+    await page.getByRole('button', { name: 'Menu', exact: true }).click();
+    await page.getByRole('button', { name: /^Continue · Round 1/ }).waitFor();
+    assert.equal(await page.locator('#home-stage strong').textContent(), 'Edgar Markov');
+    assert.equal(await page.locator('#arena').evaluate(node => getComputedStyle(node).visibility), 'visible');
+    await page.getByRole('button', { name: 'Next commander' }).click();
+    assert.equal(await page.locator('#home-stage strong').textContent(), 'Atraxa');
+    await page.getByRole('button', { name: 'Previous commander' }).click();
+    await page.getByRole('button', { name: /^Continue · Round 1/ }).click();
+    // Fight with what is left. Whoever loses life is struck by the other commander's spell.
+    await page.getByRole('button', { name: /^Bench 1: Llanowar Elves/ }).click();
+    await page.getByRole('button', { name: 'Place on front, column 1' }).click();
+    await page.getByRole('button', { name: 'Fight', exact: true }).click();
+    await page.getByText('MVP', { exact: true }).waitFor({ timeout: 90000 });
+    const loss = await page.evaluate(() => window.__manaLegends.state.lastResult.healthLoss);
+    const struck = Number(await page.locator('#arena').getAttribute('data-strikes') || 0);
+    assert.equal(struck, (loss.A > 0 ? 1 : 0) + (loss.B > 0 ? 1 : 0));
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+  }
+});

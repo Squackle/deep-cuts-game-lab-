@@ -19,6 +19,8 @@ const cues = {
   victory: { notes: [392, 494, 587, 784, 988], wave: 'triangle', len: .45, level: .06, gap: .12 },
   defeat: { notes: [330, 262, 196, 147], wave: 'triangle', len: .45, level: .05, gap: .16 },
   click: { notes: [880], wave: 'sine', len: .04, level: .03 },
+  'defeat-hit': { noise: .12, notes: [220, 147, 98], wave: 'sawtooth', len: .22, level: .05, gap: .05 },
+  mana: { notes: [1175, 1568], wave: 'sine', len: .07, level: .022, gap: .03 },
   round: { notes: [262, 392, 523], wave: 'square', len: .12, level: .025, gap: .09 },
   reward: { notes: [784, 988, 1175, 1568], wave: 'triangle', len: .25, level: .05, gap: .08 },
 };

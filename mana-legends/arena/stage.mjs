@@ -507,8 +507,8 @@ export function makeArena(canvas, options = {}) {
       addFx(mesh, .3, p => { mesh.scale.y = ease(p * 3); mat.opacity = 1 - p; }, () => geo.dispose());
     }
   }
-  function projectile(from, to, magic, { size = 1, arc = .5, dur = .32, onHit } = {}) {
-    const color = MAGIC_COLOR[magic] || '#ffffff';
+  function projectile(from, to, magic, { size = 1, arc = .5, dur = .32, onHit, tint } = {}) {
+    const color = tint || MAGIC_COLOR[magic] || '#ffffff';
     if (magic === 'lightning') { lightning(from, to, color); after(.05, () => onHit?.()); return; }
     if (magic === 'holy') { beam(from, to, color); after(.12, () => onHit?.()); return; }
     const geo = magic === 'frost' ? new THREE.OctahedronGeometry(.12 * size, 0) : new THREE.SphereGeometry(.11 * size, 10, 8);
@@ -788,6 +788,15 @@ export function makeArena(canvas, options = {}) {
       case 'end': {
         const winner = fight.result.winner;
         after(.7, () => { for (const a of actors.values()) if (!a.dead && a.side === winner) a.cheerUntil = now() + 3; });
+        // The round's life damage lands as a commander spell: the side that lost
+        // life is struck by the other commander (both, after a draw).
+        const loss = fight.result.healthLoss || {};
+        const strikes = [['B', 'A', loss.A || 0], ['A', 'B', loss.B || 0]].filter(([, , amount]) => amount > 0);
+        if (strikes.length && motion()) {
+          strikes.forEach(([from, to, amount], i) => after(.9 + i * .8, () => commanderStrike(from, to, amount)));
+          // Hold the fight open (in ticks) until the last strike has landed and read.
+          fight.end = Math.max(fight.end, fight.t + (.9 + (strikes.length - 1) * .8 + 1.2 + 1.5) / tickSeconds());
+        }
         break;
       }
     }
@@ -801,7 +810,7 @@ export function makeArena(canvas, options = {}) {
     setScene({ units, commanders: hooks.commanders || [], shop: false, selected: null, hover: null });
     fight = {
       result, events: result.events, index: 0, t: -4, end: (result.events.at(-1)?.tick || 0) + 8,
-      speed: hooks.speed, onEvent: hooks.onEvent, onDone: hooks.onDone, onTick: hooks.onTick, onSpell: hooks.onSpell, lastTick: -1,
+      speed: hooks.speed, onEvent: hooks.onEvent, onDone: hooks.onDone, onTick: hooks.onTick, onSpell: hooks.onSpell, onStrike: hooks.onStrike, lastTick: -1,
     };
     if (!motion()) skip();
   }
@@ -841,6 +850,55 @@ export function makeArena(canvas, options = {}) {
     finishFight(true);
   }
 
+  // ----- round-end strike: one commander's spell carries the life damage -----
+  const commanderOf = side => actors.get(side + ':' + side + '-commander') || null;
+  function commanderStrike(fromSide, toSide, amount) {
+    const caster = commanderOf(fromSide), target = commanderOf(toSide);
+    const color = caster ? MAGIC_COLOR[magicOf(caster)] || '#c8b6ff' : '#c8b6ff';
+    const aim = target ? chestOf(target) : new THREE.Vector3(toSide === 'A' ? -DAIS_X : DAIS_X, 1.4, 0);
+    const from = caster ? headOf(caster).add(new THREE.Vector3(0, .35, 0)) : new THREE.Vector3(fromSide === 'A' ? -DAIS_X : DAIS_X, 3.4, 0);
+    if (caster) {
+      caster.castAt = now(); caster.attackAt = now(); caster.attackDur = 1;
+      caster.yawTarget = fromSide === 'A' ? Math.PI / 2 : -Math.PI / 2;
+      ring(caster.holder.position, color, 2.2, .9);
+      sparks.burst(from, color, 34, { inward: true, life: .45, spread: 1.1 });
+    }
+    fight?.onStrike?.({ phase: 'cast', from: fromSide, to: toSide, amount });
+    lookAt(aim, 1.6);
+    // A charged orb arcs over the field, trailing sparks.
+    after(.45, () => projectile(from, aim, magicOf(caster) === 'lightning' || magicOf(caster) === 'holy' ? 'arcane' : magicOf(caster), {
+      tint: color, size: 2.6, arc: 1.4, dur: .75,
+      onHit: () => {
+        impact(aim, 'arcane', 2);
+        ring(target ? target.holder.position : aim, color, 3, .8);
+        ring(target ? target.holder.position : aim, '#ff5a6a', 2.2, 1);
+        puffs.burst(aim, '#ffffff', 8, { speed: 1, up: .8, life: .7, spread: .8 });
+        if (target) {
+          target.hitAt = now();
+          if (caster) knockback(target, caster, 120);
+          lifeNumber(target, amount);
+        }
+        if (motion()) shake = Math.max(shake, .22);
+        slowmo(.35, .45);
+        fight?.onStrike?.({ phase: 'hit', from: fromSide, to: toSide, amount });
+        canvas.dataset.strikes = String((Number(canvas.dataset.strikes) || 0) + 1);
+      },
+    }));
+  }
+  // The life lost this round, big, over the struck commander.
+  function lifeNumber(actor, amount) {
+    const sprite = textSprite('-' + amount + ' ♥', '#ff4f63', { size: 64, scale: .9, outline: '#2a0710' });
+    // Nudge toward the field so it never hangs off the screen edge.
+    const at = headOf(actor).add(new THREE.Vector3(actor.side === 'A' ? .9 : -.9, .45, 0));
+    sprite.position.copy(at);
+    addFx(sprite, 1.9, p => {
+      const pop = p < .12 ? .4 + p / .12 * 1 : Math.max(1, 1.4 - (p - .12) * 2);
+      sprite.scale.set(.9 * 2.4 * pop, .9 * pop, 1);
+      sprite.position.y = at.y + ease(Math.min(1, p * 1.4)) * .6;
+      sprite.material.opacity = p < .75 ? 1 : 1 - (p - .75) / .25;
+    }, () => sprite.material.map.dispose());
+  }
+
   function finishFight(notify) {
     if (!fight) return;
     const done = fight.onDone;
@@ -859,6 +917,8 @@ export function makeArena(canvas, options = {}) {
 
   // ----- showcase (menus): one figure, close up, posing -----
   function setShowcase(card) {
+    // The menus re-sync often: keep the figure that is already posing.
+    if (card && showcase && showcase.id === card.id && showcase.detail === high) return;
     // Menu figures stand on their own dais against a painted panorama.
     if (env) {
       env.group.visible = !card;
@@ -877,7 +937,7 @@ export function makeArena(canvas, options = {}) {
     group.add(rig.root);
     group.position.set(0, .1, .4);
     scene.add(group);
-    showcase = { group, rig, at: clock, height: rig.dims.height * s };
+    showcase = { group, rig, at: clock, height: rig.dims.height * s, id: card.id, detail: high };
   }
 
   // ----- camera -----
@@ -941,7 +1001,12 @@ export function makeArena(canvas, options = {}) {
   function resize() {
     const rect = canvas.getBoundingClientRect();
     const w = Math.max(1, Math.round(rect.width)), h = Math.max(1, Math.round(rect.height));
-    const dpr = Math.min(high ? 2 : 1.25, devicePixelRatio || 1, Math.sqrt((high ? 2600000 : 720000) / (w * h)));
+    // A menu showcase draws one figure, so it can afford to supersample: the
+    // lighter detail level has no MSAA, and this smooths its edges.
+    const [cap, budget, want] = showcase
+      ? [high ? 2 : 1.6, high ? 3200000 : 1800000, Math.max(devicePixelRatio || 1, 1.5)]
+      : [high ? 2 : 1.25, high ? 2600000 : 900000, devicePixelRatio || 1];
+    const dpr = Math.min(cap, want, Math.sqrt(budget / (w * h)));
     const next = w + 'x' + h + 'x' + dpr + (showcase ? 's' : '');
     if (next === sizeKey) return false;
     dirty = true;
