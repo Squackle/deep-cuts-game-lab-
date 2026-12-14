@@ -1,14 +1,15 @@
+import { extraColors } from './commanders.mjs';
 import { COLORS, TRAIT_TABLE, cardById, hasAbility } from './roster.mjs';
 
 export function countColors(units) {
   const counts = Object.fromEntries(COLORS.map(color => [color, 0]));
   for (const unit of units) {
-    for (const color of cardById(unit.cardId).colors) counts[color] += 1;
+    for (const color of cardById(unit.cardId).colors) counts[color] += unit.star || 1;
   }
   return counts;
 }
 
-// Highest met threshold only. Multicolor units add one to each of their colors.
+// Highest met threshold only. Multicolor units add their stars to each of their colors.
 // extra adds to a color's count (a commander passive), e.g. { R: 1 }.
 export function activeTraits(units, extra = {}) {
   const counts = countColors(units);
@@ -62,4 +63,9 @@ export function applyBonus(stats, bonus, card) {
 export function traitLine(trait) {
   if (!trait.tier) return trait.name + ' ' + trait.count + ': inactive.';
   return trait.name + ' ' + trait.count + ': ' + trait.label + '.';
+}
+
+// Include the commander's virtual pips everywhere the battle tiers are shown.
+export function teamTraits(units, commander) {
+  return activeTraits(units, extraColors(commander, countColors(units)));
 }

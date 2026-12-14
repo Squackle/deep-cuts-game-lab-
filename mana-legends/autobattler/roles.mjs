@@ -1,9 +1,11 @@
 // Creature roles and shop hints. Display only: a role describes how a creature
 // already fights under simulate(); it never changes a stat. Pure: no DOM.
 import { commanderById, commanderFit } from './commanders.mjs';
-import { TRAIT_TABLE, cardById } from './roster.mjs';
+import { capFor, cardById } from './roster.mjs';
 import { reachOf } from './simulate.mjs';
-import { countColors } from './traits.mjs';
+import { teamTraits } from './traits.mjs';
+import { formation } from './bonds.mjs';
+import { mergeAll } from './economy.mjs';
 
 export const ROLES = {
   tank: { name: 'Tank', icon: '⛊', text: 'Lots of life. Holds the front so others can work.' },
@@ -47,15 +49,26 @@ export function shopHints(state, card) {
   const owned = [...state.bench, ...state.board];
   const sameOne = owned.filter(unit => unit.cardId === card.id && unit.star === 1).length;
   const sameTwo = owned.filter(unit => unit.cardId === card.id && unit.star === 2).length;
-  if (sameOne >= 2) hints.push({ id: 'merge', text: sameTwo >= 2 ? 'Completes 3★ upgrade' : 'Completes 2★ upgrade' });
-  else if (sameOne === 1) hints.push({ id: 'pair', text: 'Pair: 2 of 3 for 2★' });
+  if (sameOne >= 2) hints.push({ id: 'merge', label: sameTwo >= 2 ? 'Merge ★★★' : 'Merge ★★', text: sameTwo >= 2 ? 'Completes 3★ upgrade' : 'Completes 2★ upgrade' });
+  else if (sameOne === 1) hints.push({ id: 'pair', label: 'Pair 2/3', text: 'Makes a pair. One more copy for 2★.' });
+  else if (state.shop?.filter(offer => !offer.sold && offer.cardId === card.id).length > 1) {
+    hints.push({ id: 'match', label: 'Shop pair', text: 'Another copy is in this shop.' });
+  }
   const fieldColors = new Set(state.board.flatMap(unit => cardById(unit.cardId).colors));
   const fit = state.commander ? commanderFit(state.commander, card, { owned: owned.map(unit => unit.cardId), colors: fieldColors }) : null;
-  if (fit) hints.push({ id: 'commander', text: 'Commander synergy: ' + fit });
-  const counts = countColors(state.board);
-  for (const color of card.colors) {
-    const next = TRAIT_TABLE[color].thresholds.find(row => row.count > counts[color]);
-    if (next && next.count === counts[color] + 1) { hints.push({ id: 'color', text: 'Activates ' + TRAIT_TABLE[color].name + ': ' + next.label }); break; }
+  if (fit) hints.push({ id: 'commander', label: '✦ ' + fit, text: 'Commander synergy · ' + fit });
+  // Distinguish a purchase that upgrades the field immediately from a
+  // hypothetical deployment. A full field requires a choice of replacement.
+  const shadow = { nextId: state.nextId + 1, board: [...state.board], bench: [...state.bench,
+    { cardId: card.id, star: 1, instanceId: 'u' + state.nextId }] };
+  const merged = mergeAll(shadow).at(-1);
+  const onField = merged && shadow.board.some(unit => unit.instanceId === merged.instanceId);
+  if (onField || shadow.board.length < capFor(state.level)) {
+    const field = onField ? shadow.board : [...shadow.board, merged || { cardId: card.id, star: 1 }];
+    const changes = fieldChanges(state, field, onField ? 'On merge' : 'If fielded');
+    hints.splice(sameOne || hints[0]?.id === 'match' ? 1 : 0, 0, ...changes);
+  } else {
+    hints.push({ id: 'swap', text: 'Field full. Swap with a creature or level up.' });
   }
   const roles = state.board.map(unit => roleOf(cardById(unit.cardId)).id);
   const role = roleOf(card).id;
@@ -72,4 +85,21 @@ export function boardNeeds(state) {
   if (!state.board.some(unit => reachOf(cardById(unit.cardId)) > 1) && state.board.length >= 3) return 'Consider a Mage or Flier to reach the back row.';
   const commander = commanderById(state.commander);
   return commander ? 'Plan: ' + commander.plan.text : null;
+}
+
+// Compare the same formations and tier counts that combat will use.
+export function fieldChanges(state, field, prefix = 'If fielded') {
+  const prev = formation(state.board);
+  const next = formation(field);
+  const changes = [];
+  if (next.active && (!prev.active || next.key !== prev.key)) {
+    const label = (prev.active ? prev.bond.name + ' → ' : '') + next.bond.name;
+    changes.push({ id: 'bond', label: next.bond.name, text: prefix + ' · ' + label + '. ' + next.bond.text });
+  }
+  const before = teamTraits(state.board, state.commander);
+  teamTraits(field, state.commander).forEach((trait, i) => {
+    if (trait.tier === before[i].tier) return;
+    changes.push({ id: 'color', label: trait.name + ' ' + trait.count, text: prefix + ' · ' + trait.name + ' ' + trait.count + ' · ' + trait.label });
+  });
+  return changes;
 }

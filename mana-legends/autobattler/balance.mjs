@@ -1,5 +1,5 @@
 import { COLORS, UNITS, cardById } from './roster.mjs';
-import { activeTraits } from './traits.mjs';
+import { teamTraits } from './traits.mjs';
 
 export const BOARD_COUNT = 8;
 export const BALANCE_MAX_AGE_MS = 90 * 24 * 60 * 60 * 1000;
@@ -57,7 +57,7 @@ export function payloadFromRun(state) {
   const phase = state.phase === 'victory' || state.phase === 'defeat' ? state.phase : 'abandon';
   const place = placementFor(state.round, phase);
   const units = (state.board || []).map(unit => ({ cardId: unit.cardId, star: unit.star, items: [] }));
-  const traits = activeTraits(state.board || [])
+  const traits = teamTraits(state.board || [], state.commander)
     .map(trait => ({ color: trait.color, count: trait.count, breakpoint: breakpointFor(trait.count) }))
     .filter(trait => trait.breakpoint > 0);
   const ledger = state.ledger || { buys: {}, sells: {}, stars: {} };
@@ -121,7 +121,7 @@ export function validateBalance(input) {
   const traits = [];
   for (const trait of input.traits) {
     if (!trait || !COLORS.includes(trait.color) || seenColors.has(trait.color)) return { ok: false, error: 'Traits are invalid.' };
-    if (!Number.isInteger(trait.count) || trait.count < 2 || trait.count > 16) return { ok: false, error: 'Traits are invalid.' };
+    if (!Number.isInteger(trait.count) || trait.count < 2 || trait.count > 25) return { ok: false, error: 'Traits are invalid.' };
     seenColors.add(trait.color);
     traits.push({ color: trait.color, count: trait.count, breakpoint: breakpointFor(trait.count) });
   }

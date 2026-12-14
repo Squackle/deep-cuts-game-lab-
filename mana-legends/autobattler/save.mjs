@@ -1,4 +1,5 @@
-import { freshRun, restart } from './economy.mjs';
+import { freshRun, restart, nextRound, buildOpponent, toBoard } from './economy.mjs';
+import { simulate } from './simulate.mjs';
 import { PLAYER_ID } from './online.mjs';
 import { isCommander } from './commanders.mjs';
 import { ECONOMY, RULES_VERSION, UNITS, capFor, cardById, poolMax } from './roster.mjs';
@@ -90,8 +91,13 @@ function archiveOnce(storage, raw) {
 }
 
 function commit(storage, save) {
-  const bytes = JSON.stringify(save);
   if (!validSave(save)) throw new Error('Refusing to store an invalid Mana Legends run.');
+  // A long battle can exceed the read cap. Its input boards are already
+  // saved, so keep just the seed in that case, never truncate the log.
+  let bytes = JSON.stringify(save);
+  if (bytes.length > MAX_BYTES && save.lastResult?.rulesVersion === RULES_VERSION) {
+    bytes = JSON.stringify({ ...save, lastResult: { replaySeed: save.lastResult.seed } });
+  }
   const current = storage.getItem(SAVE_KEY);
   const currentSave = tryParse(current);
   const backup = storage.getItem(BACKUP_KEY);
@@ -114,7 +120,7 @@ function emptyLedger() {
 }
 
 // Older autobattler saves that can be carried forward in place.
-const UPGRADABLE = new Set(['mana-legends-1.0.0-autobattler', 'mana-legends-1.1.0-multiplayer', 'mana-legends-1.2.0-balance', 'mana-legends-1.3.0-economy', 'mana-legends-2.0.0-arena', 'mana-legends-2.1.0-commanders']);
+const UPGRADABLE = new Set(['mana-legends-1.0.0-autobattler', 'mana-legends-1.1.0-multiplayer', 'mana-legends-1.2.0-balance', 'mana-legends-1.3.0-economy', 'mana-legends-2.0.0-arena', 'mana-legends-2.1.0-commanders', 'mana-legends-2.2.0-diorama']);
 
 function upgradeAutobattler(parsed) {
   if (!parsed || !UPGRADABLE.has(parsed.version)) return null;
@@ -142,7 +148,32 @@ function upgradeAutobattler(parsed) {
     next.phase = 'defeat';
     next.endReason = 'boss';
   }
-  return validSave(next) ? next : null;
+  if (!validSave(next)) return null;
+  // A 2.2/2.3 result already cost life and recorded a win or loss. Settle
+  // that round once with its original payout, never refight it under new rules.
+  if (parsed.version === 'mana-legends-2.2.0-diorama' && parsed.phase === 'resolve' && parsed.round < ECONOMY.roundsToWin) {
+    const events = Array.isArray(parsed.lastResult?.events) ? parsed.lastResult.events.filter(event => event?.kind === 'death') : [];
+    return nextRound({ ...next, phase: 'resolve', lastResult: { winner: parsed.lastResult?.winner, events } }).state;
+  }
+  if (next.match.source === 'player') {
+    next.match = { source: 'ai', id: null, seed: null };
+    next.opponent = buildOpponent(next.seed, next.round);
+    next.opponentLabel = next.opponent.boss ? 'Boss' : 'AI board';
+  }
+  if (['life', 'boss'].includes(parsed.endReason)) next.endReason = parsed.endReason;
+  return next;
+}
+
+function restoreReplay(save) {
+  if (!validSave(save)) return null;
+  if (save.lastResult?.replaySeed !== undefined) {
+    if (!integer(save.lastResult.replaySeed, 0, 0xffffffff)) return null;
+    try {
+      const board = toBoard(save.board, save.round, save.level, save.commander);
+      save.lastResult = simulate(board, save.opponent, save.lastResult.replaySeed);
+    } catch { return null; }
+  }
+  return save;
 }
 
 export function openSave(storage, seedSource = randomSeed) {
@@ -150,13 +181,16 @@ export function openSave(storage, seedSource = randomSeed) {
   const raw = storage.getItem(SAVE_KEY);
   if (raw == null) return commit(storage, make());
   const parsed = tryParse(raw);
-  if (validSave(parsed)) return parsed;
+  if (restoreReplay(parsed)) return parsed;
   const upgraded = upgradeAutobattler(parsed);
   if (upgraded) return commit(storage, upgraded);
   archiveOnce(storage, raw);
   const backup = storage.getItem(BACKUP_KEY);
   const recovered = tryParse(backup);
-  if (backup && backup !== raw && validSave(recovered)) return commit(storage, recovered);
+  if (backup && backup !== raw) {
+    const previous = restoreReplay(recovered) || upgradeAutobattler(recovered);
+    if (previous) return commit(storage, previous);
+  }
   return commit(storage, make());
 }
 

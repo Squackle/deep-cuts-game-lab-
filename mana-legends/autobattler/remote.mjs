@@ -1,8 +1,9 @@
+import { browserStorage } from './storage.mjs';
 import { PLAYER_ID } from './online.mjs';
 
 const PLAYER_KEY = 'mana-legends-player';
 
-export function playerId(storage = localStorage) {
+export function playerId(storage = browserStorage) {
   const current = storage.getItem(PLAYER_KEY);
   if (PLAYER_ID.test(current || '')) return current;
   const next = crypto.randomUUID();

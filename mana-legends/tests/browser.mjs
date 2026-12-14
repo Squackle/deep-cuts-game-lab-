@@ -388,3 +388,53 @@ test('shop cards explain themselves and can be bought from their info card', { t
     await browser.close();
   }
 });
+
+test('color preview, a real shop merge, fill, undo and persistence work with 3D and remote art unavailable', { timeout: 60000 }, async () => {
+  const browser = await chromium.launch({
+    executablePath: process.env.CHROMIUM_PATH || undefined,
+    headless: true, args: ['--no-sandbox', '--disable-dev-shm-usage', '--disable-webgl'],
+  });
+  try {
+    for (const viewport of [{ width: 1280, height: 800 }, { width: 844, height: 390 }, { width: 540, height: 360 }]) {
+      const page = await newPage(browser, { viewport, reducedMotion: 'reduce', hasTouch: true, isMobile: true });
+      const errors = [];
+      page.on('pageerror', error => errors.push(error.message));
+      const run = preparedSave();
+      run.mode = 'practice';
+      run.shop[1] = { cardId: 'goblin-guide', sold: false };
+      await seed(page, run);
+      await page.goto(base);
+      await page.locator('#arena[data-renderer="flat"]').waitFor();
+      const button = name => page.getByRole('button', { name, exact: true });
+      await page.locator('#shop .offer').first().click();
+      await button('Fill board').click();
+      const bond = page.locator('#side-a .bond-open');
+      assert.match(await bond.innerText(), /Wild growth/);
+      await bond.click();
+      await button('Red').click();
+      assert.match(await page.locator('.bond-preview').innerText(), /Stampede/);
+      await button('Clear').click();
+      await button('Blue').click();
+      assert.match(await page.locator('.bond-preview').innerText(), /Stillwater/);
+      await button('Close').click();
+      assert.match(await bond.innerText(), /Wild growth/);
+      await button('Undo placement').click();
+      assert.match(await bond.innerText(), /Color guide/);
+      await button('Fill board').click();
+      await page.locator('#shop .offer-about').first().click();
+      assert.match(await page.locator('#info').innerText(), /Wild growth → Stampede/);
+      await button('Buy for 1 mana').click();
+      assert.equal(await button('Undo placement').isDisabled(), true);
+      await button('Fill board').click();
+      assert.match(await bond.innerText(), /Stampede/);
+      await page.reload();
+      await bond.waitFor();
+      assert.match(await bond.innerText(), /Stampede/);
+      await button('Fight').click();
+      await page.getByRole('button', { name: 'Next round' }).waitFor();
+      assert.equal(await page.evaluate(() => window.__manaLegends.state.lastResult.bonds.A), 'RG');
+      assert.deepEqual(errors, []);
+      await page.close();
+    }
+  } finally { await browser.close(); }
+});

@@ -1,7 +1,7 @@
 import { isCommander } from './commanders.mjs';
-import { ECONOMY, capFor, cardById } from './roster.mjs';
+import { ECONOMY, RULES_VERSION, capFor, cardById } from './roster.mjs';
 import { simulate } from './simulate.mjs';
-import { activeTraits } from './traits.mjs';
+import { teamTraits } from './traits.mjs';
 
 export const PLAYER_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const INSTANCE = /^[A-Za-z0-9_-]{1,40}$/;
@@ -36,6 +36,7 @@ export function sanitizeName(input) {
 export function validateBoard(input) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) return { ok: false, error: 'A board object is required.' };
   if (JSON.stringify(input).length > MAX_BOARD_BYTES) return { ok: false, error: 'That board is too large.' };
+  if (input.rulesVersion !== undefined && input.rulesVersion !== RULES_VERSION) return { ok: false, error: 'Update Mana Legends before posting a board.' };
   const round = input.round;
   const level = input.level;
   if (!Number.isInteger(round) || round < 1 || round > 16) return { ok: false, error: 'That round is not playable.' };
@@ -65,13 +66,13 @@ export function validateBoard(input) {
     units.push({ instanceId: unit.instanceId, cardId: card.id, star: unit.star, col: unit.col, row: unit.row });
   }
   if (input.commander !== undefined && input.commander !== null && !isCommander(input.commander)) return { ok: false, error: 'Unknown commander.' };
-  const board = { round, level, units, traits: activeTraits(units) };
+  const board = { round, level, rulesVersion: RULES_VERSION, units, traits: teamTraits(units, input.commander) };
   if (isCommander(input.commander)) board.commander = input.commander;
   return { ok: true, board };
 }
 
 export function pickOpponent(rows, playerId, round, level, rng = Math.random) {
-  const eligible = rows.filter(row => row.playerId !== playerId && row.round === round && Math.abs(row.level - level) <= 1);
+  const eligible = rows.filter(row => (!row.board?.rulesVersion || row.board.rulesVersion === RULES_VERSION) && row.playerId !== playerId && row.round === round && Math.abs(row.level - level) <= 1);
   if (!eligible.length) return null;
   eligible.sort((a, b) => Math.abs(a.level - level) - Math.abs(b.level - level) || b.createdAt - a.createdAt);
   const nearest = Math.abs(eligible[0].level - level);

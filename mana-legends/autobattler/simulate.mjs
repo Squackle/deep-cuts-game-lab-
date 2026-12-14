@@ -10,9 +10,10 @@
 // replay the fight exactly.
 
 import { BALANCE, RULES_VERSION, baseStats, cardById, subtypes } from './roster.mjs';
-import { activeTraits, applyBonus, bonusFrom, countColors, traitLine } from './traits.mjs';
+import { bondStats, formation } from './bonds.mjs';
+import { applyBonus, bonusFrom, teamTraits, traitLine } from './traits.mjs';
 import { mulberry32 } from './rng.mjs';
-import { CAST_KINDS, KEYWORD_SET, VAMPIRE_TOKEN, commanderById, deathBonus, exaltedBonus, extraColors, sparkDamage, spellPower, tokenStats } from './commanders.mjs';
+import { CAST_KINDS, KEYWORD_SET, VAMPIRE_TOKEN, commanderById, deathBonus, exaltedBonus, sparkDamage, spellPower, tokenStats } from './commanders.mjs';
 import { capFor } from './roster.mjs';
 
 export const FIELD = { cols: 4, rows: 8 };
@@ -67,12 +68,11 @@ export function simulate(boardA, boardB, seed) {
     ...draft(boardB, 'B'),
   ];
   const commanders = { A: commanderById(boardA?.commander), B: commanderById(boardB?.commander) };
-  const traitsFor = side => {
-    const mine = drafted.filter(unit => unit.side === side);
-    return activeTraits(mine, extraColors(commanders[side]?.id, countColors(mine)));
-  };
-  const traits = { A: traitsFor('A'), B: traitsFor('B') };
-  const bonus = { A: bonusFrom(traits.A), B: bonusFrom(traits.B) };
+  const teams = { A: teamBonus(boardA.units, boardA.commander), B: teamBonus(boardB.units, boardB.commander) };
+  const traits = { A: teams.A.traits, B: teams.B.traits };
+  const bonus = { A: teams.A.bonus, B: teams.B.bonus };
+  const echoes = { A: 0, B: 0 };
+  const charges = { A: 0, B: 0 };
   // Rafiq: open spaces under each side's creature limit.
   const open = {
     A: Math.max(0, capFor(boardA?.level) - drafted.filter(unit => unit.side === 'A').length),
@@ -189,6 +189,23 @@ export function simulate(boardA, boardB, seed) {
       for (const ally of allies) ally.hp = Math.min(ally.maxHp, ally.hp + amount);
       if (allies.length) push(tick, { kind: 'heal', side: dead.side, sourceId: dead.instanceId, sourceName: dead.name, amount, hps: hpMap(allies), text: dead.name + ' leaves the battlefield and restores ' + amount + ' life.' });
     }
+    const { rally, mend } = bonus[dead.side].effects;
+    if (rally || mend) {
+      const allies = living(dead.side);
+      const sourceName = teams[dead.side].bond.name;
+      if (rally && allies.length) {
+        for (const ally of allies) ally.atk += rally;
+        push(tick, { kind: 'bond', side: dead.side, sourceName, text: sourceName + ' grants survivors +' + rally + ' attack.' });
+      }
+      if (mend) {
+        for (const ally of allies) {
+          const amount = Math.min(mend, ally.maxHp - ally.hp);
+          if (!amount) continue;
+          ally.hp += amount;
+          push(tick, { kind: 'heal', side: dead.side, sourceId: dead.instanceId, sourceName, amount, hps: hpMap([ally]), text: sourceName + ' heals ' + ally.name + ' for ' + amount + '.' });
+        }
+      }
+    }
     // Korvold: each of your deaths feeds your other creatures.
     const king = casters[dead.side];
     if (king?.commander.passive.kind === 'sacrifice') {
@@ -235,8 +252,10 @@ export function simulate(boardA, boardB, seed) {
       text: attacker.name + ' deals ' + dealt + ' damage to ' + defender.name + '.',
     });
     if (absorbed) push(tick, { kind: 'absorb', side: defender.side, targetId: defender.instanceId, targetName: defender.name, amount: absorbed, text: defender.name + ' prevents ' + absorbed + ' damage.' });
-    const ratio = Math.min(1.5, (attacker.keywords.includes('lifelink') || mode.drain ? 1 : 0) + (attacker.lifesteal || 0));
-    const heal = attacker.hp > 0 ? Math.round(hpDamage * ratio) : 0;
+    hpDamage = Math.min(before, hpDamage);
+    const drain = mode.fromAttack ? (bonus[attacker.side].effects.drain || 0) / 100 : 0;
+    const ratio = Math.min(1.5, drain + (attacker.keywords.includes('lifelink') || mode.drain ? 1 : 0) + (attacker.lifesteal || 0));
+    const heal = attacker.hp > 0 ? Math.min(attacker.maxHp - attacker.hp, Math.round(hpDamage * ratio)) : 0;
     if (heal > 0) {
       attacker.hp = Math.min(attacker.maxHp, attacker.hp + heal);
       const viaLink = attacker.keywords.includes('lifelink');
@@ -319,12 +338,22 @@ export function simulate(boardA, boardB, seed) {
       }
     }
     if (kind !== 'draw_attack') notifySphinx(unit, tick);
+    const echo = bonus[unit.side].effects.echo;
+    if (echo && CAST_KINDS.has(kind) && echoes[unit.side] < 3) {
+      const target = pick(unit, 'weakest');
+      if (target) {
+        echoes[unit.side]++;
+        push(tick, { kind: 'bond', side: unit.side, text: teams[unit.side].bond.name + ' echoes ' + unit.name + ' for ' + echo + ' damage.' });
+        dealDamage(unit, target, echo, tick, { fromAttack: false });
+      }
+    }
     // Niv-Mizzet: every ability your creatures use makes him strike.
     const niv = casters[unit.side];
     if (niv?.commander.passive.kind === 'spellslinger' && CAST_KINDS.has(kind) && sparks[unit.side] < 40) {
       const target = randomFoe(niv);
       if (target) {
         sparks[unit.side] += 1;
+        charges[unit.side] += 1;
         const amount = sparkDamage(round);
         push(tick, { kind: 'commander', side: unit.side, sourceId: niv.instanceId, sourceName: niv.commander.name, spell: 'Spark', spellKind: 'spark', targetId: target.instanceId, targetName: target.name, amount, icon: '⚡', text: niv.commander.name + ' answers ' + possessive(unit.name) + ' ability with ' + amount + ' damage to ' + target.name + '.' });
         dealDamage(niv, target, amount, tick, { fromAttack: false, via: 'commander' });
@@ -333,7 +362,20 @@ export function simulate(boardA, boardB, seed) {
   }
   function attack(unit, target, tick) {
     if (!target) return;
-    dealDamage(unit, target, unit.atk, tick, { fromAttack: true, reach: unit.reach });
+    const first = !unit.struck;
+    unit.struck = true;
+    const { thorn, frost, hunt } = bonus[unit.side].effects;
+    const strike = { fromAttack: true, reach: unit.reach };
+    dealDamage(unit, target, unit.atk + (first ? thorn || 0 : 0), tick, strike);
+    if (first && frost && target.hp > 0) stun(unit, target, frost, tick, teams[unit.side].bond.name);
+    if (first && hunt) unit.atk += hunt;
+    if (unit.doubleStrike) {
+      unit.doubleStrike--;
+      if (unit.hp && target.hp) {
+        push(tick, { kind: 'ability', side: unit.side, sourceId: unit.instanceId, text: unit.name + ' strikes twice.' });
+        dealDamage(unit, target, unit.atk, tick, strike);
+      }
+    }
     const riders = units.filter(entry => entry.side === unit.side && entry.hp > 0 && entry.ability?.kind === 'attack_ping').sort(compareId);
     for (const rider of riders) {
       const victim = target.hp > 0 ? target : pick(rider, 'front');
@@ -342,6 +384,11 @@ export function simulate(boardA, boardB, seed) {
     unit.nextAttack = tick + unit.interval;
   }
 
+  function stun(source, target, ticks, tick, name) {
+    target.stun = Math.max(target.stun, ticks);
+    push(tick, { kind: 'ability', side: source.side, sourceId: source.instanceId, targetId: target.instanceId,
+      sourceName: name, targetName: target.name, ticks, icon: '⌛', text: name + ' stuns ' + target.name + ' for ' + ticks + ' beats.' });
+  }
   function castCommander(caster, tick) {
     const commander = caster.commander;
     let amount = spellPower(commander, round);
@@ -353,17 +400,30 @@ export function simulate(boardA, boardB, seed) {
       if (!target) return;
       push(tick, { ...base, targetId: target.instanceId, targetName: target.name, amount, text: commander.name + ' casts ' + spell.name + ' at ' + target.name + '.' });
       dealDamage(caster, target, amount, tick, { fromAttack: false, via: 'commander' });
+      if (colorCount(caster.side) >= 3) {
+        for (const foe of foesOf(caster).filter(foe => foe !== target && gap(foe, target) <= 1)) {
+          dealDamage(caster, foe, Math.round(amount * spell.splash), tick, { fromAttack: false, via: 'commander' });
+        }
+      }
     } else if (spell.kind === 'thirst') {
       const target = pick(caster, 'weakest');
       if (!target) return;
       push(tick, { ...base, targetId: target.instanceId, targetName: target.name, amount, text: commander.name + ' casts ' + spell.name + ' on ' + target.name + '.' });
-      const drained = dealDamage(caster, target, amount, tick, { fromAttack: false, via: 'commander' });
+      const lost = dealDamage(caster, target, amount, tick, { fromAttack: false, via: 'commander' });
       const ally = allyWeakest(caster);
+      if (!target.hp) {
+        const vampires = living(caster.side).filter(unit => unit.subtypes.includes('Vampire'));
+        for (const vampire of vampires) vampire.atk += spell.feast;
+        if (vampires.length) push(tick, { kind: 'ability', side: caster.side, sourceId: caster.instanceId, text: 'Blood court grants Vampires +' + spell.feast + ' attack.' });
+      }
+      const drained = Math.min(lost, ally.maxHp - ally.hp);
       if (ally && ally.hp > 0 && drained > 0) {
         ally.hp = Math.min(ally.maxHp, ally.hp + drained);
         push(tick, { kind: 'heal', side: caster.side, sourceId: caster.instanceId, sourceName: commander.name, amount: drained, hps: hpMap([ally]), icon: '♥', text: ally.name + ' drinks ' + drained + ' life.' });
       }
     } else if (spell.kind === 'outburst') {
+      amount = Math.round(amount * (1 + spell.perSpark * Math.min(spell.cap, charges[caster.side])));
+      charges[caster.side] = 0;
       const target = pick(caster, 'back');
       if (!target) return;
       push(tick, { ...base, targetId: target.instanceId, targetName: target.name, amount, text: commander.name + ' casts ' + spell.name + ' at ' + target.name + '.' });
@@ -372,8 +432,9 @@ export function simulate(boardA, boardB, seed) {
       const ally = [...living(caster.side)].sort((a, b) => b.atk - a.atk || b.hp - a.hp || compareId(a, b))[0];
       if (!ally) return;
       ally.atk += amount;
+      ally.doubleStrike = spell.strikes;
       if (!ally.keywords.includes('lifelink')) ally.keywords = [...ally.keywords, 'lifelink'];
-      push(tick, { ...base, allyId: ally.instanceId, allyName: ally.name, amount, text: commander.name + ' casts ' + spell.name + ' on ' + ally.name + ': +' + amount + ' attack and lifelink.' });
+      push(tick, { ...base, allyId: ally.instanceId, allyName: ally.name, amount, text: commander.name + ' casts ' + spell.name + ' on ' + ally.name + ': +' + amount + ' attack, lifelink and a double strike.' });
     } else if (spell.kind === 'fling') {
       const allies = living(caster.side);
       const target = pick(caster, 'strongest');
@@ -383,6 +444,7 @@ export function simulate(boardA, boardB, seed) {
       push(tick, { ...base, allyId: victim.instanceId, allyName: victim.name, targetId: target.instanceId, targetName: target.name, amount: hurl, text: commander.name + ' casts ' + spell.name + ', hurling ' + victim.name + ' at ' + target.name + '.' });
       onDeath(victim, tick);
       dealDamage(caster, target, hurl, tick, { fromAttack: false, via: 'commander' });
+      if (target.hp > 0) stun(caster, target, spell.stun, tick, spell.name);
     } else if (spell.kind === 'proliferate') {
       const allies = living(caster.side);
       if (!allies.length) return;
@@ -390,6 +452,7 @@ export function simulate(boardA, boardB, seed) {
       for (const ally of allies) {
         ally.atk += amount;
         if (ally.shield > 0) ally.shield += amount * 2;
+        else if (ally.keywords.some(word => KEYWORD_SET.includes(word))) ally.shield = Math.ceil(amount * spell.regrow);
         grow[ally.instanceId] = ally.shield;
       }
       push(tick, { ...base, amount, shields: grow, text: commander.name + ' casts ' + spell.name + ': each creature gets +' + amount + ' attack and shields grow.' });
@@ -398,6 +461,13 @@ export function simulate(boardA, boardB, seed) {
   }
 
   for (const side of ['A', 'B']) {
+    const { bond } = teams[side];
+    if (bond) {
+      push(0, { kind: 'bond', side, text: (side === 'A' ? 'Your ' : 'Enemy ') + bond.name + ' · ' + bond.text });
+      const source = living(side)[0];
+      const target = pick(source, 'strongest');
+      if (bond.effects.delay && target) stun(source, target, bond.effects.delay, 0, bond.name);
+    }
     for (const trait of traits[side]) {
       if (!trait.tier) continue;
       push(0, { kind: 'trait', side, text: (side === 'A' ? 'Your ' : 'Enemy ') + traitLine(trait), icon: '✦' });
@@ -427,8 +497,8 @@ export function simulate(boardA, boardB, seed) {
     });
     const acted = new Set();
     for (const unit of ready) {
-      if (unit.hp <= 0 || unit.stun > 0 || acted.has(unit.instanceId)) continue;
-      acted.add(unit.instanceId);
+      if (unit.hp <= 0 || unit.stun > 0 || acted.has(unit)) continue;
+      acted.add(unit);
       if (!unit.target || unit.target.hp <= 0) unit.target = pick(unit, 'auto');
       const target = unit.target;
       if (!target) continue;
@@ -440,7 +510,16 @@ export function simulate(boardA, boardB, seed) {
       if (gap(unit, unit.target) <= unit.reach) {
         if (unit.nextAttack <= tick) attack(unit, unit.target, tick);
       } else if (unit.nextStep <= tick) {
-        step(unit, unit.target, tick);
+        // A packed back line can strand a flier behind an unbroken wall
+        // of enemy fliers. Engage an enemy in reach when the route is blocked.
+        if (!step(unit, unit.target, tick)) {
+          const blocker = foesOf(unit).filter(foe => gap(unit, foe) <= unit.reach)
+            .sort((a, b) => spread(unit, a) - spread(unit, b) || compareId(a, b))[0];
+          if (blocker) {
+            unit.target = blocker;
+            if (unit.nextAttack <= tick) attack(unit, blocker, tick);
+          }
+        }
         unit.nextStep = tick + unit.step;
         unit.nextAttack = Math.max(unit.nextAttack, tick + 1);
       }
@@ -461,6 +540,7 @@ export function simulate(boardA, boardB, seed) {
     for (const unit of units) if (unit.stun > 0) unit.stun -= 1;
     if (!living('A').length || !living('B').length) break;
   }
+  tick = Math.min(tick, BALANCE.maxTicks);
   const survivors = { A: living('A'), B: living('B') };
   let winner;
   if (survivors.A.length && !survivors.B.length) winner = 'A';
@@ -472,7 +552,7 @@ export function simulate(boardA, boardB, seed) {
     const right = total('B');
     winner = left === right ? 'draw' : left > right ? 'A' : 'B';
   }
-  const end = winner === 'draw' ? 'Neither board remains standing.' : (winner === 'A' ? 'Your board wins the fight.' : 'The opposing board wins the fight.');
+  const end = winner === 'draw' ? 'The fight ends in a draw.' : (winner === 'A' ? 'Your board wins the fight.' : 'The opposing board wins the fight.');
   push(tick, { kind: 'end', text: end });
   return {
     rulesVersion: RULES_VERSION,
@@ -489,6 +569,7 @@ export function simulate(boardA, boardB, seed) {
     },
     traits: { A: traits.A, B: traits.B },
     commanders: commanderInfo,
+    bonds: { A: teams.A.bond?.key || null, B: teams.B.bond?.key || null },
     opening,
     events,
     log: events.map(event => event.text).filter(Boolean),
@@ -517,8 +598,21 @@ function draft(board, side) {
 
 const STEPS = [[0, 1], [0, -1], [-1, 0], [1, 0], [-1, 1], [1, 1], [-1, -1], [1, -1]];
 
+function teamBonus(units, commander) {
+  const traits = teamTraits(units, commander);
+  const group = formation(units);
+  const bond = group.active ? group.bond : null;
+  return { traits, bond, bonus: { ...bonusFrom(traits), effects: bond?.effects || {} } };
+}
+
+// Same pre-cast stats for the arena, inspector and replay. No opening casts.
+export function previewUnit(unit, units, commander, level) {
+  const { bonus } = teamBonus(units, commander);
+  return makeCombatant({ ...unit, card: cardById(unit.cardId), side: 'A' }, bonus, commanderById(commander), capFor(level) - units.length);
+}
+
 function makeCombatant(unit, bonus, commander, open = 0) {
-  const stats = applyBonus(baseStats(unit.card, unit.star), bonus, unit.card);
+  const stats = bondStats(applyBonus(baseStats(unit.card, unit.star), bonus, unit.card), bonus.effects, unit.row);
   let shield = stats.shield;
   if (unit.card.keywords.includes('vigilance')) shield += BALANCE.vigilanceShield * unit.star;
   if (commander?.passive.kind === 'keywords' && unit.card.keywords.some(word => KEYWORD_SET.includes(word))) {
@@ -536,7 +630,7 @@ function makeCombatant(unit, bonus, commander, open = 0) {
     stats.atk = Math.max(1, Math.round(stats.atk * (1 + commander.passive.vampireBonus)));
     stats.hp = Math.max(1, Math.round(stats.hp * (1 + commander.passive.vampireBonus)));
   }
-  const haste = (bonus.abilityHaste || 0) + (commander?.passive.kind === 'spellslinger' ? commander.passive.haste : 0);
+  const haste = (bonus.effects.study || 0) / 100 + (bonus.abilityHaste || 0) + (commander?.passive.kind === 'spellslinger' ? commander.passive.haste : 0);
   const cell = fieldCell(unit.side, unit.col, unit.row);
   return {
     x: cell.x,
@@ -566,14 +660,15 @@ function makeCombatant(unit, bonus, commander, open = 0) {
     stun: 0,
     survive: unit.card.ability?.kind === 'survive_once',
     lifesteal: bonus.lifesteal || 0,
-    execute: bonus.execute || 0,
+    execute: Math.max(bonus.execute || 0, (bonus.effects.execute || 0) / 100),
     abilityHaste: Math.min(0.6, haste),
     gone: false,
   };
 }
 
 function makeToken(side, spot, round, bonus, index = 0) {
-  const stats = tokenStats(round);
+  const base = tokenStats(round);
+  const stats = bondStats({ ...base, shield: bonus.shield || 0 }, bonus.effects, spot.row);
   const cell = fieldCell(side, spot.col, spot.row);
   const hp = Math.max(1, Math.round(stats.hp * (1 + (bonus.health || 0))));
   return {
@@ -581,7 +676,7 @@ function makeToken(side, spot, round, bonus, index = 0) {
     instanceId: side + '-vampire' + (index ? '-' + (index + 1) : ''), cardId: VAMPIRE_TOKEN.id, name: VAMPIRE_TOKEN.name, star: 1, col: spot.col, row: spot.row, side,
     colors: VAMPIRE_TOKEN.colors, keywords: VAMPIRE_TOKEN.keywords, subtypes: ['Vampire'], ability: null,
     maxHp: hp, hp, atk: Math.max(1, Math.round(stats.atk * (1 + (bonus.damage || 0)))), interval: stats.interval, nextAttack: 2, nextAbility: Infinity,
-    shield: bonus.shield || 0, stun: 0, survive: false, lifesteal: bonus.lifesteal || 0, execute: bonus.execute || 0, abilityHaste: 0, gone: false, token: true,
+    shield: stats.shield, stun: 0, survive: false, lifesteal: bonus.lifesteal || 0, execute: Math.max(bonus.execute || 0, (bonus.effects.execute || 0) / 100), abilityHaste: 0, gone: false, token: true,
   };
 }
 

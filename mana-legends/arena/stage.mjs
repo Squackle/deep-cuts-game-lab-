@@ -124,15 +124,16 @@ function textSprite(text, color, { size = 46, outline = '#1b0f12', scale = .8 } 
 
 // ----- the arena -----
 export function makeArena(canvas, options = {}) {
+  const high = (options.quality?.() || 'high') === 'high';
+  let dirty = true;
   let renderer;
   try {
-    renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: (devicePixelRatio || 1) < 2, powerPreference: 'high-performance' });
+    renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: high && (devicePixelRatio || 1) < 2, powerPreference: 'high-performance' });
   } catch {
     return null;
   }
   if (!renderer.getContext()) return null;
   const motion = () => options.motion ? options.motion() : true;
-  const high = (options.quality?.() || 'high') === 'high';
   const lowFx = () => options.effects?.() === 'low';
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -146,7 +147,7 @@ export function makeArena(canvas, options = {}) {
   scene.add(hemi);
   const sun = new THREE.DirectionalLight('#fff', 2.2);
   sun.castShadow = high;
-  sun.shadow.mapSize.set(2048, 2048);
+  sun.shadow.mapSize.set(1024, 1024);
   Object.assign(sun.shadow.camera, { left: -11, right: 11, top: 8, bottom: -8, near: 1, far: 50 });
   sun.shadow.bias = -.0006;
   sun.shadow.normalBias = .02;
@@ -195,12 +196,16 @@ export function makeArena(canvas, options = {}) {
     if (high && built.scenery.outline) group.add(mesh(built.scenery.outline, ink, { receive: false }));
     if (built.scenery.glow) group.add(mesh(built.scenery.glow, glowMat, { receive: false }));
     // The 32 tiles in two tones with a soft team tint per half, and a rune seam down the middle.
-    const kit = new Kit();
+    const kit = new Kit({ sculpted: false });
     kit.bone('tiles', null);
     for (let y = 0; y < 8; y++) for (let x = 0; x < 4; x++) {
       const w = cellToWorld(x, y);
       const tone = new THREE.Color(def.tiles[(x + y) % 2]).lerp(new THREE.Color(y < 4 ? TEAM.A : TEAM.B), .07);
-      kit.add('tiles', prim.box(CELL.L - .08, .12, CELL.W - .08), '#' + tone.getHexString(), { p: [w.x, 0, w.z], grade: .25 });
+      // Raised face on a darker lip, with a small recessed lozenge.
+      const lip = tone.clone().multiplyScalar(.71);
+      kit.add('tiles', prim.box(CELL.L - .043, .085, CELL.W - .043), '#' + lip.getHexString(), { p: [w.x, .014, w.z] });
+      kit.add('tiles', prim.box(.075, .015, .075), '#' + lip.getHexString(), { p: [w.x, .058, w.z], r: [0, Math.PI / 4, 0] });
+      kit.add('tiles', prim.box(CELL.L - .085, .12, CELL.W - .085), '#' + tone.getHexString(), { p: [w.x, 0, w.z], grade: .25 });
     }
     for (let i = 0; i < 7; i++) kit.add('tiles', prim.box(.06, .02, .34), def.seam, { p: [0, .07, (i - 3) * .62], glow: true });
     const tileBlue = kit.blueprint(0)[0];
@@ -208,11 +213,18 @@ export function makeArena(canvas, options = {}) {
     group.add(mesh(tileBlue.glow, glowMat, { receive: false }));
     // Commander daises at either end of the field.
     for (const side of ['A', 'B']) {
-      const dk = new Kit();
+      const dk = new Kit({ sculpted: false });
       dk.bone('d', null);
-      dk.add('d', prim.cyl(1.05, 1.25, .42, 24), '#8e8572', { grade: .35 });
-      dk.add('d', prim.cyl(.95, .95, .08, 24), side === 'A' ? '#2f8a80' : '#9a3a32', { p: [0, .24, 0] });
+      dk.add('d', prim.cyl(1.31, 1.36, .04, 32), def.grass2, { p: [0, -.035, 0] });
+      dk.add('d', prim.cyl(1.05, 1.25, .42, 32), '#796550', { grade: .45 });
+      dk.add('d', prim.cyl(.95, .95, .08, 24), side === 'A' ? '#145653' : '#722d38', { p: [0, .24, 0] });
       dk.add('d', prim.torus(.98, .05, 6, 32), '#ffe1a0', { p: [0, .29, 0], r: [Math.PI / 2, 0, 0], glow: true });
+      dk.add('d', prim.torus(.69, .013, 4, 40), '#e2b672', { p: [0, .286, 0], r: [Math.PI / 2, 0, 0], thin: true });
+      for (let i = 0; i < 12; i++) {
+        const a = i * Math.PI / 6;
+        dk.add('d', prim.box(.095, .01, .095), i % 3 === 0 ? '#ffe09b' : '#b78e5a',
+          { p: [Math.cos(a) * .82, .284, Math.sin(a) * .82], r: [0, Math.PI / 4 - a, 0], thin: true });
+      }
       for (let i = 0; i < 6; i++) { const a = i / 6 * Math.PI * 2; dk.add('d', prim.cyl(.09, .11, .5, 8), '#a89a80', { p: [Math.cos(a) * 1.12, .1, Math.sin(a) * 1.12] }); }
       const d = dk.blueprint(.02)[0];
       const dais = new THREE.Group();
@@ -236,7 +248,7 @@ export function makeArena(canvas, options = {}) {
     host?.style.setProperty('--sky-mid', def.sky[1]);
     host?.style.setProperty('--sky-low', def.sky[2]);
     canvas.dataset.arena = def.id;
-    env = { def, live, ambient, seeds, dispose() {
+    env = { def, group, live, ambient, seeds, dispose() {
       scene.remove(group);
       for (const item of live) { scene.remove(item.mesh); item.dispose(); }
       ambient.dispose();
@@ -306,8 +318,8 @@ export function makeArena(canvas, options = {}) {
     const rig = instantiate(blueprint, { shadows: high, outline: high });
     const holder = new THREE.Group();
     const commander = !!unit.commander;
-    const starScale = [1, 1.12, 1.26][(unit.star || 1) - 1] || 1;
-    const scale = (commander ? 1.45 : .95) * Math.min(1.2, rig.spec.size || 1) * starScale * (unit.token ? .85 : 1);
+    const starScale = [1, 1.08, 1.14][(unit.star || 1) - 1] || 1;
+    const scale = (commander ? 1.26 : .84) * Math.min(1.2, rig.spec.size || 1) * starScale * (unit.token ? .85 : 1);
     rig.root.scale.setScalar(scale);
     const lift = new THREE.Group();
     lift.add(rig.root);
@@ -328,16 +340,20 @@ export function makeArena(canvas, options = {}) {
     }
     holder.add(base);
     const bar = new THREE.Group();
-    const width = commander ? 0 : .78;
+    const width = commander ? 0 : .68;
     const bg = barSprite('#1a1214'); bg.scale.set(width + .07, .14, 1);
     const lag = barSprite('#ffe2b0'); lag.scale.set(width, .095, 1); lag.renderOrder = 9;
     const fill = barSprite(BAR[unit.side]); fill.scale.set(width, .095, 1); fill.renderOrder = 11;
     const shield = barSprite('#f4f6ff'); shield.position.y = .075; shield.scale.set(0, .05, 1); shield.renderOrder = 11;
     const stars = new THREE.Sprite(new THREE.SpriteMaterial({ map: label('★'.repeat(unit.star || 1), '#ffd98a'), transparent: true, depthTest: false }));
-    stars.scale.set(.5, .15, 1); stars.position.y = .18; stars.renderOrder = 11;
+    // Pin the rank to its own base. A tall figure's overhead rank can look
+    // like it belongs to a different creature in the next row.
+    stars.scale.set(.82, .246, 1);
+    stars.renderOrder = 11;
     if (!commander) bar.add(bg, lag, fill, shield, stars);
-    const height = rig.dims.height * scale + .25;
+    const height = rig.dims.height * scale + .18;
     bar.position.y = height;
+    stars.position.set(0, .13 - height, .36);
     holder.add(bar);
     const bubble = new THREE.Mesh(bubbleGeo, new THREE.MeshBasicMaterial({ color: '#cfe8ff', transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }));
     bubble.position.y = rig.dims.height * scale * .5;
@@ -404,6 +420,7 @@ export function makeArena(canvas, options = {}) {
 
   // Shop view: place every creature on its cell. Keeps actors that still exist.
   function setScene(next) {
+    dirty = true;
     view = { ...view, ...next };
     if (fight) return;
     const seen = new Set();
@@ -842,6 +859,12 @@ export function makeArena(canvas, options = {}) {
 
   // ----- showcase (menus): one figure, close up, posing -----
   function setShowcase(card) {
+    // Menu figures stand on their own dais against a painted panorama.
+    if (env) {
+      env.group.visible = !card;
+      for (const item of env.live) item.mesh.visible = !card;
+    }
+    dirty = true;
     if (showcase) { scene.remove(showcase.group); disposeRig(showcase.rig); showcase = null; }
     for (const actor of actors.values()) actor.holder.visible = !card;
     sizeKey = '';
@@ -849,7 +872,8 @@ export function makeArena(canvas, options = {}) {
     const rig = instantiate(blueprintFor(card, 1, high ? 'high' : 'low'), { shadows: high, outline: true });
     const group = new THREE.Group();
     const s = 2.4 / Math.max(.9, rig.dims.height);
-    rig.root.scale.setScalar(s);
+    // pose() sets the root scale every frame. Size the parent instead.
+    group.scale.setScalar(s);
     group.add(rig.root);
     group.position.set(0, .1, .4);
     scene.add(group);
@@ -890,12 +914,12 @@ export function makeArena(canvas, options = {}) {
     layout = showcase ? 'showcase' : aspect < 1.05 ? 'behind' : 'diorama';
     // The app may reserve screen bands for its HUD and tray: frame the field in
     // the rest, then shift the view so the field sits in that window.
-    const band = showcase ? { top: .96, bottom: -.96 } : { top: .92, bottom: -.96, ...(options.frame?.() || {}) };
+    const band = showcase ? { top: .52, bottom: -.59 } : { top: .92, bottom: -.96, ...(options.frame?.() || {}) };
     const center = (band.top + band.bottom) / 2, span = (band.top - band.bottom) / 2;
-    let elevation = canvas.getBoundingClientRect().height < 520 ? .92 : .84, yaw = 0;
+    let elevation = canvas.getBoundingClientRect().height < 520 ? .97 : .84, yaw = 0;
     camera.fov = 30;
     camera.clearViewOffset();
-    if (layout === 'showcase') { look.set(0, showcase.height * .5, .4); elevation = .22; camera.fov = 28; }
+    if (layout === 'showcase') { look.set(0, showcase.height * .5, .4); elevation = .18; camera.fov = 26; }
     else if (layout === 'behind') { look.set(.6, .2, 0); elevation = .85; yaw = -Math.PI / 2; camera.fov = 40; }
     else look.set(0, .3, .2);
     const pts = framePoints();
@@ -917,9 +941,10 @@ export function makeArena(canvas, options = {}) {
   function resize() {
     const rect = canvas.getBoundingClientRect();
     const w = Math.max(1, Math.round(rect.width)), h = Math.max(1, Math.round(rect.height));
-    const dpr = Math.min(high ? 2 : 1.25, devicePixelRatio || 1);
+    const dpr = Math.min(high ? 2 : 1.25, devicePixelRatio || 1, Math.sqrt((high ? 2600000 : 720000) / (w * h)));
     const next = w + 'x' + h + 'x' + dpr + (showcase ? 's' : '');
     if (next === sizeKey) return false;
+    dirty = true;
     sizeKey = next;
     renderer.setPixelRatio(dpr);
     renderer.setSize(w, h, false);
@@ -983,16 +1008,20 @@ export function makeArena(canvas, options = {}) {
     }
     const cheer = t < actor.cheerUntil ? 1 : 0;
     pose(actor.rig, { attack: actor.attack, hit, cast, walking: actor.walking, phase: actor.phase, cheer }, t);
+    actor.rig.root.scale.multiplyScalar(actor.scale);
     const pop = Math.max(0, 1 - (t - actor.popAt) / .45);
     actor.lift.scale.setScalar(1 + Math.sin(pop * Math.PI) * .25);
     const flash = Math.max(0, 1 - (t - actor.flashAt) / .18);
     actor.rig.material.emissive.setRGB(flash * .9, flash * .8, flash * .7);
     if (actor.width) {
+      const planning = view.shop && !fight;
+      for (let i = 0; i < 4; i++) actor.bar.children[i].visible = !planning;
+      actor.bar.children[4].visible = planning && actor.star > 1;
       actor.shown = actor.shown > actor.ratio ? Math.max(actor.ratio, actor.shown - dt * .9) : actor.ratio;
       setBar(actor.lag, actor.width, actor.shown);
     }
     const flashAge = t - actor.bubbleAt;
-    const shieldOn = actor.shieldValue > 0 && !actor.commander;
+    const shieldOn = actor.shieldValue > 0 && !actor.commander && (!view.shop || !!fight);
     actor.bubble.visible = shieldOn || flashAge < .4;
     actor.bubble.material.opacity = (shieldOn ? .16 + Math.sin(t * 3 + actor.phase) * .04 : 0) + Math.max(0, .4 - flashAge);
     const stunned = t < actor.stunUntil;
@@ -1010,8 +1039,14 @@ export function makeArena(canvas, options = {}) {
 
   function loop(stamp) {
     frame = requestAnimationFrame(loop);
-    if (stopped || document.hidden) { lastFrame = stamp; return; }
-    const real = Math.min(.1, Math.max(0, (stamp - lastFrame) / 1000));
+    if (stopped || document.hidden || (options.paused?.() && !portraitQueue.length && !fight)) { lastFrame = stamp; return; }
+    // Reduced motion needs a new frame only after interaction, a resize or
+    // a queued portrait. Avoid rendering an idle island at display refresh.
+    if (!dirty && !fight && !portraitQueue.length) {
+      if (!motion()) { lastFrame = stamp; return; }
+      if (stamp - lastFrame < (high ? 1000 / 35 : 1000 / 24)) return;
+    }
+    const real = Math.min(.25, Math.max(0, (stamp - lastFrame) / 1000));
     lastFrame = stamp;
     frameTimes.push(real); if (frameTimes.length > 120) frameTimes.shift();
     if (timeScale < 1 && performance.now() > slowUntil) timeScale = Math.min(1, timeScale + real * 4);
@@ -1024,8 +1059,8 @@ export function makeArena(canvas, options = {}) {
     for (let i = later.length - 1; i >= 0; i--) if (later[i].at <= clock) { const job = later[i]; later.splice(i, 1); job.fn(); }
     for (const actor of actors.values()) if (actor.holder.visible) animateActor(actor, t, dt);
     if (showcase) {
-      showcase.group.rotation.y = .5 + Math.sin(t * .4) * .45;
-      const cycle = (t - showcase.at) % 4.5;
+      showcase.group.rotation.y = motion() ? .5 + Math.sin(t * .4) * .45 : .46;
+      const cycle = motion() ? (t - showcase.at) % 4.5 : 1.8;
       pose(showcase.rig, { attack: cycle / 1.1, hit: 0, cast: pulse((cycle - 2.4) / 1.2, 0, 1), walking: 0, phase: 1, cheer: 0 }, t);
     }
     const enemyCells = new Set(view.enemyCells || []);
@@ -1048,7 +1083,7 @@ export function makeArena(canvas, options = {}) {
       if (p >= 1) { dropFx(item); fx.splice(i, 1); }
     }
     sparks.update(dt); puffs.update(dt);
-    ambientUpdate(t);
+    if (!showcase) ambientUpdate(t);
     for (const item of env?.live || []) item.update(t);
     // Camera: a short, gentle push toward big moments, and small shakes on heavy hits.
     camera.position.copy(camBase);
@@ -1057,7 +1092,9 @@ export function makeArena(canvas, options = {}) {
       shake = Math.max(0, shake - real);
       if (motion()) { camera.position.x += (Math.random() - .5) * shake * .5; camera.position.y += (Math.random() - .5) * shake * .3; }
     }
-    paintPortrait();
+    // Amortize the full-scene redraw across small batches of portraits.
+    for (let count = 0; count < 3 && portraitQueue.length; count++) paintPortrait();
+    dirty = false;
     renderer.render(scene, camera);
     canvas.dataset.frames = String((Number(canvas.dataset.frames) || 0) + 1);
   }
@@ -1122,7 +1159,7 @@ export function makeArena(canvas, options = {}) {
     setScene,
     setArena,
     setShowcase,
-    setView(next) { view = { ...view, ...next }; },
+    setView(next) { dirty = true; view = { ...view, ...next }; },
     get layout() { return layout; },
     get sideView() { return layout === 'diorama'; },
     play,
@@ -1140,6 +1177,7 @@ export function makeArena(canvas, options = {}) {
     dispose() {
       stopped = true;
       cancelAnimationFrame(frame);
+      for (const job of portraitQueue.splice(0)) job.resolve(null);
       for (const actor of actors.values()) disposeActor(actor);
       actors.clear();
       if (showcase) setShowcase(null);

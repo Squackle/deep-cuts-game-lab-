@@ -77,7 +77,10 @@ test('commanders cast their spell on schedule, scaled by round', () => {
     const spells = casts.filter(event => event.spellKind === commander.spell.kind);
     const expected = commander.spell.kind === 'breath' ? Math.round(spellPower(commander, round) * (1 + commander.passive.perColor)) : spellPower(commander, round);
     if (commander.spell.kind === 'fling') assert.ok(spells[0].amount > expected);
-    else assert.equal(spells[0].amount, expected);
+    else if (commander.spell.kind === 'outburst') {
+      // Thragtusk cast once, charging the first blast with a single Spark.
+      assert.equal(spells[0].amount, Math.round(expected * 1.12));
+    } else assert.equal(spells[0].amount, expected);
     if (own[1]) assert.equal(own[1].tick - own[0].tick, commander.spell.every);
     assert.equal(result.commanders.A.id, commander.id);
     assert.equal(result.commanders.B ?? null, null);
@@ -85,12 +88,12 @@ test('commanders cast their spell on schedule, scaled by round', () => {
 });
 
 test('Edgar Markov opens with a lifelink Vampire token', () => {
-  const result = simulate(board([unit('runeclaw-bear', 1, 0, 0, 'a1')], 'edgar-markov'), board([unit('runeclaw-bear', 1, 0, 0, 'b1')]), 2);
+  const result = simulate(board([unit('runeclaw-bear', 1, 0, 0, 'a1')], 'edgar-markov'), board([unit('healers-hawk', 1, 0, 0, 'b1')]), 2);
   const token = result.opening.find(entry => entry.token);
   assert.ok(token, 'no token in the opening');
   assert.equal(token.side, 'A');
-  assert.ok(result.events.some(event => event.kind === 'heal' && event.sourceId === token.instanceId), 'the token has lifelink');
-  const plain = simulate(board([unit('runeclaw-bear', 1, 0, 0, 'a1')]), board([unit('runeclaw-bear', 1, 0, 0, 'b1')]), 2);
+  assert.ok(result.events.some(event => event.kind === 'heal' && event.sourceId === token.instanceId && event.amount > 0), 'the token has lifelink');
+  const plain = simulate(board([unit('runeclaw-bear', 1, 0, 0, 'a1')]), board([unit('healers-hawk', 1, 0, 0, 'b1')]), 2);
   assert.equal(plain.opening.some(entry => entry.token), false);
 });
 
@@ -204,7 +207,7 @@ test('every creature says what it does, with numbers for its stars', () => {
 test('Thragtusk raises its allies past full life', () => {
   const result = simulate(board([unit('thragtusk', 1, 1, 0, 't1'), unit('child-of-night', 1, 2, 0, 'a1')]), board([unit('runeclaw-bear', 1, 1, 0, 'b1')]), 2);
   const bear = result.opening.find(entry => entry.instanceId === 'a1');
-  assert.equal(bear.hp, baseHp('child-of-night') + cardById('thragtusk').ability.amount);
+  assert.equal(bear.hp, Math.round(baseHp('child-of-night') * 1.06) + cardById('thragtusk').ability.amount);
 });
 
 // ----- the diorama: original procedural figures and planes -----
