@@ -18,6 +18,7 @@ import { dismissCoach, openSave, randomSeed, updateSettings, writeSave } from '.
 import { fetchLeaderboard, fetchOpponent, postSnapshot, saveDisplayName, sendBalance, submitResult } from './remote.mjs';
 import { fieldCell, previewUnit } from './simulate.mjs';
 import { makeFlask } from './flask.mjs';
+import { makeUpdateWatcher } from './updates.mjs';
 import { makeSound } from './sound.mjs';
 import { teamTraits } from './traits.mjs';
 import { SHORTCUTS, boardCount, damageReport, needsTurn, shortcutFor, traitGoal } from './view.mjs';
@@ -173,6 +174,17 @@ function flyMana(from, amount, start) {
     };
     requestAnimationFrame(tick);
   }
+}
+
+// The reload banner for a new deploy (wired up near the end of this file).
+let updateReady = null, updateDismissed = null;
+function renderUpdate() {
+  const banner = $('#update-banner');
+  const show = !!updateReady && updateDismissed !== updateReady.build && !playing;
+  if (show) $('#update-title').textContent = updateReady.version ? 'Mana Legends ' + updateReady.version + ' is ready' : 'A new version of Mana Legends is ready';
+  if (banner.hidden === !show) return;
+  banner.hidden = !show;
+  if (show) sound.play('ability');
 }
 
 function motionOn() {
@@ -923,6 +935,7 @@ function spellBanner(event) {
 
 // ----- render -----
 function render() {
+  renderUpdate();
   document.body.classList.toggle('no-motion', !motionOn());
   document.body.classList.toggle('shop-phase', state.phase === 'shop' && !playing);
   document.body.classList.toggle('battle', playing);
@@ -1545,7 +1558,19 @@ applyRotateGate();
 window.addEventListener('pointerdown', () => sound.unlock(), { once: true });
 // A phone that sleeps or switches apps keeps the run: it is saved after every
 // action. Music pauses while the page is hidden.
-document.addEventListener('visibilitychange', () => { if (document.hidden) sound.music(null); else updateMusic(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) sound.music(null); else { updateMusic(); updates.check(); } });
+
+// ----- new deploys -----
+// build.json changes with every deploy (tools/build-stamp.mjs). An open page
+// checks it every few minutes and when it comes back to the foreground, and
+// asks the player to reload once a different build is live. It never
+// interrupts a fight: the banner waits until the fight has played out.
+const updates = makeUpdateWatcher({ url: new URL('../build.json', import.meta.url).href, onUpdate: stamp => { updateReady = stamp; renderUpdate(); } });
+$('#update-reload').addEventListener('click', () => { persist(state); location.reload(); });
+$('#update-later').addEventListener('click', () => { updateDismissed = updateReady?.build || null; renderUpdate(); });
+updates.check({ force: true });
+setInterval(() => updates.check(), 5 * 60 * 1000);
+addEventListener('online', () => updates.check());
 window.addEventListener('keydown', event => {
   // On the home screen the arrow keys browse the featured commander, unless
   // focus is in a control that uses them.
@@ -1647,4 +1672,4 @@ applyRotateGate();
 render();
 // The 3D view frames the field after the first layout settles.
 requestAnimationFrame(() => { bandKey = ''; refreshBand(); placeCells(); });
-window.__manaLegends = { stats: () => arena?.stats?.() || null, get state() { return state; }, get profile() { return profile; } };
+window.__manaLegends = { checkForUpdate: () => updates.check({ force: true }), stats: () => arena?.stats?.() || null, get state() { return state; }, get profile() { return profile; } };

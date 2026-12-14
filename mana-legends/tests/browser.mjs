@@ -485,3 +485,52 @@ test('home features a live commander, mana flies into the flask, and the loser i
     await browser.close();
   }
 });
+
+test('a new deploy shows a reload banner that waits for the player', { timeout: 60000 }, async () => {
+  const browser = await chromium.launch({
+    executablePath: process.env.CHROMIUM_PATH || undefined,
+    headless: true,
+    args: ['--no-sandbox', '--disable-dev-shm-usage'],
+  });
+  try {
+    const page = await newPage(browser, { viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true, reducedMotion: 'reduce' });
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    // The first stamp is the one the page loaded with; later ones are a new deploy.
+    let build = 'loaded-build';
+    let loads = 0;
+    await page.route('**/mana-legends/build.json*', route => { loads += 1; return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ version: '9.9.9', build }) }); });
+    await seed(page);
+    await page.goto(base, { waitUntil: 'domcontentloaded' });
+    await page.getByRole('button', { name: /^Buy Llanowar Elves for 1 mana, shop 1/ }).waitFor();
+    await page.waitForFunction(() => !!window.__manaLegends);
+    await page.evaluate(() => window.__manaLegends.checkForUpdate());
+    assert.ok(loads >= 1);
+    assert.equal(await page.locator('#update-banner').isHidden(), true, 'same build: no banner');
+    build = 'deployed-build';
+    await page.evaluate(() => window.__manaLegends.checkForUpdate());
+    const banner = page.getByRole('region', { name: 'Update available' });
+    await banner.getByText('Mana Legends 9.9.9 is ready').waitFor();
+    // Later hides it until another deploy.
+    await banner.getByRole('button', { name: 'Later' }).click();
+    await banner.waitFor({ state: 'hidden' });
+    await page.evaluate(() => window.__manaLegends.checkForUpdate());
+    assert.equal(await page.locator('#update-banner').isHidden(), true);
+    build = 'another-build';
+    await page.evaluate(() => window.__manaLegends.checkForUpdate());
+    await banner.waitFor();
+    // The banner fits a short phone screen.
+    const box = await page.locator('#update-banner').boundingBox();
+    assert.ok(box.x >= 0 && box.x + box.width <= 844 && box.y >= 0, JSON.stringify(box));
+    // Reload keeps the run: the page comes back on the same save with no banner.
+    await page.getByRole('button', { name: /^Buy Llanowar Elves for 1 mana, shop 1/ }).click();
+    const mana = await page.evaluate(() => window.__manaLegends.state.mana);
+    await Promise.all([page.waitForEvent('load'), banner.getByRole('button', { name: 'Reload' }).click()]);
+    await page.waitForFunction(() => !!window.__manaLegends);
+    assert.equal(await page.evaluate(() => window.__manaLegends.state.mana), mana);
+    assert.equal(await page.locator('#update-banner').isHidden(), true);
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+  }
+});
