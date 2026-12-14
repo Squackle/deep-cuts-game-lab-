@@ -15,7 +15,7 @@ const RUN_A = '33333333-3333-4333-8333-333333333333';
 const RUN_B = '44444444-4444-4444-8444-444444444444';
 
 function board(cardId, star = 1) {
-  return { round: 1, level: 2, units: [{ instanceId: 'u1', cardId, star, col: 0, row: 0 }] };
+  return { round: 1, level: 2, commander: 'edgar-markov', units: [{ instanceId: 'u1', cardId, star, col: 0, row: 0 }] };
 }
 
 function memoryStore() {
@@ -91,15 +91,33 @@ test('board validation rejects unknown cards, illegal stars, and crowded levels'
 });
 
 test('opponent matching prefers another player at the same level and falls back by one', () => {
+  const led = { commander: 'rafiq' };
   const rows = [
-    { playerId: A, round: 1, level: 2, createdAt: 5 },
-    { playerId: B, round: 1, level: 3, createdAt: 9 },
-    { playerId: B, round: 1, level: 2, createdAt: 4 },
-    { playerId: B, round: 2, level: 2, createdAt: 8 },
+    { playerId: A, round: 1, level: 2, createdAt: 5, board: led },
+    { playerId: B, round: 1, level: 3, createdAt: 9, board: led },
+    { playerId: B, round: 1, level: 2, createdAt: 4, board: led },
+    { playerId: B, round: 2, level: 2, createdAt: 8, board: led },
   ];
   assert.equal(pickOpponent(rows, A, 1, 2, () => 0).createdAt, 4);
   assert.equal(pickOpponent(rows.filter(row => row.playerId === B), B, 1, 2, () => 0), null);
-  assert.equal(pickOpponent([{ playerId: B, round: 1, level: 1, createdAt: 3 }], A, 1, 2, () => 0).level, 1);
+  assert.equal(pickOpponent([{ playerId: B, round: 1, level: 1, createdAt: 3, board: led }], A, 1, 2, () => 0).level, 1);
+});
+
+test('boards recorded without a commander are never served or applied', () => {
+  // An older client could record a board with no commander. Facing it left the
+  // enemy commander's dais empty, so the server skips it and the client keeps its AI.
+  const rows = [
+    { playerId: B, round: 1, level: 2, createdAt: 9, board: { units: [] } },
+    { playerId: B, round: 1, level: 2, createdAt: 4, board: { commander: 'korvold', units: [] } },
+  ];
+  assert.equal(pickOpponent(rows, A, 1, 2, () => 0).createdAt, 4);
+  assert.equal(pickOpponent(rows.slice(0, 1), A, 1, 2, () => 0), null);
+  const run = freshRun(8);
+  const bare = { opponent: { round: 1, level: 2, units: [{ instanceId: 'x', cardId: 'typhoid-rats', star: 1, col: 0, row: 0 }] }, matchId: 'm1', seed: 5 };
+  assert.equal(applyOpponent(run, bare), run);
+  const led = applyOpponent(run, { ...bare, opponent: { ...bare.opponent, commander: 'korvold' } });
+  assert.equal(led.opponent.commander, 'korvold');
+  assert.equal(led.match.source, 'player');
 });
 
 test('the server re-simulates the same seed the client used', async () => {

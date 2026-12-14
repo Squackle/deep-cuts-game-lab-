@@ -1,5 +1,17 @@
 # Mana Legends changelog
 
+## 2.5.0 · [Home, mana flask and the round-end strike](docs/RELEASE-2.5.md)
+
+Presentation and matchmaking fixes. No fight, shop or economy rule changed, so the rules version stays `mana-legends-2.4.0-bonds`.
+
+- A new home screen. The featured commander poses live in 3D on a dais in the middle. Arrow buttons (or the arrow keys) browse the six commanders, and Play preselects the one shown. Beside it are a player card (level ring, XP bar, shards, achievements and the next unlock) and a Play card, which shows the run's commander, life, record and round when a run is in progress. Eight icon tiles lead to every other destination. The layout fits desktop, phone landscape (844×390) and portrait without overflow.
+- The mana pill is now a glass flask. Its liquid level follows your mana, it sloshes and bubbles when mana lands, it has gold marks at each interest step, and it glows when full interest is banked. When you gain mana, blue blips fly into the flask from where the mana came from: a sold creature's slot, or your commander for round income. The count ticks up as each blip lands. Reduced motion skips the flight.
+- At the end of a round, the winning commander casts a spell at the losing commander. A large red "−N ♥" over the losing commander shows exactly how much life was lost, and the life pill shakes and drops to match. The results panel waits until the strike has landed.
+- Fixed: the enemy commander was sometimes missing. Recorded boards from older clients could lack a commander. The opponent service no longer serves them, and the client ignores any recorded board without one and keeps its AI opponent.
+- New deploys announce themselves. The game polls `build.json`, a stamp of the version and a hash of every served file (`tools/build-stamp.mjs`), and when a new build goes live it shows a banner: "Mana Legends x.y.z is ready · Reload / Later". It never interrupts a fight, and the run is saved before reloading. Pages opened before this release don't have the checker, so the first prompt appears with the deploy after 2.5.
+- Fixed: the mana flask threw an error while hidden on the menus.
+- Sharper menu figures: commander select and the home screen supersample their single figure. The battery-saver battlefield renders at a slightly higher resolution on large screens.
+
 ## 2.4.0 · [Color bonds](docs/RELEASE-2.4.md)
 
 - All 31 combinations of the five colors have distinct bonuses. Stars count toward tiers. The guide previews combinations and the shop shows changes after a merge or deployment.

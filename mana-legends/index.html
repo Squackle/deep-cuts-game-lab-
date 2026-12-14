@@ -30,7 +30,7 @@
         <span id="round-pips" class="round-pips" aria-hidden="true"></span>
       </div>
       <span id="hud-life" class="hud-stat life">40 life</span>
-      <span id="hud-mana" class="hud-stat mana">0 mana</span>
+      <span class="hud-stat mana flask-box" id="mana-box"><canvas id="mana-flask" aria-hidden="true"></canvas><span id="hud-mana">0 mana</span></span>
       <span id="hud-level" class="hud-stat level">Level 2</span>
       <span id="hud-mode" class="hud-mode" hidden></span>
       <button type="button" id="open-settings" class="hud-button" aria-label="Settings"><span aria-hidden="true">⚙</span></button>
@@ -60,15 +60,21 @@
   </main>
 
   <section id="home" class="screen home" aria-labelledby="home-title" hidden>
-    <div class="home-inner">
-      <p class="home-kicker">Deep Cuts Game Lab</p>
-      <h2 id="home-title" class="home-title">Mana <b>Legends</b></h2>
-      <p class="home-sub">Recruit a team. Merge three copies. Beat the boss in eight rounds.</p>
+    <div class="home-col home-left">
+      <header class="home-brand">
+        <p class="home-kicker">Deep Cuts Game Lab</p>
+        <h2 id="home-title" class="home-title"><span>Mana</span> <b>Legends</b></h2>
+        <p class="home-sub">Recruit a team. Merge three copies. Beat the boss in eight rounds.</p>
+      </header>
+      <div class="player-card" id="home-player"></div>
       <div class="home-actions" id="home-actions"></div>
-      <nav class="home-menu" aria-label="Menu" id="home-menu"></nav>
-      <p class="home-foot">An unofficial fan prototype. Wizards of the Coast, Magic: The Gathering, and their logos are trademarks of Wizards of the Coast LLC. Card art © Wizards of the Coast, shown via Scryfall. 3D figures are original procedural models.</p>
-      <a class="home-back" href="/">Back to Game Lab</a>
     </div>
+    <div class="home-stage" id="home-stage"></div>
+    <nav class="home-col home-menu" aria-label="Menu" id="home-menu"></nav>
+    <footer class="home-foot">
+      <p>An unofficial fan prototype. Wizards of the Coast, Magic: The Gathering, and their logos are trademarks of Wizards of the Coast LLC. Card art © Wizards of the Coast, shown via Scryfall. 3D figures are original procedural models.</p>
+      <a class="home-back" href="/">Back to Game Lab</a>
+    </footer>
   </section>
 
   <section id="pick" class="screen pick" aria-labelledby="pick-title" hidden>
@@ -103,6 +109,12 @@
   <p id="spell-banner" class="spell-banner" hidden></p>
   <p id="save-warning" role="alert" hidden>Browser storage unavailable. Progress may be lost on reload.</p>
   <p id="toast" class="toast" role="status" aria-live="polite"></p>
+  <div id="update-banner" class="update-banner" role="region" aria-label="Update available" hidden>
+    <span class="update-icon" aria-hidden="true">✦</span>
+    <p><b id="update-title">A new version of Mana Legends is ready</b><small>Reload to get the latest update. Your run is saved.</small></p>
+    <button type="button" class="primary" id="update-reload">Reload</button>
+    <button type="button" class="ghost-button" id="update-later">Later</button>
+  </div>
 
   <div id="rotate-gate" class="rotate-gate" role="dialog" aria-modal="true" aria-labelledby="rotate-title" hidden>
     <div class="rotate-phone" aria-hidden="true"></div>

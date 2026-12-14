@@ -17,6 +17,8 @@ import { fieldChanges, roleOf, shopHints } from './roles.mjs';
 import { dismissCoach, openSave, randomSeed, updateSettings, writeSave } from './save.mjs';
 import { fetchLeaderboard, fetchOpponent, postSnapshot, saveDisplayName, sendBalance, submitResult } from './remote.mjs';
 import { fieldCell, previewUnit } from './simulate.mjs';
+import { makeFlask } from './flask.mjs';
+import { makeUpdateWatcher } from './updates.mjs';
 import { makeSound } from './sound.mjs';
 import { teamTraits } from './traits.mjs';
 import { SHORTCUTS, boardCount, damageReport, needsTurn, shortcutFor, traitGoal } from './view.mjs';
@@ -76,6 +78,115 @@ function el(tag, attrs = {}, ...kids) {
   return node;
 }
 
+// ----- mana flask -----
+// The HUD flask fills with your mana. When mana is gained, blue blips fly from
+// where it came from (a sold creature, your commander for round income) and
+// the flask's count ticks up as each one lands.
+const flask = makeFlask($('#mana-flask'), { capacity: ECONOMY.interestStep * ECONOMY.interestMax, step: ECONOMY.interestStep, reducedMotion: () => !motionOn() });
+let flaskReady = false, manaShown = null, manaFlight = 0;
+const manaBlips = new Set();
+function screenPoint(local) {
+  const rect = $('#arena').getBoundingClientRect();
+  return { x: rect.left + local.x, y: rect.top + local.y };
+}
+function rectCenter(node) {
+  const rect = node?.getBoundingClientRect();
+  return rect && rect.width ? { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 } : null;
+}
+// Where a mana gain between two states came from, as a screen point.
+function manaSource(before, after) {
+  const kept = new Set([...after.board, ...after.bench].map(unit => unit.instanceId));
+  const sold = [...before.board, ...before.bench].find(unit => !kept.has(unit.instanceId));
+  if (sold) {
+    const slot = rectCenter(document.querySelector('[data-drag="unit:' + sold.instanceId + '"]'));
+    if (slot) return slot;
+    const onBoard = before.board.find(unit => unit.instanceId === sold.instanceId);
+    if (onBoard && arena) {
+      const cell = fieldCell('A', onBoard.col, onBoard.row);
+      const rect = arena.cellRect(cell.x, cell.y);
+      return screenPoint({ x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 });
+    }
+  }
+  if (arena && screen === 'game') {
+    const point = arena.commanderPoint('A');
+    const local = screenPoint({ x: point.x, y: point.y + 60 });
+    if (local.x > 0 && local.y > 0 && local.x < innerWidth && local.y < innerHeight) return local;
+  }
+  return rectCenter($('#shop')) || { x: innerWidth / 2, y: innerHeight * .6 };
+}
+function settleMana() {
+  manaFlight += 1;
+  for (const node of manaBlips) node.remove();
+  manaBlips.clear();
+  if (manaShown !== null) { manaShown = null; $('#hud-mana').textContent = state.mana + ' mana'; flask.set(state.mana); }
+}
+function flyMana(from, amount, start) {
+  settleMana();
+  const target = rectCenter($('#mana-flask'));
+  if (!target || !motionOn() || amount <= 0) return;
+  const flight = manaFlight;
+  const count = Math.min(amount, 10);
+  manaShown = start;
+  $('#hud-mana').textContent = manaShown + ' mana';
+  let landed = 0, lastSound = 0;
+  for (let i = 0; i < count; i++) {
+    // Split the amount over the blips so their sum is exact.
+    const worth = Math.floor(amount * (i + 1) / count) - Math.floor(amount * i / count);
+    const blip = el('i', { class: 'mana-blip', 'aria-hidden': 'true' });
+    document.body.append(blip);
+    manaBlips.add(blip);
+    const jitter = { x: (Math.random() - .5) * 40, y: (Math.random() - .5) * 24 };
+    const start0 = { x: from.x + jitter.x, y: from.y + jitter.y };
+    // Arc up and over, but keep the whole path on screen: the flask sits
+    // in the top bar, so an arc above it would leave the viewport.
+    const lift = Math.max(36, Math.min(start0.y, target.y) - 50 - Math.random() * 70);
+    const control = { x: start0.x + (target.x - start0.x) * (.2 + Math.random() * .3) + (Math.random() - .5) * 140, y: lift };
+    const delay = i * 75, duration = 620 + Math.random() * 180;
+    const began = performance.now() + delay;
+    blip.style.transform = 'translate(' + start0.x + 'px,' + start0.y + 'px) scale(0)';
+    let trailTick = 0;
+    const tick = now => {
+      if (flight !== manaFlight) return;
+      const p = Math.max(0, Math.min(1, (now - began) / duration));
+      const e = p < .5 ? 2 * p * p : 1 - (-2 * p + 2) ** 2 / 2;
+      const x = (1 - e) ** 2 * start0.x + 2 * (1 - e) * e * control.x + e * e * target.x;
+      const y = (1 - e) ** 2 * start0.y + 2 * (1 - e) * e * control.y + e * e * target.y;
+      const scale = p <= 0 ? 0 : p < .15 ? p / .15 * 1.25 : 1.25 - p * .45;
+      blip.style.transform = 'translate(' + x + 'px,' + y + 'px) scale(' + scale + ')';
+      if (p > 0 && p < .95 && ++trailTick % 2 === 0) {
+        const dot = el('i', { class: 'mana-trail', 'aria-hidden': 'true', style: 'transform:translate(' + x + 'px,' + y + 'px)' });
+        document.body.append(dot);
+        manaBlips.add(dot);
+        dot.animate([{ opacity: .8, transform: dot.style.transform + ' scale(1)' }, { opacity: 0, transform: dot.style.transform + ' scale(.2)' }], { duration: 320, easing: 'ease-out' }).onfinish = () => { dot.remove(); manaBlips.delete(dot); };
+      }
+      if (p < 1) { requestAnimationFrame(tick); return; }
+      blip.remove();
+      manaBlips.delete(blip);
+      manaShown = (manaShown ?? start) + worth;
+      $('#hud-mana').textContent = manaShown + ' mana';
+      flask.set(manaShown);
+      flask.drop(.3 + Math.random() * .4, 1 + worth * .15);
+      const box = $('#mana-box');
+      box.classList.remove('gain'); void box.offsetWidth; box.classList.add('gain');
+      if (now - lastSound > 60) { sound.play('mana'); lastSound = now; }
+      landed += 1;
+      if (landed === count) { manaShown = null; $('#hud-mana').textContent = state.mana + ' mana'; flask.set(state.mana); }
+    };
+    requestAnimationFrame(tick);
+  }
+}
+
+// The reload banner for a new deploy (wired up near the end of this file).
+let updateReady = null, updateDismissed = null;
+function renderUpdate() {
+  const banner = $('#update-banner');
+  const show = !!updateReady && updateDismissed !== updateReady.build && !playing;
+  if (show) $('#update-title').textContent = updateReady.version ? 'Mana Legends ' + updateReady.version + ' is ready' : 'A new version of Mana Legends is ready';
+  if (banner.hidden === !show) return;
+  banner.hidden = !show;
+  if (show) sound.play('ability');
+}
+
 function motionOn() {
   return state.settings.motion && !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
@@ -131,7 +242,7 @@ async function createArena() {
     const { makeArena } = await import('../arena/stage.mjs');
     arena = makeArena(canvas, {
       motion: motionOn,
-      paused: () => screen === 'home' || panelDialog.open || settings.open,
+      paused: () => panelDialog.open || settings.open,
       quality: graphics,
       effects: () => state.settings.effects || 'full',
       arena: currentArena,
@@ -276,14 +387,10 @@ function syncArena() {
   if (!arena || playing) return;
   if (screen !== 'home') warmFigures();
   arena.setArena(currentArena());
-  if (screen === 'pick') { arena.setShowcase(commanderCard(pickId)); return; }
+  // Menus show one commander posing on a dais: the featured one on the home
+  // screen, the highlighted one on commander select.
+  if (screen === 'pick' || screen === 'home') { arena.setShowcase(commanderCard(pickId)); return; }
   arena.setShowcase(null);
-  if (screen === 'home') {
-    // The menu sits over an empty diorama.
-    arena.setView({ shop: false, selected: null, targets: false, hover: null, enemyCells: [] });
-    if (sceneKey !== 'home') { sceneKey = 'home'; arena.setScene({ units: [], commanders: [], shop: false }); }
-    return;
-  }
   const shop = state.phase === 'shop';
   const units = shop ? shopScene() : state.lastResult ? resultScene(state.lastResult) : shopScene();
   const enemyCells = shop ? (state.opponent?.units || []).map(unit => { const cell = fieldCell('B', unit.col, unit.row); return cell.x + ':' + cell.y; }) : [];
@@ -402,8 +509,10 @@ function renderHud() {
     const tone = results[index] || (round === state.round && state.phase === 'shop' ? 'now' : '');
     return el('i', { class: tone + (round === BOSS_ROUND ? ' boss' : '') });
   }));
-  $('#hud-life').textContent = state.health + ' life';
-  $('#hud-mana').textContent = state.mana + ' mana';
+  $('#hud-life').textContent = (lifeShown ?? state.health) + ' life';
+  $('#hud-mana').textContent = (manaShown ?? state.mana) + ' mana';
+  if (manaShown === null) flask.set(state.mana, { quiet: !flaskReady });
+  flaskReady = true;
   const progress = xpProgress(state.xp);
   $('#hud-level').textContent = 'Level ' + state.level + (progress ? ' · ' + progress.have + '/' + progress.need + ' XP' : state.level >= MAX_LEVEL ? ' · max' : '');
   const mode = $('#hud-mode');
@@ -826,6 +935,7 @@ function spellBanner(event) {
 
 // ----- render -----
 function render() {
+  renderUpdate();
   document.body.classList.toggle('no-motion', !motionOn());
   document.body.classList.toggle('shop-phase', state.phase === 'shop' && !playing);
   document.body.classList.toggle('battle', playing);
@@ -869,7 +979,11 @@ function commit(result) {
     const fresh = result.state.board.find(unit => !before.has(unit.instanceId) && unit.star > 1);
     if (fresh) celebrateKey = 'A:' + fresh.instanceId;
   }
+  const manaBefore = state.mana, manaAfter = next.mana;
+  const manaFrom = manaAfter > manaBefore ? manaSource(state, next) : null;
+  if (manaFrom === null) settleMana();
   persist(result.state);
+  if (manaFrom) flyMana(manaFrom, manaAfter - manaBefore, manaBefore);
   noteProfile();
   const message = gained ? '✦ ' + after.bond.name + ' active' : '';
   say([result.notice, message].filter(Boolean).join(' · '), merged || gained ? 'good' : 'info');
@@ -924,6 +1038,21 @@ function onFight() {
   if (!practice()) void reportFight(outcome);
   play(outcome.lastResult, true);
 }
+// While a fresh fight plays, the HUD keeps the life you had going in; the round's
+// loss lands with the enemy commander's strike at the end (see stage commanderStrike).
+let lifeShown = null;
+function lifeStruck(amount) {
+  lifeShown = null;
+  const pill = $('#hud-life');
+  pill.textContent = state.health + ' life';
+  pill.classList.remove('struck');
+  void pill.offsetWidth;
+  pill.classList.add('struck');
+  const rect = pill.getBoundingClientRect();
+  const tag = el('span', { class: 'life-drop', 'aria-hidden': 'true', style: 'left:' + Math.round(rect.left + rect.width / 2) + 'px;top:' + Math.round(rect.bottom + 4) + 'px' }, '-' + amount);
+  document.body.append(tag);
+  setTimeout(() => tag.remove(), 1400);
+}
 function play(result, fresh) {
   if (!arena || !motionOn()) {
     render();
@@ -933,6 +1062,7 @@ function play(result, fresh) {
   playing = true;
   liveLog = [];
   sceneKey = '';
+  lifeShown = fresh && result === state.lastResult && result.healthLoss?.A ? state.health + result.healthLoss.A : null;
   render();
   makeMeters();
   flashRound(state.round >= BOSS_ROUND ? 'BOSS ROUND' : 'ROUND ' + state.round, state.round >= BOSS_ROUND);
@@ -944,6 +1074,10 @@ function play(result, fresh) {
     speed: () => state.settings.speed || 1,
     onTick: updateMeters,
     onSpell: event => { spellBanner(event); sound.play('spell'); },
+    onStrike(strike) {
+      if (strike.phase === 'cast') sound.play('spell');
+      else { sound.play(strike.to === 'A' ? 'defeat-hit' : 'shot'); if (strike.to === 'A' && lifeShown !== null) lifeStruck(strike.amount); }
+    },
     onEvent(event) {
       if (event.text) {
         liveLog.push(event.text);
@@ -958,6 +1092,7 @@ function play(result, fresh) {
     },
     onDone() {
       playing = false;
+      lifeShown = null;
       sceneKey = 'after-fight';
       $('#spell-banner').hidden = true;
       render();
@@ -1057,33 +1192,76 @@ function showScreen(name) {
   bandKey = '';
   render();
 }
+// The home screen: brand, player card and play on the left, the featured
+// commander posing live in the middle, and the destinations on the right.
+// The arrows choose the commander that Play preselects.
+function featureCommander(step) {
+  const at = Math.max(0, COMMANDERS.findIndex(commander => commander.id === pickId));
+  pickId = COMMANDERS[(at + step + COMMANDERS.length) % COMMANDERS.length].id;
+  sound.play('click');
+  renderHome();
+  syncArena();
+}
+function nextUnlock(level) {
+  const locked = ARENAS.find(def => ARENA_UNLOCKS[def.id] > level && !arenaOpen(profile, def.id));
+  return locked ? 'Level ' + ARENA_UNLOCKS[locked.id] + ' unlocks the ' + locked.name + ' arena' : null;
+}
 function renderHome() {
   const level = playerLevel(profile.xp);
   const done = Object.keys(profile.achievements).length;
+  const featured = commanderById(pickId) || COMMANDERS[0];
+  const xpPct = level.level >= 50 ? 100 : pct(level.xp - level.prev, level.next - level.prev);
+  const title = titleName(profile);
+  const unlock = nextUnlock(level.level);
+  fill($('#home-player'),
+    el('span', { class: 'level-ring', style: '--p:' + xpPct, 'aria-hidden': 'true' }, el('b', {}, String(level.level))),
+    el('span', { class: 'player-text' },
+      el('strong', {}, 'Player level ' + level.level + (title ? ' · ' + title : '')),
+      el('span', { class: 'bar', role: 'img', 'aria-label': (level.xp - level.prev) + ' of ' + (level.next - level.prev) + ' XP to the next level' }, el('i', { style: 'width:' + xpPct + '%' })),
+      el('small', {}, unlock || (profile.stats.victories ? profile.stats.victories + (profile.stats.victories === 1 ? ' expedition won' : ' expeditions won') : 'Win fights to earn XP and shards'))),
+    el('span', { class: 'player-stats' },
+      el('span', { title: 'Shards' }, el('i', { 'aria-hidden': 'true' }, '◈'), ' ' + profile.shards),
+      el('span', { title: 'Achievements' }, el('i', { 'aria-hidden': 'true' }, '★'), ' ' + done + '/' + ACHIEVEMENTS.length)));
   const actions = [];
   if (runInProgress()) {
-    actions.push(el('button', { type: 'button', class: 'primary big', onClick: () => showScreen('game') }, 'Continue · Round ' + state.round + (practice() ? ' (practice)' : '')));
-    actions.push(el('button', { type: 'button', class: 'mode-card', onClick: () => openPick('expedition') }, el('b', {}, 'New expedition'), el('small', {}, 'Abandon this run and start over')));
+    const runner = commanderById(state.commander);
+    actions.push(el('button', { type: 'button', class: 'primary big play-card', onClick: () => showScreen('game') },
+      withFigureFallback(el('img', { class: 'play-art', src: runner.art, alt: '', draggable: 'false' }), runner),
+      el('span', { class: 'play-text' },
+        el('b', {}, 'Continue · Round ' + state.round + (practice() ? ' (practice)' : '')),
+        el('small', {}, shortName(runner.name) + ' · ' + state.health + ' life · ' + (state.record?.wins || 0) + '–' + (state.record?.losses || 0)),
+        el('span', { class: 'round-pips', 'aria-hidden': 'true' }, ...Array.from({ length: BOSS_ROUND }, (_, i) => el('i', { class: i + 1 < state.round ? 'done' : i + 1 === state.round ? 'now' : '' }))))));
+    actions.push(el('button', { type: 'button', class: 'mode-card', onClick: () => openPick('expedition') }, el('b', {}, 'New expedition'), el('small', {}, 'Abandon this run')));
   } else {
-    actions.push(el('button', { type: 'button', class: 'primary big', onClick: () => openPick('expedition') }, 'Play expedition'));
+    actions.push(el('button', { type: 'button', class: 'primary big play-card', onClick: () => openPick('expedition') },
+      el('span', { class: 'play-text' }, el('b', {}, 'Play expedition'), el('small', {}, 'as ' + shortName(featured.name) + ' · 8 fights'))));
   }
-  actions.push(el('button', { type: 'button', class: 'mode-card', onClick: () => openPick('practice') }, el('b', {}, 'Practice'), el('small', {}, 'Easier AI · Offline · No rewards.')));
+  actions.push(el('button', { type: 'button', class: 'mode-card', onClick: () => openPick('practice') }, el('b', {}, 'Practice'), el('small', {}, 'Easier AI · No rewards')));
   fill($('#home-actions'), ...actions);
+  fill($('#home-stage'),
+    el('div', { class: 'feature-label' }, el('small', {}, 'Featured commander'), el('strong', {}, shortName(featured.name)),
+      el('span', { class: 'commander-meta' }, ...pips(featured.colors), el('span', { class: 'style-name' }, featured.plan.name))),
+    el('button', { type: 'button', class: 'feature-step prev', 'aria-label': 'Previous commander', onClick: () => featureCommander(-1) }, '‹'),
+    el('button', { type: 'button', class: 'feature-step next', 'aria-label': 'Next commander', onClick: () => featureCommander(1) }, '›'));
+  const tile = (icon, label, onClick, badge, tone = '') => el('button', { type: 'button', class: 'home-tile ' + tone, onClick },
+    el('span', { class: 'tile-icon', 'aria-hidden': 'true' }, icon), el('span', { class: 'tile-label' }, label), badge === undefined ? null : el('span', { class: 'count' }, badge));
   fill($('#home-menu'),
-    el('button', { type: 'button', onClick: () => openPick(null) }, 'Commanders'),
-    el('button', { type: 'button', onClick: openCollection }, 'Collection'),
-    el('button', { type: 'button', onClick: () => openGate() }, 'Planar Gate', el('span', { class: 'count' }, profile.shards + '◈')),
-    el('button', { type: 'button', onClick: openProgress }, 'Progression', el('span', { class: 'count' }, 'Lv ' + level.level)),
-    el('button', { type: 'button', onClick: openAchievements }, 'Achievements', el('span', { class: 'count' }, done + '/' + ACHIEVEMENTS.length)),
-    el('button', { type: 'button', onClick: () => bondGuide() }, 'Color guide'),
-    el('button', { type: 'button', onClick: openHowTo }, 'How to play'),
-    el('button', { type: 'button', onClick: openSettings }, 'Settings'));
+    tile('♛', 'Commanders', () => openPick(null), undefined, 'gold'),
+    tile('▦', 'Collection', openCollection),
+    tile('◈', 'Planar Gate', () => openGate(), profile.shards + '◈', profile.shards >= GATE.cost ? 'ready' : 'violet'),
+    tile('▲', 'Progression', openProgress, 'Lv ' + level.level, 'teal'),
+    tile('★', 'Achievements', openAchievements, done + '/' + ACHIEVEMENTS.length, 'gold'),
+    tile('◐', 'Color guide', () => bondGuide()),
+    tile('?', 'How to play', openHowTo, undefined, 'teal'),
+    tile('⚙', 'Settings', openSettings));
 }
 
 // ----- commander screen -----
 function openPick(mode) {
   pickMode = mode;
-  if (state.commander) pickId = state.commander;
+  // Continuing to commander select keeps the run's commander highlighted;
+  // a new run starts from the commander featured on the home screen.
+  if (mode === null && runInProgress()) pickId = state.commander;
   showScreen('pick');
 }
 function renderPick() {
@@ -1380,8 +1558,28 @@ applyRotateGate();
 window.addEventListener('pointerdown', () => sound.unlock(), { once: true });
 // A phone that sleeps or switches apps keeps the run: it is saved after every
 // action. Music pauses while the page is hidden.
-document.addEventListener('visibilitychange', () => { if (document.hidden) sound.music(null); else updateMusic(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) sound.music(null); else { updateMusic(); updates.check(); } });
+
+// ----- new deploys -----
+// build.json changes with every deploy (tools/build-stamp.mjs). An open page
+// checks it every few minutes and when it comes back to the foreground, and
+// asks the player to reload once a different build is live. It never
+// interrupts a fight: the banner waits until the fight has played out.
+const updates = makeUpdateWatcher({ url: new URL('../build.json', import.meta.url).href, onUpdate: stamp => { updateReady = stamp; renderUpdate(); } });
+$('#update-reload').addEventListener('click', () => { persist(state); location.reload(); });
+$('#update-later').addEventListener('click', () => { updateDismissed = updateReady?.build || null; renderUpdate(); });
+updates.check({ force: true });
+setInterval(() => updates.check(), 5 * 60 * 1000);
+addEventListener('online', () => updates.check());
 window.addEventListener('keydown', event => {
+  // On the home screen the arrow keys browse the featured commander, unless
+  // focus is in a control that uses them.
+  if (screen === 'home' && !document.querySelector('dialog[open]') && (event.key === 'ArrowLeft' || event.key === 'ArrowRight') &&
+    !event.altKey && !event.ctrlKey && !event.metaKey && !event.target?.closest?.('input, select, textarea')) {
+    event.preventDefault();
+    featureCommander(event.key === 'ArrowLeft' ? -1 : 1);
+    return;
+  }
   if (document.querySelector('dialog[open]') || !rotateGate.hidden || screen !== 'game') return;
   const action = shortcutFor(event);
   if (!action) return;
@@ -1469,8 +1667,9 @@ installDrag(main, {
 screen = runInProgress() ? 'game' : !state.commander && profile.stats.fights === 0 ? 'pick' : 'home';
 if (screen === 'pick') pickMode = 'expedition';
 if (!state.commander && profile.tutorial === 'new' && profile.stats.fights === 0) pickId = 'edgar-markov';
+else if (commanderById(state.commander)) pickId = state.commander;
 applyRotateGate();
 render();
 // The 3D view frames the field after the first layout settles.
 requestAnimationFrame(() => { bandKey = ''; refreshBand(); placeCells(); });
-window.__manaLegends = { stats: () => arena?.stats?.() || null, get state() { return state; }, get profile() { return profile; } };
+window.__manaLegends = { checkForUpdate: () => updates.check({ force: true }), stats: () => arena?.stats?.() || null, get state() { return state; }, get profile() { return profile; } };

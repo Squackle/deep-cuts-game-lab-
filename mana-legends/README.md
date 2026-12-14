@@ -12,9 +12,11 @@ The opening shop offers a pair. Keep a pair for a chance to complete the first m
 
 ## Playing in Game Lab
 
-- **Screens.** A home menu (Expedition, Practice, Commanders, Collection, Planar Gate, Progression, Achievements, How to play), a commander select that previews the commander's figure with its difficulty, strengths, weaknesses, recommended creatures and an example team, the game, and a results screen. A first visit goes straight to commander select.
+- **Screens.** A home screen with the featured commander posing live in 3D (browse with the arrows), a player card, Play or Continue, Practice, and tiles for Commanders, Collection, Planar Gate, Progression, Achievements, Color guide, How to play and Settings; a commander select that previews the commander's figure with its difficulty, strengths, weaknesses, recommended creatures and an example team, the game, and a results screen. A first visit goes straight to commander select.
 - **Look.** One fixed, raised three-quarter camera over a tabletop diorama. Every creature and commander is an original procedural figurine on a painted base, sculpted from blended shapes into one smooth surface per moving part with crisp details, toon shading, a rim light and ink outlines (`arena/figures.mjs`, `arena/recipes.mjs`, `arena/sculpt.mjs`), with idle, walk, attack, cast, hit, death, victory and star-upgrade animation. Three cosmetic planar arenas (`arena/environments.mjs`) change the scenery only.
 - **Shop.** Cards show the creature's portrait, cost, role icon, color, how many you own and one line of ability text, plus one hint: *Completes upgrade*, *Makes a pair*, *Commander synergy*, *Activates color bonus*, *Adds frontline* or *Adds ranged* (`autobattler/roles.mjs`).
+- **Updates.** When a new version is deployed while the game is open, a banner offers to reload it (`autobattler/updates.mjs`, `build.json`).
+- **HUD.** Mana fills a sloshing glass flask (`autobattler/flask.mjs`), and blue blips fly into it from wherever the mana came from. At the end of a round, the winning commander's spell strikes the loser and shows the life lost.
 - **Fights.** Commander charge meters over each dais, a spell banner, floating numbers, a live combat log (a one-line ticker on phones), speed and skip. Results name an MVP and give insights computed from that fight's events (`autobattler/insights.mjs`).
 - **Progression** (`autobattler/profile.mjs`, key `mana-legends-profile`): player level, per-commander mastery with rewards, titles, achievements, and cosmetics. Nothing in the profile reaches `simulate()`.
 - **Planar Gate.** Spend shards earned by playing on a random cosmetic. The odds and the pity rule are printed on the Gate. There is no real money anywhere, no purchase, and nothing it gives changes a fight.
@@ -84,10 +86,13 @@ Battery saver (Settings) lowers resolution and disables field shadows and outlin
 node --test mana-legends/tests/*.test.mjs
 node mana-legends/tools/verify-roster.mjs
 node mana-legends/tools/asset-manifest.mjs --check
+node mana-legends/tools/build-stamp.mjs --check   # after changing served files, run it without --check
 node mana-legends/tools/balance-sim.mjs 200
 node mana-legends/tools/balance-sim.mjs 200 --practice
 # Browser flows, served straight from disk (no web server needed):
 PLAYWRIGHT_MODULE=/path/to/playwright/index.mjs MANA_BROWSER_ROOT=. MANA_BROWSER_URL=http://localhost:9/mana-legends/ node --test mana-legends/tests/browser.mjs
 ```
+
+**Deploy stamp.** `build.json` holds the version (the top CHANGELOG heading) and a hash of every file the browser loads. An open game polls it (at load, every 5 minutes, and on return to the tab) and shows a "Reload" banner when a new build is live. The banner waits until a fight has finished, and the run is saved first. `tests/updates.test.mjs` fails while the stamp is stale, so regenerate it with `node mana-legends/tools/build-stamp.mjs` whenever you change the game's files.
 
 Card names, type lines, mana values, and power/toughness are checked against the Scryfall collection API by the script above. The page does not call that API. Art is loaded from the Scryfall image addresses stored in the roster. Magic: The Gathering is © Wizards of the Coast. This fan game is unofficial.

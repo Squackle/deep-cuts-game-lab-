@@ -83,3 +83,33 @@ test('turn-sideways screen follows how a phone is held', () => {
   assert.equal(needsTurn({ coarse: false, shortSide: 390, orientationType: 'portrait-primary' }), false);
   assert.equal(needsTurn({ coarse: true, shortSide: 820, orientationType: 'portrait-primary' }), false);
 });
+
+test('the mana flask tracks mana, tolerates a hidden canvas, and stays still with reduced motion', async () => {
+  const { makeFlask } = await import('../autobattler/flask.mjs');
+  const calls = [];
+  const ctx = new Proxy({}, {
+    get: (target, key) => key in target ? target[key] : (...args) => {
+      calls.push(key);
+      if (key === 'arc' && args[2] < 0) throw new RangeError('negative radius');
+      return { addColorStop() {} };
+    },
+    set: (target, key, value) => { target[key] = value; return true; },
+  });
+  let rect = { width: 0, height: 0 };
+  const canvas = { width: 0, height: 0, getContext: () => ctx, getBoundingClientRect: () => rect };
+  const flask = makeFlask(canvas, { capacity: 20, step: 10, reducedMotion: () => true });
+  // Hidden (zero-size) canvases draw nothing and do not throw.
+  flask.set(7);
+  flask.drop(.5, 2);
+  assert.equal(calls.includes('arc'), false);
+  assert.equal(flask.level, 7);
+  // Once visible it draws the glass and liquid at its size.
+  rect = { width: 30, height: 36 };
+  flask.set(12, { quiet: true });
+  assert.ok(calls.includes('arc') && calls.includes('fill'));
+  assert.ok(canvas.width >= 30 && canvas.height >= 36);
+  assert.equal(flask.level, 12);
+  // Overfilling is capped just past the brim.
+  flask.set(500);
+  assert.ok(flask.level <= 20 * 1.08 + 1e-9);
+});

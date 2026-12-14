@@ -72,7 +72,10 @@ export function validateBoard(input) {
 }
 
 export function pickOpponent(rows, playerId, round, level, rng = Math.random) {
-  const eligible = rows.filter(row => (!row.board?.rulesVersion || row.board.rulesVersion === RULES_VERSION) && row.playerId !== playerId && row.round === round && Math.abs(row.level - level) <= 1);
+  // Only boards with a commander: the client shows both commanders and their
+  // spells, and a board recorded without one (older clients) left the enemy dais empty.
+  const eligible = rows.filter(row => (!row.board?.rulesVersion || row.board.rulesVersion === RULES_VERSION) && isCommander(row.board?.commander)
+    && row.playerId !== playerId && row.round === round && Math.abs(row.level - level) <= 1);
   if (!eligible.length) return null;
   eligible.sort((a, b) => Math.abs(a.level - level) - Math.abs(b.level - level) || b.createdAt - a.createdAt);
   const nearest = Math.abs(eligible[0].level - level);

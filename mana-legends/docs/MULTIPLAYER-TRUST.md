@@ -36,3 +36,7 @@ Because of these limits the leaderboard is a Lab curiosity. It must not be promo
 ## Before anything here could become competitive
 
 It would need server-side replay of the whole run from its seed and action log (shop, rerolls, buys, merges, placements), authenticated identities from the main site, and website-developer review. Those belong to the main-site promotion process in `docs/MAIN-SITE-PROMOTION.md`. They are not part of this Lab release.
+
+## What 2.5 changed at the boundary
+
+- `pickOpponent` (shared by the opponent function and the client) only serves recorded boards whose commander is a known commander. Boards recorded by older clients without one stayed in the pool and left the enemy dais empty. The client's `applyOpponent` also ignores any offer without a commander and keeps its AI opponent. No tables, bindings or infrastructure changed.

@@ -488,6 +488,8 @@ export function nextRound(previous) {
 
 export function applyOpponent(previous, offer) {
   if (!offer?.opponent?.units?.length || typeof offer.matchId !== 'string' || !Number.isInteger(offer.seed)) return previous;
+  // A recorded board without a commander would leave the enemy dais empty: keep the AI opponent.
+  if (!isCommander(offer.opponent.commander)) return previous;
   const state = structuredClone(previous);
   state.opponent = { ...offer.opponent, round: state.round };
   state.opponentLabel = String(offer.name || 'Planeswalker').slice(0, 32);
