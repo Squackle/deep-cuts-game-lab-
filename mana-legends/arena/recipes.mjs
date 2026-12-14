@@ -186,15 +186,15 @@ const R = {
     horns: 'crown', wingColor: '#6a2a3a', prism: true, spikes: true, big: true,
   },
   'edgar-markov': {
-    plan: 'biped', size: 1.0, attack: 'swing', gait: 'march', build: 'tall', head: 'vampire', eyes: 'glow', fangs: true,
-    hair: 'long', hairColor: '#ece6dc', helm: 'none', outfit: 'plate', cape: '#7a1622', collar: true,
-    colors: { skin: '#e2dae2', main: '#2a2230', second: '#7a1622', trim: '#c9a35a', glow: '#ff4d6d' },
+    plan: 'biped', size: 1.0, attack: 'swing', gait: 'march', build: 'tall', head: 'vampire', eyes: 'fierce', fangs: true,
+    hair: 'swept', hairColor: '#8d90ad', helm: 'none', outfit: 'plate', cape: '#8a1626', collar: true,
+    colors: { skin: '#e8d2cb', main: '#3b2a45', second: '#8a1626', trim: '#d9a94a', glow: '#ff4d6d', eye: '#c8142e', brow: '#5a5468' },
     weapon: 'rapier', offhand: 'none',
   },
   'atraxa': {
-    plan: 'biped', size: 1.0, flying: true, attack: 'thrust', gait: 'glide', build: 'tall', head: 'praetor', eyes: 'glow',
-    hair: 'none', outfit: 'porcelain', lower: 'legs',
-    colors: { skin: '#f2efe6', main: '#f2efe6', second: '#1c1a20', trim: '#7fb89a', glow: '#b8f3ff' },
+    plan: 'biped', size: 1.0, flying: true, attack: 'thrust', gait: 'glide', build: 'tall', head: 'angel', eyes: 'glow',
+    hair: 'none', helm: 'angel', outfit: 'porcelain', lower: 'legs',
+    colors: { skin: '#ece6dc', main: '#24222c', second: '#1c1a20', trim: '#5fc7a4', glow: '#9ff6ff', plates: '#f6f2ea', brow: '#2a2632' },
     wings: 'four', wingColor: '#f6f3ea', weapon: 'spear', offhand: 'none',
   },
   'niv-mizzet': {
@@ -205,7 +205,7 @@ const R = {
   'rafiq': {
     plan: 'biped', size: 1.0, attack: 'swing', gait: 'march', build: 'tall', head: 'human', eyes: 'fierce',
     hair: 'short', hairColor: '#2a2018', helm: 'plumed', outfit: 'plate', cape: '#2f5f9a',
-    colors: { skin: '#c8905e', main: '#e9edf2', second: '#2f5f9a', trim: '#e0b85a', glow: '#fff2b0' },
+    colors: { skin: '#c8905e', main: '#c3ccd8', second: '#2f5f9a', trim: '#e0b85a', glow: '#fff2b0', eye: '#3a2a1e' },
     weapon: 'greatsword', offhand: 'shield', shield: 'kite', crest: '#3f7a3a',
   },
   'korvold': {

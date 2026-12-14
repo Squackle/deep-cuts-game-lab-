@@ -12,6 +12,8 @@
   <link rel="preload" as="image" href="./assets/observatory.webp">
   <link rel="stylesheet" href="./styles.css">
   <link rel="stylesheet" href="./observatory.css">
+  <link rel="stylesheet" href="./lobby.css">
+  <link rel="preload" as="font" type="font/woff2" href="./assets/fonts/lilita-one-latin.woff2" crossorigin>
 </head>
 <body class="screen-game">
   <a class="skip-link" href="#main">Skip to content</a>
@@ -60,17 +62,18 @@
   </main>
 
   <section id="home" class="screen home" aria-labelledby="home-title" hidden>
-    <div class="home-col home-left">
-      <header class="home-brand">
+    <header class="lobby-top" id="home-top" aria-label="Player"></header>
+    <div class="lobby-left">
+      <div class="home-brand">
         <p class="home-kicker">Deep Cuts Game Lab</p>
         <h2 id="home-title" class="home-title"><span>Mana</span> <b>Legends</b></h2>
-        <p class="home-sub">Recruit a team. Merge three copies. Beat the boss in eight rounds.</p>
-      </header>
-      <div class="player-card" id="home-player"></div>
-      <div class="home-actions" id="home-actions"></div>
+      </div>
+      <div class="rail" id="home-rail-left"></div>
     </div>
     <div class="home-stage" id="home-stage"></div>
-    <nav class="home-col home-menu" aria-label="Menu" id="home-menu"></nav>
+    <div class="lobby-right rail" id="home-rail-right"></div>
+    <div class="home-play" id="home-actions"></div>
+    <nav class="home-nav" aria-label="Menu" id="home-menu"></nav>
     <footer class="home-foot">
       <p>An unofficial fan prototype. Wizards of the Coast, Magic: The Gathering, and their logos are trademarks of Wizards of the Coast LLC. Card art © Wizards of the Coast, shown via Scryfall. 3D figures are original procedural models.</p>
       <a class="home-back" href="/">Back to Game Lab</a>

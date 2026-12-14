@@ -134,6 +134,9 @@ function partDistance(part, x, y, z) {
   return shapeDistance(part.shape, lx, ly, lz) * part.minS;
 }
 
+// Ambient occlusion probes along the normal (world units, weight).
+const AO_STEPS = [[.015, 1], [.035, .8], [.07, .55]];
+
 // Polynomial smooth minimum: blends two surfaces over a band of width k.
 function smin(a, b, k) {
   if (k <= 0) return a < b ? a : b;
@@ -141,12 +144,32 @@ function smin(a, b, k) {
   return Math.min(a, b) - h * h * k * .25;
 }
 
+// The blended surface's distance at a point (exact, no grid).
+export function fieldAt(parts, x, y, z, blend = .035) {
+  let f = 1e3;
+  for (const part of parts) f = smin(f, partDistance(part, x, y, z), part.blend ?? blend);
+  return f;
+}
+
+// Where a ray from (x, y, far in front) first meets the surface: the z of the
+// face at that point, so painted-on details (eyes, brows, mouths) sit on the
+// sculpted skin however the face was shaped. Null if the ray misses.
+export function surfaceZ(parts, x, y, { from = 1, to = -1, blend = .035 } = {}) {
+  let z = from;
+  for (let i = 0; i < 96 && z > to; i++) {
+    const d = fieldAt(parts, x, y, z, blend);
+    if (d < 1e-4) return z;
+    z -= Math.max(d * .9, 1e-4);
+  }
+  return null;
+}
+
 // Mesh one bone's parts. Returns flat arrays (positions, normals, colors, indices)
 // in bone space, or null if nothing is solid.
 //   voxel: grid spacing; blend: default smooth-union width.
 // offset grows every part by that distance; shell returns positions and faces only
 // (used for the ink outline and shadow caster, which need no normals or paint).
-export function sculpt(parts, { voxel = .014, blend = .035, maxCells = 96, offset = 0, shell = false } = {}) {
+export function sculpt(parts, { voxel = .014, blend = .035, maxCells = 96, offset = 0, shell = false, occlusion = .5, edges = .1 } = {}) {
   if (!parts.length) return null;
   // Bounds.
   let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity;
@@ -275,14 +298,40 @@ export function sculpt(parts, { voxel = .014, blend = .035, maxCells = 96, offse
     ds.length = 0;
     for (const part of list) { const d = partDistance(part, x, y, z); if (d < best) best = d; ds.push(d); }
     let r = .8, g = .8, b = .8, sh = 0, wsum = 1;
-    const edge = v * .55;
+    // The paint edge is a fixed width in world units, not a voxel: on a coarse
+    // grid a voxel-wide edge let parts hidden just under the surface (a shirt
+    // under a coat) paint through as blotches.
+    const edge = Math.min(v * .45, .007);
     list.forEach((part, n) => {
       const cover = clamp(1 - (ds[n] - best) / edge, 0, 1);
       if (cover <= 0) return;
       const f = 1 - part.grade / 2 + part.grade * clamp((y - part.low) / Math.max(1e-4, part.high - part.low), 0, 1);
       r += (part.color[0] * f - r) * cover; g += (part.color[1] * f - g) * cover; b += (part.color[2] * f - b) * cover; sh += (part.shine - sh) * cover;
     });
-    color[q * 3] = r / wsum; color[q * 3 + 1] = g / wsum; color[q * 3 + 2] = b / wsum; shine[q] = sh / wsum;
+    // Painted-miniature shading baked into the paint: ambient occlusion where
+    // the surface folds in on itself (necks, belts, under hair and armor
+    // rims), read from the distance field along the normal, and a light edge
+    // highlight on tight convex forms (knuckles, brows, rims), from the field's
+    // Laplacian.
+    let light = 1;
+    if (occlusion > 0 || edges > 0) {
+      const nxq = normal[q * 3], nyq = normal[q * 3 + 1], nzq = normal[q * 3 + 2];
+      const s0 = sample(x, y, z);
+      let occ = 0, weight = 0;
+      for (const [step, w] of AO_STEPS) {
+        const d = Math.max(step, v * .8);
+        const s1 = sample(x + nxq * d, y + nyq * d, z + nzq * d) - s0;
+        occ += w * clamp((d - s1) / d, 0, 1);
+        weight += w;
+      }
+      const ao = 1 - occlusion * clamp(occ / weight * 1.6, 0, 1);
+      const h = v * 1.5;
+      const lap = (sample(x + h, y, z) + sample(x - h, y, z) + sample(x, y + h, z) + sample(x, y - h, z) + sample(x, y, z + h) + sample(x, y, z - h) - 6 * s0) / (h * h);
+      // A sphere of radius r has Laplacian 2/r: highlight forms tighter than ~6cm.
+      const convex = clamp((lap - 30) / 60, 0, 1);
+      light = ao * (1 + edges * convex);
+    }
+    color[q * 3] = Math.min(1, r / wsum * light); color[q * 3 + 1] = Math.min(1, g / wsum * light); color[q * 3 + 2] = Math.min(1, b / wsum * light); shine[q] = sh / wsum;
   }
   const IndexArray = count > 65535 ? Uint32Array : Uint16Array;
   return { position: new Float32Array(pos), normal, color, shine, index: new IndexArray(index), voxel: v };

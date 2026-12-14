@@ -8,7 +8,7 @@ import { COMMANDERS, VAMPIRE_TOKEN } from '../autobattler/commanders.mjs';
 const cards = new Map([...UNITS, ...COMMANDERS, VAMPIRE_TOKEN].filter(Boolean).map(card => [card.id, card]));
 
 self.onmessage = event => {
-  const detail = event.data?.detail === 'low' ? 'low' : 'high';
+  const detail = ['low', 'hero'].includes(event.data?.detail) ? event.data.detail : 'high';
   for (const id of event.data?.ids || []) {
     const card = cards.get(id);
     if (!card) { self.postMessage({ id, detail, bones: null }); continue; }

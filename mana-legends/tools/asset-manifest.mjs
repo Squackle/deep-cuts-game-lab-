@@ -56,6 +56,8 @@ const manifest = {
     { path: 'arena/**, procedural', use: 'Battlefields, figures, effects', rights: 'Original, generated in code at runtime.' },
     { path: 'autobattler/sound.mjs, procedural', use: 'Sound effects and music', rights: 'Original, synthesized with the Web Audio API at runtime. No recorded samples.' },
     { path: 'vendor/three.mjs', use: '3D renderer', rights: 'three.js r187 subset, MIT licence: vendor/LICENSE-three.txt.' },
+    { path: 'mana-legends/assets/fonts/lilita-one-latin.woff2', use: 'Display font for menus, buttons and headings', rights: 'Lilita One by Juan Montoreano, unmodified Latin subset as served by Google Fonts. SIL Open Font License 1.1: assets/fonts/LilitaOne-OFL.txt.' },
+    { path: 'autobattler/icons.mjs, procedural', use: 'Menu icons', rights: 'Original inline SVG drawn for this project.' },
   ],
   entries,
 };

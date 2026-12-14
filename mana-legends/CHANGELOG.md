@@ -1,5 +1,15 @@
 # Mana Legends changelog
 
+## 2.6.0 · [Lobby, chunky UI and finer figures](docs/RELEASE-2.6.md)
+
+Presentation only. No fight, shop or economy rule changed, so the rules version stays `mana-legends-2.4.0-bonds` and saves load as they are.
+
+- A new home screen built like a game lobby. Along the top are the player's level shield and XP bar, shards, expeditions won and a settings button. In the middle the featured commander poses on a 3D stone pedestal with a gold rim, a warm halo behind it and motes rising in its colors. A nameplate shows the commander's mastery, and carousel dots and arrows browse the six commanders. Tap the figure and it cheers. Under it are one big Play expedition button (or Continue, with the run's eight-node path and the boss) and Practice. The side cards show the commander's mastery and next reward, the road to the next arena, the Planar Gate meter toward a pull and the next achievement. A dock along the bottom leads to Commanders, Collection, Progression, Color guide and How to play. The panorama drifts slowly. It fits desktop, phone landscape and portrait without overflow.
+- The whole game picks up the lobby's style: a bold rounded display font (Lilita One, open licence, served from this repo), chunky gold action buttons and blue tool buttons with a pressed state, outlined titles, HUD pills with display numbers and new SVG icons for the HUD's home and settings buttons.
+- Finer figures. The menu figure is sculpted on a grid nearly twice as fine as the battle figures, carved in the background worker and swapped in when ready. All figures gain baked ambient occlusion and edge highlights. Faces have a brow ridge, cheeks and jaw, a nose, and eyes, brows and mouths that sit on the face instead of sinking into it. Edgar has swept silver hair and a widow's peak. Atraxa has a porcelain face, glowing eyes and a horned white helm. Dragons have bigger eyes. Metal has a soft sheen with a small highlight. The menus light the figure like a studio (warm key, cool rim, warm back light).
+- Fixed: the toon-shading ramp asked WebGL for a filter the bundled three.js subset doesn't export. The browser logged a warning and fell back to its default filter.
+- Fixed: paint from parts just under the surface bled through as pale blotches on some figures.
+
 ## 2.5.0 · [Home, mana flask and the round-end strike](docs/RELEASE-2.5.md)
 
 Presentation and matchmaking fixes. No fight, shop or economy rule changed, so the rules version stays `mana-legends-2.4.0-bonds`.

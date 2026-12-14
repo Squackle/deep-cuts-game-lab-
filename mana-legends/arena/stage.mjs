@@ -2,7 +2,7 @@
 // commanders and fight playback from simulate()'s event log. Rendering only: it
 // reads boards and events and never changes a result.
 import * as THREE from '../vendor/three.mjs';
-import { Kit, prim, blueprintFor, instantiate, disposeRig, pose, setRigOpacity, toonRamp, muzzle } from './figures.mjs';
+import { Kit, prim, blueprintFor, instantiate, disposeRig, pose, setRigOpacity, toonRamp, muzzle, isSculpted, prewarmFigures } from './figures.mjs';
 import { arenaById, buildArena, makeAnimated } from './environments.mjs';
 
 // Figure portraits outlive one stage (a new stage is built when settings change).
@@ -125,6 +125,7 @@ function textSprite(text, color, { size = 46, outline = '#1b0f12', scale = .8 } 
 // ----- the arena -----
 export function makeArena(canvas, options = {}) {
   const high = (options.quality?.() || 'high') === 'high';
+  const showcaseDetail = high ? 'hero' : 'high';
   let dirty = true;
   let renderer;
   try {
@@ -155,6 +156,29 @@ export function makeArena(canvas, options = {}) {
   const rim = new THREE.DirectionalLight('#fff', .6);
   rim.position.set(4, 6, -10);
   scene.add(rim);
+  // A warm back light that only the menu showcase uses. It stays in the scene at
+  // zero so turning it on never recompiles the materials.
+  const kick = new THREE.DirectionalLight('#ffb36b', 0);
+  kick.position.set(-4, 3, -4);
+  scene.add(kick);
+  function lightFor(def) {
+    if (def === 'studio') {
+      // Studio light for one posing figure: a warm key from the front left, a
+      // cool rim from behind on the right and a warm kick on the left, so the
+      // silhouette reads against the painted panorama.
+      hemi.color.set('#c9d4ff'); hemi.groundColor.set('#33283d'); hemi.intensity = .5;
+      sun.color.set('#ffe9cf'); sun.intensity = 2.2; sun.position.set(-3.5, 5.5, 7); sun.target.position.set(0, 1, .4);
+      rim.color.set('#8fc8ff'); rim.intensity = 2.4; rim.position.set(4, 4.5, -5);
+      kick.intensity = 1.3;
+      renderer.toneMappingExposure = .92;
+      return;
+    }
+    hemi.color.set(def.hemi[0]); hemi.groundColor.set(def.hemi[1]); hemi.intensity = def.hemi[2];
+    sun.color.set(def.sun[0]); sun.intensity = def.sun[1]; sun.position.set(...def.sun[2]); sun.target.position.set(0, 0, 0);
+    rim.color.set(def.rim[0]); rim.intensity = def.rim[1]; rim.position.set(4, 6, -10);
+    kick.intensity = 0;
+    renderer.toneMappingExposure = 1.05;
+  }
   const dot = dotTexture(), star = starTexture();
   const sparks = new Particles(scene, 700, .16, dot);
   const puffs = new Particles(scene, 260, .55, dot);
@@ -239,9 +263,7 @@ export function makeArena(canvas, options = {}) {
     // Ambient life: pollen, wisps or rising motes.
     const ambient = new Particles(scene, 60, def.ambient === 'pollen' ? .12 : .2, dot);
     const seeds = Array.from({ length: def.ambient === 'pollen' ? 40 : 28 }, (_, i) => ({ x: (Math.random() * 2 - 1) * (HALF.x + 3), y: .3 + Math.random() * 3, z: (Math.random() * 2 - 1) * (HALF.z + 2.5), p: i * 1.7 }));
-    hemi.color.set(def.hemi[0]); hemi.groundColor.set(def.hemi[1]); hemi.intensity = def.hemi[2];
-    sun.color.set(def.sun[0]); sun.intensity = def.sun[1]; sun.position.set(...def.sun[2]); sun.target.position.set(0, 0, 0);
-    rim.color.set(def.rim[0]); rim.intensity = def.rim[1];
+    lightFor(showcase ? 'studio' : def);
     scene.fog = new THREE.Fog(def.fog, def.fogNear, def.fogFar);
     const host = canvas.parentElement;
     host?.style.setProperty('--sky-top', def.sky[0]);
@@ -916,20 +938,74 @@ export function makeArena(canvas, options = {}) {
   }
 
   // ----- showcase (menus): one figure, close up, posing -----
+  // The figure stands on a stone pedestal with a gold rim, a warm glow behind it
+  // and motes rising in its colors. Built once, kept while the arena lives.
+  let plinth = null;
+  const SHOWCASE_LIFT = .3;
+  const MOTE = { W: '#fff1b8', U: '#8fd0ff', B: '#c69bff', R: '#ffa060', G: '#9be37f' };
+  function buildPlinth() {
+    const pk = new Kit({ sculpted: false });
+    pk.bone('p', null);
+    pk.add('p', prim.cyl(1.3, 1.42, .2, 48), '#2f2a44', { p: [0, -.42, 0], grade: .5 });
+    pk.add('p', prim.cyl(1.16, 1.26, .16, 48), '#4a4266', { p: [0, -.25, 0], grade: .4 });
+    pk.add('p', prim.cyl(1.02, 1.08, .12, 48), '#2a2340', { p: [0, -.11, 0], grade: .3 });
+    pk.add('p', prim.cyl(.98, .98, .03, 48), '#3b3258', { p: [0, -.04, 0] });
+    pk.add('p', prim.torus(1.03, .04, 8, 64), '#ffd27a', { p: [0, -.05, 0], r: [Math.PI / 2, 0, 0], glow: true });
+    pk.add('p', prim.torus(1.27, .025, 6, 64), '#d9a65a', { p: [0, -.17, 0], r: [Math.PI / 2, 0, 0] });
+    pk.add('p', prim.torus(.7, .014, 4, 64), '#ffe1a0', { p: [0, -.022, 0], r: [Math.PI / 2, 0, 0], glow: true });
+    for (let i = 0; i < 8; i++) {
+      const a = i * Math.PI / 4 + Math.PI / 8;
+      pk.add('p', prim.gem(.07), i % 2 ? '#7fe7ff' : '#ffd27a', { p: [Math.cos(a) * 1.22, -.25, Math.sin(a) * 1.22], glow: true });
+      pk.add('p', prim.box(.1, .012, .1), '#ffe09b', { p: [Math.cos(a) * .85, -.02, Math.sin(a) * .85], r: [0, Math.PI / 4 - a, 0], thin: true });
+    }
+    const built = pk.blueprint(.022)[0];
+    const group = new THREE.Group();
+    const add = (geo, material, opts = {}) => { if (!geo) return; const m = new THREE.Mesh(geo, material); m.castShadow = !!opts.cast && high; m.receiveShadow = opts.receive !== false; group.add(m); };
+    const stone = new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: toon });
+    const lit = new THREE.MeshBasicMaterial({ vertexColors: true });
+    const ink = new THREE.MeshBasicMaterial({ color: '#120e1a', side: THREE.BackSide });
+    add(built.solid, stone);
+    add(built.glow, lit, { receive: false });
+    add(built.outline, ink, { receive: false });
+    // The back glow: a soft warm halo the figure stands in front of.
+    const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: dot, color: '#ffc870', transparent: true, opacity: .42, depthWrite: false, blending: THREE.AdditiveBlending }));
+    halo.position.set(0, 1.25, -1.1);
+    halo.scale.set(4.4, 4.4, 1);
+    group.add(halo);
+    const pool = new THREE.Mesh(new THREE.CircleGeometry(1, 48), new THREE.MeshBasicMaterial({ map: dot, color: '#ffd889', transparent: true, opacity: .55, depthWrite: false, blending: THREE.AdditiveBlending }));
+    pool.rotation.x = -Math.PI / 2;
+    pool.position.y = .005;
+    group.add(pool);
+    group.position.set(0, .1, .4);
+    group.scale.setScalar(.8);
+    group.visible = false;
+    scene.add(group);
+    return { group, halo, nextMote: 0 };
+  }
   function setShowcase(card) {
     // The menus re-sync often: keep the figure that is already posing.
-    if (card && showcase && showcase.id === card.id && showcase.detail === high) return;
+    // The posing figure is sculpted finer than the battle figures. That takes a
+    // moment, so a worker carves it while the battle sculpt stands in.
+    // Low-power devices step up one level only.
+    const detail = !card ? null : isSculpted(card.id, showcaseDetail) ? showcaseDetail : high ? 'high' : 'low';
+    if (card && detail !== showcaseDetail) prewarmFigures([card.id], showcaseDetail);
+    if (card && showcase && showcase.id === card.id && showcase.detail === detail) return;
     // Menu figures stand on their own dais against a painted panorama.
     if (env) {
       env.group.visible = !card;
       for (const item of env.live) item.mesh.visible = !card;
+      lightFor(card ? 'studio' : env.def);
     }
     dirty = true;
     if (showcase) { scene.remove(showcase.group); disposeRig(showcase.rig); showcase = null; }
     for (const actor of actors.values()) actor.holder.visible = !card;
     sizeKey = '';
+    if (plinth) plinth.group.visible = !!card;
     if (!card) return;
-    const rig = instantiate(blueprintFor(card, 1, high ? 'high' : 'low'), { shadows: high, outline: true });
+    plinth ||= buildPlinth();
+    plinth.group.visible = true;
+    plinth.colors = (card.colors?.length ? card.colors : ['W']).map(c => MOTE[c] || MOTE.W);
+    const rig = instantiate(blueprintFor(card, 1, detail), { shadows: high, outline: true });
     const group = new THREE.Group();
     const s = 2.4 / Math.max(.9, rig.dims.height);
     // pose() sets the root scale every frame. Size the parent instead.
@@ -937,7 +1013,9 @@ export function makeArena(canvas, options = {}) {
     group.add(rig.root);
     group.position.set(0, .1, .4);
     scene.add(group);
-    showcase = { group, rig, at: clock, height: rig.dims.height * s, id: card.id, detail: high };
+    // Fliers hover above the pedestal, and held weapons can rise past the head.
+    const reach = rig.dims.height + (rig.spec.flying ? .36 * SHOWCASE_LIFT : 0) + .1;
+    showcase = { group, rig, at: clock, height: reach * s, id: card.id, detail, card };
   }
 
   // ----- camera -----
@@ -950,7 +1028,8 @@ export function makeArena(canvas, options = {}) {
   function framePoints() {
     if (showcase) {
       const h = showcase.height;
-      return [[-1.3, 0, .4], [1.3, 0, .4], [-1.3, h + .2, .4], [1.3, h + .2, .4]].map(([x, y, z]) => new THREE.Vector3(x, y, z));
+      // The figure, and the pedestal's front edge, which reaches toward the camera.
+      return [[-1.2, -.1, .4], [1.2, -.1, .4], [0, -.34, 1.5], [-1.2, h + .05, .4], [1.2, h + .05, .4]].map(([x, y, z]) => new THREE.Vector3(x, y, z));
     }
     const out = [];
     // A short phone screen trims the margins so the tiles stay big enough to tap;
@@ -974,8 +1053,12 @@ export function makeArena(canvas, options = {}) {
     layout = showcase ? 'showcase' : aspect < 1.05 ? 'behind' : 'diorama';
     // The app may reserve screen bands for its HUD and tray: frame the field in
     // the rest, then shift the view so the field sits in that window.
-    const band = showcase ? { top: .52, bottom: -.59 } : { top: .92, bottom: -.96, ...(options.frame?.() || {}) };
+    // A menu may mark where its figure stands (options.showcase: a box in
+    // normalized device coordinates); otherwise it stands in the middle.
+    const band = showcase ? { top: .52, bottom: -.59, left: -1, right: 1, ...(options.showcase?.() || {}) }
+      : { top: .92, bottom: -.96, left: -1, right: 1, ...(options.frame?.() || {}) };
     const center = (band.top + band.bottom) / 2, span = (band.top - band.bottom) / 2;
+    const middle = (band.left + band.right) / 2, spanX = (band.right - band.left) / 2;
     let elevation = canvas.getBoundingClientRect().height < 520 ? .97 : .84, yaw = 0;
     camera.fov = 30;
     camera.clearViewOffset();
@@ -987,13 +1070,13 @@ export function makeArena(canvas, options = {}) {
     for (let i = 0; i < 26; i++) {
       const dist = (lo + hi) / 2;
       place(dist, elevation, yaw);
-      const fits = pts.every(point => { const p = point.clone().project(camera); return Math.abs(p.x) <= .98 && Math.abs(p.y) <= span; });
+      const fits = pts.every(point => { const p = point.clone().project(camera); return Math.abs(p.x) <= .98 * spanX && Math.abs(p.y) <= span; });
       if (fits) hi = dist; else lo = dist;
     }
     place(hi, elevation, yaw);
-    if (Math.abs(center) > .001) {
+    if (Math.abs(center) > .001 || Math.abs(middle) > .001) {
       const w = 1000, h = Math.round(1000 / aspect);
-      camera.setViewOffset(w, h, 0, Math.round(center * h / 2), w, h);
+      camera.setViewOffset(w, h, Math.round(-middle * w / 2), Math.round(center * h / 2), w, h);
       camera.updateMatrixWorld();
     }
   }
@@ -1007,7 +1090,8 @@ export function makeArena(canvas, options = {}) {
       ? [high ? 2 : 1.6, high ? 3200000 : 1800000, Math.max(devicePixelRatio || 1, 1.5)]
       : [high ? 2 : 1.25, high ? 2600000 : 900000, devicePixelRatio || 1];
     const dpr = Math.min(cap, want, Math.sqrt(budget / (w * h)));
-    const next = w + 'x' + h + 'x' + dpr + (showcase ? 's' : '');
+    const box = showcase ? options.showcase?.() : null;
+    const next = w + 'x' + h + 'x' + dpr + (showcase ? 's' + (box ? [box.top, box.bottom, box.left, box.right].map(v => v.toFixed(3)).join() : '') : '');
     if (next === sizeKey) return false;
     dirty = true;
     sizeKey = next;
@@ -1123,10 +1207,25 @@ export function makeArena(canvas, options = {}) {
     stepFight(dt);
     for (let i = later.length - 1; i >= 0; i--) if (later[i].at <= clock) { const job = later[i]; later.splice(i, 1); job.fn(); }
     for (const actor of actors.values()) if (actor.holder.visible) animateActor(actor, t, dt);
+    if (showcase && showcase.detail !== showcaseDetail && isSculpted(showcase.id, showcaseDetail)) {
+      const { at, card } = showcase;
+      setShowcase(card);
+      showcase.at = at;
+    }
     if (showcase) {
       showcase.group.rotation.y = motion() ? .5 + Math.sin(t * .4) * .45 : .46;
       const cycle = motion() ? (t - showcase.at) % 4.5 : 1.8;
-      pose(showcase.rig, { attack: cycle / 1.1, hit: 0, cast: pulse((cycle - 2.4) / 1.2, 0, 1), walking: 0, phase: 1, cheer: 0 }, t);
+      if (plinth && motion() && !lowFx() && t > plinth.nextMote) {
+        plinth.nextMote = t + .16;
+        const a = Math.random() * Math.PI * 2, r = .4 + Math.random() * .45;
+        const color = plinth.colors[Math.floor(Math.random() * plinth.colors.length)];
+        sparks.burst(new THREE.Vector3(Math.cos(a) * r, .12, .4 + Math.sin(a) * r * .6), color, 1, { up: .9, speed: .25, life: 2.4, gravity: .25, spread: .4 });
+      }
+      if (plinth) plinth.halo.material.opacity = .36 + Math.sin(t * 1.3) * .06;
+      // A tap on the figure makes it cheer for a moment.
+      const cheer = showcase.cheer && motion() ? pulse((t - showcase.cheer) / 1.4, 0, 1) : 0;
+      if (cheer) dirty = true;
+      pose(showcase.rig, { attack: cheer ? 1 : cycle / 1.1, hit: 0, cast: cheer ? 0 : pulse((cycle - 2.4) / 1.2, 0, 1), walking: 0, phase: 1, cheer, lift: SHOWCASE_LIFT }, t);
     }
     const enemyCells = new Set(view.enemyCells || []);
     for (const [cell, tile] of tiles) {
@@ -1224,6 +1323,14 @@ export function makeArena(canvas, options = {}) {
     setScene,
     setArena,
     setShowcase,
+    cheerShowcase() {
+      if (!showcase) return false;
+      showcase.cheer = clock;
+      flashStar(new THREE.Vector3(0, showcase.height * .9, .4), '#ffe39a', 1.4);
+      if (motion()) sparks.burst(new THREE.Vector3(0, showcase.height * .75, .4), '#ffd56b', 34, { up: 1.6, speed: 2.2, life: .9, gravity: -.7, spread: 1.4 });
+      dirty = true;
+      return true;
+    },
     setView(next) { dirty = true; view = { ...view, ...next }; },
     get layout() { return layout; },
     get sideView() { return layout === 'diorama'; },

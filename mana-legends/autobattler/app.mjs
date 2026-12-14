@@ -24,6 +24,7 @@ import { teamTraits } from './traits.mjs';
 import { SHORTCUTS, boardCount, damageReport, needsTurn, shortcutFor, traitGoal } from './view.mjs';
 import { arenaById, ARENAS } from '../arena/environments.mjs';
 import { prewarmFigures } from '../arena/figures.mjs';
+import { icon } from './icons.mjs';
 
 const sound = makeSound();
 const $ = selector => document.querySelector(selector);
@@ -233,6 +234,17 @@ function frameBand() {
   const topPx = screen === 'game' ? hud.bottom + (height < 520 ? 5 : 2) : 8;
   return { top: Math.min(.95, 1 - 2 * topPx / height), bottom: Math.max(-.97, 1 - 2 * bottomPx / height) };
 }
+// Where a menu wants its posing commander: the [data-showcase] box of the
+// screen on show, in the canvas's normalized device coordinates.
+function showcaseBox() {
+  const box = document.querySelector('.screen:not([hidden]) [data-showcase]');
+  const canvasRect = $('#arena').getBoundingClientRect();
+  if (!box || canvasRect.width < 1 || canvasRect.height < 1) return null;
+  const r = box.getBoundingClientRect();
+  if (r.width < 40 || r.height < 60) return null;
+  const x = v => (v - canvasRect.left) / canvasRect.width * 2 - 1, y = v => 1 - (v - canvasRect.top) / canvasRect.height * 2;
+  return { top: y(r.top), bottom: y(r.bottom), left: x(r.left), right: x(r.right) };
+}
 // Default modest devices to the lighter meshes. An explicit choice wins.
 function graphics() {
   return state.settings.quality || (navigator.hardwareConcurrency <= 4 ? 'low' : 'high');
@@ -247,6 +259,7 @@ async function createArena() {
       effects: () => state.settings.effects || 'full',
       arena: currentArena,
       frame: frameBand,
+      showcase: showcaseBox,
       onLayout: placeCells,
       onLost: () => {
         // The GPU dropped the page's WebGL context: fall back to the flat board.
@@ -389,7 +402,13 @@ function syncArena() {
   arena.setArena(currentArena());
   // Menus show one commander posing on a dais: the featured one on the home
   // screen, the highlighted one on commander select.
-  if (screen === 'pick' || screen === 'home') { arena.setShowcase(commanderCard(pickId)); return; }
+  if (screen === 'pick' || screen === 'home') {
+    arena.setShowcase(commanderCard(pickId));
+    // The posing figure is sculpted finer than the battle ones: carve the other
+    // commanders too, so flipping through them stays sharp.
+    prewarmFigures(COMMANDERS.map(commander => commander.id), graphics() === 'high' ? 'hero' : 'high');
+    return;
+  }
   arena.setShowcase(null);
   const shop = state.phase === 'shop';
   const units = shop ? shopScene() : state.lastResult ? resultScene(state.lastResult) : shopScene();
@@ -1212,48 +1231,94 @@ function renderHome() {
   const featured = commanderById(pickId) || COMMANDERS[0];
   const xpPct = level.level >= 50 ? 100 : pct(level.xp - level.prev, level.next - level.prev);
   const title = titleName(profile);
-  const unlock = nextUnlock(level.level);
-  fill($('#home-player'),
-    el('span', { class: 'level-ring', style: '--p:' + xpPct, 'aria-hidden': 'true' }, el('b', {}, String(level.level))),
-    el('span', { class: 'player-text' },
-      el('strong', {}, 'Player level ' + level.level + (title ? ' · ' + title : '')),
-      el('span', { class: 'bar', role: 'img', 'aria-label': (level.xp - level.prev) + ' of ' + (level.next - level.prev) + ' XP to the next level' }, el('i', { style: 'width:' + xpPct + '%' })),
-      el('small', {}, unlock || (profile.stats.victories ? profile.stats.victories + (profile.stats.victories === 1 ? ' expedition won' : ' expeditions won') : 'Win fights to earn XP and shards'))),
-    el('span', { class: 'player-stats' },
-      el('span', { title: 'Shards' }, el('i', { 'aria-hidden': 'true' }, '◈'), ' ' + profile.shards),
-      el('span', { title: 'Achievements' }, el('i', { 'aria-hidden': 'true' }, '★'), ' ' + done + '/' + ACHIEVEMENTS.length)));
+  const gem = (name, tone = '') => el('span', { class: 'gem ' + tone, 'aria-hidden': 'true' }, icon(name));
+  // Top bar: the player's level and XP, what they hold, settings.
+  fill($('#home-top'),
+    el('div', { class: 'player-badge' },
+      el('span', { class: 'level-shield', 'aria-hidden': 'true' }, el('b', {}, String(level.level))),
+      el('span', { class: 'player-text' },
+        el('strong', {}, 'Player level ' + level.level, title ? el('small', {}, ' · ' + title) : null),
+        el('span', { class: 'lobby-xp', role: 'img', 'aria-label': level.level >= 50 ? 'Top level' : (level.xp - level.prev) + ' of ' + (level.next - level.prev) + ' XP to the next level' },
+          el('i', { style: 'width:' + xpPct + '%' }), el('em', { 'aria-hidden': 'true' }, level.level >= 50 ? 'MAX' : (level.xp - level.prev) + ' / ' + (level.next - level.prev) + ' XP')))),
+    el('div', { class: 'wallet' },
+      el('span', { class: 'pill shards', title: 'Shards, earned by playing' }, icon('shard'), el('b', {}, String(profile.shards)), el('span', { class: 'sr-only' }, ' shards')),
+      el('span', { class: 'pill wins', title: 'Expeditions won' }, icon('trophy'), el('b', {}, String(profile.stats.victories || 0)), el('span', { class: 'sr-only' }, ' expeditions won')),
+      el('button', { type: 'button', class: 'round-button', 'aria-label': 'Settings', onClick: openSettings }, icon('gear'))));
+  // Left rail: the featured commander's mastery and the road to the next unlock.
+  const mastery = masteryLevel(profile.mastery[featured.id] || 0);
+  const masteryPct = mastery.next ? pct(mastery.xp - mastery.prev, mastery.next - mastery.prev) : 100;
+  const nextReward = Object.entries(MASTERY_REWARDS).find(([at]) => mastery.level < Number(at));
+  const road = ARENAS.map(def => ({ def, at: ARENA_UNLOCKS[def.id], open: arenaOpen(profile, def.id) }));
+  const ahead = road.find(stop => !stop.open);
+  fill($('#home-rail-left'),
+    el('div', { class: 'rail-card mastery-card' },
+      el('div', { class: 'rail-head' }, gem('flame', 'gold'), el('b', {}, 'Mastery ' + mastery.level), el('small', {}, shortName(featured.name))),
+      el('span', { class: 'gauge', 'aria-hidden': 'true' }, el('i', { style: 'width:' + masteryPct + '%' })),
+      el('p', {}, nextReward ? 'Lv ' + nextReward[0] + ': ' + nextReward[1] : 'Every mastery reward earned')),
+    el('div', { class: 'rail-card road-card' },
+      el('div', { class: 'rail-head' }, gem('ladder', 'teal'), el('b', {}, ahead ? 'Next arena' : 'All arenas open'),
+        el('small', {}, ahead ? 'Level ' + ahead.at : (profile.stats.bestRecord || 0) + ' best wins')),
+      el('ol', { class: 'road', 'aria-label': 'Arena unlocks' }, ...road.map(stop => el('li', { class: stop.open ? 'open' : level.level + 1 >= stop.at ? 'near' : '' },
+        el('span', { class: 'stop', 'aria-hidden': 'true' }, stop.open ? icon('check') : el('b', {}, String(stop.at))),
+        el('span', {}, stop.def.name, el('span', { class: 'sr-only' }, stop.open ? ', open' : ', unlocks at level ' + stop.at)))))));
+  // Centre: the featured commander's nameplate, carousel and the figure itself.
+  const at = Math.max(0, COMMANDERS.findIndex(commander => commander.id === featured.id));
+  fill($('#home-stage'),
+    el('div', { class: 'nameplate' },
+      el('span', { class: 'mastery-badge', title: 'Mastery ' + mastery.level, 'aria-hidden': 'true' }, String(mastery.level)),
+      el('span', { class: 'nameplate-text' },
+        el('strong', {}, shortName(featured.name)),
+        el('span', { class: 'commander-meta' }, ...pips(featured.colors), el('span', { class: 'style-name' }, featured.plan.name)))),
+    el('div', { class: 'stage-figure', 'data-showcase': '', 'aria-hidden': 'true', onClick: () => { if (arena?.cheerShowcase?.()) sound.play('merge'); } }),
+    el('button', { type: 'button', class: 'feature-step prev', 'aria-label': 'Previous commander', onClick: () => featureCommander(-1) }, icon('play')),
+    el('button', { type: 'button', class: 'feature-step next', 'aria-label': 'Next commander', onClick: () => featureCommander(1) }, icon('play')),
+    el('div', { class: 'carousel-dots', 'aria-hidden': 'true' }, ...COMMANDERS.map((_, i) => el('i', { class: i === at ? 'on' : '' }))));
+  // Play: one big button, practice beside it; a run in progress shows its path.
   const actions = [];
   if (runInProgress()) {
     const runner = commanderById(state.commander);
-    actions.push(el('button', { type: 'button', class: 'primary big play-card', onClick: () => showScreen('game') },
-      withFigureFallback(el('img', { class: 'play-art', src: runner.art, alt: '', draggable: 'false' }), runner),
+    actions.push(el('ol', { class: 'run-path', 'aria-label': 'Expedition path, round ' + state.round + ' of ' + BOSS_ROUND },
+      ...Array.from({ length: BOSS_ROUND }, (_, i) => {
+        const round = i + 1, result = roundHistory()[i];
+        return el('li', { class: [round < state.round ? 'done' : round === state.round ? 'now' : '', result || '', round === BOSS_ROUND ? 'boss' : ''].join(' ').trim() },
+          round === BOSS_ROUND ? icon('skull') : el('b', { 'aria-hidden': 'true' }, String(round)),
+          el('span', { class: 'sr-only' }, 'Round ' + round + (result ? ', ' + result : round === state.round ? ', next' : '')));
+      })));
+    actions.push(el('button', { type: 'button', class: 'play-big', onClick: () => showScreen('game') },
+      el('span', { class: 'play-icon', 'aria-hidden': 'true' }, icon('swords')),
       el('span', { class: 'play-text' },
         el('b', {}, 'Continue · Round ' + state.round + (practice() ? ' (practice)' : '')),
-        el('small', {}, shortName(runner.name) + ' · ' + state.health + ' life · ' + (state.record?.wins || 0) + '–' + (state.record?.losses || 0)),
-        el('span', { class: 'round-pips', 'aria-hidden': 'true' }, ...Array.from({ length: BOSS_ROUND }, (_, i) => el('i', { class: i + 1 < state.round ? 'done' : i + 1 === state.round ? 'now' : '' }))))));
-    actions.push(el('button', { type: 'button', class: 'mode-card', onClick: () => openPick('expedition') }, el('b', {}, 'New expedition'), el('small', {}, 'Abandon this run')));
+        el('small', {}, shortName(runner.name) + ' · ' + state.health + ' life · ' + (state.record?.wins || 0) + '–' + (state.record?.losses || 0)))));
   } else {
-    actions.push(el('button', { type: 'button', class: 'primary big play-card', onClick: () => openPick('expedition') },
+    actions.push(el('button', { type: 'button', class: 'play-big', onClick: () => openPick('expedition') },
+      el('span', { class: 'play-icon', 'aria-hidden': 'true' }, icon('swords')),
       el('span', { class: 'play-text' }, el('b', {}, 'Play expedition'), el('small', {}, 'as ' + shortName(featured.name) + ' · 8 fights'))));
   }
-  actions.push(el('button', { type: 'button', class: 'mode-card', onClick: () => openPick('practice') }, el('b', {}, 'Practice'), el('small', {}, 'Easier AI · No rewards')));
+  actions.push(el('div', { class: 'play-row' },
+    el('button', { type: 'button', class: 'play-side practice', onClick: () => openPick('practice') }, gem('leaf'), el('span', {}, el('b', {}, 'Practice'), el('small', {}, 'Easier AI · no rewards'))),
+    runInProgress() ? el('button', { type: 'button', class: 'play-side fresh', onClick: () => openPick('expedition') }, gem('play'), el('span', {}, el('b', {}, 'New expedition'), el('small', {}, 'Abandon this run'))) : null));
   fill($('#home-actions'), ...actions);
-  fill($('#home-stage'),
-    el('div', { class: 'feature-label' }, el('small', {}, 'Featured commander'), el('strong', {}, shortName(featured.name)),
-      el('span', { class: 'commander-meta' }, ...pips(featured.colors), el('span', { class: 'style-name' }, featured.plan.name))),
-    el('button', { type: 'button', class: 'feature-step prev', 'aria-label': 'Previous commander', onClick: () => featureCommander(-1) }, '‹'),
-    el('button', { type: 'button', class: 'feature-step next', 'aria-label': 'Next commander', onClick: () => featureCommander(1) }, '›'));
-  const tile = (icon, label, onClick, badge, tone = '') => el('button', { type: 'button', class: 'home-tile ' + tone, onClick },
-    el('span', { class: 'tile-icon', 'aria-hidden': 'true' }, icon), el('span', { class: 'tile-label' }, label), badge === undefined ? null : el('span', { class: 'count' }, badge));
+  // Right rail: the Planar Gate and the next achievement.
+  const ready = profile.shards >= GATE.cost;
+  const goal = ACHIEVEMENTS.find(entry => !profile.achievements[entry.id]);
+  fill($('#home-rail-right'),
+    el('button', { type: 'button', class: 'rail-card gate-card' + (ready ? ' ready' : ''), onClick: () => openGate() },
+      el('div', { class: 'rail-head' }, gem('gate', 'violet'), el('b', {}, 'Planar Gate'),
+        el('span', { class: 'gate-count' }, String(profile.shards), el('small', {}, ' / ' + GATE.cost))),
+      el('span', { class: 'gauge violet', 'aria-hidden': 'true' }, el('i', { style: 'width:' + Math.min(100, pct(profile.shards, GATE.cost)) + '%' })),
+      el('p', {}, ready ? 'Ready: open it for a cosmetic' : (GATE.cost - profile.shards) + ' more shards to open')),
+    el('button', { type: 'button', class: 'rail-card goal-card', onClick: openAchievements },
+      el('div', { class: 'rail-head' }, gem('star', 'gold'), el('b', {}, 'Achievements'), el('span', { class: 'gate-count' }, String(done), el('small', {}, ' / ' + ACHIEVEMENTS.length))),
+      el('span', { class: 'gauge gold', 'aria-hidden': 'true' }, el('i', { style: 'width:' + pct(done, ACHIEVEMENTS.length) + '%' })),
+      el('p', {}, goal ? el('b', {}, goal.name + ': ') : null, goal ? goal.text + ' +' + goal.shards + ' shards' : 'Every achievement earned')));
+  const tab = (name, label, onClick, badge, tone = '') => el('button', { type: 'button', class: 'nav-tab ' + tone, onClick },
+    gem(name, tone), el('span', { class: 'tab-label' }, label), badge === undefined ? null : el('span', { class: 'count' }, badge));
   fill($('#home-menu'),
-    tile('♛', 'Commanders', () => openPick(null), undefined, 'gold'),
-    tile('▦', 'Collection', openCollection),
-    tile('◈', 'Planar Gate', () => openGate(), profile.shards + '◈', profile.shards >= GATE.cost ? 'ready' : 'violet'),
-    tile('▲', 'Progression', openProgress, 'Lv ' + level.level, 'teal'),
-    tile('★', 'Achievements', openAchievements, done + '/' + ACHIEVEMENTS.length, 'gold'),
-    tile('◐', 'Color guide', () => bondGuide()),
-    tile('?', 'How to play', openHowTo, undefined, 'teal'),
-    tile('⚙', 'Settings', openSettings));
+    tab('crown', 'Commanders', () => openPick(null), undefined, 'gold'),
+    tab('cards', 'Collection', openCollection, undefined, 'blue'),
+    tab('ladder', 'Progression', openProgress, 'Lv ' + level.level, 'teal'),
+    tab('wheel', 'Color guide', () => bondGuide(), undefined, 'rose'),
+    tab('book', 'How to play', openHowTo, undefined, 'blue'));
 }
 
 // ----- commander screen -----
@@ -1491,6 +1556,8 @@ function openSettings() {
   settings.querySelector('[name=speed]').value = String(state.settings.speed || 1);
   settings.showModal();
 }
+$('#open-settings').replaceChildren(icon('gear'));
+$('#open-home').replaceChildren(icon('home'));
 $('#open-settings').addEventListener('click', openSettings);
 $('#open-home').addEventListener('click', () => { if (playing) arena?.skip(); showScreen('home'); });
 settings.querySelector('[name=sound]').addEventListener('change', event => {

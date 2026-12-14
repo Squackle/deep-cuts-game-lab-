@@ -5,7 +5,7 @@
 // per card and star level, cached, and shared by every copy on the field.
 import * as THREE from '../vendor/three.mjs';
 import { figureRecipe } from './recipes.mjs';
-import { placePart, sculpt } from './sculpt.mjs';
+import { placePart, sculpt, surfaceZ } from './sculpt.mjs';
 
 const tmpM = new THREE.Matrix4(), tmpQ = new THREE.Quaternion(), tmpE = new THREE.Euler();
 const tmpP = new THREE.Vector3(), tmpS = new THREE.Vector3(), tmpC = new THREE.Color();
@@ -23,7 +23,9 @@ const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
 // also casts the figure's shadow.
 // Battery saver sculpts on a coarser grid (about half the triangles) and skips
 // the outline, which that setting doesn't draw.
-export const SCULPT = { voxel: .03, blend: .03, minThin: .02, shellVoxel: .045, lowVoxel: .042 };
+export const SCULPT = { voxel: .03, blend: .03, minThin: .02, shellVoxel: .045, lowVoxel: .042, heroVoxel: .017, heroShell: .026 };
+// Faces carry the most detail in the least space, so heads sculpt on a finer grid.
+const HEAD_GRID = .7;
 const outlineWidth = spec => spec.plan === 'drake' ? .012 : .016;
 export class Kit {
   constructor({ sculpted = true } = {}) { this.bones = new Map(); this.sculpted = sculpted; this.crisp = 0; this.noInk = 0; }
@@ -65,12 +67,13 @@ export class Kit {
     entry[glow ? 'glow' : thin || this.noInk ? 'thin' : 'solid'].push(geo);
   }
   // Sculpt every bone's big parts: { boneName: { position, normal, color, shine, index, shell } }.
-  carve(outline = .016, voxel = SCULPT.voxel) {
+  carve(outline = .016, voxel = SCULPT.voxel, shellVoxel = SCULPT.shellVoxel) {
     const out = {};
     for (const bone of this.bones.values()) {
-      const carved = sculpt(bone.sculpt, { ...SCULPT, voxel });
+      const fine = bone.name === 'head' ? HEAD_GRID : 1;
+      const carved = sculpt(bone.sculpt, { ...SCULPT, voxel: voxel * fine, maxCells: 128 });
       if (!carved) continue;
-      if (outline) carved.shell = sculpt(bone.sculpt, { voxel: SCULPT.shellVoxel, blend: SCULPT.blend, offset: outline, shell: true });
+      if (outline) carved.shell = sculpt(bone.sculpt, { voxel: shellVoxel * (fine < 1 ? .8 : 1), blend: SCULPT.blend, offset: outline, shell: true });
       out[bone.name] = carved;
     }
     return out;
@@ -253,14 +256,26 @@ function shade(hex, f) {
 const GOLD = '#f0c95a', INK = '#1a1420', WHITE = '#fbf7ee', BOOT = '#4a3424';
 
 // ----- faces -----
+// The z of the sculpted face at (x, y) on a bone, from the parts added so far;
+// falls back to a sphere of radius R when nothing is there.
+function faceZ(k, bone, R, x, y) {
+  const parts = k.bones.get(bone)?.sculpt || [];
+  const hit = parts.length ? surfaceZ(parts, x, y, { from: R * 2.2, to: -R, blend: SCULPT.blend }) : null;
+  return hit ?? R * Math.sqrt(Math.max(.05, 1 - (x / R) ** 2 - (y / R) ** 2));
+}
 function eyes(k, bone, R, c, { y = 0, z, spread = .36, size = 1, style = 'kind', color = c.eye || '#1d1a22', brow = c.brow || '#2a1d18' } = {}) {
   return k.details(() => {
-  const front = z ?? R * .96 * Math.sqrt(Math.max(.05, 1 - spread * spread - (y / R) ** 2)) - R * .03;
   for (const side of [-1, 1]) {
     const x = side * R * spread;
+    const front = z ?? faceZ(k, bone, R, x, y) - R * .07;
+    const browZ = faceZ(k, bone, R, x + side * R * .02, y + R * .27) - R * .01;
     if (style === 'glow') {
-      k.add(bone, sphere(R * .13 * size, 10, 8), c.glow, { p: [x, y + R * .04, front + R * .04], s: [1.2, .8, .5], glow: true });
-      k.add(bone, box(R * .32 * size, R * .05, R * .05), INK, { p: [x, y + R * .2, front + R * .02], r: [0, 0, side * .35] });
+      // A dark almond socket with a glowing almond eye in it, angled up at the
+      // outer corner.
+      k.add(bone, sphere(R * .16 * size, 12, 8), INK, { p: [x, y, front + R * .02], s: [1.45, .72, .45], r: [0, 0, side * .28] });
+      k.add(bone, sphere(R * .12 * size, 12, 8), c.glow, { p: [x, y + R * .005, front + R * .06], s: [1.5, .62, .45], r: [0, 0, side * .28], glow: true });
+      k.add(bone, sphere(R * .045 * size, 6, 5), '#ffffff', { p: [x - side * R * .03, y + R * .02, front + R * .085], glow: true });
+      k.add(bone, box(R * .34 * size, R * .06, R * .06), brow, { p: [x + side * R * .02, y + R * .2, browZ], r: [-.15, 0, side * .32] });
       continue;
     }
     // Oval white, a big pupil with a highlight, a lash line and a bold brow whose
@@ -273,20 +288,22 @@ function eyes(k, bone, R, c, { y = 0, z, spread = .36, size = 1, style = 'kind',
     if (style === 'sly') k.add(bone, sphere(R * .17 * size, 12, 8), shade(c.skin, .92), { p: [x, y + R * .09, front + R * .01], s: [1.02, .55, .56] });
     const tilt = { fierce: .42, sly: side > 0 ? .3 : -.1, calm: 0, kind: -.2 }[style] ?? -.15;
     const lift = style === 'sly' && side > 0 ? R * .06 : 0;
-    k.add(bone, box(R * .36 * size, R * .085, R * .07), brow, { p: [x + side * R * .02, y + R * .27 + lift, front - R * .005], r: [-.15, 0, side * tilt] });
+    k.add(bone, box(R * .36 * size, R * .085, R * .07), brow, { p: [x + side * R * .02, y + R * .27 + lift, browZ], r: [-.15, 0, side * tilt] });
   }
   }, { ink: false });
 }
 
 function mouth(k, bone, R, c, { y = -R * .38, grin = false, fangs = false } = {}) {
   return k.details(() => {
+  const front = faceZ(k, bone, R, 0, y);
   if (grin) {
-    k.add(bone, torus(R * .26, R * .045, 6, 14, Math.PI), '#3a1418', { p: [0, y + R * .1, R * .88], r: [0, 0, Math.PI] });
-    for (const x of [-.14, -.05, .05, .14]) k.add(bone, cone(R * .035, R * .08, 4), WHITE, { p: [x * R * 1.6, y + R * .02, R * .9], r: [Math.PI, 0, 0] });
+    k.add(bone, torus(R * .26, R * .045, 6, 14, Math.PI), '#3a1418', { p: [0, y + R * .1, front - R * .02], r: [0, 0, Math.PI] });
+    for (const x of [-.14, -.05, .05, .14]) k.add(bone, cone(R * .035, R * .08, 4), WHITE, { p: [x * R * 1.6, y + R * .02, front], r: [Math.PI, 0, 0] });
   } else {
-    k.add(bone, sphere(R * .07, 8, 6), '#6a2a2a', { p: [0, y, R * .88], s: [1.6, .55, .5] });
+    // A short smile line with darker corners.
+    k.add(bone, torus(R * .14, R * .028, 6, 12, Math.PI * .8), '#5a2228', { p: [0, y + R * .1, front - R * .015], r: [0, 0, Math.PI * 1.1] });
   }
-  if (fangs) for (const side of [-1, 1]) k.add(bone, cone(R * .03, R * .1, 5), WHITE, { p: [side * R * .08, y - R * .06, R * .9], r: [Math.PI, 0, 0] });
+  if (fangs) for (const side of [-1, 1]) k.add(bone, cone(R * .035, R * .11, 5), WHITE, { p: [side * R * .09, y - R * .03, front + R * .005], r: [Math.PI, 0, 0] });
   }, { ink: false });
 }
 
@@ -438,7 +455,7 @@ function head(k, bone, spec, R) {
     return;
   }
   // Skull shape per head type.
-  const shapes = { human: [1, 1.04, .96], elf: [.97, 1.06, .95], goblin: [1.18, .92, 1], vampire: [.95, 1.08, .95], zombie: [1.02, 1.02, .98], lizard: [.9, .9, 1.05], cat: [1.05, .98, 1], devil: [1.02, 1, 1] };
+  const shapes = { human: [1, 1.04, .96], elf: [.97, 1.06, .95], goblin: [1.18, .92, 1], vampire: [.95, 1.08, .95], zombie: [1.02, 1.02, .98], lizard: [.9, .9, 1.05], cat: [1.05, .98, 1], devil: [1.02, 1, 1], angel: [.92, 1.08, .96] };
   k.add(bone, sphere(R, 20, 16), skin, { s: shapes[kind] || shapes.human, grade: .14 });
   if (kind === 'lizard') {
     k.add(bone, sphere(R * .6, 14, 10), skin, { p: [0, -R * .25, R * .7], s: [.9, .7, 1.3] });
@@ -459,13 +476,23 @@ function head(k, bone, spec, R) {
     eyes(k, bone, R, { ...c, eye: '#3a7a2a' }, { y: R * .12, spread: .34, style: spec.eyes });
     return headHair(k, bone, spec, R);
   }
-  // Nose and ears for human-like heads.
+  // Face planes: a jaw and cheeks under the skull and a brow ridge over the
+  // eyes, so a face reads as a face (with shadow under the brow and along the
+  // jaw) instead of an egg.
+  const jaw = { goblin: [1.14, .78, .95], zombie: [.98, .82, .9], devil: [.96, .8, .9], vampire: [.86, .84, .86], elf: [.86, .78, .86] }[kind] || [.92, .76, .86];
+  k.add(bone, sphere(R * .74, 16, 12), skin, { p: [0, -R * .3, R * .2], s: jaw, blend: .06, grade: .1 });
+  k.add(bone, sphere(R * .3, 12, 8), skin, { p: [0, R * .27, R * .7], s: [2.3, .62, .8], blend: .05 });
+  // Nose: a bridge and a rounded tip (a big hooked one for goblins).
   if (kind === 'goblin') {
     k.add(bone, sphere(R * .22, 10, 8), shade(skin, .92), { p: [0, -R * .08, R * .98], s: [1, .85, 1.5] });
-  } else if (kind !== 'zombie' && kind !== 'devil') {
-    k.add(bone, sphere(R * .1, 8, 6), shade(skin, .94), { p: [0, -R * .12, R * .97] });
+  } else if (kind === 'angel') {
+    // A porcelain mask: a fine ridge for a nose.
+    k.add(bone, sphere(R * .09, 10, 8), skin, { p: [0, -R * .02, R * .9], s: [.7, 1.7, .8], blend: .025 });
+  } else if (kind !== 'zombie') {
+    k.add(bone, sphere(R * .11, 10, 8), shade(skin, .97), { p: [0, R * .02, R * .9], s: [.8, 1.5, .9], blend: .025 });
+    k.add(bone, sphere(R * .125, 10, 8), shade(skin, .97), { p: [0, -R * .13, R * .97], s: [1.1, .9, .95], blend: .025 });
   }
-  const ears = spec.ears || (kind === 'vampire' || kind === 'devil' ? 'small' : 'none');
+  const ears = spec.ears || (kind === 'vampire' || kind === 'devil' ? 'small' : kind === 'angel' ? 'hidden' : 'none');
   for (const side of [-1, 1]) {
     if (ears === 'goblin') {
       k.add(bone, cone(R * .22, R * 1.05, 8), skin, { p: [side * R * 1.15, R * .12, -R * .05], r: [0, 0, side * -1.32], s: [1, 1, .45] });
@@ -474,7 +501,7 @@ function head(k, bone, spec, R) {
       k.add(bone, cone(R * .12, R * .6, 8), skin, { p: [side * R * .98, R * .25, -R * .1], r: [-.3, 0, side * -1.0], s: [1, 1, .5] });
     } else if (ears === 'small') {
       k.add(bone, cone(R * .1, R * .32, 6), skin, { p: [side * R * .95, R * .12, -R * .05], r: [0, 0, side * -1.1], s: [1, 1, .5] });
-    } else if (kind !== 'zombie') {
+    } else if (kind !== 'zombie' && ears !== 'hidden') {
       k.add(bone, sphere(R * .14, 8, 6), skin, { p: [side * R * .98, R * .02, 0], s: [.5, 1, .8] });
     }
   }
@@ -488,7 +515,7 @@ function head(k, bone, spec, R) {
   if (spec.horns === 'nubs') for (const side of [-1, 1]) k.add(bone, cone(R * .12, R * .35, 8), c.trim, { p: [side * R * .45, R * .85, -R * .2], r: [-.5, 0, side * -.3] });
   if (spec.warpaint) for (const side of [-1, 1]) k.add(bone, box(R * .35, R * .07, R * .05), '#b8321e', { p: [side * R * .4, -R * .12, R * .84], r: [0, side * .4, side * .2] });
   const brow = spec.hairColor && !['none', 'flame'].includes(spec.hair) ? shade(spec.hairColor, .75) : shade(skin, .45);
-  eyes(k, bone, R, c, { y: R * .08, spread: kind === 'goblin' ? .4 : .35, size: kind === 'goblin' ? 1.1 : 1, style: spec.eyes, brow });
+  eyes(k, bone, R, c, { y: R * .06, spread: kind === 'goblin' ? .4 : .36, size: kind === 'goblin' ? 1.18 : 1.12, style: spec.eyes, brow });
   mouth(k, bone, R, c, { grin: spec.grin, fangs: spec.fangs });
   if (spec.beard === 'goatee') k.add(bone, cone(R * .16, R * .35, 8), spec.hairColor || INK, { p: [0, -R * .78, R * .7], r: [Math.PI + .3, 0, 0] });
   if (spec.beard === 'full') k.add(bone, sphere(R * .62, 14, 10), spec.hairColor || INK, { p: [0, -R * .55, R * .48], s: [1.05, .9, .6] });
@@ -497,9 +524,28 @@ function head(k, bone, spec, R) {
 
 function headHair(k, bone, spec, R) {
   const c = spec.colors, hc = spec.hairColor || '#3b2a1e';
-  const cap = () => { k.add(bone, dome(R * 1.07, .4), hc, { p: [0, R * .02, -R * .02], r: [-.25, 0, 0] }); k.add(bone, sphere(R * 1.0, 16, 12), hc, { p: [0, -R * .02, -R * .2] }); };
+  // A cap of hair with a hairline well up the forehead, locks over the temples
+  // and a side-swept fringe, so the hair reads as hair and leaves the face open.
+  const cap = (fringe = true) => {
+    k.add(bone, dome(R * 1.08, .36), hc, { p: [0, R * .04, -R * .04], r: [-.42, 0, 0] });
+    k.add(bone, sphere(R * 1.0, 16, 12), hc, { p: [0, R * .02, -R * .24] });
+    for (const side of [-1, 1]) k.add(bone, sphere(R * .34, 10, 8), hc, { p: [side * R * .8, R * .32, R * .18], s: [.5, 1.1, .9], blend: .04 });
+    if (fringe) {
+      k.add(bone, sphere(R * .36, 12, 8), hc, { p: [-R * .3, R * .74, R * .6], s: [1.5, .55, .8], r: [0, 0, .35], blend: .04 });
+      k.add(bone, sphere(R * .26, 10, 8), hc, { p: [R * .34, R * .8, R * .52], s: [1.3, .5, .8], r: [0, 0, -.3], blend: .04 });
+    }
+  };
   switch (spec.hair) {
     case 'short': cap(); break;
+    case 'swept': {
+      // Swept back from a widow's peak, with volume on top and length behind.
+      cap(false);
+      k.add(bone, taper([[0, R * .62, R * .62], [0, R * 1.02, R * .1], [0, R * .9, -R * .55], [0, R * .3, -R * .95]], R * .44, R * .3, 14, 12), hc, { blend: .05 });
+      for (const side of [-1, 1]) k.add(bone, taper([[side * R * .45, R * .7, R * .45], [side * R * .8, R * .75, -R * .2], [side * R * .78, R * .15, -R * .7]], R * .26, R * .14, 10, 10), hc, { blend: .05 });
+      k.add(bone, cone(R * .16, R * .3, 8), hc, { p: [0, R * .56, R * .84], r: [Math.PI + .5, 0, 0], s: [1, 1, .6] });
+      k.add(bone, capsule(R * .55, R * .9, 4, 12), hc, { p: [0, -R * .55, -R * .62], s: [1.25, 1, .55], blend: .05 });
+      break;
+    }
     case 'slick': cap(); k.add(bone, cone(R * .2, R * .4, 6), hc, { p: [0, R * .78, R * .62], r: [Math.PI - .5, 0, 0] }); break;
     case 'long': cap(); k.add(bone, capsule(R * .7, R * 1.0, 4, 14), hc, { p: [0, -R * .5, -R * .55], s: [1.2, 1, .55] }); break;
     case 'braid': cap(); for (let i = 0; i < 6; i++) k.add(bone, sphere(R * (.24 - i * .02), 10, 8), i % 2 ? shade(hc, .85) : hc, { p: [0, -R * (.2 + i * .32), -R * (.9 + i * .05)] }); break;
@@ -548,6 +594,21 @@ function headHair(k, bone, spec, R) {
     case 'hood':
       k.add(bone, hood(R * 1.16), c.main, { p: [0, R * .08, -R * .04] });
       break;
+    case 'angel': {
+      const plate = c.plates || WHITE;
+      k.add(bone, dome(R * 1.1, .42), plate, { p: [0, R * .06, -R * .12], r: [-.62, 0, 0], shine: .6 });
+      k.add(bone, sphere(R * 1.02, 16, 12), plate, { p: [0, R * .05, -R * .3], shine: .6 });
+      k.add(bone, taper([[0, R * .7, R * .3], [0, R * 1.15, -R * .2], [0, R * 1.0, -R * .95], [0, R * .5, -R * 1.25]], R * .2, R * .05, 14, 10), plate, { blend: .04, shine: .6 });
+      k.details(() => {
+        k.add(bone, torus(R * 1.03, R * .045, 6, 28, Math.PI * 1.15), c.trim, { p: [0, R * .12, -R * .1], r: [-.95, 0, -Math.PI * .075], shine: 1 });
+        for (const side of [-1, 1]) {
+          k.add(bone, taper([[side * R * .55, R * .62, -R * .05], [side * R * 1.15, R * 1.05, -R * .3], [side * R * 1.25, R * 1.7, -R * .75], [side * R * .95, R * 2.25, -R * 1.2]], R * .2, R * .02, 16, 10), INK, { shine: .8 });
+          k.add(bone, taper([[side * R * .85, R * .25, -R * .35], [side * R * 1.35, R * .45, -R * .9], [side * R * 1.5, R * .9, -R * 1.45]], R * .12, R * .015, 12, 8), INK, { shine: .8 });
+        }
+        k.add(bone, gem(R * .13), c.glow, { p: [0, R * .62, R * .78], glow: true });
+      });
+      break;
+    }
   }
   if (spec.halo) k.add(bone, torus(R * .7, R * .07, 6, 24), '#ffe7a0', { p: [0, R * 1.5, -R * .2], r: [Math.PI / 2 - .2, 0, 0], glow: true });
 }
@@ -556,7 +617,7 @@ function biped(k, spec) {
   const c = spec.colors, B = BUILDS[spec.build] || BUILDS.normal;
   const plate = spec.outfit === 'plate', robe = spec.outfit === 'robe', porcelain = spec.outfit === 'porcelain', bare = spec.outfit === 'none';
   const lower = spec.lower || (robe ? 'robe' : 'legs');
-  const armor = plate || porcelain ? c.main : null;
+  const armor = porcelain ? c.plates || c.main : plate ? c.main : null;
   const pants = plate ? shade(c.main, .82) : c.second;
   const torsoColor = bare ? c.skin : c.main;
   const L = B.leg, T = B.tor, rad = B.rad, limb = B.limb;
@@ -794,7 +855,7 @@ function drake(k, spec) {
   k.add('neck1', taper([[0, -.04, -.02], [0, .1, .04], [0, .18, .1]], br * .46, br * .4, 6, 12), c.main, { blend: .05 });
   if (spec.frill) for (let i = 0; i < 3; i++) k.add('neck1', sphere(.06, 8, 6), c.second, { p: [0, .05 + i * .07, -.06], s: [.2, 1, 1], thin: true });
   // Head: a broad skull, a long snout, brow ridges and a separate lower jaw.
-  const H = slender ? .15 : .17;
+  const H = slender ? .165 : .185;
   k.bone('head', 'neck1', [0, .2, .12]);
   k.add('head', sphere(H, 16, 12), c.main, { s: [1.02, .9, 1.05], blend: .05 });
   k.add('head', sphere(H * .78, 14, 10), c.main, { p: [0, -H * .15, H * 1.02], s: [.82, .62, 1.3], blend: .05 });
@@ -806,7 +867,7 @@ function drake(k, spec) {
   k.bone('jaw', 'head', [0, -H * .45, H * .3]);
   k.add('jaw', sphere(H * .62, 12, 8), belly, { p: [0, -.005, H * .85], s: [.78, .34, 1.45], blend: .03 });
   k.details(() => { for (const x of [-.55, -.2, .2, .55]) k.add('jaw', cone(H * .07, H * .2, 4), WHITE, { p: [x * H * .5, H * .12, H * 1.25 + Math.abs(x) * -H * .3] }); });
-  eyes(k, 'head', H, c, { y: H * .26, spread: .46, z: H * .93, size: 1.15, style: 'fierce', color: '#f2b632', brow: shade(c.main, .5) });
+  eyes(k, 'head', H, c, { y: H * .26, spread: .46, z: H * .9, size: 1.4, style: 'fierce', color: c.eye && c.eye !== '#1d1a22' ? c.eye : '#f2b632', brow: shade(c.main, .45) });
   for (const side of [-1, 1]) {
     k.details(() => {
       if (spec.horns === 'crown') for (let i = 0; i < 3; i++) k.add('head', taper([[side * H * (.3 + i * .25), H * .5, -H * .1 * i], [side * H * (.6 + i * .3), H * 1.05, -H * (.4 + i * .2)], [side * H * (.7 + i * .3), H * 1.5, -H * (.9 + i * .2)]], H * .2, H * .02, 10, 8), '#efe0c0', {});
@@ -1102,12 +1163,18 @@ function buildKit(card, star) {
   const dims = (BUILDERS[spec.plan] || biped)(kit, spec);
   return { spec, kit, dims };
 }
-const detailKey = (id, detail) => detail === 'low' ? id + ':low' : id;
+// Detail levels: 'high' (the battlefield), 'low' (battery saver: coarser, no
+// outline) and 'hero' (one figure close up on the menus: a fine grid and a
+// thinner, finer outline).
+const detailKey = (id, detail) => detail === 'low' || detail === 'hero' ? id + ':' + detail : id;
+const inkWidth = (spec, detail) => detail === 'low' ? 0 : detail === 'hero' ? outlineWidth(spec) * .75 : outlineWidth(spec);
 export function sculptCard(card, detail = 'high') {
   const key = detailKey(card.id, detail);
   if (!carvedCache.has(key)) {
     const { kit, spec } = buildKit(card, 1);
-    carvedCache.set(key, detail === 'low' ? kit.carve(0, SCULPT.lowVoxel) : kit.carve(outlineWidth(spec)));
+    carvedCache.set(key, detail === 'low' ? kit.carve(0, SCULPT.lowVoxel)
+      : detail === 'hero' ? kit.carve(inkWidth(spec, detail), SCULPT.heroVoxel, SCULPT.heroShell)
+        : kit.carve(outlineWidth(spec)));
   }
   return carvedCache.get(key);
 }
@@ -1138,7 +1205,7 @@ export function blueprintFor(card, star = 1, detail = 'high') {
   const spec = figureRecipe(card, star);
   const kit = new Kit();
   const dims = (BUILDERS[spec.plan] || biped)(kit, spec);
-  const blueprint = { spec, dims, bones: kit.blueprint(detail === 'low' ? 0 : outlineWidth(spec), carved) };
+  const blueprint = { spec, dims, bones: kit.blueprint(inkWidth(spec, detail), carved) };
   cache.set(key, blueprint);
   return blueprint;
 }
@@ -1147,9 +1214,13 @@ export function blueprintFor(card, star = 1, detail = 'high') {
 let ramp = null;
 export function toonRamp() {
   if (ramp) return ramp;
-  const data = new Uint8Array([96, 96, 96, 255, 168, 168, 168, 255, 226, 226, 226, 255, 255, 255, 255, 255]);
-  ramp = new THREE.DataTexture(data, 4, 1, THREE.RGBAFormat);
-  ramp.minFilter = ramp.magFilter = THREE.NearestFilter;
+  // A soft painted terminator rather than hard bands: the baked occlusion and
+  // edge highlights now carry the form, and hard bands fought them.
+  const tones = [92, 98, 112, 150, 196, 224, 240, 250];
+  const data = new Uint8Array(tones.flatMap(v => [v, v, v, 255]));
+  ramp = new THREE.DataTexture(data, tones.length, 1, THREE.RGBAFormat);
+  // three.js LinearFilter (1006): the vendored subset exports only NearestFilter.
+  ramp.minFilter = ramp.magFilter = 1006;
   ramp.generateMipmaps = false;
   ramp.needsUpdate = true;
   return ramp;
@@ -1169,10 +1240,14 @@ export function figureMaterial(ghost = false) {
     vec3 viewDir = normalize( vViewPosition );
     float facing = clamp( dot( normal, viewDir ), 0.0, 1.0 );
     float rim = smoothstep( 0.62, 0.9, 1.0 - facing );
-    outgoingLight += diffuseColor.rgb * rim * 0.45 + vec3( rim * 0.06 );
+    outgoingLight += diffuseColor.rgb * rim * 0.45 + vec3( 0.75, 0.85, 1.0 ) * rim * 0.13;
     vec3 halfDir = normalize( viewDir + normalize( vec3( 0.35, 0.8, 0.45 ) ) );
-    float spec = step( 0.93, dot( normal, halfDir ) ) * vShine;
-    outgoingLight = mix( outgoingLight, vec3( 1.0, 0.98, 0.9 ), spec * 0.55 );
+    float ndh = max( dot( normal, halfDir ), 0.0 );
+    // Metal: a broad sheen in the paint's own color and a small glossy hotspot
+    // that fades out, rather than a flat disc.
+    float sheen = pow( ndh, 8.0 ) * vShine;
+    float spec = pow( ndh, 90.0 ) * vShine;
+    outgoingLight += diffuseColor.rgb * sheen * 0.35 + vec3( 1.0, 0.96, 0.86 ) * spec * 0.55;
   }
   #include <opaque_fragment>`);
   };
@@ -1180,7 +1255,7 @@ export function figureMaterial(ghost = false) {
   // drawn in one pass: three.js would otherwise draw every figure twice, back
   // faces first.
   material.forceSinglePass = true;
-  material.customProgramCacheKey = () => 'figure-toon-1';
+  material.customProgramCacheKey = () => 'figure-toon-3';
   return material;
 }
 
@@ -1241,7 +1316,7 @@ const GAITS = {
   slither: { f: 8, amp: .4, bounce: 0 },
 };
 
-// Pose a rig for one frame. a = { attack (0..1, 1 = idle), hit, cast, walking, phase, cheer, look }.
+// Pose a rig for one frame. a = { attack (0..1, 1 = idle), hit, cast, walking, phase, cheer, look, lift }.
 export function pose(rig, a, t) {
   const B = rig.bones, S = rig.spec;
   const gait = GAITS[S.gait] || GAITS.march;
@@ -1251,7 +1326,8 @@ export function pose(rig, a, t) {
   const walk = a.walking, cast = a.cast, hit = a.hit, cheer = a.cheer || 0;
   const step = Math.sin(t * gait.f + a.phase);
   const flying = S.flying;
-  const hover = flying ? .28 + Math.sin(t * 2.2 + a.phase) * .06 : 0;
+  // a.lift scales the hover (the menu pedestal keeps fliers close to it).
+  const hover = flying ? (.28 + Math.sin(t * 2.2 + a.phase) * .06) * (a.lift ?? 1) : 0;
   const bodyRest = B.body.userData.rest;
   // Root: squash on hit and impact, hop when cheering.
   const squash = hit * .1 + impact * .04;

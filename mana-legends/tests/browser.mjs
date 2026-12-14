@@ -468,6 +468,14 @@ test('home features a live commander, mana flies into the flask, and the loser i
     await page.getByRole('button', { name: /^Continue · Round 1/ }).waitFor();
     assert.equal(await page.locator('#home-stage strong').textContent(), 'Edgar Markov');
     assert.equal(await page.locator('#arena').evaluate(node => getComputedStyle(node).visibility), 'visible');
+    // The lobby: the run's path, the dock of destinations and the display face.
+    await page.getByRole('list', { name: /^Expedition path, round 1 of 8/ }).waitFor();
+    for (const name of ['Commanders', 'Collection', 'Progression', 'Color guide', 'How to play']) {
+      await page.getByRole('navigation', { name: 'Menu' }).getByRole('button', { name: new RegExp('^' + name) }).waitFor();
+    }
+    await page.waitForFunction(() => document.fonts.check('20px "Lilita One"'));
+    // The figure stands in the stage's box, and a tap on it cheers.
+    await page.locator('#home-stage [data-showcase]').click();
     await page.getByRole('button', { name: 'Next commander' }).click();
     assert.equal(await page.locator('#home-stage strong').textContent(), 'Atraxa');
     await page.getByRole('button', { name: 'Previous commander' }).click();
