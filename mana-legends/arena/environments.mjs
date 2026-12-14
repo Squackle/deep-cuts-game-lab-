@@ -12,8 +12,8 @@ export const ARENAS = [
     blurb: 'Warm stone ruins and old banners on a green hill.',
     sky: ['#7fc0ec', '#cfe8f4', '#f6e6be'], fog: '#d8e8ee', fogNear: 30, fogFar: 70,
     hemi: ['#dff0ff', '#6a8a4a', 1.25], sun: ['#fff0d0', 2.5, [-6, 14, 9]], rim: ['#bfe6ff', .5],
-    grass: '#74b04e', grass2: '#5e9a40', soil: '#8a6a48', rockColor: '#7a7264',
-    tiles: ['#e2d3ab', '#d3c294'], tileEdge: '#a8987a', seam: '#ffe7a8', ambient: 'pollen',
+    grass: '#346952', grass2: '#21493e', soil: '#8a6a48', rockColor: '#7a7264',
+    tiles: ['#c7b888', '#ae9e77'], tileEdge: '#6e5741', seam: '#ffe7a8', ambient: 'pollen',
     music: 'dominaria',
   },
   {
@@ -63,7 +63,7 @@ function spots(rand, count, { minX, maxX, zFar, zNear }) {
 // plus the animated pieces (banners, hedrons, lanterns) the stage updates.
 export function buildArena(def, layout) {
   const rand = seeded(def.id.length * .137 + .21);
-  const kit = new Kit();
+  const kit = new Kit({ sculpted: false });
   kit.bone('env', null);
   const add = (geo, color, opts = {}) => kit.add('env', geo, color, opts);
   const { halfX, halfZ } = layout;
@@ -82,16 +82,28 @@ export function buildArena(def, layout) {
     if ((x / R) ** 2 + (z / (R * .6)) ** 2 > .9) continue;
     add(cone(.07 + rand() * .05, .18 + rand() * .14, 5), rand() > .5 ? def.grass : def.grass2, { p: [x, .08, z], r: [rand() * .3, rand() * 3, rand() * .3] });
   }
+  // A narrow contact shadow keeps the platform grounded on low graphics.
+  add(box(halfX * 2 + .96, .025, halfZ * 2 + .96), def.grass2, { p: [0, -.031, .046], thin: true });
   // The board: a raised stone platform with a rim, then the 32 tiles.
   add(box(halfX * 2 + .7, .26, halfZ * 2 + .7), def.tileEdge, { p: [0, -.08, 0], grade: .3 });
   add(box(halfX * 2 + .9, .12, halfZ * 2 + .9), def.rockColor, { p: [0, -.2, 0], grade: .3 });
+  // Brass inlay and corner studs stay outside the hit regions.
+  for (const sign of [-1, 1]) {
+    add(box(halfX * 2 + .42, .05, .05), '#efc375', { p: [0, .06, sign * (halfZ + .21)] });
+    add(box(.05, .05, halfZ * 2 + .42), '#efc375', { p: [sign * (halfX + .21), .06, 0] });
+    for (const end of [-1, 1]) {
+      const x = sign * (halfX + .21), z = end * (halfZ + .21);
+      add(cyl(.15, .22, .12, 8), '#ae834b', { p: [x, .09, z] });
+      add(gem(.11), sign < 0 ? '#57ebcf' : '#ff816c', { p: [x, .19, z], glow: true });
+    }
+  }
   const animated = [];
   const far = -halfZ - 1.2;
   const near = halfZ + 1.2;
   if (def.id === 'dominaria') dominaria(add, rand, { halfX, halfZ, far, near, R }, animated);
   else if (def.id === 'innistrad') innistrad(add, rand, { halfX, halfZ, far, near, R }, animated);
   else zendikar(add, rand, { halfX, halfZ, far, near, R }, animated);
-  return { scenery: kit.blueprint(.022)[0], animated };
+  return { scenery: kit.blueprint(.009)[0], animated };
 }
 
 function tree(add, x, z, s, leaf, leaf2, trunk = '#6a4a2e') {
@@ -127,11 +139,33 @@ function dominaria(add, rand, L, animated) {
     else add(rock(.3, 0), '#d8cbae', { p: [x + .5, .15, z + .3] });
   }
   for (const [x, z, s] of [[-L.R + 2, far - 1.4, 1.1], [L.R - 2.2, far - 1.2, 1.2], [-L.R + 1.0, far - .2, .9], [L.R - 1.0, far - .4, 1.0], [-3.2, far - 3, 1.25], [3.4, far - 3.2, 1.15]]) tree(add, x, z, s, '#6ab04a', '#4f9a3a');
-  for (let i = 0; i < 40; i++) {
-    const x = (rand() * 2 - 1) * (L.R - 1), z = near + rand() * 1.4;
-    add(sphere(.06, 6, 5), ['#ffe07a', '#ff9aa8', '#ffffff', '#b8a8ff'][i % 4], { p: [x, .12, z] });
+  // Low flowering bushes frame the stone. Keep the footprints on the
+  // elliptical island so no flowers hang in midair over the cliff.
+  const leaf = ['#1d584b', '#237361', '#318058', '#447d43'];
+  const bloom = ['#ffe279', '#ffafa4', '#ffecca', '#b39aef'];
+  for (const side of [-1, 1]) {
+    for (let i = 0; i < 18; i++) {
+      const x = (rand() * 2 - 1) * (halfX + .3);
+      const z = side * (near - .26 + rand() * .65);
+      const size = .16 + rand() * .28;
+      if (Math.hypot(x / (L.R - size), z / (L.R * .61 - size)) > 1) continue;
+      const h = size * (side < 0 ? 1.5 : .75);
+      for (let j = 0; j < 3; j++) {
+        const dx = (j - 1) * size * .8;
+        add(rock(size, 0), leaf[(i + j) % 4], { p: [x + dx, 0, z + rand() * .2], s: [1, h / size, 1], grade: .5 });
+        add(sphere(.053, 5, 4), bloom[i % 4], { p: [x + dx, h * .87, z + .06], thin: true });
+      }
+    }
+    for (const end of [-1, 1]) {
+      for (let j = 0; j < 11; j++) {
+        const x = side * (halfX + .85 + rand() * .92);
+        const z = end * (1.7 + rand() * .9);
+        const scale = .15 + rand() * .28;
+        add(rock(scale, 0), leaf[j % 4], { p: [x, .08, z], grade: .5 });
+        add(sphere(.057, 6, 4), bloom[j % 4], { p: [x, scale, z], thin: true });
+      }
+    }
   }
-  for (let i = 0; i < 6; i++) add(rock(.2 + rand() * .2, 0), '#a8a090', { p: [(rand() * 2 - 1) * (L.R - 2), .08, near + .4 + rand()], s: [1, .6, 1] });
 }
 
 function innistrad(add, rand, L, animated) {

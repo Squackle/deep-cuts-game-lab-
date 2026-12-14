@@ -9,7 +9,9 @@
   <title>Mana Legends · Deep Cuts Game Lab</title>
   <link rel="icon" type="image/svg+xml" href="/lab/favicon.svg">
   <link rel="preconnect" href="https://cards.scryfall.io">
+  <link rel="preload" as="image" href="./assets/observatory.webp">
   <link rel="stylesheet" href="./styles.css">
+  <link rel="stylesheet" href="./observatory.css">
 </head>
 <body class="screen-game">
   <a class="skip-link" href="#main">Skip to content</a>
@@ -41,6 +43,8 @@
       <div class="bench-row" data-drop="bench" aria-label="Bench">
         <h2 class="sr-only">Bench</h2>
         <div id="bench" class="bench"></div>
+        <button type="button" class="deploy" id="deploy">Fill board</button>
+        <button type="button" class="deploy" id="undo" title="Undo the last placement" aria-label="Undo placement">↶</button>
       </div>
       <div class="shop-row" data-drop="shop">
         <h2 class="sr-only">Shop</h2>
@@ -59,7 +63,7 @@
     <div class="home-inner">
       <p class="home-kicker">Deep Cuts Game Lab</p>
       <h2 id="home-title" class="home-title">Mana <b>Legends</b></h2>
-      <p class="home-sub">Recruit miniature legends, merge them into stars and let your commander's spells turn the battle.</p>
+      <p class="home-sub">Recruit a team. Merge three copies. Beat the boss in eight rounds.</p>
       <div class="home-actions" id="home-actions"></div>
       <nav class="home-menu" aria-label="Menu" id="home-menu"></nav>
       <p class="home-foot">An unofficial fan prototype. Wizards of the Coast, Magic: The Gathering, and their logos are trademarks of Wizards of the Coast LLC. Card art © Wizards of the Coast, shown via Scryfall. 3D figures are original procedural models.</p>
@@ -70,16 +74,17 @@
   <section id="pick" class="screen pick" aria-labelledby="pick-title" hidden>
     <div class="pick-head">
       <button type="button" class="ghost-button" id="pick-back">‹ Back</button>
-      <h2 id="pick-title">Choose your commander</h2>
+      <div class="brand"><span>Mana Legends</span><h2 id="pick-title">Choose your commander</h2></div>
       <span id="pick-mode" class="pick-mode"></span>
     </div>
     <div class="pick-body">
       <div id="commander-list" class="commander-list" role="radiogroup" aria-label="Commanders"></div>
-      <div class="pick-stage" aria-hidden="true"></div>
+      <div class="pick-stage" aria-hidden="true"><div id="hero-label"></div></div>
       <div id="commander-detail" class="commander-detail" aria-live="polite"></div>
     </div>
     <div class="pick-foot">
       <div id="arena-choice" class="arena-choice" role="radiogroup" aria-label="Battlefield"></div>
+      <button type="button" class="ghost-button book-link" id="pick-guide">Color guide</button>
       <button type="button" id="start-run" class="primary big">Start the run</button>
     </div>
   </section>
@@ -96,6 +101,7 @@
 
   <p id="round-banner" class="round-banner" hidden></p>
   <p id="spell-banner" class="spell-banner" hidden></p>
+  <p id="save-warning" role="alert" hidden>Browser storage unavailable. Progress may be lost on reload.</p>
   <p id="toast" class="toast" role="status" aria-live="polite"></p>
 
   <div id="rotate-gate" class="rotate-gate" role="dialog" aria-modal="true" aria-labelledby="rotate-title" hidden>

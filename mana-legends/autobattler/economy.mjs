@@ -2,7 +2,7 @@ import { ECONOMY, MAX_LEVEL, RULES_VERSION, UNITS, capFor, cardById, copiesForSt
 import { mixSeed, mulberry32 } from './rng.mjs';
 import { COMMANDERS, commanderById, commanderFit, isCommander, treasureFor } from './commanders.mjs';
 import { reachOf, simulate } from './simulate.mjs';
-import { activeTraits } from './traits.mjs';
+import { teamTraits } from './traits.mjs';
 
 function ok(state, notice = '') {
   return { ok: true, state, notice, error: '' };
@@ -49,6 +49,21 @@ export function rollShop(state) {
   for (const offer of state.shop || []) restoreOffer(state, offer);
   const rng = mulberry32(mixSeed(state.seed, state.round * 10000 + state.shopRolls));
   state.shop = Array.from({ length: ECONOMY.shopSize }, () => offerFrom(rng, state.pool, state.level));
+  // Give the opening shop a visible pair, then let one early natural roll
+  // complete a pair the player actually kept. Never print extra pool copies.
+  const seen = new Set(state.shop.map(offer => offer.cardId));
+  let target;
+  if (state.round === 1 && state.shopRolls === 0 && seen.size === ECONOMY.shopSize) {
+    target = state.shop[0].cardId;
+  } else if (state.round === 2 && state.shopRolls === 0) {
+    const held = [...state.board, ...state.bench].filter(unit => unit.star === 1);
+    target = held.find(unit => !seen.has(unit.cardId) && held.filter(other => other.cardId === unit.cardId).length === 2)?.cardId;
+  }
+  if (target && state.pool[target] > 0) {
+    restoreOffer(state, state.shop.at(-1));
+    state.pool[target]--;
+    state.shop[state.shop.length - 1] = { cardId: target, sold: false };
+  }
   return state;
 }
 
@@ -60,7 +75,7 @@ export function toBoard(units, round, level, commander = null) {
     col: unit.col,
     row: unit.row,
   }));
-  const board = { round, level, units: placed, traits: activeTraits(placed) };
+  const board = { round, level, rulesVersion: RULES_VERSION, units: placed, traits: teamTraits(placed, commander) };
   if (isCommander(commander)) board.commander = commander;
   return board;
 }
@@ -96,10 +111,13 @@ export const OPPONENT_CURVE = [
   { level: 6, mana: 24, stars: 3 },
 ];
 
-export function buildOpponent(seed, round) {
+// Practice is offline, unrewarded and deliberately forgiving while learning.
+// Use the same planner, but ease in the first upgraded rival at the boss.
+export function buildOpponent(seed, round, mode = 'expedition') {
   const { rng, commander } = opponentPlan(seed, round);
   const boss = round >= BOSS_ROUND;
-  const curve = OPPONENT_CURVE[Math.max(1, Math.min(round, OPPONENT_CURVE.length - 1))];
+  const difficulty = mode === 'practice' ? Math.max(1, Math.floor(round / 2)) : round;
+  const curve = OPPONENT_CURVE[Math.max(1, Math.min(difficulty, OPPONENT_CURVE.length - 1))];
   const level = Math.min(MAX_LEVEL, curve.level);
   const exalted = commanderById(commander)?.passive.kind === 'exalted';
   // Rafiq's AI fields one fewer creature (but stronger) to use its passive.
@@ -153,7 +171,7 @@ export function buildOpponent(seed, round) {
     col: entry.cell.col,
     row: entry.cell.row,
   }));
-  const board = { round, level, units, traits: activeTraits(units), commander };
+  const board = { round, level, units, traits: teamTraits(units, commander), commander };
   if (boss) board.boss = true;
   return board;
 }
@@ -195,7 +213,7 @@ export function freshRun(seed) {
     ledger: { reported: false, buys: {}, sells: {}, stars: {} },
   };
   rollShop(state);
-  state.opponent = buildOpponent(state.seed, state.round);
+  state.opponent = buildOpponent(state.seed, state.round, state.mode);
   return state;
 }
 
@@ -369,6 +387,27 @@ export function place(previous, instanceId, col, row) {
   return ok(state);
 }
 
+// Optional one-tap deployment. Respect all placed creatures and their cells.
+// Give higher stars priority. Ranged creatures occupy protected rows first.
+export function fillBoard(previous) {
+  if (previous.phase !== 'shop') return fail(previous, 'Deploy between fights.');
+  const state = structuredClone(previous);
+  const cap = capFor(state.level);
+  const candidates = [...state.bench].sort((a, b) => b.star - a.star || cardById(b.cardId).cost - cardById(a.cardId).cost);
+  for (const unit of candidates) {
+    if (state.board.length >= cap) break;
+    const ranged = reachOf(cardById(unit.cardId)) > 1;
+    const rows = ranged ? [2, 1, 3, 0] : [0, 1, 2, 3];
+    const spot = rows.flatMap(row => [1, 2, 0, 3].map(col => ({ row, col })))
+      .find(cell => !state.board.some(held => held.row === cell.row && held.col === cell.col));
+    if (!spot) break;
+    state.bench.splice(state.bench.indexOf(unit), 1);
+    state.board.push({ ...unit, ...spot });
+  }
+  if (state.board.length === previous.board.length) return fail(previous, 'No open slot or benched creature.');
+  return ok(state);
+}
+
 export function recall(previous, instanceId) {
   const index = previous.board.findIndex(unit => unit.instanceId === instanceId);
   if (index < 0) return fail(previous, 'That creature is not on the board.');
@@ -381,7 +420,7 @@ export function recall(previous, instanceId) {
 
 // A run starts by choosing one commander. It cannot change until the next run.
 export function chooseCommander(previous, id) {
-  if (!isCommander(id)) return fail(previous, 'Choose one of the three commanders.');
+  if (!isCommander(id)) return fail(previous, 'Choose a commander.');
   if (previous.commander) return fail(previous, 'Your commander is set for this run.');
   const state = structuredClone(previous);
   state.commander = id;
@@ -392,7 +431,7 @@ export function fight(previous) {
   if (!previous.board.length) return fail(previous, 'Place at least one creature.');
   const state = structuredClone(previous);
   const boardA = toBoard(state.board, state.round, state.level, state.commander);
-  const boardB = state.opponent?.units?.length ? { ...state.opponent, round: state.round } : buildOpponent(state.seed, state.round);
+  const boardB = state.opponent?.units?.length ? { ...state.opponent, round: state.round } : buildOpponent(state.seed, state.round, state.mode);
   const combatSeed = state.match?.source === 'player' && Number.isInteger(state.match.seed)
     ? (state.match.seed >>> 0) || 1
     : mixSeed(state.seed, 400000 + state.round);
@@ -436,7 +475,7 @@ export function nextRound(previous) {
   const keep = state.shopLocked && state.shop.some(offer => offer.cardId && !offer.sold);
   state.shopLocked = false;
   if (!keep) rollShop(state);
-  state.opponent = buildOpponent(state.seed, state.round);
+  state.opponent = buildOpponent(state.seed, state.round, state.mode);
   state.opponentLabel = state.opponent.boss ? 'Boss' : 'AI board';
   state.match = { source: 'ai', id: null, seed: null };
   const parts = [pay.base + ' income'];
@@ -470,7 +509,7 @@ export function restart(previous, seed, mode = previous?.mode) {
   // Volume and fight speed are preferences, not run state, so they carry over.
   if (Number.isFinite(previous?.settings?.volume)) next.settings.volume = Math.min(100, Math.max(0, previous.settings.volume));
   if (previous?.settings?.speed === 2 || previous?.settings?.speed === 3) next.settings.speed = previous.settings.speed;
-  if (previous?.settings?.quality === 'low') next.settings.quality = 'low';
+  if (['high', 'low'].includes(previous?.settings?.quality)) next.settings.quality = previous.settings.quality;
   if (Number.isFinite(previous?.settings?.music)) next.settings.music = Math.min(100, Math.max(0, previous.settings.music));
   if (previous?.settings?.effects === 'low') next.settings.effects = 'low';
   next.coachSeen = previous?.coachSeen === true;

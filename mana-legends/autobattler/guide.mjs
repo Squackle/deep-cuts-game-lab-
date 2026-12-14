@@ -7,7 +7,7 @@ export const COMMANDER_GUIDE = {
     difficulty: 2,
     style: 'Flexible midrange',
     strengths: ['Every color bonus activates sooner', 'Dragon\'s Fire grows with each color you field', 'Works with almost any creature'],
-    weaknesses: ['Few merges: spreading colors means fewer copies', 'The spell hits one target'],
+    weaknesses: ['Few merges: spreading colors means fewer copies', 'Splash needs three colors and grouped enemies'],
     recommended: ['llanowar-elves', 'viashino-pyromancer', 'mulldrifter', 'thundermaw-hellkite'],
     team: ['adanto-vanguard', 'llanowar-elves', 'viashino-pyromancer', 'ice-fang-coatl', 'child-of-night'],
     tip: 'Field one creature of each color early, then upgrade the best ones.',
@@ -15,7 +15,7 @@ export const COMMANDER_GUIDE = {
   'edgar-markov': {
     difficulty: 1,
     style: 'Wide lifelink swarm',
-    strengths: ['Free Vampire tokens every fight', 'Lifelink keeps a wide board alive', 'Sorin\'s Thirst heals your weakest creature'],
+    strengths: ['Free Vampire tokens every fight', 'Lifelink keeps a wide board alive', 'A finishing drain powers up your Vampires'],
     weaknesses: ['Area damage punishes many small creatures', 'Needs Vampires to make the most tokens'],
     recommended: ['child-of-night', 'vampire-nighthawk', 'bloodbraid-elf', 'gray-merchant-of-asphodel'],
     team: ['child-of-night', 'vampire-nighthawk', 'adanto-vanguard', 'typhoid-rats', 'goblin-guide'],
@@ -33,7 +33,7 @@ export const COMMANDER_GUIDE = {
   'niv-mizzet': {
     difficulty: 3,
     style: 'Ability engine',
-    strengths: ['Every ability your creatures use deals extra damage', 'Abilities recharge 35% faster', 'Blasts the enemy back row'],
+    strengths: ['Every ability your creatures use deals extra damage', 'Abilities recharge 35% faster', 'Sparks charge a bigger back-row blast'],
     weaknesses: ['Plain fighters add nothing to the engine', 'Fragile casters need a front line'],
     recommended: ['siren-stormtamer', 'viashino-pyromancer', 'aether-adept', 'mulldrifter'],
     team: ['adanto-vanguard', 'viashino-pyromancer', 'aether-adept', 'siren-stormtamer', 'mulldrifter'],

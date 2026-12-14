@@ -1,22 +1,24 @@
+import { browserStorage } from './storage.mjs';
+import { BONDS, formation } from './bonds.mjs';
 import { ARTISTS } from './artists.mjs';
 import { payloadFromRun, runHasProgress } from './balance.mjs';
 import { cardSentence, describeCard } from './cardtext.mjs';
-import { COMMANDERS, VAMPIRE_TOKEN, commanderById, commanderFit, planStatus } from './commanders.mjs';
+import { COMMANDERS, VAMPIRE_TOKEN, commanderById, planStatus } from './commanders.mjs';
 import { installDrag } from './drag.mjs';
-import { BOSS_ROUND, applyOpponent, buy, buyXp, chooseCommander, fight, incomePreview, nextRound, place, recall, reroll, restart, sell, toBoard, toggleLock } from './economy.mjs';
+import { BOSS_ROUND, applyOpponent, buy, buyXp, chooseCommander, fight, fillBoard, incomePreview, nextRound, place, recall, reroll, restart, sell, toBoard, toggleLock } from './economy.mjs';
 import { COMMANDER_GUIDE, DIFFICULTY, HOW_TO } from './guide.mjs';
 import { fightInsights } from './insights.mjs';
 import {
   ACHIEVEMENTS, ARENA_UNLOCKS, COSMETICS, GATE, MASTERY_REWARDS, arenaOpen, cosmeticById, equip, masteryLevel, noteFight, noteRun, openProfile,
   playerLevel, pullGate, setTutorial, settleRun, titleName, titlesFromMastery, writeProfile,
 } from './profile.mjs';
-import { ECONOMY, MAX_LEVEL, TRAIT_TABLE, UNITS, baseStats, capFor, cardById, rowName, sellValue, xpProgress } from './roster.mjs';
-import { boardNeeds, roleOf, shopHints } from './roles.mjs';
+import { COLORS, ECONOMY, MAX_LEVEL, TRAIT_TABLE, UNITS, baseStats, capFor, cardById, rowName, sellValue, xpProgress } from './roster.mjs';
+import { fieldChanges, roleOf, shopHints } from './roles.mjs';
 import { dismissCoach, openSave, randomSeed, updateSettings, writeSave } from './save.mjs';
 import { fetchLeaderboard, fetchOpponent, postSnapshot, saveDisplayName, sendBalance, submitResult } from './remote.mjs';
-import { fieldCell } from './simulate.mjs';
+import { fieldCell, previewUnit } from './simulate.mjs';
 import { makeSound } from './sound.mjs';
-import { activeTraits, applyBonus, bonusFrom } from './traits.mjs';
+import { teamTraits } from './traits.mjs';
 import { SHORTCUTS, boardCount, damageReport, needsTurn, shortcutFor, traitGoal } from './view.mjs';
 import { arenaById, ARENAS } from '../arena/environments.mjs';
 import { prewarmFigures } from '../arena/figures.mjs';
@@ -35,9 +37,10 @@ const benchNode = $('#bench');
 const infoNode = $('#info');
 const resultsNode = $('#results');
 const battleBar = $('#battle-bar');
-let state = openSave(localStorage);
-let profile = openProfile(localStorage, randomSeed());
+let state = openSave(browserStorage);
+let profile = openProfile(browserStorage, randomSeed());
 let selected = null;
+let lastPlacement = null;
 // An enemy creature, shop offer or commander being looked at. Display only.
 let inspected = null;
 let playing = false;
@@ -93,11 +96,11 @@ function say(message, tone = 'info') {
 
 function persist(next) {
   state = next;
-  writeSave(localStorage, state);
+  writeSave(browserStorage, state);
 }
 function saveProfile(next) {
   profile = next;
-  writeProfile(localStorage, profile);
+  writeProfile(browserStorage, profile);
 }
 const practice = () => state.mode === 'practice';
 
@@ -113,18 +116,23 @@ function frameBand() {
   const hud = $('.hud').getBoundingClientRect();
   const tray = $('#tray');
   let bottomPx = height;
-  // On a short phone screen the bench may overlap the island's front rim.
-  if (screen === 'game' && !playing && state.phase === 'shop' && !tray.hidden) bottomPx = tray.getBoundingClientRect().top + (height < 520 ? 14 : 4);
+  // Leave the front row accessible even on short phones.
+  if (screen === 'game' && !playing && state.phase === 'shop' && !tray.hidden) bottomPx = tray.getBoundingClientRect().top + (height < 520 ? -1 : 4);
   else if (screen === 'game' && playing) bottomPx = battleBar.getBoundingClientRect().top || height - 60;
-  const topPx = screen === 'game' ? hud.bottom + 2 : 8;
+  const topPx = screen === 'game' ? hud.bottom + (height < 520 ? 5 : 2) : 8;
   return { top: Math.min(.95, 1 - 2 * topPx / height), bottom: Math.max(-.97, 1 - 2 * bottomPx / height) };
+}
+// Default modest devices to the lighter meshes. An explicit choice wins.
+function graphics() {
+  return state.settings.quality || (navigator.hardwareConcurrency <= 4 ? 'low' : 'high');
 }
 async function createArena() {
   try {
     const { makeArena } = await import('../arena/stage.mjs');
     arena = makeArena(canvas, {
       motion: motionOn,
-      quality: () => state.settings.quality || 'high',
+      paused: () => screen === 'home' || panelDialog.open || settings.open,
+      quality: graphics,
       effects: () => state.settings.effects || 'full',
       arena: currentArena,
       frame: frameBand,
@@ -134,6 +142,8 @@ async function createArena() {
         const was = playing;
         arena?.dispose();
         arena = null;
+        canvas.dataset.renderer = 'flat';
+        sceneKey = '';
         wrap.classList.add('flat');
         say('3D view lost. Showing the flat board.', 'error');
         if (was) { playing = false; sceneKey = ''; render(); }
@@ -157,13 +167,19 @@ function portrait(card, lazy) {
 function withFigureFallback(image, card) {
   image.addEventListener('error', () => {
     const holder = image.parentElement;
-    holder?.classList.add('no-art');
+    if (!holder?.isConnected) return;
+    holder.classList.add('no-art');
+    holder.dataset.monogram = card.name.split(/[ ,’-]+/u).slice(0, 2).map(part => part[0]).join('').toUpperCase();
     if (image.classList.contains('figure-art')) { image.remove(); return; }
     image.style.visibility = 'hidden';
+    // A hidden screen can be left for the next render.
+    if (holder.closest('[hidden]')) { image.remove(); return; }
     const pending = arena?.figurePortrait?.(card);
     if (!pending) { image.remove(); return; }
     pending.then(url => {
       if (!url) { image.remove(); return; }
+      if (!holder.isConnected) return;
+      holder.removeAttribute('data-monogram');
       image.classList.add('figure-art');
       image.src = url;
       image.style.visibility = '';
@@ -181,8 +197,9 @@ function roleIcon(card) { const role = roleOf(card); return el('span', { class: 
 function findUnit(id) {
   return state.board.find(unit => unit.instanceId === id) || state.bench.find(unit => unit.instanceId === id);
 }
-function shownStats(card, star, units) {
-  return applyBonus(baseStats(card, star), bonusFrom(activeTraits(units)), card);
+function shownStats(unit, units) {
+  const foe = units === state.opponent?.units;
+  return previewUnit(unit, units, foe ? state.opponent.commander : state.commander, foe ? state.opponent.level : state.level);
 }
 function pairHint(unit) {
   if (unit.star >= 3) return null;
@@ -224,7 +241,7 @@ function shopScene() {
   for (const [side, list] of [['A', state.board], ['B', state.opponent?.units || []]]) {
     for (const unit of list) {
       const card = cardById(unit.cardId);
-      const stats = shownStats(card, unit.star, list);
+      const stats = shownStats(unit, list);
       const cell = fieldCell(side, unit.col, unit.row);
       units.push({ key: side + ':' + unit.instanceId, instanceId: unit.instanceId, card, star: unit.star, side, x: cell.x, y: cell.y, hp: stats.hp, maxHp: stats.hp, shield: stats.shield, rim: side === 'A' ? rim : null });
     }
@@ -253,11 +270,11 @@ function warmFigures() {
   const ids = [state.commander, state.opponent?.commander, pickId,
     ...state.board.map(unit => unit.cardId), ...state.bench.map(unit => unit.cardId),
     ...state.shop.map(offer => offer?.cardId), ...(state.opponent?.units || []).map(unit => unit.cardId)];
-  prewarmFigures([...ids, ...COMMANDERS.map(commander => commander.id), VAMPIRE_TOKEN?.id, ...UNITS.map(card => card.id)].filter(Boolean), state.settings.quality === 'low' ? 'low' : 'high');
+  prewarmFigures([...ids, ...COMMANDERS.map(commander => commander.id), VAMPIRE_TOKEN?.id, ...UNITS.map(card => card.id)].filter(Boolean), graphics());
 }
 function syncArena() {
   if (!arena || playing) return;
-  warmFigures();
+  if (screen !== 'home') warmFigures();
   arena.setArena(currentArena());
   if (screen === 'pick') { arena.setShowcase(commanderCard(pickId)); return; }
   arena.setShowcase(null);
@@ -272,7 +289,7 @@ function syncArena() {
   const enemyCells = shop ? (state.opponent?.units || []).map(unit => { const cell = fieldCell('B', unit.col, unit.row); return cell.x + ':' + cell.y; }) : [];
   const selectedKey = selected && state.board.some(unit => unit.instanceId === selected) ? 'A:' + selected : inspected?.startsWith('B:') ? inspected : null;
   arena.setView({ shop: shop && screen === 'game', selected: selectedKey, targets: shop && !!selected, hover: null, enemyCells });
-  const key = JSON.stringify([shop, units.map(unit => [unit.key, unit.card.id, unit.star, unit.x, unit.y, unit.hp, unit.maxHp, unit.rim]), state.commander, state.opponent?.commander]);
+  const key = JSON.stringify([shop, units.map(unit => [unit.key, unit.card.id, unit.star, unit.x, unit.y, unit.hp, unit.maxHp, unit.shield, unit.rim]), state.commander, state.opponent?.commander]);
   if (key === sceneKey) return;
   sceneKey = key;
   arena.setScene({ units, commanders: commanderScene(), shop, pop: true, celebrate: celebrateKey });
@@ -343,9 +360,10 @@ function placeCells() {
     for (const node of cellsLayer.children) {
       const [x, y] = node.dataset.field.split(':').map(Number);
       // The flat board lies sideways like the 3D one: your side on the left.
-      node.style.gridColumn = '';
-      node.style.gridRow = '';
-      node.style.order = String((3 - x) * 8 + y);
+      // Empty enemy cells still reserve their column. Only occupied ones
+      // have buttons, so CSS order alone would collapse the opposing half.
+      node.style.gridColumn = String(y + 1);
+      node.style.gridRow = String(4 - x);
     }
     cellsLayer.style.gridTemplateColumns = 'repeat(8, 1fr)';
     cellsLayer.style.gridTemplateRows = 'repeat(4, 1fr)';
@@ -397,16 +415,61 @@ function roundHistory() {
   return [...(state.record?.path || '')].slice(0, ECONOMY.roundsToWin).map(entry => (entry === 'W' ? 'win' : 'loss'));
 }
 
-function traitChips(units, label) {
-  const shown = activeTraits(units).filter(trait => trait.count > 0);
-  return el('ul', { class: 'traits', 'aria-label': label }, ...shown.map(trait => {
-    const goal = traitGoal(trait);
-    const progress = goal ? trait.count + '/' + goal.count : String(trait.count);
-    const tip = (trait.tier ? TRAIT_TABLE[trait.color].name + ' active: ' + trait.label + '. ' : TRAIT_TABLE[trait.color].name + ' inactive. ') + (goal ? 'At ' + goal.count + ': ' + goal.label + '.' : 'Top tier.');
-    return el('li', { class: (trait.tier ? 'on' : 'off'), title: tip, 'aria-label': tip },
-      el('i', { class: 'pip pip-' + trait.color, 'aria-hidden': 'true' }, trait.color), progress,
-      goal ? el('span', { class: 'bar', 'aria-hidden': 'true' }, el('i', { style: 'width:' + pct(trait.count, goal.count) + '%' })) : null);
-  }));
+function colorNames(key) {
+  return [...key].map(color => TRAIT_TABLE[color].name).join(' · ');
+}
+function bondGuide(units = state.board, commander = state.commander, enemy = false) {
+  const group = formation(units);
+  const traits = teamTraits(units, commander);
+  const selectedColors = new Set(group.key);
+  const preview = el('div', { class: 'bond-preview', 'aria-live': 'polite' });
+  const buttons = COLORS.map(color => el('button', { type: 'button', 'data-color': color,
+    'aria-label': TRAIT_TABLE[color].name, onClick: () => {
+      if (selectedColors.has(color)) selectedColors.delete(color);
+      else selectedColors.add(color);
+      update();
+    } }, ...pips([color]), el('span', {}, TRAIT_TABLE[color].name)));
+  function update() {
+    buttons.forEach((button, i) => button.setAttribute('aria-pressed', String(selectedColors.has(COLORS[i]))));
+    const key = COLORS.filter(color => selectedColors.has(color)).join('');
+    const bond = BONDS.find(entry => entry.key === key);
+    const live = group.active && key === group.key;
+    fill(preview, el('small', {}, live ? (enemy ? 'Enemy bond' : 'Active bond') : 'Try a combination'),
+      el('h3', {}, bond?.name || 'Pick one or more colors'),
+      el('p', {}, bond?.text || 'Tap the colors above to explore all 31 combinations.'),
+      bond ? el('p', { class: 'note' }, colorNames(key)) : null);
+  }
+  update();
+  openPanel('Color guide',
+    el('p', {}, 'Field two stars to activate one bond. Every color on your field shapes it. A 2★ creature can carry a bond alone.'),
+    el('div', { class: 'color-picker' }, ...buttons),
+    preview,
+    el('div', { class: 'guide-tools' },
+      el('button', { type: 'button', onClick: () => { selectedColors.clear(); update(); } }, 'Clear'),
+      el('button', { type: 'button', onClick: () => { selectedColors.clear(); for (const c of group.key) selectedColors.add(c); update(); } }, 'Reset to field')),
+    el('h3', {}, 'Color tiers'),
+    el('p', { class: 'note' }, 'Each star adds a pip to each of its creature’s colors. Only the highest tier applies. Bench units, tokens and commanders add no colors.' +
+      (commander === 'the-ur-dragon' ? ' Prismatic crown adds one pip per color in play.' : '')),
+    el('div', { class: 'tier-table' }, ...traits.map(trait => el('div', { class: 'tier-line' },
+      el('b', {}, ...pips([trait.color]), ' ' + trait.name + ' · ' + trait.count),
+      ...TRAIT_TABLE[trait.color].thresholds.map((row, i) => el('span', { class: trait.tier === i + 1 ? 'current' : '' }, row.count + ' · ' + row.label))))));
+}
+$('#pick-guide').addEventListener('click', () => bondGuide([], pickId));
+function traitChips(units, label, commander) {
+  const group = formation(units);
+  const shown = teamTraits(units, commander).filter(trait => trait.count > 0);
+  const title = group.active ? group.bond.name : group.stars ? '1 more star' : 'Color guide';
+  const text = group.active ? group.bond.text : 'Field two stars to activate a color bond.';
+  const canOpen = state.phase === 'shop' && !playing;
+  return el(canOpen ? 'button' : 'div', { class: 'bond-open' + (group.active ? ' active' : ''), type: canOpen ? 'button' : null,
+    title: text, 'aria-label': label + ' · ' + title + '. ' + text + ' ' + shown.map(t => t.name + ' ' + t.count + ' ' + t.label).join('. '),
+    onClick: canOpen ? () => bondGuide(units, commander, label.startsWith('Enemy')) : null },
+    el('span', { class: 'bond-title' }, '✦ ', title, canOpen ? ' ›' : ''),
+    el('span', { class: 'tier-pips' }, ...shown.map(trait => {
+      const goal = traitGoal(trait);
+      return el('span', { class: trait.tier ? 'on' : '', title: trait.label + (goal ? ' · ' + goal.count + ' pips for ' + goal.label : '') },
+        ...pips([trait.color]), trait.count);
+    })));
 }
 
 function commanderChip(id, side) {
@@ -426,14 +489,28 @@ function commanderChip(id, side) {
 function renderSides() {
   const { used, cap } = boardCount(state);
   const count = el('span', { class: 'board-count' + (used >= cap ? ' full' : ''), 'aria-label': used + ' of ' + cap + ' creatures fielded' }, used + '/' + cap);
-  fill($('#side-a'), el('span', { class: 'board-label' }, 'Your board', count), commanderChip(state.commander, 'A'), traitChips(state.board, 'Your traits'));
+  fill($('#side-a'), el('span', { class: 'board-label' }, 'Your board', count), commanderChip(state.commander, 'A'), traitChips(state.board, 'Your colors', state.commander));
   const label = state.opponent?.boss ? 'Boss board' : state.match?.source === 'player' ? state.opponentLabel + ' · recorded' : 'AI board';
   fill($('#side-b'), el('span', { class: 'board-label', title: state.match?.source === 'player' ? 'A board another player recorded earlier. Not live, unranked.' : null }, label),
-    commanderChip(state.opponent?.commander, 'B'), traitChips(state.opponent?.units || [], 'Enemy traits'));
+    commanderChip(state.opponent?.commander, 'B'), traitChips(state.opponent?.units || [], 'Enemy colors', state.opponent?.commander));
 }
 
 // ----- bench -----
+$('#deploy').addEventListener('click', () => {
+  selected = null;
+  if (act(() => fillBoard(state))) sound.play('click');
+});
+$('#undo').addEventListener('click', () => {
+  if (!lastPlacement || state.phase !== 'shop' || playing) return;
+  persist({ ...state, ...lastPlacement });
+  lastPlacement = null;
+  inspected = selected = null;
+  say('Placement undone.');
+  render();
+});
 function renderBench() {
+  $('#deploy').disabled = !state.bench.length || state.board.length >= capFor(state.level);
+  $('#undo').disabled = !lastPlacement;
   const slots = [];
   for (let index = 0; index < ECONOMY.benchSize; index++) {
     const unit = state.bench[index];
@@ -475,7 +552,7 @@ function doLevel() {
 function doLock() { if (state.phase === 'shop' && !playing) act(() => toggleLock(state)); }
 
 // The tag on a shop card; the full reason is in its label and info sheet.
-const HINT_LABEL = { merge: 'Completes upgrade', pair: 'Makes a pair', commander: 'Commander synergy', color: 'Activates color bonus', front: 'Adds frontline', ranged: 'Adds ranged' };
+const HINT_LABEL = { front: 'Frontline', ranged: 'Ranged' };
 function renderShop() {
   fill($('#shop-tools'),
     levelButton(),
@@ -491,27 +568,27 @@ function renderShop() {
     if (!offer.cardId || offer.sold) return el('div', { class: 'offer-slot' }, el('div', { class: 'offer sold', 'aria-hidden': 'true' }, 'Sold'));
     const card = cardById(offer.cardId);
     const hints = shopHints(state, card);
-    const top = hints[0];
+    const top = hints.find(hint => hint.id !== 'swap');
     const base = baseStats(card, 1);
     const text = describeCard(card, 1);
     const role = roleOf(card);
-    const owned = [...state.bench, ...state.board].filter(unit => unit.cardId === card.id).length;
+    const blocked = state.bench.length >= ECONOMY.benchSize && top?.id !== 'merge';
     const buyButton = el('button', {
       type: 'button', class: 'offer' + (top?.id === 'merge' ? ' hint-merge' : ''),
       'aria-label': 'Buy ' + card.name + ' for ' + card.cost + ' mana, shop ' + (index + 1) + (hints.length ? ', ' + hints.map(hint => hint.text).join(', ') : ''),
       'aria-description': role.name + '. Life ' + base.hp + ', attack ' + base.atk + '. ' + cardSentence(card, 1),
       title: card.name + ' — ' + role.name + '. ' + cardSentence(card, 1),
       'data-drag': 'shop:' + index, 'data-color': card.colors[0] || 'C',
-      disabled: state.mana < card.cost,
+      disabled: state.mana < card.cost || blocked,
       onClick: () => { if (act(() => buy(state, index))) sound.play('buy'); },
     }, portrait(card, true),
     el('span', { class: 'cost-pip', 'aria-hidden': 'true' }, String(card.cost)),
     el('span', { class: 'role-icon', 'aria-hidden': 'true', title: role.name }, role.icon),
-    owned ? el('span', { class: 'owned', 'aria-hidden': 'true' }, 'Own ' + owned) : null,
-    top ? el('span', { class: 'hint ' + top.id, 'aria-hidden': 'true', title: top.text }, HINT_LABEL[top.id] || top.text) : null,
+    el('span', { class: 'offer-colors', 'aria-hidden': 'true' }, ...pips(card.colors)),
+    top ? el('span', { class: 'hint ' + top.id, 'aria-hidden': 'true', title: top.text }, top.label || HINT_LABEL[top.id] || top.text) : null,
     el('span', { class: 'cell-name' }, card.name),
     el('span', { class: 'offer-text', 'aria-hidden': 'true' }, text.short),
-    el('span', { class: 'offer-meta', 'aria-hidden': 'true' }, ...pips(card.colors), ' ' + role.name + ' · ♥' + base.hp + ' ⚔' + base.atk));
+    el('span', { class: 'offer-meta', 'aria-hidden': 'true' }, role.name + ' · ♥' + base.hp + ' ⚔' + base.atk));
     const about = el('button', {
       type: 'button', class: 'offer-about', 'aria-label': 'What does ' + card.name + ' do?',
       onClick: () => { inspected = 'shop:' + index; selected = null; render(); },
@@ -524,7 +601,7 @@ function renderShop() {
   fill($('#fight-box'),
     el('button', { type: 'button', class: 'primary big', disabled: empty, 'aria-keyshortcuts': 'Space', onClick: onFight }, 'Fight'),
     el('p', { class: 'mana-line' }, pay.interest ? el('span', { class: 'interest on', title: '+1 mana next round for every ' + ECONOMY.interestStep + ' you hold, up to ' + ECONOMY.interestMax }, '+' + pay.interest + ' interest') : el('span', { class: 'interest', title: 'Bank ' + ECONOMY.interestStep + ' mana for +1 next round' }, short + ' to interest')),
-    empty ? el('p', { class: 'fight-hint' }, 'Drag a creature onto a glowing tile.') : null);
+    empty ? el('p', { class: 'fight-hint' }, state.bench.length ? 'Place or fill board' : 'Recruit a creature') : null);
 }
 
 // ----- info sheet -----
@@ -542,9 +619,9 @@ function statLine(stats) {
 }
 function commanderInfo(commander) {
   return [
-    el('p', { class: 'plan-line' }, el('b', {}, 'Plan: ' + commander.plan.name + '. '), commander.plan.text),
-    el('p', {}, el('b', {}, commander.passive.name + '. '), commander.passive.text),
-    el('p', {}, el('b', {}, 'Spell: ' + commander.spell.name + '. '), commander.spell.text),
+    el('p', { class: 'plan-line' }, commander.plan.text),
+    el('div', { class: 'power-line passive' }, el('small', {}, 'Passive'), el('b', {}, commander.passive.name), el('p', {}, commander.passive.text)),
+    el('div', { class: 'power-line spell' }, el('small', {}, 'Spell · beat ' + commander.spell.first + ' · then every ' + commander.spell.every), el('b', {}, commander.spell.name), el('p', {}, commander.spell.text)),
   ];
 }
 function infoHead(card, title, sub) {
@@ -567,13 +644,14 @@ function infoCard() {
     if (!offer?.cardId || offer.sold) return null;
     const card = cardById(offer.cardId);
     const role = roleOf(card);
-    const fit = commanderFit(state.commander, card, { owned: [...state.board, ...state.bench].map(unit => unit.cardId), colors: new Set(state.board.flatMap(unit => cardById(unit.cardId).colors)) });
+    const hints = shopHints(state, card);
+    const blocked = state.bench.length >= ECONOMY.benchSize && hints[0]?.id !== 'merge';
     return [infoHead(card, card.name, role.icon + ' ' + role.name + ' · ' + card.cost + ' mana'),
-      statLine(shownStats(card, 1, [])), rulesBlock(card, 1),
-      ...shopHints(state, card).map(hint => el('p', { class: 'fit-line' }, '✦ ' + hint.text)),
-      fit && !shopHints(state, card).some(hint => hint.id === 'commander') ? el('p', { class: 'fit-line' }, '✦ Fits ' + shortName(commanderById(state.commander).name) + ': ' + fit) : null,
+      statLine(baseStats(card, 1)), rulesBlock(card, 1),
+      ...hints.map(hint => el('p', { class: 'fit-line' }, '✦ ' + hint.text)),
+      blocked ? el('p', {}, 'Bench full. Make room before buying.') : null,
       el('div', { class: 'info-actions' },
-        el('button', { type: 'button', class: 'tool', disabled: state.mana < card.cost, onClick: () => { inspected = null; if (act(() => buy(state, index))) sound.play('buy'); } }, 'Buy for ' + card.cost + ' mana'),
+        el('button', { type: 'button', class: 'tool', disabled: state.mana < card.cost || blocked, onClick: () => { inspected = null; if (act(() => buy(state, index))) sound.play('buy'); } }, 'Buy for ' + card.cost + ' mana'),
         doneButton())];
   }
   if (inspected?.startsWith('B:')) {
@@ -581,14 +659,15 @@ function infoCard() {
     if (!unit) return null;
     const card = cardById(unit.cardId);
     return [infoHead(card, 'Enemy ' + card.name + ' ' + stars(unit.star), roleOf(card).icon + ' ' + roleOf(card).name),
-      statLine(shownStats(card, unit.star, state.opponent.units)), rulesBlock(card, unit.star), el('div', { class: 'info-actions' }, doneButton())];
+      statLine(shownStats(unit, state.opponent.units)), rulesBlock(card, unit.star), el('div', { class: 'info-actions' }, doneButton())];
   }
   const unit = selected && findUnit(selected);
   if (!unit) return null;
   const card = cardById(unit.cardId);
   const onBoard = state.board.some(entry => entry.instanceId === unit.instanceId);
   return [infoHead(card, card.name + ' ' + stars(unit.star), roleOf(card).icon + ' ' + roleOf(card).name + (onBoard ? ' · on the field' : ' · on the bench')),
-    statLine(shownStats(card, unit.star, onBoard ? state.board : [])), rulesBlock(card, unit.star),
+    statLine(onBoard ? shownStats(unit, state.board) : baseStats(card, unit.star)), rulesBlock(card, unit.star),
+    ...(!onBoard && state.board.length < capFor(state.level) ? fieldChanges(state, [...state.board, unit]).map(change => el('p', { class: 'fit-line' }, '✦ ' + change.text)) : []),
     unit.star < 3 ? el('p', { class: 'note' }, (unit.star === 1 ? 'Three copies merge into 2★: +80% life and attack.' : 'Three 2★ copies merge into 3★: the strongest form.')) : null,
     el('p', { class: 'credit' }, 'Art: ' + (ARTISTS[card.id] || 'Scryfall') + ' via Scryfall · 3D figure: original'),
     el('div', { class: 'info-actions' },
@@ -655,6 +734,7 @@ function renderResults() {
   lastInsights = { result, value: insights };
   const mvp = insights?.mvp;
   const mvpCard = mvp ? (mvp.cardId === VAMPIRE_TOKEN.id ? null : cardById(mvp.cardId)) : null;
+  const bond = BONDS.find(item => item.key === result?.bonds?.A);
   const ended = state.phase === 'victory' || state.phase === 'defeat';
   const next = state.phase === 'resolve'
     ? el('button', { type: 'button', class: 'primary big', onClick: goNext }, 'Next round')
@@ -668,6 +748,7 @@ function renderResults() {
     mvp ? el('div', { class: 'mvp' }, mvpCard ? el('span', { class: 'portrait' }, portrait(mvpCard, false)) : null,
       el('div', {}, el('b', {}, 'MVP'), el('strong', {}, mvp.name + ' ' + stars(mvp.star)), el('span', { class: 'note' }, [mvp.damage && mvp.damage + ' damage', mvp.kills && mvp.kills + ' kills', mvp.healing && mvp.healing + ' healing', mvp.shielding && mvp.shielding + ' shields'].filter(Boolean).join(' · ')))) : null,
     insights?.lines.length ? el('ul', { class: 'insights', 'aria-label': 'What happened' }, ...insights.lines.slice(mvp ? 1 : 0).map(line => el('li', { class: line.tone }, line.text))) : null,
+    bond ? el('details', { class: 'result-bond' }, el('summary', {}, '✦ ' + bond.name + ' · ' + colorNames(bond.key)), el('p', {}, bond.text)) : null,
     result ? damageSummary(result) : null,
     rewards,
     practice() && ended ? el('p', { class: 'note' }, 'Practice runs earn no rewards.') : null,
@@ -731,7 +812,7 @@ let spellTimer = 0;
 function spellBanner(event) {
   const node = $('#spell-banner');
   const commander = commanderById(event.side === 'A' ? state.commander : state.opponent?.commander);
-  if (!commander) return;
+  if (!commander || event.spellKind === 'spark') return;
   casts[event.side] = event.tick;
   const meter = meters[event.side];
   if (meter) { meter.node.classList.remove('cast'); void meter.node.offsetWidth; meter.node.classList.add('cast'); }
@@ -754,10 +835,11 @@ function render() {
   $('#tray').hidden = !(screen === 'game' && state.phase === 'shop' && !playing);
   if (screen === 'home') renderHome();
   if (screen === 'pick') renderPick();
-  renderHud();
-  renderSides();
-  renderBench();
-  if (state.phase === 'shop') renderShop();
+  if (screen === 'game') {
+    renderHud();
+    renderSides();
+    if (state.phase === 'shop') { renderBench(); renderShop(); }
+  }
   renderInfo();
   renderResults();
   renderBattleBar();
@@ -772,6 +854,15 @@ function render() {
 function commit(result) {
   if (!result?.ok) { say(result?.error || '', 'error'); return false; }
   if (selected && !result.state.board.some(unit => unit.instanceId === selected) && !result.state.bench.some(unit => unit.instanceId === selected)) selected = null;
+  // Only undo movement. Purchases, sales, shop RNG, XP and profile rewards
+  // are never rewound, and a recorded opponent arriving late is retained.
+  const next = result.state;
+  const before = formation(state.board);
+  const after = formation(next.board);
+  const placement = state.phase === 'shop' && next.phase === 'shop' && state.mana === next.mana &&
+    state.nextId === next.nextId && state.shopLocked === next.shopLocked;
+  lastPlacement = placement ? { board: state.board, bench: state.bench } : null;
+  const gained = after.active && (!before.active || after.key !== before.key);
   const merged = /merges into/.test(result.notice || '');
   if (merged) {
     const before = new Set([...state.board, ...state.bench].map(unit => unit.instanceId));
@@ -780,8 +871,14 @@ function commit(result) {
   }
   persist(result.state);
   noteProfile();
-  say(result.notice || '', merged ? 'good' : 'info');
+  const message = gained ? '✦ ' + after.bond.name + ' active' : '';
+  say([result.notice, message].filter(Boolean).join(' · '), merged || gained ? 'good' : 'info');
   render();
+  if (gained && !merged) sound.play('ability');
+  if (merged) {
+    const slot = state.bench.findIndex(unit => unit.instanceId === 'u' + (state.nextId - 1));
+    if (slot >= 0) benchNode.querySelectorAll('.bench-slot')[slot]?.classList.add('just-merged');
+  }
   if (merged) sound.play(/3 stars/.test(result.notice) ? 'upgrade' : 'merge');
   return true;
 }
@@ -820,6 +917,7 @@ function onFight() {
   if (!result.ok) { say(result.error, 'error'); return; }
   selected = null;
   inspected = null;
+  lastPlacement = null;
   const outcome = result.state;
   persist(outcome);
   afterFightProfile();
@@ -909,7 +1007,7 @@ function seekOpponent() {
   sought = key;
   const { round, level, runId } = state;
   void fetchOpponent(round, level, runId).then(offer => {
-    if (state.phase !== 'shop' || state.round !== round || state.runId !== runId || playing) return;
+    if (state.phase !== 'shop' || state.round !== round || state.level !== level || state.runId !== runId || playing) return;
     if (!offer) {
       if (seekTries < 2) {
         seekTries += 1;
@@ -938,7 +1036,11 @@ async function reportFight(saved) {
 function reportBalance(saved) {
   if (saved?.mode === 'practice' || !saved?.ledger || saved.ledger.reported || !runHasProgress(saved)) return;
   saved.ledger.reported = true;
-  persist(saved);
+  // A slow response from a completed run must never replace the new run.
+  if (state.runId === saved.runId) {
+    state.ledger.reported = true;
+    persist(state);
+  }
   sendBalance(payloadFromRun(saved));
 }
 
@@ -965,7 +1067,7 @@ function renderHome() {
   } else {
     actions.push(el('button', { type: 'button', class: 'primary big', onClick: () => openPick('expedition') }, 'Play expedition'));
   }
-  actions.push(el('button', { type: 'button', class: 'mode-card', onClick: () => openPick('practice') }, el('b', {}, 'Practice'), el('small', {}, 'Offline against the AI. No rewards.')));
+  actions.push(el('button', { type: 'button', class: 'mode-card', onClick: () => openPick('practice') }, el('b', {}, 'Practice'), el('small', {}, 'Easier AI · Offline · No rewards.')));
   fill($('#home-actions'), ...actions);
   fill($('#home-menu'),
     el('button', { type: 'button', onClick: () => openPick(null) }, 'Commanders'),
@@ -973,6 +1075,7 @@ function renderHome() {
     el('button', { type: 'button', onClick: () => openGate() }, 'Planar Gate', el('span', { class: 'count' }, profile.shards + '◈')),
     el('button', { type: 'button', onClick: openProgress }, 'Progression', el('span', { class: 'count' }, 'Lv ' + level.level)),
     el('button', { type: 'button', onClick: openAchievements }, 'Achievements', el('span', { class: 'count' }, done + '/' + ACHIEVEMENTS.length)),
+    el('button', { type: 'button', onClick: () => bondGuide() }, 'Color guide'),
     el('button', { type: 'button', onClick: openHowTo }, 'How to play'),
     el('button', { type: 'button', onClick: openSettings }, 'Settings'));
 }
@@ -986,30 +1089,35 @@ function openPick(mode) {
 function renderPick() {
   $('#pick-mode').textContent = pickMode === 'practice' ? 'Practice' : pickMode === 'expedition' ? 'Expedition · 8 fights' : 'Commanders';
   fill($('#commander-list'), ...COMMANDERS.map(commander => {
-    const guide = COMMANDER_GUIDE[commander.id];
-    const mastery = masteryLevel(profile.mastery[commander.id] || 0);
     return el('label', { class: 'commander-option' + (pickId === commander.id ? ' picked' : '') },
-      el('input', { type: 'radio', name: 'commander', value: commander.id, checked: pickId === commander.id, onChange: () => { pickId = commander.id; sound.play('click'); render(); } }),
+      el('input', { type: 'radio', name: 'commander', value: commander.id, checked: pickId === commander.id, onChange: () => { pickId = commander.id; sound.play('click'); renderPick(); syncArena();
+        $('#commander-list input:checked')?.focus({ preventScroll: true });
+        $('#commander-list input:checked')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } }),
       withFigureFallback(el('img', { src: commander.art, alt: '', loading: 'eager', draggable: 'false' }), commander),
       el('span', {},
-        el('b', { class: 'commander-name' }, commander.name),
-        el('span', { class: 'commander-meta' }, ...pips(commander.colors), el('span', { class: 'difficulty', 'aria-label': DIFFICULTY[guide.difficulty] }, ' ' + '●'.repeat(guide.difficulty) + '○'.repeat(3 - guide.difficulty)), ' · M' + mastery.level)));
+        el('b', { class: 'commander-name' }, shortName(commander.name)),
+        el('span', { class: 'commander-meta' }, ...pips(commander.colors), el('span', { class: 'style-name' }, commander.plan.name))));
   }));
   const chosen = commanderById(pickId);
   const guide = COMMANDER_GUIDE[pickId];
   const mastery = masteryLevel(profile.mastery[pickId] || 0);
   const names = ids => el('div', { class: 'chips' }, ...ids.map(id => el('span', {}, cardById(id).name)));
+  fill($('#hero-label'), el('small', {}, chosen.plan.name), el('strong', {}, shortName(chosen.name)));
+  $('#commander-detail').scrollTop = 0;
   fill($('#commander-detail'),
     el('h3', {}, chosen.name),
     el('p', { class: 'commander-meta' }, ...pips(chosen.colors), ' ' + guide.style + ' · ' + DIFFICULTY[guide.difficulty]),
     el('div', { class: 'mastery-line' }, 'Mastery ' + mastery.level, el('span', { class: 'bar' }, el('i', { style: 'width:' + (mastery.next ? pct(mastery.xp - mastery.prev, mastery.next - mastery.prev) : 100) + '%' }))),
     ...commanderInfo(chosen),
-    el('h4', {}, 'Strengths'), el('ul', { class: 'pros' }, ...guide.strengths.map(text => el('li', {}, text))),
-    el('h4', {}, 'Weaknesses'), el('ul', { class: 'cons' }, ...guide.weaknesses.map(text => el('li', {}, text))),
-    el('h4', {}, 'Recommended creatures'), names(guide.recommended),
+    el('div', { class: 'quick-guide' },
+      el('h4', {}, 'Strengths'), el('p', {}, guide.strengths[0]),
+      el('h4', {}, 'Weaknesses'), el('p', {}, guide.weaknesses[0])),
     el('h4', {}, 'Example team'), names(guide.team),
-    el('p', { class: 'note' }, 'Tip: ' + guide.tip),
-    el('p', { class: 'credit' }, 'Card art: ' + chosen.artist + ' via Scryfall. The 3D figure is an original model.'));
+    el('details', { class: 'strategy' }, el('summary', {}, 'Strategy & recommendations'),
+      el('p', {}, guide.tip), el('ul', { class: 'pros' }, ...guide.strengths.slice(1).map(text => el('li', {}, text))),
+      el('ul', { class: 'cons' }, ...guide.weaknesses.slice(1).map(text => el('li', {}, text))),
+      el('h4', {}, 'Recommended creatures'), names(guide.recommended),
+      el('p', { class: 'credit' }, 'Art by ' + chosen.artist + ' via Scryfall. Original 3D figure.')));
   fill($('#arena-choice'), ...ARENAS.map(def => {
     const open = arenaOpen(profile, def.id);
     return el('button', {
@@ -1034,6 +1142,7 @@ function startRun() {
   if (chosen.ok) next = chosen.state;
   persist(next);
   lastRewards = null;
+  lastPlacement = null;
   selected = null;
   inspected = null;
   sought = '';
@@ -1047,6 +1156,7 @@ $('#pick-back').addEventListener('click', () => showScreen(runInProgress() ? 'ga
 function openPanel(title, ...kids) {
   $('#panel-title').textContent = title;
   fill($('#panel-body'), ...kids);
+  panelDialog.scrollTop = 0;
   if (!panelDialog.open) panelDialog.showModal();
 }
 $('#close-panel').addEventListener('click', () => panelDialog.close());
@@ -1138,6 +1248,8 @@ function openHowTo() {
       return el('div', { class: 'tile' }, el('b', {}, role.icon + ' ' + role.name), el('span', {}, role.text));
     })),
     el('h3', {}, 'Color bonuses'),
+    el('p', {}, 'Each star adds one pip to each color on its creature. Two stars activate one bond for the exact colors on your field.'),
+    el('button', { type: 'button', onClick: () => bondGuide() }, 'Explore color bonds'),
     el('div', { class: 'grid' }, ...Object.entries(TRAIT_TABLE).map(([color, table]) => el('div', { class: 'tile' }, el('b', {}, el('i', { class: 'pip pip-' + color }, color), ' ' + table.name),
       el('span', {}, table.thresholds.map(row => row.count + ': ' + row.label).join(' · '))))),
     el('div', { class: 'actions' }, el('button', { type: 'button', onClick: () => { panelDialog.close(); restartTutorial(); } }, 'Replay the tutorial')));
@@ -1145,12 +1257,12 @@ function openHowTo() {
 
 // ----- tutorial -----
 const TUTORIAL = [
-  { id: 'buy', title: 'Recruit a creature', text: 'Tap a creature in the shop to recruit it. The gem shows its mana cost.', target: '#shop', done: () => state.bench.length + state.board.length > 0 || state.round > 1 },
-  { id: 'place', title: 'Place it on the field', text: 'Drag it onto a glowing tile on your side, or tap it, then tap a tile.', target: '.bench-row', done: () => state.board.length > 0 || state.round > 1 },
-  { id: 'fight', title: 'Fight!', text: 'Creatures fight on their own. Press Fight when your board is ready.', target: '#fight-box .primary', done: () => playing || state.phase !== 'shop' || state.round > 1 },
+  { id: 'buy', title: 'Recruit a creature', text: 'Tap a shop card to buy it. Look for a matching pair. Three copies merge automatically.', target: '#shop', done: () => state.bench.length + state.board.length > 0 || state.round > 1 },
+  { id: 'place', title: 'Place it on the field', text: 'Tap your recruit, then a tile on the left. Or use Fill board.', target: '.bench-row', done: () => state.board.length > 0 || state.round > 1 },
+  { id: 'fight', title: 'Fight!', text: 'Field two stars to unlock a color bond. Press Fight when ready.', target: '#fight-box .primary', done: () => playing || state.phase !== 'shop' || state.round > 1 },
   { id: 'watch', title: 'Your commander casts spells', text: 'Each commander’s meter fills during battle. When it is full, the spell fires.', target: null, done: () => !playing },
   { id: 'results', title: 'Read the result', text: 'The MVP and tips come from this fight. Press Next round to continue.', target: '.results-card', done: () => state.round > 1 && state.phase === 'shop' },
-  { id: 'merge', title: 'Merge for power', text: 'Three copies merge into 2★. Shop tags point out good buys. Round 8 is the boss!', target: null, manual: true, done: () => tutorialAck.has('merge') },
+  { id: 'merge', title: 'Merge for power', text: 'Three copies make a 2★. Tap your color bond to explore combinations. Defeat the boss in round 8.', target: null, manual: true, done: () => tutorialAck.has('merge') },
 ];
 let tutorialFocus = null;
 function renderTutorial() {
@@ -1196,7 +1308,7 @@ function openSettings() {
   settings.querySelector('[name=motion]').checked = state.settings.motion;
   settings.querySelector('[name=volume]').value = String(state.settings.volume ?? 70);
   settings.querySelector('[name=music]').value = String(state.settings.music ?? 45);
-  settings.querySelector('[name=quality]').value = state.settings.quality || 'high';
+  settings.querySelector('[name=quality]').value = graphics();
   settings.querySelector('[name=effects]').value = state.settings.effects || 'full';
   settings.querySelector('[name=speed]').value = String(state.settings.speed || 1);
   settings.showModal();
@@ -1292,7 +1404,7 @@ window.addEventListener('keydown', event => {
 window.addEventListener('pagehide', () => {
   if (state.mode === 'practice' || !state?.ledger || state.ledger.reported || !runHasProgress(state)) return;
   state.ledger.reported = true;
-  try { writeSave(localStorage, state); } catch { /* the page is going away */ }
+  try { writeSave(browserStorage, state); } catch { /* the page is going away */ }
   sendBalance(payloadFromRun(state), { beacon: true });
 });
 
@@ -1337,9 +1449,10 @@ installDrag(main, {
         const previousIds = new Set([...state.bench, ...state.board].map(unit => unit.instanceId));
         const created = [...result.state.bench, ...result.state.board].filter(unit => !previousIds.has(unit.instanceId));
         const id = created.at(-1)?.instanceId;
-        if (id && result.state.bench.some(unit => unit.instanceId === id)) {
+        if (id) {
           const placed = place(result.state, id, zone.col, zone.row);
-          if (placed.ok) result = placed;
+          if (!placed.ok) { say(placed.error, 'error'); return; }
+          result = { ...placed, notice: result.notice };
         }
       }
       if (commit(result)) sound.play('buy');

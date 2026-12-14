@@ -1,5 +1,12 @@
 # Mana Legends changelog
 
+## 2.4.0 · [Color bonds](docs/RELEASE-2.4.md)
+
+- All 31 combinations of the five colors have distinct bonuses. Stars count toward tiers. The guide previews combinations and the shop shows changes after a merge or deployment.
+- Each of the six commanders has a signature spell and a distinct passive. The opening shop offers a pair, the second shop helps complete a merge and Practice uses a gentler curve.
+- The new panorama frames a smaller cast of figures, a clearer battlefield, compact touch controls and a simpler commander selection. Fill the board in one tap and undo a placement.
+- Fixed shared unit identifiers across teams, blocked flying movement, excess healing in logs, late opponent replies, oversized replay saves and blocked browser storage. Rules version `mana-legends-2.4.0-bonds` migrates 2.2 and 2.3 runs.
+
 ## 2.3.0: sculpted figures and interface fixes (rules version unchanged: `mana-legends-2.2.0-diorama`)
 
 Presentation only. No rules, stats, shop odds or fight results changed, so the rules version stays the same.

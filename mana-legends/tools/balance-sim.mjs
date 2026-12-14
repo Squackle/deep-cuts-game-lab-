@@ -149,6 +149,7 @@ function shopPlanner(state) {
 
 function playRun(commander, seed, smart) {
   let state = ok(chooseCommander(freshRun(seed), commander), null);
+  if (process.argv.includes('--practice')) state.mode = 'practice';
   const rounds = [];
   for (let guard = 0; guard < 12; guard++) {
     state = smart ? shopPlanner(state) : shopNovice(state);
