@@ -19,6 +19,7 @@ import { makeSound } from './sound.mjs';
 import { activeTraits, applyBonus, bonusFrom } from './traits.mjs';
 import { SHORTCUTS, boardCount, damageReport, needsTurn, shortcutFor, traitGoal } from './view.mjs';
 import { arenaById, ARENAS } from '../arena/environments.mjs';
+import { prewarmFigures } from '../arena/figures.mjs';
 
 const sound = makeSound();
 const $ = selector => document.querySelector(selector);
@@ -149,10 +150,24 @@ async function createArena() {
 await createArena();
 
 function portrait(card, lazy) {
-  const image = el('img', { alt: '', src: card.art, decoding: 'async', loading: lazy ? 'lazy' : 'eager', draggable: 'false' });
+  return withFigureFallback(el('img', { alt: '', src: card.art, decoding: 'async', loading: lazy ? 'lazy' : 'eager', draggable: 'false' }), card);
+}
+// If the card art can't load (blocked or slow network), show the creature's own
+// battlefield figure instead of a broken image.
+function withFigureFallback(image, card) {
   image.addEventListener('error', () => {
-    image.parentElement?.classList.add('no-art');
-    image.remove();
+    const holder = image.parentElement;
+    holder?.classList.add('no-art');
+    if (image.classList.contains('figure-art')) { image.remove(); return; }
+    image.style.visibility = 'hidden';
+    const pending = arena?.figurePortrait?.(card);
+    if (!pending) { image.remove(); return; }
+    pending.then(url => {
+      if (!url) { image.remove(); return; }
+      image.classList.add('figure-art');
+      image.src = url;
+      image.style.visibility = '';
+    }, () => image.remove());
   });
   return image;
 }
@@ -232,8 +247,17 @@ function resultScene(result) {
 
 let sceneKey = '';
 let celebrateKey = null;
+// Sculpt the figures this run is about to show first, then everyone else, in a
+// background worker (cheap to call: finished and queued cards are skipped).
+function warmFigures() {
+  const ids = [state.commander, state.opponent?.commander, pickId,
+    ...state.board.map(unit => unit.cardId), ...state.bench.map(unit => unit.cardId),
+    ...state.shop.map(offer => offer?.cardId), ...(state.opponent?.units || []).map(unit => unit.cardId)];
+  prewarmFigures([...ids, ...COMMANDERS.map(commander => commander.id), VAMPIRE_TOKEN?.id, ...UNITS.map(card => card.id)].filter(Boolean), state.settings.quality === 'low' ? 'low' : 'high');
+}
 function syncArena() {
   if (!arena || playing) return;
+  warmFigures();
   arena.setArena(currentArena());
   if (screen === 'pick') { arena.setShowcase(commanderCard(pickId)); return; }
   arena.setShowcase(null);
@@ -395,7 +419,7 @@ function commanderChip(id, side) {
     type: 'button', class: 'commander-chip side-' + side,
     'aria-label': (side === 'A' ? 'Your commander: ' : 'Enemy commander: ') + commander.name + '. Plan: ' + commander.plan.name + (status ? ', ' + status : '') + '. Spell: ' + commander.spell.name,
     onClick: () => { inspected = 'commander:' + commander.id; selected = null; render(); },
-  }, el('span', { class: 'art' }, el('img', { src: commander.art, alt: '', loading: 'lazy', draggable: 'false' })),
+  }, el('span', { class: 'art' }, withFigureFallback(el('img', { src: commander.art, alt: '', loading: 'lazy', draggable: 'false' }), commander)),
   el('span', {}, el('b', {}, shortName(commander.name)), el('small', {}, commander.plan.name + (status ? ' · ' + status : ''))));
 }
 
@@ -966,7 +990,7 @@ function renderPick() {
     const mastery = masteryLevel(profile.mastery[commander.id] || 0);
     return el('label', { class: 'commander-option' + (pickId === commander.id ? ' picked' : '') },
       el('input', { type: 'radio', name: 'commander', value: commander.id, checked: pickId === commander.id, onChange: () => { pickId = commander.id; sound.play('click'); render(); } }),
-      el('img', { src: commander.art, alt: '', loading: 'eager', draggable: 'false' }),
+      withFigureFallback(el('img', { src: commander.art, alt: '', loading: 'eager', draggable: 'false' }), commander),
       el('span', {},
         el('b', { class: 'commander-name' }, commander.name),
         el('span', { class: 'commander-meta' }, ...pips(commander.colors), el('span', { class: 'difficulty', 'aria-label': DIFFICULTY[guide.difficulty] }, ' ' + '●'.repeat(guide.difficulty) + '○'.repeat(3 - guide.difficulty)), ' · M' + mastery.level)));

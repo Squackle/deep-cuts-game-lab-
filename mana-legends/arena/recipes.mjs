@@ -124,7 +124,7 @@ const R = {
   },
   'hellrider': {
     plan: 'rider', size: 1.02, attack: 'thrust', gait: 'gallop', head: 'devil', eyes: 'glow', grin: true, horns: 'devil',
-    colors: { skin: '#b8352a', main: '#3a1c1c', second: '#2a1414', trim: '#d08a3a', glow: '#ffb03a', coat: '#2a1a1a', mane: '#ff7a2a' },
+    colors: { skin: '#b8352a', main: '#3a1c1c', second: '#2a1414', trim: '#d08a3a', glow: '#ffb03a', coat: '#4a2622', mane: '#ff7a2a' },
     weapon: 'lance', mount: 'flamehorse',
   },
   'rumbling-baloth': {

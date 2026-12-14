@@ -38,7 +38,7 @@
       },
       "artist": "Milivoj Ćeran",
       "artistPerScryfall": "Milivoj Ćeran",
-      "model": "Original procedural figure built at runtime from arena/recipes.mjs and arena/figures.mjs for this project. No meshes, textures or rigs from any other game or source.",
+      "model": "Original procedural figure built at runtime from arena/recipes.mjs, arena/figures.mjs and arena/sculpt.mjs for this project. No meshes, textures or rigs from any other game or source.",
       "rights": "Card art is © Wizards of the Coast and its artist. The game hotlinks Scryfall's image CDN and does not copy the image into this repository. Shown as unofficial fan content; this is not a licence. Distribution beyond the Game Lab needs owner review."
     },
     {
@@ -55,7 +55,7 @@
       },
       "artist": "Josu Hernaiz",
       "artistPerScryfall": "Josu Hernaiz",
-      "model": "Original procedural figure built at runtime from arena/recipes.mjs and arena/figures.mjs for this project. No meshes, textures or rigs from any other game or source.",
+      "model": "Original procedural figure built at runtime from arena/recipes.mjs, arena/figures.mjs and arena/sculpt.mjs for this project. No meshes, textures or rigs from any other game or source.",
       "rights": "Card art is © Wizards of the Coast and its artist. The game hotlinks Scryfall's image CDN and does not copy the image into this repository. Shown as unofficial fan content; this is not a licence. Distribution beyond the Game Lab needs owner review."
     },
     {
@@ -72,7 +72,7 @@
       },
       "artist": "Dave Kendall",
       "artistPerScryfall": "Dave Kendall",
-      "model": "Original procedural figure built at runtime from arena/recipes.mjs and arena/figures.mjs for this project. No meshes, textures or rigs from any other game or source.",
+      "model": "Original procedural figure built at runtime from arena/recipes.mjs, arena/figures.mjs and arena/sculpt.mjs for this project. No meshes, textures or rigs from any other game or source.",
       "rights": "Card art is © Wizards of the Coast and its artist. The game hotlinks Scryfall's image CDN and does not copy the image into this repository. Shown as unofficial fan content; this is not a licence. Distribution beyond the Game Lab needs owner review."
     },
     {
@@ -89,7 +89,7 @@
       },
       "artist": "Filip Burburan",
       "artistPerScryfall": "Filip Burburan",
-      "model": "Original procedural figure built at runtime from arena/recipes.mjs and arena/figures.mjs for this project. No meshes, textures or rigs from any other game or source.",
+      "model": "Original procedural figure built at runtime from arena/recipes.mjs, arena/figures.mjs and arena/sculpt.mjs for this project. No meshes, textures or rigs from any other game or source.",
       "rights": "Card art is © Wizards of the Coast and its artist. The game hotlinks Scryfall's image CDN and does not copy the image into this repository. Shown as unofficial fan content; this is not a licence. Distribution beyond the Game Lab needs owner review."
     },
     {
@@ -106,7 +106,7 @@
       },
       "artist": "Kev Walker",
       "artistPerScryfall": "Kev Walker",
-      "model": "Original procedural figure built at runtime from arena/recipes.mjs and arena/figures.mjs for this project. No meshes, textures or rigs from any other game or source.",
+      "model": "Original procedural figure built at runtime from arena/recipes.mjs, arena/figures.mjs and arena/sculpt.mjs for this project. No meshes, textures or rigs from any other game or source.",
       "rights": "Card art is © Wizards of the Coast and its artist. The game hotlinks Scryfall's image CDN and does not copy the image into this repository. Shown as unofficial fan content; this is not a licence. Distribution beyond the Game Lab needs owner review."
     },
     {
@@ -123,7 +123,7 @@
       },
       "artist": "Anna Steinbauer",
       "artistPerScryfall": "Anna Steinbauer",
-      "model": "Original procedural figure built at runtime from arena/recipes.mjs and arena/figures.mjs for this project. No meshes, textures or rigs from any other game or source.",
+      "model": "Original procedural figure built at runtime from arena/recipes.mjs, arena/figures.mjs and arena/sculpt.mjs for this project. No meshes, textures or rigs from any other game or source.",
       "rights": "Card art is © Wizards of the Coast and its artist. The game hotlinks Scryfall's image CDN and does not copy the image into this repository. Shown as unofficial fan content; this is not a licence. Distribution beyond the Game Lab needs owner review."
     },
     {
@@ -140,7 +140,7 @@
       },
       "artist": "Igor Kieryluk",
       "artistPerScryfall": "Igor Kieryluk",
-      "model": "Original procedural figure built at runtime from arena/recipes.mjs and arena/figures.mjs for this project. No meshes, textures or rigs from any other game or source.",
+      "model": "Original procedural figure built at runtime from arena/recipes.mjs, arena/figures.mjs and arena/sculpt.mjs for this project. No meshes, textures or rigs from any other game or source.",
       "rights": "Card art is © Wizards of the Coast and its artist. The game hotlinks Scryfall's image CDN and does not copy the image into this repository. Shown as unofficial fan content; this is not a licence. Distribution beyond the Game Lab needs owner review."
     },
     {
@@ -157,7 +157,7 @@
       },
       "artist": "Jesper Ejsing",
       "artistPerScryfall": "Jesper Ejsing",
-      "model": "Original procedural figure built at runtime from arena/recipes.mjs and arena/figures.mjs for this project. No meshes, textures or rigs from any other game or source.",
+      "model": "Original procedural figure built at runtime from arena/recipes.mjs, arena/figures.mjs and arena/sculpt.mjs for this project. No meshes, textures or rigs from any other game or source.",
       "rights": "Card art is © Wizards of the Coast and its artist. The game hotlinks Scryfall's image CDN and does not copy the image into this repository. Shown as unofficial fan content; this is not a licence. Distribution beyond the Game Lab needs owner review."
     },
     {
@@ -174,7 +174,7 @@
       },
       "artist": "Jesper Ejsing",
       "artistPerScryfall": "Jesper Ejsing",
-      "model": "Original procedural figure built at runtime from arena/recipes.mjs and arena/figures.mjs for this project. No meshes, textures or rigs from any other game or source.",
+      "model": "Original procedural figure built at runtime from arena/recipes.mjs, arena/figures.mjs and arena/sculpt.mjs for this project. No meshes, textures or rigs from any other game or source.",
       "rights": "Card art is © Wizards of the Coast and its artist. The game hotlinks Scryfall's image CDN and does not copy the image into this repository. Shown as unofficial fan content; this is not a licence. Distribution beyond the Game Lab needs owner review."
     },
     {
@@ -191,7 +191,7 @@
       },
       "artist": "Chris Rahn",
       "artistPerScryfall": "Chris Rahn",
-      "model": "Original procedural figure built at runtime from arena/recipes.mjs and arena/figures.mjs for this project. No meshes, textures or rigs from any other game or source.",
+      "model": "Original procedural figure built at runtime from arena/recipes.mjs, arena/figures.mjs and arena/sculpt.mjs for this project. No meshes, textures or rigs from any other game or source.",
       "rights": "Card art is © Wizards of the Coast and its artist. The game hotlinks Scryfall's image CDN and does not copy the image into this repository. Shown as unofficial fan content; this is not a licence. Distribution beyond the Game Lab needs owner review."
     },
     {
@@ -208,7 +208,7 @@
       },
       "artist": "Filip Burburan",
       "artistPerScryfall": "Filip Burburan",
-      "model": "Original procedural figure built at runtime from arena/recipes.mjs and arena/figures.mjs for this project. No meshes, textures or rigs from any other game or source.",
+      "model": "Original procedural figure built at runtime from arena/recipes.mjs, arena/figures.mjs and arena/sculpt.mjs for this project. No meshes, textures or rigs from any other game or source.",
       "rights": "Card art is © Wizards of the Coast and its artist. The game hotlinks Scryfall's image CDN and does not copy the image into this repository. Shown as unofficial fan content; this is not a licence. Distribution beyond the Game Lab needs owner review."
     },
     {
@@ -225,7 +225,7 @@
       },
       "artist": "Anna Podedworna",
       "artistPerScryfall": "Anna Podedworna",
-      "model": "Original procedural figure built at runtime from arena/recipes.mjs and arena/figures.mjs for this project. No meshes, textures or rigs from any other game or source.",
+      "model": "Original procedural figure built at runtime from arena/recipes.mjs, arena/figures.mjs and arena/sculpt.mjs for this project. No meshes, textures or rigs from any other game or source.",
       "rights": "Card art is © Wizards of the Coast and its artist. The game hotlinks Scryfall's image CDN and does not copy the image into this repository. Shown as unofficial fan content; this is not a licence. Distribution beyond the Game Lab needs owner review."
     },
     {
@@ -242,7 +242,7 @@
       },
       "artist": "Willian Murai",
       "artistPerScryfall": "Willian Murai",
-      "model": "Original procedural figure built at runtime from arena/recipes.mjs and arena/figures.mjs for this project. No meshes, textures or rigs from any other game or source.",
+      "model": "Original procedural figure built at runtime from arena/recipes.mjs, arena/figures.mjs and arena/sculpt.mjs for this project. No meshes, textures or rigs from any other game or source.",
       "rights": "Card art is © Wizards of the Coast and its artist. The game hotlinks Scryfall's image CDN and does not copy the image into this repository. Shown as unofficial fan content; this is not a licence. Distribution beyond the Game Lab needs owner review."
     },
     {
@@ -259,7 +259,7 @@
       },
       "artist": "Eric Deschamps",
       "artistPerScryfall": "Eric Deschamps",
-      "model": "Original procedural figure built at runtime from arena/recipes.mjs and arena/figures.mjs for this project. No meshes, textures or rigs from any other game or source.",
+      "model": "Original procedural figure built at runtime from arena/recipes.mjs, arena/figures.mjs and arena/sculpt.mjs for this project. No meshes, textures or rigs from any other game or source.",
       "rights": "Card art is © Wizards of the Coast and its artist. The game hotlinks Scryfall's image CDN and does not copy the image into this repository. Shown as unofficial fan content; this is not a licence. Distribution beyond the Game Lab needs owner review."
     },
     {
@@ -276,7 +276,7 @@
       },
       "artist": "Jason Chan",
       "artistPerScryfall": "Jason Chan",
-      "model": "Original procedural figure built at runtime from arena/recipes.mjs and arena/figures.mjs for this project. No meshes, textures or rigs from any other game or source.",
+      "model": "Original procedural figure built at runtime from arena/recipes.mjs, arena/figures.mjs and arena/sculpt.mjs for this project. No meshes, textures or rigs from any other game or source.",
       "rights": "Card art is © Wizards of the Coast and its artist. The game hotlinks Scryfall's image CDN and does not copy the image into this repository. Shown as unofficial fan content; this is not a licence. Distribution beyond the Game Lab needs owner review."
     },
     {
@@ -293,7 +293,7 @@
       },
       "artist": "Simon Dominic",
       "artistPerScryfall": "Simon Dominic",
-      "model": "Original procedural figure built at runtime from arena/recipes.mjs and arena/figures.mjs for this project. No meshes, textures or rigs from any other game or source.",
+      "model": "Original procedural figure built at runtime from arena/recipes.mjs, arena/figures.mjs and arena/sculpt.mjs for this project. No meshes, textures or rigs from any other game or source.",
       "rights": "Card art is © Wizards of the Coast and its artist. The game hotlinks Scryfall's image CDN and does not copy the image into this repository. Shown as unofficial fan content; this is not a licence. Distribution beyond the Game Lab needs owner review."
     },
     {
@@ -310,7 +310,7 @@
       },
       "artist": "Vance Kovacs",
       "artistPerScryfall": "Vance Kovacs",
-      "model": "Original procedural figure built at runtime from arena/recipes.mjs and arena/figures.mjs for this project. No meshes, textures or rigs from any other game or source.",
+      "model": "Original procedural figure built at runtime from arena/recipes.mjs, arena/figures.mjs and arena/sculpt.mjs for this project. No meshes, textures or rigs from any other game or source.",
       "rights": "Card art is © Wizards of the Coast and its artist. The game hotlinks Scryfall's image CDN and does not copy the image into this repository. Shown as unofficial fan content; this is not a licence. Distribution beyond the Game Lab needs owner review."
     },
     {
@@ -327,7 +327,7 @@
       },
       "artist": "Dmitry Burmak",
       "artistPerScryfall": "Dmitry Burmak",
-      "model": "Original procedural figure built at runtime from arena/recipes.mjs and arena/figures.mjs for this project. No meshes, textures or rigs from any other game or source.",
+      "model": "Original procedural figure built at runtime from arena/recipes.mjs, arena/figures.mjs and arena/sculpt.mjs for this project. No meshes, textures or rigs from any other game or source.",
       "rights": "Card art is © Wizards of the Coast and its artist. The game hotlinks Scryfall's image CDN and does not copy the image into this repository. Shown as unofficial fan content; this is not a licence. Distribution beyond the Game Lab needs owner review."
     },
     {
@@ -344,7 +344,7 @@
       },
       "artist": "Willian Murai",
       "artistPerScryfall": "Willian Murai",
-      "model": "Original procedural figure built at runtime from arena/recipes.mjs and arena/figures.mjs for this project. No meshes, textures or rigs from any other game or source.",
+      "model": "Original procedural figure built at runtime from arena/recipes.mjs, arena/figures.mjs and arena/sculpt.mjs for this project. No meshes, textures or rigs from any other game or source.",
       "rights": "Card art is © Wizards of the Coast and its artist. The game hotlinks Scryfall's image CDN and does not copy the image into this repository. Shown as unofficial fan content; this is not a licence. Distribution beyond the Game Lab needs owner review."
     },
     {
@@ -361,7 +361,7 @@
       },
       "artist": "Svetlin Velinov",
       "artistPerScryfall": "Svetlin Velinov",
-      "model": "Original procedural figure built at runtime from arena/recipes.mjs and arena/figures.mjs for this project. No meshes, textures or rigs from any other game or source.",
+      "model": "Original procedural figure built at runtime from arena/recipes.mjs, arena/figures.mjs and arena/sculpt.mjs for this project. No meshes, textures or rigs from any other game or source.",
       "rights": "Card art is © Wizards of the Coast and its artist. The game hotlinks Scryfall's image CDN and does not copy the image into this repository. Shown as unofficial fan content; this is not a licence. Distribution beyond the Game Lab needs owner review."
     },
     {
@@ -378,7 +378,7 @@
       },
       "artist": "Jesper Ejsing",
       "artistPerScryfall": "Jesper Ejsing",
-      "model": "Original procedural figure built at runtime from arena/recipes.mjs and arena/figures.mjs for this project. No meshes, textures or rigs from any other game or source.",
+      "model": "Original procedural figure built at runtime from arena/recipes.mjs, arena/figures.mjs and arena/sculpt.mjs for this project. No meshes, textures or rigs from any other game or source.",
       "rights": "Card art is © Wizards of the Coast and its artist. The game hotlinks Scryfall's image CDN and does not copy the image into this repository. Shown as unofficial fan content; this is not a licence. Distribution beyond the Game Lab needs owner review."
     },
     {
@@ -395,7 +395,7 @@
       },
       "artist": "Raymond Swanland",
       "artistPerScryfall": "Raymond Swanland",
-      "model": "Original procedural figure built at runtime from arena/recipes.mjs and arena/figures.mjs for this project. No meshes, textures or rigs from any other game or source.",
+      "model": "Original procedural figure built at runtime from arena/recipes.mjs, arena/figures.mjs and arena/sculpt.mjs for this project. No meshes, textures or rigs from any other game or source.",
       "rights": "Card art is © Wizards of the Coast and its artist. The game hotlinks Scryfall's image CDN and does not copy the image into this repository. Shown as unofficial fan content; this is not a licence. Distribution beyond the Game Lab needs owner review."
     },
     {
@@ -412,7 +412,7 @@
       },
       "artist": "Chris Rahn",
       "artistPerScryfall": "Chris Rahn",
-      "model": "Original procedural figure built at runtime from arena/recipes.mjs and arena/figures.mjs for this project. No meshes, textures or rigs from any other game or source.",
+      "model": "Original procedural figure built at runtime from arena/recipes.mjs, arena/figures.mjs and arena/sculpt.mjs for this project. No meshes, textures or rigs from any other game or source.",
       "rights": "Card art is © Wizards of the Coast and its artist. The game hotlinks Scryfall's image CDN and does not copy the image into this repository. Shown as unofficial fan content; this is not a licence. Distribution beyond the Game Lab needs owner review."
     },
     {
@@ -429,7 +429,7 @@
       },
       "artist": "Greg Staples",
       "artistPerScryfall": "Greg Staples",
-      "model": "Original procedural figure built at runtime from arena/recipes.mjs and arena/figures.mjs for this project. No meshes, textures or rigs from any other game or source.",
+      "model": "Original procedural figure built at runtime from arena/recipes.mjs, arena/figures.mjs and arena/sculpt.mjs for this project. No meshes, textures or rigs from any other game or source.",
       "rights": "Card art is © Wizards of the Coast and its artist. The game hotlinks Scryfall's image CDN and does not copy the image into this repository. Shown as unofficial fan content; this is not a licence. Distribution beyond the Game Lab needs owner review."
     },
     {
@@ -446,7 +446,7 @@
       },
       "artist": "Eric Fortune",
       "artistPerScryfall": "Eric Fortune",
-      "model": "Original procedural figure built at runtime from arena/recipes.mjs and arena/figures.mjs for this project. No meshes, textures or rigs from any other game or source.",
+      "model": "Original procedural figure built at runtime from arena/recipes.mjs, arena/figures.mjs and arena/sculpt.mjs for this project. No meshes, textures or rigs from any other game or source.",
       "rights": "Card art is © Wizards of the Coast and its artist. The game hotlinks Scryfall's image CDN and does not copy the image into this repository. Shown as unofficial fan content; this is not a licence. Distribution beyond the Game Lab needs owner review."
     },
     {
@@ -463,7 +463,7 @@
       },
       "artist": "Scott Murphy",
       "artistPerScryfall": "Scott Murphy",
-      "model": "Original procedural figure built at runtime from arena/recipes.mjs and arena/figures.mjs for this project. No meshes, textures or rigs from any other game or source.",
+      "model": "Original procedural figure built at runtime from arena/recipes.mjs, arena/figures.mjs and arena/sculpt.mjs for this project. No meshes, textures or rigs from any other game or source.",
       "rights": "Card art is © Wizards of the Coast and its artist. The game hotlinks Scryfall's image CDN and does not copy the image into this repository. Shown as unofficial fan content; this is not a licence. Distribution beyond the Game Lab needs owner review."
     },
     {
@@ -480,7 +480,7 @@
       },
       "artist": "Greg Staples",
       "artistPerScryfall": "Greg Staples",
-      "model": "Original procedural figure built at runtime from arena/recipes.mjs and arena/figures.mjs for this project. No meshes, textures or rigs from any other game or source.",
+      "model": "Original procedural figure built at runtime from arena/recipes.mjs, arena/figures.mjs and arena/sculpt.mjs for this project. No meshes, textures or rigs from any other game or source.",
       "rights": "Card art is © Wizards of the Coast and its artist. The game hotlinks Scryfall's image CDN and does not copy the image into this repository. Shown as unofficial fan content; this is not a licence. Distribution beyond the Game Lab needs owner review."
     },
     {
@@ -497,7 +497,7 @@
       },
       "artist": "Mark Zug",
       "artistPerScryfall": "Mark Zug",
-      "model": "Original procedural figure built at runtime from arena/recipes.mjs and arena/figures.mjs for this project. No meshes, textures or rigs from any other game or source.",
+      "model": "Original procedural figure built at runtime from arena/recipes.mjs, arena/figures.mjs and arena/sculpt.mjs for this project. No meshes, textures or rigs from any other game or source.",
       "rights": "Card art is © Wizards of the Coast and its artist. The game hotlinks Scryfall's image CDN and does not copy the image into this repository. Shown as unofficial fan content; this is not a licence. Distribution beyond the Game Lab needs owner review."
     },
     {
@@ -514,7 +514,7 @@
       },
       "artist": "Svetlin Velinov",
       "artistPerScryfall": "Svetlin Velinov",
-      "model": "Original procedural figure built at runtime from arena/recipes.mjs and arena/figures.mjs for this project. No meshes, textures or rigs from any other game or source.",
+      "model": "Original procedural figure built at runtime from arena/recipes.mjs, arena/figures.mjs and arena/sculpt.mjs for this project. No meshes, textures or rigs from any other game or source.",
       "rights": "Card art is © Wizards of the Coast and its artist. The game hotlinks Scryfall's image CDN and does not copy the image into this repository. Shown as unofficial fan content; this is not a licence. Distribution beyond the Game Lab needs owner review."
     },
     {
@@ -531,7 +531,7 @@
       },
       "artist": "Nils Hamm",
       "artistPerScryfall": "Nils Hamm",
-      "model": "Original procedural figure built at runtime from arena/recipes.mjs and arena/figures.mjs for this project. No meshes, textures or rigs from any other game or source.",
+      "model": "Original procedural figure built at runtime from arena/recipes.mjs, arena/figures.mjs and arena/sculpt.mjs for this project. No meshes, textures or rigs from any other game or source.",
       "rights": "Card art is © Wizards of the Coast and its artist. The game hotlinks Scryfall's image CDN and does not copy the image into this repository. Shown as unofficial fan content; this is not a licence. Distribution beyond the Game Lab needs owner review."
     },
     {
@@ -548,7 +548,7 @@
       },
       "artist": "Jaime Jones",
       "artistPerScryfall": "Jaime Jones",
-      "model": "Original procedural figure built at runtime from arena/recipes.mjs and arena/figures.mjs for this project. No meshes, textures or rigs from any other game or source.",
+      "model": "Original procedural figure built at runtime from arena/recipes.mjs, arena/figures.mjs and arena/sculpt.mjs for this project. No meshes, textures or rigs from any other game or source.",
       "rights": "Card art is © Wizards of the Coast and its artist. The game hotlinks Scryfall's image CDN and does not copy the image into this repository. Shown as unofficial fan content; this is not a licence. Distribution beyond the Game Lab needs owner review."
     },
     {
@@ -582,7 +582,7 @@
       },
       "artist": "Volkan Baǵa",
       "artistPerScryfall": "Volkan Baǵa",
-      "model": "Original procedural figure built at runtime from arena/recipes.mjs and arena/figures.mjs for this project. No meshes, textures or rigs from any other game or source.",
+      "model": "Original procedural figure built at runtime from arena/recipes.mjs, arena/figures.mjs and arena/sculpt.mjs for this project. No meshes, textures or rigs from any other game or source.",
       "rights": "Card art is © Wizards of the Coast and its artist. The game hotlinks Scryfall's image CDN and does not copy the image into this repository. Shown as unofficial fan content; this is not a licence. Distribution beyond the Game Lab needs owner review."
     },
     {
@@ -616,7 +616,7 @@
       },
       "artist": "Victor Adame Minguez",
       "artistPerScryfall": "Victor Adame Minguez",
-      "model": "Original procedural figure built at runtime from arena/recipes.mjs and arena/figures.mjs for this project. No meshes, textures or rigs from any other game or source.",
+      "model": "Original procedural figure built at runtime from arena/recipes.mjs, arena/figures.mjs and arena/sculpt.mjs for this project. No meshes, textures or rigs from any other game or source.",
       "rights": "Card art is © Wizards of the Coast and its artist. The game hotlinks Scryfall's image CDN and does not copy the image into this repository. Shown as unofficial fan content; this is not a licence. Distribution beyond the Game Lab needs owner review."
     },
     {
@@ -650,7 +650,7 @@
       },
       "artist": "Svetlin Velinov",
       "artistPerScryfall": "Svetlin Velinov",
-      "model": "Original procedural figure built at runtime from arena/recipes.mjs and arena/figures.mjs for this project. No meshes, textures or rigs from any other game or source.",
+      "model": "Original procedural figure built at runtime from arena/recipes.mjs, arena/figures.mjs and arena/sculpt.mjs for this project. No meshes, textures or rigs from any other game or source.",
       "rights": "Card art is © Wizards of the Coast and its artist. The game hotlinks Scryfall's image CDN and does not copy the image into this repository. Shown as unofficial fan content; this is not a licence. Distribution beyond the Game Lab needs owner review."
     },
     {
@@ -684,7 +684,7 @@
       },
       "artist": "Michael Komarck",
       "artistPerScryfall": "Michael Komarck",
-      "model": "Original procedural figure built at runtime from arena/recipes.mjs and arena/figures.mjs for this project. No meshes, textures or rigs from any other game or source.",
+      "model": "Original procedural figure built at runtime from arena/recipes.mjs, arena/figures.mjs and arena/sculpt.mjs for this project. No meshes, textures or rigs from any other game or source.",
       "rights": "Card art is © Wizards of the Coast and its artist. The game hotlinks Scryfall's image CDN and does not copy the image into this repository. Shown as unofficial fan content; this is not a licence. Distribution beyond the Game Lab needs owner review."
     },
     {
@@ -718,7 +718,7 @@
       },
       "artist": "Wisnu Tan",
       "artistPerScryfall": "Wisnu Tan",
-      "model": "Original procedural figure built at runtime from arena/recipes.mjs and arena/figures.mjs for this project. No meshes, textures or rigs from any other game or source.",
+      "model": "Original procedural figure built at runtime from arena/recipes.mjs, arena/figures.mjs and arena/sculpt.mjs for this project. No meshes, textures or rigs from any other game or source.",
       "rights": "Card art is © Wizards of the Coast and its artist. The game hotlinks Scryfall's image CDN and does not copy the image into this repository. Shown as unofficial fan content; this is not a licence. Distribution beyond the Game Lab needs owner review."
     },
     {

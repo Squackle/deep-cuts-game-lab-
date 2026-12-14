@@ -5,6 +5,10 @@ import * as THREE from '../vendor/three.mjs';
 import { Kit, prim, blueprintFor, instantiate, disposeRig, pose, setRigOpacity, toonRamp, muzzle } from './figures.mjs';
 import { arenaById, buildArena, makeAnimated } from './environments.mjs';
 
+// Figure portraits outlive one stage (a new stage is built when settings change).
+const PORTRAIT_SIZE = 192;
+const portraitCache = new Map();
+
 const TEAM = { A: '#3fd6c2', B: '#ff5c4a' };
 const BAR = { A: '#5fe3a0', B: '#ff6a55' };
 export const CELL = { L: 1.25, W: 1.18 };
@@ -298,7 +302,7 @@ export function makeArena(canvas, options = {}) {
   }
 
   function createActor(unit) {
-    const blueprint = blueprintFor(unit.card, unit.star || 1);
+    const blueprint = blueprintFor(unit.card, unit.star || 1, high ? 'high' : 'low');
     const rig = instantiate(blueprint, { shadows: high, outline: high });
     const holder = new THREE.Group();
     const commander = !!unit.commander;
@@ -842,7 +846,7 @@ export function makeArena(canvas, options = {}) {
     for (const actor of actors.values()) actor.holder.visible = !card;
     sizeKey = '';
     if (!card) return;
-    const rig = instantiate(blueprintFor(card, 1), { shadows: high, outline: true });
+    const rig = instantiate(blueprintFor(card, 1, high ? 'high' : 'low'), { shadows: high, outline: true });
     const group = new THREE.Group();
     const s = 2.4 / Math.max(.9, rig.dims.height);
     rig.root.scale.setScalar(s);
@@ -1053,9 +1057,59 @@ export function makeArena(canvas, options = {}) {
       shake = Math.max(0, shake - real);
       if (motion()) { camera.position.x += (Math.random() - .5) * shake * .5; camera.position.y += (Math.random() - .5) * shake * .3; }
     }
+    paintPortrait();
     renderer.render(scene, camera);
     canvas.dataset.frames = String((Number(canvas.dataset.frames) || 0) + 1);
   }
+  // ----- figure portraits -----
+  // When a card's art can't load (blocked or slow network), the UI shows the
+  // creature's own figure instead. One portrait per frame is painted into a corner
+  // of this canvas just before the scene is drawn over it, and copied out in the
+  // same task, so it never shows on screen and needs no second WebGL context.
+  const portraitScene = new THREE.Scene();
+  portraitScene.add(new THREE.HemisphereLight('#fff', '#556', 1.5));
+  const portraitSun = new THREE.DirectionalLight('#fff', 2.2);
+  portraitSun.position.set(2, 4, 5);
+  portraitScene.add(portraitSun);
+  const portraitCamera = new THREE.PerspectiveCamera(26, 1, .05, 30);
+  const portraitQueue = [];
+  function paintPortrait() {
+    const job = portraitQueue.shift();
+    if (!job) return;
+    const size = PORTRAIT_SIZE, ratio = renderer.getPixelRatio();
+    if (canvas.width < size || canvas.height < size) { job.resolve(null); return; }
+    let rig = null;
+    try {
+      rig = instantiate(blueprintFor(job.card, 1, high ? 'high' : 'low'), { shadows: false, outline: true });
+      pose(rig, { attack: 1, hit: 0, cast: 0, walking: 0, phase: 0, cheer: 0, look: 0 }, .5);
+      rig.root.rotation.y = .45;
+      portraitScene.add(rig.root);
+      const h = rig.dims?.height || 1.2;
+      portraitCamera.position.set(0, h * .62, h * 2.6);
+      portraitCamera.lookAt(0, h * .5, 0);
+      renderer.setScissorTest(true);
+      renderer.setViewport(0, 0, size / ratio, size / ratio);
+      renderer.setScissor(0, 0, size / ratio, size / ratio);
+      renderer.clear();
+      renderer.render(portraitScene, portraitCamera);
+      const out = document.createElement('canvas');
+      out.width = out.height = size;
+      out.getContext('2d').drawImage(canvas, 0, canvas.height - size, size, size, 0, 0, size, size);
+      job.resolve(out.toDataURL('image/png'));
+    } catch {
+      job.resolve(null);
+    } finally {
+      renderer.setScissorTest(false);
+      renderer.setViewport(0, 0, canvas.width / ratio, canvas.height / ratio);
+      if (rig) { portraitScene.remove(rig.root); disposeRig(rig); }
+    }
+  }
+  function figurePortrait(card) {
+    if (!card?.id) return Promise.resolve(null);
+    if (!portraitCache.has(card.id)) portraitCache.set(card.id, new Promise(resolve => portraitQueue.push({ card, resolve })).then(url => { if (!url) portraitCache.delete(card.id); return url; }));
+    return portraitCache.get(card.id);
+  }
+
   canvas.addEventListener('webglcontextlost', event => { event.preventDefault(); stopped = true; options.onLost?.(); });
   canvas.dataset.renderer = 'webgl';
   setArena(options.arena?.() || 'dominaria');
@@ -1064,6 +1118,7 @@ export function makeArena(canvas, options = {}) {
 
   return {
     kind: 'webgl',
+    figurePortrait,
     setScene,
     setArena,
     setShowcase,

@@ -18,7 +18,7 @@ const snapshot = JSON.parse(readFileSync(here('../docs/scryfall-printings.json')
 const idOf = url => url.match(/front\/.\/.\/([0-9a-f-]{36})/)?.[1] || null;
 
 const ART_RIGHTS = 'Card art is © Wizards of the Coast and its artist. The game hotlinks Scryfall\'s image CDN and does not copy the image into this repository. Shown as unofficial fan content; this is not a licence. Distribution beyond the Game Lab needs owner review.';
-const MODEL = 'Original procedural figure built at runtime from arena/recipes.mjs and arena/figures.mjs for this project. No meshes, textures or rigs from any other game or source.';
+const MODEL = 'Original procedural figure built at runtime from arena/recipes.mjs, arena/figures.mjs and arena/sculpt.mjs for this project. No meshes, textures or rigs from any other game or source.';
 
 function printing(scryfallId) {
   const entry = snapshot.printings[scryfallId];

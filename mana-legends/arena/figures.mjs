@@ -1,10 +1,11 @@
-// Living-figurine models for the battlefield (Mana Legends 2.2).
-// Every creature is built from smooth rounded parts with painted vertex colors,
-// toon shading and an ink outline, posed on bones so it can breathe, walk and
+// Living-figurine models for the battlefield (Mana Legends 2.3).
+// Every creature is sculpted from blended rounded parts (sculpt.mjs) with painted
+// vertex colors, crisp small details, toon shading, a rim light and an ink outline, posed on bones so it can breathe, walk and
 // fight. Each card has its own recipe (arena/recipes.mjs); a model is built once
 // per card and star level, cached, and shared by every copy on the field.
 import * as THREE from '../vendor/three.mjs';
 import { figureRecipe } from './recipes.mjs';
+import { placePart, sculpt } from './sculpt.mjs';
 
 const tmpM = new THREE.Matrix4(), tmpQ = new THREE.Quaternion(), tmpE = new THREE.Euler();
 const tmpP = new THREE.Vector3(), tmpS = new THREE.Vector3(), tmpC = new THREE.Color();
@@ -14,15 +15,35 @@ const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
 // ----- geometry kit -----
 // Parts are collected per bone and merged into one indexed geometry per bone, so a
 // figure costs one draw call per moving part (plus its outline and any glow).
+// Big parts are sculpted (see sculpt.mjs): they blend into one smooth surface per
+// bone. Small details (eyes, teeth, buckles) and thin sheets (wings, capes) stay
+// crisp meshes on top of that surface.
+// The ink outline is a second, coarser sculpt of the same parts grown by the
+// outline width: a few thousand triangles instead of a copy of the surface. It
+// also casts the figure's shadow.
+// Battery saver sculpts on a coarser grid (about half the triangles) and skips
+// the outline, which that setting doesn't draw.
+export const SCULPT = { voxel: .03, blend: .03, minThin: .02, shellVoxel: .045, lowVoxel: .042 };
+const outlineWidth = spec => spec.plan === 'drake' ? .012 : .016;
 export class Kit {
-  constructor() { this.bones = new Map(); }
+  constructor({ sculpted = true } = {}) { this.bones = new Map(); this.sculpted = sculpted; this.crisp = 0; this.noInk = 0; }
+  // Everything added inside fn stays a crisp mesh (faces, weapons, jewelry).
+  details(fn, { ink = true } = {}) { this.crisp++; if (!ink) this.noInk++; try { return fn(); } finally { this.crisp--; if (!ink) this.noInk--; } }
   bone(name, parent, pos = [0, 0, 0], rot = null) {
-    this.bones.set(name, { name, parent, pos, rot, solid: [], thin: [], glow: [] });
+    this.bones.set(name, { name, parent, pos, rot, solid: [], thin: [], glow: [], sculpt: [] });
     return name;
   }
   has(name) { return this.bones.has(name); }
-  add(bone, geometry, color, { p = [0, 0, 0], r = [0, 0, 0], s = [1, 1, 1], glow = false, thin = false, grade = .22 } = {}) {
+  add(bone, geometry, color, { p = [0, 0, 0], r = [0, 0, 0], s = [1, 1, 1], glow = false, thin = false, grade = .22, detail = false, blend = null, shine = 0 } = {}) {
     const geo = geometry;
+    const entry = this.bones.get(bone);
+    if (!entry) throw new Error('No bone ' + bone);
+    const shape = geo.userData.sdf;
+    if (this.sculpted && shape && !glow && !thin && !detail && !this.crisp) {
+      tmpC.set(color);
+      const part = placePart(shape, { p, r, s, color: [tmpC.r, tmpC.g, tmpC.b], grade, blend, shine });
+      if (part.thin >= SCULPT.minThin) { entry.sculpt.push(part); geo.dispose(); return; }
+    }
     if (!geo.attributes.normal) geo.computeVertexNormals();
     tmpE.set(r[0], r[1], r[2]);
     tmpQ.setFromEuler(tmpE);
@@ -40,20 +61,73 @@ export class Kit {
       colors[v * 3] = tmpC.r * f; colors[v * 3 + 1] = tmpC.g * f; colors[v * 3 + 2] = tmpC.b * f;
     }
     geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
-    const entry = this.bones.get(bone);
-    if (!entry) throw new Error('No bone ' + bone);
-    entry[glow ? 'glow' : thin ? 'thin' : 'solid'].push(geo);
+    if (shine) geo.setAttribute('shine', new THREE.Float32BufferAttribute(new Float32Array(count).fill(shine), 1));
+    entry[glow ? 'glow' : thin || this.noInk ? 'thin' : 'solid'].push(geo);
   }
-  blueprint(outline = .016) {
+  // Sculpt every bone's big parts: { boneName: { position, normal, color, shine, index, shell } }.
+  carve(outline = .016, voxel = SCULPT.voxel) {
+    const out = {};
+    for (const bone of this.bones.values()) {
+      const carved = sculpt(bone.sculpt, { ...SCULPT, voxel });
+      if (!carved) continue;
+      if (outline) carved.shell = sculpt(bone.sculpt, { voxel: SCULPT.shellVoxel, blend: SCULPT.blend, offset: outline, shell: true });
+      out[bone.name] = carved;
+    }
+    return out;
+  }
+  blueprint(outline = .016, carvedBones = null) {
+    const carvedAll = carvedBones || this.carve(outline);
     return [...this.bones.values()].map(bone => {
       // Thin parts share the solid material but get no outline, so the outline is
       // built from the solid parts alone and both are drawn as one mesh.
+      const carved = carvedAll[bone.name];
+      // Crisp parts get a pushed-out hull; the sculpted surface its coarse shell.
+      const crisp = merge(bone.solid);
+      const inks = [];
+      if (crisp && outline) inks.push(hull(crisp, outline));
+      if (carved?.shell && outline) {
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.BufferAttribute(carved.shell.position, 3));
+        geo.setIndex(new THREE.BufferAttribute(carved.shell.index, 1));
+        inks.push(geo);
+      }
+      bone.solid = crisp ? [crisp] : [];
+      if (carved) {
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.BufferAttribute(carved.position, 3));
+        geo.setAttribute('normal', new THREE.BufferAttribute(carved.normal, 3));
+        geo.setAttribute('color', new THREE.BufferAttribute(carved.color, 3));
+        if (carved.shine) geo.setAttribute('shine', new THREE.BufferAttribute(carved.shine, 1));
+        geo.setIndex(new THREE.BufferAttribute(carved.index, 1));
+        bone.solid.unshift(geo);
+      }
       const solid = merge(bone.solid), thin = merge(bone.thin);
-      const ink = solid && outline ? hull(solid, outline) : null;
+      const ink = mergeShapes(inks);
       const body = solid && thin ? merge([solid, thin]) : solid || thin;
       return { name: bone.name, parent: bone.parent, pos: bone.pos, rot: bone.rot, solid: body, outline: ink, glow: merge(bone.glow) };
     });
   }
+}
+
+// Positions and faces only (ink shells).
+function mergeShapes(list) {
+  if (!list.length) return null;
+  if (list.length === 1) return list[0];
+  let total = 0, indexCount = 0;
+  for (const g of list) { total += g.attributes.position.count; indexCount += g.index.count; }
+  const position = new Float32Array(total * 3), index = new (total > 65535 ? Uint32Array : Uint16Array)(indexCount);
+  let offset = 0, at = 0;
+  for (const g of list) {
+    position.set(g.attributes.position.array, offset * 3);
+    for (let i = 0; i < g.index.count; i++) index[at++] = g.index.array[i] + offset;
+    offset += g.attributes.position.count;
+    g.dispose();
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(position, 3));
+  geo.setIndex(new THREE.BufferAttribute(index, 1));
+  geo.computeBoundingSphere();
+  return geo;
 }
 
 export function merge(list) {
@@ -61,12 +135,14 @@ export function merge(list) {
   let total = 0, indexCount = 0;
   for (const g of list) { total += g.attributes.position.count; indexCount += g.index ? g.index.count : g.attributes.position.count; }
   const position = new Float32Array(total * 3), normal = new Float32Array(total * 3), color = new Float32Array(total * 3);
+  const shine = list.some(g => g.attributes.shine) ? new Float32Array(total) : null;
   const index = new (total > 65535 ? Uint32Array : Uint16Array)(indexCount);
   let offset = 0, at = 0;
   for (const g of list) {
     position.set(g.attributes.position.array, offset * 3);
     normal.set(g.attributes.normal.array, offset * 3);
     color.set(g.attributes.color.array, offset * 3);
+    if (shine && g.attributes.shine) shine.set(g.attributes.shine.array, offset);
     if (g.index) for (let i = 0; i < g.index.count; i++) index[at++] = g.index.array[i] + offset;
     else for (let i = 0; i < g.attributes.position.count; i++) index[at++] = i + offset;
     offset += g.attributes.position.count;
@@ -76,6 +152,7 @@ export function merge(list) {
   geo.setAttribute('position', new THREE.BufferAttribute(position, 3));
   geo.setAttribute('normal', new THREE.BufferAttribute(normal, 3));
   geo.setAttribute('color', new THREE.BufferAttribute(color, 3));
+  if (shine) geo.setAttribute('shine', new THREE.BufferAttribute(shine, 1));
   geo.setIndex(new THREE.BufferAttribute(index, 1));
   geo.computeBoundingSphere();
   return geo;
@@ -106,18 +183,33 @@ function hull(geo, width) {
 }
 
 // Primitive helpers (smooth, rounded).
-const sphere = (r, w = 16, h = 12) => new THREE.SphereGeometry(r, w, h);
-const capsule = (r, len, cap = 4, rad = 10) => new THREE.CapsuleGeometry(r, Math.max(.001, len), cap, rad);
-const cyl = (rt, rb, h, seg = 12, open = false, start = 0, len = Math.PI * 2) => new THREE.CylinderGeometry(rt, rb, h, seg, 1, open, start, len);
-const cone = (r, h, seg = 12) => new THREE.ConeGeometry(r, h, seg);
-const lathe = (points, seg = 16) => new THREE.LatheGeometry(points.map(([x, y]) => V2(Math.max(0.0001, x), y)), seg);
-const torus = (r, t, rs = 8, ts = 20, arc = Math.PI * 2) => new THREE.TorusGeometry(r, t, rs, ts, arc);
-const box = (w, h, d) => new THREE.BoxGeometry(w, h, d);
+// Each helper's geometry also carries a signed-distance description of the same
+// shape (userData.sdf), which the kit sculpts when the part is big enough.
+const withSdf = (geo, sdf) => { geo.userData.sdf = sdf; return geo; };
+const sphere = (r, w = 16, h = 12) => withSdf(new THREE.SphereGeometry(r, w, h), { kind: 'sphere', r });
+const capsule = (r, len, cap = 4, rad = 10) => withSdf(new THREE.CapsuleGeometry(r, Math.max(.001, len), cap, rad), { kind: 'capsule', r, len: Math.max(.001, len) });
+const cyl = (rt, rb, h, seg = 12, open = false, start = 0, len = Math.PI * 2) => {
+  const geo = new THREE.CylinderGeometry(rt, rb, h, seg, 1, open, start, len);
+  if (open || len < Math.PI * 2 - .01) return geo;
+  const round = Math.min(rt || rb, rb || rt, h / 2) * .18;
+  return withSdf(geo, { kind: 'cyl', rt: Math.max(.0005, rt - round), rb: Math.max(.0005, rb - round), h: Math.max(.001, h - round * 2), round });
+};
+const cone = (r, h, seg = 12) => withSdf(new THREE.ConeGeometry(r, h, seg), { kind: 'cone', r, h });
+const lathe = (points, seg = 16) => {
+  const pts = points.map(([x, y]) => [Math.max(0, x), y]);
+  const poly = [0, pts[0][1], ...pts.flat(), 0, pts[pts.length - 1][1]];
+  return withSdf(new THREE.LatheGeometry(points.map(([x, y]) => V2(Math.max(0.0001, x), y)), seg), { kind: 'lathe', poly });
+};
+const torus = (r, t, rs = 8, ts = 20, arc = Math.PI * 2) => {
+  const geo = new THREE.TorusGeometry(r, t, rs, ts, arc);
+  return arc < Math.PI * 2 - .01 ? geo : withSdf(geo, { kind: 'torus', r, t });
+};
+const box = (w, h, d) => withSdf(new THREE.BoxGeometry(w, h, d), { kind: 'box', w, h, d, round: Math.min(w, h, d) * .2 });
 // Upper part of a sphere (hair, helmets, pauldrons) and a hood open at the front.
-const dome = (r, frac = .5, w = 18, h = 10) => new THREE.SphereGeometry(r, w, h, 0, Math.PI * 2, 0, Math.PI * frac);
+const dome = (r, frac = .5, w = 18, h = 10) => withSdf(new THREE.SphereGeometry(r, w, h, 0, Math.PI * 2, 0, Math.PI * frac), { kind: 'dome', r, cut: r * Math.cos(Math.PI * frac) });
 const hood = r => new THREE.SphereGeometry(r, 18, 12, Math.PI / 2 + .9, Math.PI * 2 - 1.8, 0, Math.PI * .8);
-const gem = r => new THREE.OctahedronGeometry(r, 0);
-const rock = (r, d = 0) => new THREE.IcosahedronGeometry(r, d);
+const gem = r => withSdf(new THREE.OctahedronGeometry(r, 0), { kind: 'gem', r });
+const rock = (r, d = 0) => withSdf(new THREE.IcosahedronGeometry(r, d), { kind: 'sphere', r: r * .92 });
 const flat = points => {
   const shape = new THREE.Shape(points.map(([x, y]) => V2(x, y)));
   return new THREE.ShapeGeometry(shape, 6);
@@ -147,7 +239,10 @@ function taper(points, r0, r1, seg = 12, rad = 8) {
   geo.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
   geo.setIndex(index);
   geo.computeVertexNormals();
-  return geo;
+  // The sculpted version uses fewer, longer round-cone segments.
+  const path = [], steps = Math.min(seg, 5);
+  for (let i = 0; i <= steps; i++) { const c = curve.getPointAt(i / steps); path.push(c.x, c.y, c.z, Math.max(.0005, r0 + (r1 - r0) * i / steps)); }
+  return withSdf(geo, { kind: 'tube', path });
 }
 export const prim = { dome, hood, sphere, capsule, cyl, cone, lathe, torus, box, gem, rock, flat, taper };
 
@@ -158,7 +253,8 @@ function shade(hex, f) {
 const GOLD = '#f0c95a', INK = '#1a1420', WHITE = '#fbf7ee', BOOT = '#4a3424';
 
 // ----- faces -----
-function eyes(k, bone, R, c, { y = 0, z, spread = .36, size = 1, style = 'kind', color = c.eye || '#1d1a22' } = {}) {
+function eyes(k, bone, R, c, { y = 0, z, spread = .36, size = 1, style = 'kind', color = c.eye || '#1d1a22', brow = c.brow || '#2a1d18' } = {}) {
+  return k.details(() => {
   const front = z ?? R * .96 * Math.sqrt(Math.max(.05, 1 - spread * spread - (y / R) ** 2)) - R * .03;
   for (const side of [-1, 1]) {
     const x = side * R * spread;
@@ -167,16 +263,23 @@ function eyes(k, bone, R, c, { y = 0, z, spread = .36, size = 1, style = 'kind',
       k.add(bone, box(R * .32 * size, R * .05, R * .05), INK, { p: [x, y + R * .2, front + R * .02], r: [0, 0, side * .35] });
       continue;
     }
-    k.add(bone, sphere(R * .17 * size, 12, 10), WHITE, { p: [x, y, front], s: [1, 1.15, .55] });
-    k.add(bone, sphere(R * .1 * size, 10, 8), color, { p: [x + side * -R * .02, y - R * .01, front + R * .07], s: [1, 1.15, .5] });
-    k.add(bone, sphere(R * .035 * size, 6, 5), '#ffffff', { p: [x - R * .03, y + R * .05, front + R * .12], glow: true });
-    if (style === 'fierce') k.add(bone, box(R * .34 * size, R * .07, R * .06), INK, { p: [x, y + R * .22, front + R * .02], r: [0, 0, side * .45] });
-    else if (style === 'sly') k.add(bone, dome(R * .18 * size, .45, 12, 6), shade(c.skin, .9), { p: [x, y + R * .02, front + R * .01], s: [1.05, 1, .6] });
-    else if (style === 'calm') k.add(bone, box(R * .3 * size, R * .05, R * .05), shade(c.hair || INK, .8), { p: [x, y + R * .24, front], r: [0, 0, side * -.12] });
+    // Oval white, a big pupil with a highlight, a lash line and a bold brow whose
+    // angle carries the expression.
+    k.add(bone, sphere(R * .165 * size, 14, 10), WHITE, { p: [x, y, front], s: [.92, 1.2, .5] });
+    k.add(bone, sphere(R * .108 * size, 12, 10), color, { p: [x - side * R * .025, y - R * .02, front + R * .06], s: [.95, 1.15, .5] });
+    k.add(bone, sphere(R * .05 * size, 8, 6), shade(color, .35), { p: [x - side * R * .025, y - R * .02, front + R * .09], s: [1, 1.1, .4] });
+    k.add(bone, sphere(R * .036 * size, 6, 5), '#ffffff', { p: [x - side * R * .055, y + R * .04, front + R * .11], glow: true });
+    k.add(bone, sphere(R * .17 * size, 12, 8), INK, { p: [x, y + R * .075, front - R * .02], s: [.98, .42, .48] });
+    if (style === 'sly') k.add(bone, sphere(R * .17 * size, 12, 8), shade(c.skin, .92), { p: [x, y + R * .09, front + R * .01], s: [1.02, .55, .56] });
+    const tilt = { fierce: .42, sly: side > 0 ? .3 : -.1, calm: 0, kind: -.2 }[style] ?? -.15;
+    const lift = style === 'sly' && side > 0 ? R * .06 : 0;
+    k.add(bone, box(R * .36 * size, R * .085, R * .07), brow, { p: [x + side * R * .02, y + R * .27 + lift, front - R * .005], r: [-.15, 0, side * tilt] });
   }
+  }, { ink: false });
 }
 
 function mouth(k, bone, R, c, { y = -R * .38, grin = false, fangs = false } = {}) {
+  return k.details(() => {
   if (grin) {
     k.add(bone, torus(R * .26, R * .045, 6, 14, Math.PI), '#3a1418', { p: [0, y + R * .1, R * .88], r: [0, 0, Math.PI] });
     for (const x of [-.14, -.05, .05, .14]) k.add(bone, cone(R * .035, R * .08, 4), WHITE, { p: [x * R * 1.6, y + R * .02, R * .9], r: [Math.PI, 0, 0] });
@@ -184,10 +287,12 @@ function mouth(k, bone, R, c, { y = -R * .38, grin = false, fangs = false } = {}
     k.add(bone, sphere(R * .07, 8, 6), '#6a2a2a', { p: [0, y, R * .88], s: [1.6, .55, .5] });
   }
   if (fangs) for (const side of [-1, 1]) k.add(bone, cone(R * .03, R * .1, 5), WHITE, { p: [side * R * .08, y - R * .06, R * .9], r: [Math.PI, 0, 0] });
+  }, { ink: false });
 }
 
 // ----- weapons and held items (blade along +z when the arm hangs) -----
 function held(k, bone, kind, c, at, side = 1) {
+  return k.details(() => {
   const [hx, hy, hz] = at;
   const steel = '#dfe4e8', grip = '#4a3020';
   const metal = c.trim;
@@ -270,6 +375,7 @@ function held(k, bone, kind, c, at, side = 1) {
       k.add(bone, torus(.13, .016, 6, 20), c.trim, { p: [hx, hy + .08, hz + .1] });
       break;
   }
+  });
 }
 
 // ----- wings -----
@@ -298,14 +404,17 @@ function batWing(k, bone, side, color, bonesColor, span = 1) {
 }
 
 // ----- bipeds -----
+// Heroic miniature proportions: a big readable head, a broad chest, chunky
+// forearms, mitt hands and heavy boots, so a figure reads at a glance from the
+// tabletop camera.
 const BUILDS = {
-  normal: { leg: .34, hip: .1, tor: .34, rad: .17, head: .22, arm: .3, limb: .055 },
-  slim: { leg: .34, hip: .09, tor: .33, rad: .145, head: .21, arm: .3, limb: .046 },
-  tall: { leg: .42, hip: .1, tor: .38, rad: .16, head: .21, arm: .34, limb: .052 },
-  fat: { leg: .27, hip: .13, tor: .36, rad: .27, head: .21, arm: .3, limb: .07 },
-  goblin: { leg: .24, hip: .08, tor: .25, rad: .14, head: .25, arm: .25, limb: .045 },
-  child: { leg: .26, hip: .08, tor: .26, rad: .125, head: .22, arm: .24, limb: .042 },
-  imp: { leg: .25, hip: .08, tor: .26, rad: .14, head: .23, arm: .25, limb: .045 },
+  normal: { leg: .3, hip: .1, tor: .35, rad: .19, head: .2, arm: .31, limb: .058 },
+  slim: { leg: .31, hip: .09, tor: .34, rad: .16, head: .195, arm: .31, limb: .05 },
+  tall: { leg: .38, hip: .1, tor: .39, rad: .18, head: .195, arm: .35, limb: .056 },
+  fat: { leg: .25, hip: .13, tor: .36, rad: .27, head: .2, arm: .3, limb: .068 },
+  goblin: { leg: .22, hip: .085, tor: .26, rad: .155, head: .23, arm: .27, limb: .05 },
+  child: { leg: .24, hip: .08, tor: .26, rad: .14, head: .21, arm: .25, limb: .046 },
+  imp: { leg: .23, hip: .085, tor: .27, rad: .16, head: .22, arm: .27, limb: .05 },
 };
 
 function head(k, bone, spec, R) {
@@ -335,7 +444,8 @@ function head(k, bone, spec, R) {
     k.add(bone, sphere(R * .6, 14, 10), skin, { p: [0, -R * .25, R * .7], s: [.9, .7, 1.3] });
     k.add(bone, sphere(R * .5, 12, 8), shade(skin, 1.25), { p: [0, -R * .42, R * .78], s: [.8, .4, 1.1] });
     for (let i = 0; i < 4; i++) k.add(bone, cone(R * .1, R * .3, 6), c.trim, { p: [0, R * (.95 - i * .1), -R * (.1 + i * .3)], r: [-.6 - i * .2, 0, 0] });
-    eyes(k, bone, R, c, { y: R * .18, spread: .5, z: R * .62, style: spec.eyes, color: '#f0c020' });
+    for (const side of [-1, 1]) k.add(bone, sphere(R * .26, 10, 8), skin, { p: [side * R * .42, R * .28, R * .62], blend: .03 });
+    eyes(k, bone, R, c, { y: R * .3, spread: .42, z: R * .86, size: 1.05, style: spec.eyes, color: '#f0c020', brow: shade(skin, .5) });
     mouth(k, bone, R, c, { y: -R * .46, grin: true });
     return;
   }
@@ -377,7 +487,8 @@ function head(k, bone, spec, R) {
   }
   if (spec.horns === 'nubs') for (const side of [-1, 1]) k.add(bone, cone(R * .12, R * .35, 8), c.trim, { p: [side * R * .45, R * .85, -R * .2], r: [-.5, 0, side * -.3] });
   if (spec.warpaint) for (const side of [-1, 1]) k.add(bone, box(R * .35, R * .07, R * .05), '#b8321e', { p: [side * R * .4, -R * .12, R * .84], r: [0, side * .4, side * .2] });
-  eyes(k, bone, R, c, { y: R * .08, spread: kind === 'goblin' ? .4 : .35, size: kind === 'goblin' ? 1.1 : 1, style: spec.eyes });
+  const brow = spec.hairColor && !['none', 'flame'].includes(spec.hair) ? shade(spec.hairColor, .75) : shade(skin, .45);
+  eyes(k, bone, R, c, { y: R * .08, spread: kind === 'goblin' ? .4 : .35, size: kind === 'goblin' ? 1.1 : 1, style: spec.eyes, brow });
   mouth(k, bone, R, c, { grin: spec.grin, fangs: spec.fangs });
   if (spec.beard === 'goatee') k.add(bone, cone(R * .16, R * .35, 8), spec.hairColor || INK, { p: [0, -R * .78, R * .7], r: [Math.PI + .3, 0, 0] });
   if (spec.beard === 'full') k.add(bone, sphere(R * .62, 14, 10), spec.hairColor || INK, { p: [0, -R * .55, R * .48], s: [1.05, .9, .6] });
@@ -443,45 +554,63 @@ function headHair(k, bone, spec, R) {
 
 function biped(k, spec) {
   const c = spec.colors, B = BUILDS[spec.build] || BUILDS.normal;
-  const plate = spec.outfit === 'plate', robe = spec.outfit === 'robe', porcelain = spec.outfit === 'porcelain';
+  const plate = spec.outfit === 'plate', robe = spec.outfit === 'robe', porcelain = spec.outfit === 'porcelain', bare = spec.outfit === 'none';
   const lower = spec.lower || (robe ? 'robe' : 'legs');
-  const armor = plate ? c.main : porcelain ? c.main : null;
-  const pants = plate ? shade(c.main, .85) : porcelain ? c.second : c.second;
-  const torsoColor = spec.outfit === 'none' ? c.skin : spec.outfit === 'rags' ? c.main : c.main;
+  const armor = plate || porcelain ? c.main : null;
+  const pants = plate ? shade(c.main, .82) : c.second;
+  const torsoColor = bare ? c.skin : c.main;
+  const L = B.leg, T = B.tor, rad = B.rad, limb = B.limb;
   k.bone('root', null);
-  const hipY = lower === 'wisp' ? B.leg + .12 : B.leg;
+  const hipY = lower === 'wisp' ? L + .12 : L;
   k.bone('body', 'root', [0, hipY, 0]);
-  k.add('body', sphere(B.rad * .95, 16, 10), lower === 'robe' ? c.main : pants, { s: [1.05, .6, .9] });
+  // Hips: a rounded pelvis the legs and torso grow out of.
+  k.add('body', sphere(rad * .92, 16, 10), lower === 'robe' ? c.main : pants, { p: [0, .01, 0], s: [1.02, .62, .82], blend: .04 });
   if (lower === 'legs') {
     for (const side of [-1, 1]) {
-      const leg = k.bone(side < 0 ? 'legL' : 'legR', 'body', [side * B.hip, -.02, 0]);
-      k.add(leg, capsule(B.limb * 1.15, B.leg * .62, 4, 10), pants, { p: [0, -B.leg * .45, 0] });
-      k.add(leg, sphere(B.limb * 1.55, 12, 8), plate ? shade(c.trim, .9) : BOOT, { p: [0, -B.leg + .045, .04], s: [1, .7, 1.45] });
-      if (plate) k.add(leg, sphere(B.limb * 1.3, 10, 8), c.trim, { p: [0, -B.leg * .5, .03], s: [1, .8, .8] });
+      const leg = k.bone(side < 0 ? 'legL' : 'legR', 'body', [side * B.hip, -.01, 0]);
+      // Thigh and shin as one tapered limb with a slight knee.
+      k.add(leg, taper([[0, 0, 0], [0, -L * .48, .018], [0, -L * .86, 0]], limb * 1.42, limb * 1.02, 8, 10), pants, { blend: .03 });
+      if (plate) {
+        k.add(leg, sphere(limb * 1.18, 10, 8), c.trim, { p: [0, -L * .48, .04], s: [1, .85, .8], shine: 1 });
+        k.add(leg, taper([[0, -L * .55, .01], [0, -L * .86, .01]], limb * 1.3, limb * 1.22, 4, 10), c.main, { shine: 1 });
+      }
+      // Heavy boot: toe cap, heel and a turned-down cuff.
+      const boot = plate ? shade(c.trim, .85) : BOOT;
+      k.add(leg, sphere(limb * 1.55, 12, 8), boot, { p: [0, -L + .05, .05], s: [1, .78, 1.55], blend: .025, shine: plate ? 1 : 0 });
+      k.add(leg, cyl(limb * 1.3, limb * 1.4, limb * 1.6, 12), boot, { p: [0, -L + .1, 0], shine: plate ? 1 : 0 });
+      k.add(leg, torus(limb * 1.32, limb * .28, 6, 16), shade(boot, 1.25), { p: [0, -L + .17, 0], r: [Math.PI / 2, 0, 0] });
     }
   } else if (lower === 'robe') {
-    k.add('body', lathe([[B.rad * .9, .05], [B.rad * 1.05, -B.leg * .4], [B.rad * 1.4, -B.leg * .85], [B.rad * 1.5, -B.leg + .02], [0, -B.leg + .02]], 18), c.main, {});
-    k.add('body', torus(B.rad * 1.48, .02, 5, 24), c.trim, { p: [0, -B.leg + .05, 0], r: [Math.PI / 2, 0, 0] });
-    k.add('body', lathe([[B.rad * .5, 0], [B.rad * .62, -B.leg * .8], [0, -B.leg * .85]], 12), c.second, { p: [0, -.02, B.rad * .7], s: [.5, 1, .3] });
+    k.add('body', lathe([[rad * .86, .06], [rad * 1.02, -L * .35], [rad * 1.3, -L * .78], [rad * 1.42, -L + .03], [0, -L + .03]], 18), c.main, { blend: .04 });
+    k.add('body', torus(rad * 1.38, .026, 6, 24), c.trim, { p: [0, -L + .055, 0], r: [Math.PI / 2, 0, 0] });
+    k.add('body', lathe([[rad * .5, 0], [rad * .62, -L * .8], [0, -L * .85]], 12), c.second, { p: [0, -.02, rad * .62], s: [.55, 1, .32] });
+    for (const side of [-1, 1]) k.add('body', sphere(limb * 1.5, 10, 8), BOOT, { p: [side * B.hip * .9, -L + .03, rad * .95], s: [1, .6, 1.3] });
   } else if (lower === 'wisp') {
-    k.add('body', taper([[0, 0, 0], [0, -B.leg * .5, -.06], [.06, -B.leg * .95, -.16]], B.rad * .9, .02, 12, 12), c.main, {});
+    k.add('body', taper([[0, 0, 0], [0, -L * .5, -.06], [.06, -L * .95, -.16]], rad * .9, .02, 12, 12), c.main, {});
   }
-  // Torso.
+  // Torso: belly, a broad chest and round shoulders, sculpted as one piece.
   k.bone('torso', 'body', [0, .02, 0]);
-  const T = B.tor, rad = B.rad;
-  k.add('torso', lathe([[rad * .85, 0], [rad * .95, T * .25], [rad * 1.05, T * .7], [rad * .85, T * .95], [rad * .35, T * 1.05]], 18), torsoColor, { s: [1, 1, .82] });
-  if (spec.build === 'fat') k.add('torso', sphere(rad * 1.05, 16, 12), torsoColor, { p: [0, T * .38, rad * .15], s: [1, .9, 1] });
+  k.add('torso', sphere(rad * .9, 14, 10), torsoColor, { p: [0, T * .24, 0], s: [1, .9, .82], blend: .05 });
+  k.add('torso', sphere(rad, 16, 12), torsoColor, { p: [0, T * .62, .005], s: [1.12, .78, .86], blend: .05 });
+  if (spec.build === 'fat') k.add('torso', sphere(rad * 1.02, 16, 12), torsoColor, { p: [0, T * .32, rad * .14], s: [1, .9, 1] });
+  for (const side of [-1, 1]) k.add('torso', sphere(limb * 1.6, 10, 8), armor || torsoColor, { p: [side * rad * 1.02, T * .84, 0], blend: .05 });
+  // Neck.
+  k.add('torso', cyl(rad * .34, rad * .42, T * .3, 10), spec.head === 'helm' ? c.second : c.skin, { p: [0, T * .98, 0] });
   if (armor) {
-    k.add('torso', lathe([[rad * .9, T * .35], [rad * 1.08, T * .7], [rad * .9, T * .97], [rad * .4, T * 1.05]], 18), armor, { s: [1, 1, .86] });
-    if (!porcelain) k.add('torso', torus(rad * .55, .016, 5, 16, Math.PI), c.trim, { p: [0, T * .78, rad * .62], r: [0, 0, Math.PI] });
+    // Breastplate with a raised ridge and a belt.
+    k.add('torso', sphere(rad * 1.02, 16, 12), armor, { p: [0, T * .6, .03], s: [1.12, .82, .9], shine: plate ? 1 : .5 });
+    if (!porcelain) k.add('torso', box(rad * .16, T * .5, rad * .3), shade(armor, 1.12), { p: [0, T * .56, rad * .78], shine: 1 });
   }
   if (porcelain) for (let i = 0; i < 3; i++) k.add('torso', torus(rad * .9, .012, 5, 20, Math.PI), c.second, { p: [0, T * (.25 + i * .14), 0], r: [Math.PI / 2, 0, Math.PI], s: [1, .82, 1] });
-  if (spec.outfit === 'leather') for (const side of [-1, 1]) k.add('torso', box(.035, T * 1.1, .02), '#3a2618', { p: [side * rad * .3, T * .5, rad * .78], r: [0, 0, side * .55] });
+  if (spec.outfit === 'leather') for (const side of [-1, 1]) k.add('torso', box(.04, T * 1.05, .022), '#3a2618', { p: [side * rad * .3, T * .52, rad * .8], r: [-.12, 0, side * .55], detail: true });
   if (spec.outfit === 'rags') for (let i = 0; i < 6; i++) k.add('torso', cone(rad * .25, .14, 5), shade(c.main, .85), { p: [Math.cos(i * 1.05) * rad * .85, -.02, Math.sin(i * 1.05) * rad * .7], r: [Math.PI, 0, 0] });
-  if (spec.outfit !== 'none' && !porcelain) k.add('torso', torus(rad * .92, .025, 6, 20), shade(c.second, .7), { p: [0, T * .05, 0], r: [Math.PI / 2, 0, 0], s: [1, .84, 1] });
-  if (spec.jewelry) { k.add('torso', torus(rad * .7, .025, 6, 18, Math.PI), GOLD, { p: [0, T * .7, rad * .55], r: [.25, 0, Math.PI] }); k.add('torso', gem(.05), c.glow, { p: [0, T * .45, rad * .95], glow: true }); }
+  if (!bare && !porcelain) {
+    k.add('torso', torus(rad * .9, .03, 6, 20), shade(c.second, .7), { p: [0, T * .08, 0], r: [Math.PI / 2, 0, 0], s: [1, .84, 1] });
+    k.add('torso', box(.07, .055, .03), c.trim, { p: [0, T * .08, rad * .78], detail: true, shine: 1 });
+  }
+  if (spec.jewelry) k.details(() => { k.add('torso', torus(rad * .7, .025, 6, 18, Math.PI), GOLD, { p: [0, T * .7, rad * .55], r: [.25, 0, Math.PI] }); k.add('torso', gem(.05), c.glow, { p: [0, T * .45, rad * .95], glow: true }); });
   if (spec.collar) k.add('torso', lathe([[rad * .6, 0], [rad * 1.1, .1], [rad * 1.4, .28]], 16), spec.cape || c.second, { p: [0, T * .88, -.03], s: [1, 1, .7], thin: true });
-  if (spec.scarf) k.add('torso', torus(rad * .55, .04, 6, 16), spec.scarf, { p: [0, T * .95, 0], r: [Math.PI / 2, 0, 0] });
+  if (spec.scarf) k.add('torso', torus(rad * .55, .045, 6, 16), spec.scarf, { p: [0, T * .95, 0], r: [Math.PI / 2, 0, 0] });
   if (spec.backpack) {
     k.add('torso', capsule(rad * .7, rad * .6, 4, 10), '#8a5a34', { p: [0, T * .55, -rad * 1.05], s: [1, 1, .65] });
     k.add('torso', cyl(.05, .05, rad * 1.8, 10), '#c84a2a', { p: [0, T * 1.05, -rad * 1.0], r: [0, 0, Math.PI / 2] });
@@ -489,23 +618,27 @@ function biped(k, spec) {
   }
   if (spec.cape) {
     k.bone('cape', 'torso', [0, T * .95, -rad * .55]);
-    k.add('cape', cyl(rad * .9, rad * 1.45, T + B.leg * .75, 14, true, Math.PI * .55, Math.PI * .9), spec.cape, { p: [0, -(T + B.leg * .75) / 2, -rad * .1], thin: true, grade: .3 });
+    k.add('cape', cyl(rad * .9, rad * 1.45, T + L * .75, 14, true, Math.PI * .55, Math.PI * .9), spec.cape, { p: [0, -(T + L * .75) / 2, -rad * .1], thin: true, grade: .3 });
   }
   // Head.
   const R = B.head;
-  k.bone('head', 'torso', [0, T + R * .72, .01]);
-  k.add('head', cyl(R * .3, R * .36, R * .5, 10), spec.head === 'helm' ? c.second : c.skin, { p: [0, -R * .78, 0] });
+  k.bone('head', 'torso', [0, T + R * .82, .01]);
   head(k, 'head', spec, R);
-  // Arms.
-  const sx = rad * 1.05;
+  // Arms: shoulder, upper arm, a chunkier forearm and a mitt hand.
+  const sx = rad * 1.08;
   for (const side of [-1, 1]) {
-    const arm = k.bone(side < 0 ? 'armL' : 'armR', 'torso', [side * sx, T * .86, 0]);
-    const sleeve = robe ? c.main : spec.outfit === 'none' ? c.skin : armor ? shade(armor, .95) : c.main;
-    k.add(arm, sphere(B.limb * 1.45, 12, 10), armor ? (plate ? c.main : armor) : sleeve, {});
-    if (plate) k.add(arm, dome(B.limb * 2.1, .5, 14, 8), c.main, { p: [side * .015, -.01, 0], s: [1.05, .8, 1.05] });
-    k.add(arm, capsule(B.limb * (robe ? 1.25 : 1), B.arm * .7, 4, 10), sleeve, { p: [0, -B.arm * .48, 0] });
-    if (robe) k.add(arm, cyl(B.limb * 1.5, B.limb * 2.1, .08, 12), c.trim, { p: [0, -B.arm * .82, 0] });
-    k.add(arm, sphere(B.limb * 1.1, 10, 8), spec.weapon === 'claws' || spec.outfit === 'none' ? c.skin : plate ? c.trim : c.skin, { p: [0, -B.arm, .015] });
+    const arm = k.bone(side < 0 ? 'armL' : 'armR', 'torso', [side * sx, T * .84, 0]);
+    const sleeve = robe ? c.main : bare ? c.skin : armor ? shade(armor, .95) : c.main;
+    const hand = spec.weapon === 'claws' || bare ? c.skin : plate ? c.trim : spec.gloves || c.skin;
+    k.add(arm, taper([[0, 0, 0], [0, -B.arm * .45, -.005], [0, -B.arm * .82, .012]], limb * 1.2, limb * (robe ? 1.35 : 1.12), 8, 10), sleeve, { blend: .03 });
+    if (plate) {
+      k.add(arm, dome(limb * 2.2, .5, 14, 8), c.main, { p: [side * .012, .005, 0], s: [1.08, .82, 1.05], shine: 1 });
+      k.add(arm, torus(limb * 1.9, limb * .3, 6, 16), c.trim, { p: [side * .012, -.01, 0], r: [Math.PI / 2, 0, 0], shine: 1 });
+      k.add(arm, cyl(limb * 1.25, limb * 1.35, B.arm * .3, 10), c.main, { p: [0, -B.arm * .7, .01], shine: 1 });
+    }
+    if (robe) k.add(arm, cyl(limb * 1.45, limb * 2.0, .085, 12), c.trim, { p: [0, -B.arm * .8, .01] });
+    k.add(arm, sphere(limb * 1.3, 12, 10), hand, { p: [0, -B.arm, .018], s: [1, 1.08, 1.02], blend: .02 });
+    k.add(arm, sphere(limb * .55, 8, 6), hand, { p: [-side * limb * .95, -B.arm + limb * .45, limb * .55], s: [.9, 1.2, .9], blend: .015 });
     const kind = side > 0 ? spec.weapon : spec.offhand;
     if (kind && kind !== 'none') { k.staffTop = spec.staffTop; k.shieldStyle = spec.shield; k.crest = spec.crest; held(k, arm, kind, c, [0, -B.arm, .03], side); }
   }
@@ -513,7 +646,7 @@ function biped(k, spec) {
   if (spec.wings) wingsOn(k, 'torso', spec, [0, T * .78, -rad * .7], spec.wings === 'four' ? 1.2 : 1);
   if (spec.tail) tailOn(k, 'body', spec, [0, -.02, -rad * .7]);
   upgrades(k, spec, { headBone: 'head', R, torso: 'torso', T, rad });
-  return { height: hipY + T + R * 2.2, headY: hipY + T + R * .9 };
+  return { height: hipY + T + R * 2.3, headY: hipY + T + R };
 }
 
 function wingsOn(k, parent, spec, at, span = 1) {
@@ -540,6 +673,7 @@ function tailOn(k, parent, spec, at) {
 
 // Visible upgrades: two stars add gold trim and a badge, three stars a crown and a glow.
 function upgrades(k, spec, { headBone, R, torso, T, rad }) {
+  return k.details(() => {
   if (spec.star >= 2 && torso) {
     for (const side of [-1, 1]) k.add(torso, dome(rad * .4, .5, 12, 6), GOLD, { p: [side * rad * 1.05, T * .92, 0], s: [1.2, .8, 1.2] });
     k.add(torso, gem(rad * .22), spec.colors.glow, { p: [0, T * .62, rad * .92], glow: true });
@@ -550,49 +684,63 @@ function upgrades(k, spec, { headBone, R, torso, T, rad }) {
     for (let i = 0; i < 6; i++) { const a = i / 6 * Math.PI * 2; k.add(headBone, cone(R * .1, R * .28, 5), GOLD, { p: [Math.cos(a) * R * .6, crownY + R * .24, Math.sin(a) * R * .6 - R * .05] }); }
     k.add(headBone, gem(R * .12), spec.colors.glow, { p: [0, crownY + R * .05, R * .58], glow: true });
   }
+  });
 }
 
 // ----- quadrupeds -----
 function quad(k, spec) {
   const c = spec.colors, sp = spec.species || 'bear';
   const P = {
-    rat: { bl: .38, br: .18, leg: .13, lr: .045, head: .16, snout: .6, h: .24 },
-    bear: { bl: .42, br: .26, leg: .22, lr: .08, head: .2, snout: .35, h: .36 },
-    baloth: { bl: .55, br: .34, leg: .26, lr: .11, head: .2, snout: .3, h: .42 },
-    thragtusk: { bl: .58, br: .34, leg: .3, lr: .12, head: .22, snout: .35, h: .46 },
-    cat: { bl: .44, br: .2, leg: .26, lr: .06, head: .17, snout: .3, h: .38 },
-  }[sp] || { bl: .42, br: .26, leg: .22, lr: .08, head: .2, snout: .35, h: .36 };
+    rat: { bl: .34, br: .17, leg: .12, lr: .045, head: .16, snout: .65, h: .24 },
+    bear: { bl: .38, br: .26, leg: .2, lr: .085, head: .2, snout: .4, h: .36 },
+    baloth: { bl: .5, br: .33, leg: .24, lr: .11, head: .21, snout: .3, h: .42 },
+    thragtusk: { bl: .52, br: .34, leg: .27, lr: .12, head: .23, snout: .38, h: .46 },
+    cat: { bl: .42, br: .2, leg: .24, lr: .06, head: .17, snout: .3, h: .38 },
+  }[sp] || { bl: .38, br: .26, leg: .2, lr: .085, head: .2, snout: .4, h: .36 };
+  const heavy = sp === 'baloth' || sp === 'thragtusk';
   k.bone('root', null);
-  k.bone('body', 'root', [0, P.leg + P.br * .7, 0]);
-  k.add('body', capsule(P.br, P.bl, 6, 14), c.main, { r: [Math.PI / 2, 0, 0], s: [1.05, .95, 1] });
-  k.add('body', sphere(P.br * .85, 14, 10), c.second, { p: [0, -P.br * .35, .05], s: [1, .6, 1.5] });
-  if (sp === 'baloth' || sp === 'thragtusk') k.add('body', sphere(P.br * 1.1, 16, 12), c.main, { p: [0, P.br * .35, P.bl * .2], s: [1, .9, 1] });
-  if (spec.moss) for (let i = 0; i < 9; i++) k.add('body', sphere(P.br * .32, 8, 6), i % 2 ? '#6aa04a' : '#4f8a3a', { p: [Math.sin(i * 2.1) * P.br * .5, P.br * (.95 + (i % 3) * .1), (i / 8 - .5) * P.bl * 1.2] });
-  if (spec.plates) for (let i = 0; i < 6; i++) k.add('body', rock(P.br * .3), c.second, { p: [(i % 2 ? 1 : -1) * P.br * .3, P.br * 1.05, (i / 5 - .5) * P.bl], s: [1, .6, 1.2] });
-  if (spec.runes) for (const side of [-1, 1]) { k.add('body', torus(P.br * .3, .012, 4, 14), c.glow, { p: [side * P.br * .98, P.br * .2, P.bl * .3], r: [0, Math.PI / 2, 0], glow: true }); k.add('body', gem(.04), c.glow, { p: [side * P.br * 1.0, P.br * .2, P.bl * .3], glow: true }); }
+  k.bone('body', 'root', [0, P.leg + P.br * .72, 0]);
+  // Shoulders higher than hips; a hump on heavy beasts; a pale underside.
+  k.add('body', sphere(P.br, 16, 12), c.main, { p: [0, .02, P.bl * .25], s: [1.05, 1.02, 1.05], blend: .06 });
+  k.add('body', sphere(P.br * .95, 16, 12), c.main, { p: [0, -.01, -P.bl * .25], s: [1, .95, 1.08], blend: .06 });
+  if (heavy || sp === 'bear') k.add('body', sphere(P.br * .7, 14, 10), c.main, { p: [0, P.br * .55, P.bl * .2], s: [1.1, .8, 1.1], blend: .07 });
+  k.add('body', sphere(P.br * .8, 14, 10), c.second, { p: [0, -P.br * .4, .02], s: [.85, .55, 1.5], blend: .03 });
+  if (spec.moss) for (let i = 0; i < 9; i++) k.add('body', sphere(P.br * .3, 8, 6), i % 2 ? '#6aa04a' : '#4f8a3a', { p: [Math.sin(i * 2.1) * P.br * .45, P.br * (.88 + (i % 3) * .1), (i / 8 - .5) * P.bl * 1.15], blend: .02 });
+  if (spec.plates) for (let i = 0; i < 6; i++) k.add('body', rock(P.br * .32), c.second, { p: [(i % 2 ? 1 : -1) * P.br * .32, P.br * 1.0, (i / 5 - .5) * P.bl], s: [1, .6, 1.2], blend: .015 });
+  if (spec.runes) k.details(() => { for (const side of [-1, 1]) { k.add('body', torus(P.br * .3, .014, 4, 14), c.glow, { p: [side * P.br * 1.02, P.br * .2, P.bl * .3], r: [0, Math.PI / 2, 0], glow: true }); k.add('body', gem(.045), c.glow, { p: [side * P.br * 1.04, P.br * .2, P.bl * .3], glow: true }); } });
   if (spec.fumes) for (let i = 0; i < 3; i++) k.add('body', sphere(.04 + i * .01, 8, 6), c.glow, { p: [(i - 1) * .06, P.br + .05 + i * .05, -P.bl * .1], glow: true });
   for (const [name, x, z] of [['legFL', -1, 1], ['legFR', 1, 1], ['legBL', -1, -1], ['legBR', 1, -1]]) {
-    k.bone(name, 'body', [x * P.br * .62, -P.br * .35, z * P.bl * .42]);
-    k.add(name, capsule(P.lr, P.leg * .7, 4, 8), c.main, { p: [0, -P.leg * .45, 0] });
-    k.add(name, sphere(P.lr * 1.3, 10, 6), sp === 'rat' ? '#e8a0a0' : shade(c.main, .7), { p: [0, -P.leg - P.br * .35 + P.lr * .8, .02], s: [1, .6, 1.3] });
-    if (sp === 'bear' || spec.runes) for (const cx of [-.4, 0, .4]) k.add(name, cone(P.lr * .3, P.lr * 1.2, 5), '#efe6d2', { p: [cx * P.lr, -P.leg - P.br * .35 + P.lr * .7, P.lr * 1.3], r: [Math.PI / 2 + .3, 0, 0] });
+    const back = z < 0;
+    k.bone(name, 'body', [x * P.br * .6, -P.br * .3, z * P.bl * .4]);
+    if (back) k.add(name, sphere(P.br * .5, 12, 10), c.main, { p: [x * .01, 0, -.01], s: [.8, 1, 1], blend: .05 });
+    const foot = -P.leg - P.br * .42;
+    k.add(name, taper([[0, 0, 0], [0, foot * .5, back ? .02 : .01], [0, foot + P.lr * .6, .01]], P.lr * 1.45, P.lr * 1.1, 6, 10), c.main, { blend: .03 });
+    k.add(name, sphere(P.lr * 1.35, 10, 8), sp === 'rat' ? '#e8a0a0' : shade(c.main, .82), { p: [0, foot + P.lr * .5, .03], s: [1.05, .62, 1.3], blend: .02 });
+    if (sp === 'bear' || spec.runes || heavy) k.details(() => { for (const cx of [-.45, 0, .45]) k.add(name, cone(P.lr * .3, P.lr * 1.1, 5), '#efe6d2', { p: [cx * P.lr, foot + P.lr * .5, P.lr * 1.45], r: [Math.PI / 2 + .3, 0, 0] }); });
   }
   const H = P.head;
-  k.bone('head', 'body', [0, P.br * .45, P.bl * .5 + P.br * .9]);
-  k.add('head', sphere(H, 16, 12), c.main, { s: [1.05, 1, 1.05] });
-  k.add('head', sphere(H * .6, 12, 10), c.second, { p: [0, -H * .3, H * (.55 + P.snout)], s: [.95, .75, 1.3] });
-  k.add('head', sphere(H * .16, 8, 6), sp === 'rat' ? '#e88a9a' : INK, { p: [0, -H * .12, H * (1.25 + P.snout * .9)] });
+  k.bone('head', 'body', [0, P.br * .42, P.bl * .45 + P.br * .85]);
+  // Skull, brow, a long muzzle with a dark nose, cheeks and a jaw.
+  k.add('head', sphere(H, 16, 12), c.main, { s: [1.08, .98, 1.02], blend: .05 });
+  if (sp === 'rat') {
+    k.add('head', taper([[0, -H * .05, H * .5], [0, -H * .18, H * 1.2], [0, -H * .22, H * 1.75]], H * .62, H * .2, 8, 12), c.main, { blend: .05 });
+    k.details(() => { for (const side of [-1, 1]) for (const tilt of [-.15, .12]) k.add('head', cyl(.004, .004, H * 1.1, 4), '#2a2420', { p: [side * H * .5, -H * .2, H * 1.55], r: [tilt, 0, side * (Math.PI / 2 - .25)] }); }, { ink: false });
+  } else k.add('head', sphere(H * .62, 12, 10), c.second, { p: [0, -H * .28, H * (.55 + P.snout)], s: [.92, .72, 1.25], blend: .05 });
+  k.add('head', sphere(H * .2, 8, 6), sp === 'rat' ? '#e88a9a' : INK, { p: sp === 'rat' ? [0, -H * .2, H * 1.95] : [0, -H * .1, H * (1.25 + P.snout * .95)], s: [1.3, .9, .9], detail: true });
+  for (const side of [-1, 1]) k.add('head', sphere(H * .42, 10, 8), c.main, { p: [side * H * .55, -H * .25, H * .35], s: [1, .8, 1], blend: .04 });
   k.bone('jaw', 'head', [0, -H * .45, H * .3]);
-  k.add('jaw', sphere(H * .5, 10, 8), shade(c.second, .9), { p: [0, -H * .05, H * (.35 + P.snout * .5)], s: [.9, .45, 1.2] });
-  eyes(k, 'head', H, c, { y: H * .25, spread: .45, z: H * .82, style: sp === 'rat' ? 'glow' : 'kind', color: c.eye });
+  k.add('jaw', sphere(H * .5, 10, 8), shade(c.second, .92), { p: [0, -H * .05, H * (.35 + P.snout * .5)], s: [.88, .42, 1.2], blend: .03 });
+  eyes(k, 'head', H, c, { y: H * .25, spread: .44, z: H * .9, size: sp === 'rat' ? .9 : 1, style: sp === 'rat' ? 'glow' : heavy ? 'fierce' : 'kind', color: c.eye, brow: shade(c.main, .55) });
   for (const side of [-1, 1]) {
-    if (sp === 'rat') { k.add('head', sphere(H * .42, 10, 8), c.main, { p: [side * H * .7, H * .75, -H * .1], s: [1, 1, .35] }); k.add('head', sphere(H * .28, 10, 8), '#e8a0a8', { p: [side * H * .7, H * .75, -H * .04], s: [1, 1, .3] }); }
+    if (sp === 'rat') { k.add('head', sphere(H * .42, 10, 8), c.main, { p: [side * H * .72, H * .78, -H * .1], s: [1, 1, .35] }); k.add('head', sphere(H * .28, 10, 8), '#e8a0a8', { p: [side * H * .72, H * .78, -H * .04], s: [1, 1, .3], detail: true }); }
     else if (sp === 'cat') k.add('head', cone(H * .3, H * .5, 4), c.main, { p: [side * H * .6, H * .85, 0], s: [1, 1, .5] });
-    else k.add('head', sphere(H * .3, 10, 8), c.main, { p: [side * H * .75, H * .75, -H * .1], s: [1, 1, .6] });
-    if (sp === 'baloth') k.add('head', taper([[side * H * .5, H * .5, H * .2], [side * H * 1.3, H * .9, H * .6], [side * H * 1.2, H * 1.4, H * 1.2]], H * .22, H * .03, 10, 8), c.trim, {});
-    if (spec.tusks) k.add('head', taper([[side * H * .45, -H * .35, H * .7], [side * H * .9, -H * .6, H * 1.3], [side * H * .8, H * .1, H * 1.9]], H * .2, H * .03, 12, 8), c.trim, {});
+    else { k.add('head', sphere(H * .3, 10, 8), c.main, { p: [side * H * .78, H * .72, -H * .1], s: [1, 1, .55] }); k.add('head', sphere(H * .18, 8, 6), c.second, { p: [side * H * .78, H * .72, -H * .02], s: [1, 1, .4], detail: true }); }
+    k.details(() => {
+      if (sp === 'baloth') k.add('head', taper([[side * H * .5, H * .5, H * .2], [side * H * 1.35, H * .95, H * .6], [side * H * 1.25, H * 1.5, H * 1.25]], H * .28, H * .03, 10, 10), c.trim, {});
+      if (spec.tusks) k.add('head', taper([[side * H * .38, -H * .5, H * .95], [side * H * .62, -H * .85, H * 1.45], [side * H * .6, -H * .15, H * 1.95]], H * .24, H * .03, 12, 10), c.trim, {});
+    });
   }
-  k.bone('tail0', 'body', [0, P.br * .2, -P.bl * .55 - P.br * .6]);
+  k.bone('tail0', 'body', [0, P.br * .2, -P.bl * .5 - P.br * .6]);
   if (sp === 'rat') k.add('tail0', taper([[0, 0, 0], [0, -.05, -.18], [.06, .02, -.36]], .025, .006, 12, 6), '#d89a9a', {});
   else if (sp === 'cat') k.add('tail0', taper([[0, 0, 0], [0, .1, -.2], [0, .3, -.3]], .04, .025, 10, 6), c.main, {});
   else k.add('tail0', sphere(P.br * .28, 10, 8), c.main, {});
@@ -601,6 +749,9 @@ function quad(k, spec) {
 }
 
 function upgradesBeast(k, spec, headBone, H, bodyBone, br) {
+  return k.details(() => upgradesBeastParts(k, spec, headBone, H, bodyBone, br));
+}
+function upgradesBeastParts(k, spec, headBone, H, bodyBone, br) {
   if (spec.star >= 2) {
     k.add(bodyBone, torus(br * .62, .022, 6, 18), GOLD, { p: [0, br * .45, br * .55], r: [.4, 0, 0] });
     k.add(bodyBone, gem(br * .12), spec.colors.glow, { p: [0, br * .2, br * .95], glow: true });
@@ -611,67 +762,85 @@ function upgradesBeast(k, spec, headBone, H, bodyBone, br) {
 // ----- dragons -----
 function drake(k, spec) {
   const c = spec.colors, fat = spec.fat, slender = spec.slender;
-  const br = fat ? .36 : slender ? .24 : .3, bl = slender ? .55 : .5;
+  const br = fat ? .3 : slender ? .22 : .26, bl = slender ? .5 : .46;
   const belly = c.belly || c.second;
-  k.bone('root', null);
-  k.bone('body', 'root', [0, .52, 0]);
-  k.add('body', capsule(br, bl, 6, 14), c.main, { r: [Math.PI / 2 - .25, 0, 0] });
-  k.add('body', sphere(br * .9, 14, 10), belly, { p: [0, -br * .3, br * .2], s: [.9, .7, 1.4] });
-  if (fat) k.add('body', sphere(br * 1.05, 16, 12), belly, { p: [0, -br * .35, br * .05], s: [1, .85, 1.1] });
   const bands = spec.prism ? ['#f6f0dc', '#3f86c8', '#4a3a5a', '#c8322a', '#4f9a3a'] : null;
-  if (spec.spikes || bands) for (let i = 0; i < 5; i++) k.add('body', cone(.06, .18, 6), bands ? bands[i] : c.trim, { p: [0, br * .95 - i * .02, bl * .35 - i * bl * .22], r: [-.3, 0, 0] });
-  if (spec.frill) for (let i = 0; i < 4; i++) k.add('body', sphere(.08, 8, 6), c.second, { p: [0, br * .9, bl * .3 - i * .14], s: [.2, 1.2, .8] });
+  k.bone('root', null);
+  k.bone('body', 'root', [0, .5, 0]);
+  // A deep chest and heavy haunches, leaning forward, with a plated belly.
+  k.add('body', sphere(br * 1.08, 16, 12), c.main, { p: [0, .05, bl * .22], s: [1, 1.02, 1.05], blend: .06 });
+  k.add('body', sphere(br, 16, 12), c.main, { p: [0, -.02, -bl * .25], s: [1.02, .95, 1.1], blend: .06 });
+  if (fat) k.add('body', sphere(br * 1.05, 16, 12), c.main, { p: [0, -.06, 0], s: [1.08, .9, 1.15], blend: .06 });
+  k.add('body', sphere(br * .9, 14, 10), belly, { p: [0, -br * .32, bl * .12], s: [.86, .72, 1.35], blend: .03 });
+  for (let i = 0; i < 4; i++) k.add('body', torus(br * (.62 - i * .04), .012, 4, 16, Math.PI), shade(belly, .78), { p: [0, -br * .55 + i * .01, bl * (.38 - i * .17)], r: [Math.PI / 2 + .25, 0, Math.PI], detail: true });
+  // Spine ridge.
+  if (spec.spikes || bands) k.details(() => { for (let i = 0; i < 6; i++) k.add('body', cone(.05 - i * .004, .15 - i * .01, 6), bands ? bands[i % 5] : c.trim, { p: [0, br * 1.02 - i * .012, bl * .42 - i * bl * .2], r: [-.45, 0, 0], s: [.55, 1, 1] }); });
+  if (spec.frill) for (let i = 0; i < 4; i++) k.add('body', sphere(.08, 8, 6), c.second, { p: [0, br * .95, bl * .3 - i * .14], s: [.2, 1.2, .8], thin: true });
+  if (bands) for (let i = 0; i < 5; i++) k.add('body', torus(br * (1.0 - Math.abs(i - 2) * .06), .03, 5, 18), bands[i], { p: [0, .02, bl * .45 - i * bl * .22], r: [-.25, 0, 0] });
+  // Legs: thick haunches behind, strong forelegs, splayed clawed feet.
   for (const [name, x, z] of [['legFL', -1, 1], ['legFR', 1, 1], ['legBL', -1, -1], ['legBR', 1, -1]]) {
-    k.bone(name, 'body', [x * br * .7, -br * .4, z * bl * .4]);
-    k.add(name, capsule(.07, .22, 4, 8), c.main, { p: [0, -.17, 0] });
-    for (const cx of [-.03, 0, .03]) k.add(name, cone(.02, .08, 5), '#efe6d2', { p: [cx, -.32, .07], r: [Math.PI / 2, 0, 0] });
+    const back = z < 0;
+    k.bone(name, 'body', [x * br * .72, -br * .25, z * bl * .38]);
+    if (back) k.add(name, sphere(br * .55, 12, 10), c.main, { p: [x * .01, -.02, -.02], s: [.8, 1, 1.1], blend: .05 });
+    k.add(name, taper([[0, 0, 0], [0, -.13, back ? .05 : .02], [0, -.27, back ? -.01 : .02]], back ? .085 : .07, back ? .062 : .058, 6, 10), c.main, { blend: .03 });
+    k.add(name, sphere(.07, 10, 8), shade(c.main, .9), { p: [0, -.3, .04], s: [1.15, .6, 1.35] });
+    k.details(() => { for (const cx of [-.035, 0, .035]) k.add(name, cone(.018, .07, 5), '#efe6d2', { p: [cx, -.31, .12], r: [Math.PI / 2 + .2, 0, 0] }); });
   }
-  // Neck and head.
-  k.bone('neck0', 'body', [0, br * .5, bl * .55]);
-  k.add('neck0', taper([[0, 0, 0], [0, .16, .08], [0, .3, .1]], br * .55, br * .42, 8, 10), c.main, {});
-  k.bone('neck1', 'neck0', [0, .3, .1]);
-  k.add('neck1', taper([[0, 0, 0], [0, .14, .06], [0, .22, .14]], br * .42, br * .36, 8, 10), c.main, {});
-  if (spec.frill) for (let i = 0; i < 3; i++) k.add('neck1', sphere(.06, 8, 6), c.second, { p: [0, .05 + i * .07, -.06], s: [.2, 1, 1] });
-  const H = slender ? .14 : .17;
-  k.bone('head', 'neck1', [0, .22, .14]);
-  k.add('head', sphere(H, 16, 12), c.main, { s: [1, .85, 1.2] });
-  k.add('head', sphere(H * .7, 12, 10), c.main, { p: [0, -H * .25, H * 1.0], s: [.85, .6, 1.3] });
-  k.add('head', sphere(H * .12, 8, 6), INK, { p: [-H * .25, -H * .12, H * 1.85] });
-  k.add('head', sphere(H * .12, 8, 6), INK, { p: [H * .25, -H * .12, H * 1.85] });
-  k.bone('jaw', 'head', [0, -H * .45, H * .3]);
-  k.add('jaw', sphere(H * .6, 12, 8), belly, { p: [0, -.01, H * .9], s: [.8, .35, 1.4] });
-  for (const x of [-.4, 0, .4]) k.add('jaw', cone(H * .06, H * .18, 4), WHITE, { p: [x * H * .5, H * .1, H * 1.3] });
-  eyes(k, 'head', H, c, { y: H * .25, spread: .55, z: H * .72, style: 'glow' });
+  // Neck: thick at the shoulders, curving up and forward.
+  k.bone('neck0', 'body', [0, br * .55, bl * .5]);
+  k.add('neck0', taper([[0, -.06, -.04], [0, .12, .05], [0, .26, .08]], br * .62, br * .46, 8, 12), c.main, { blend: .05 });
+  k.add('neck0', taper([[0, -.04, .06], [0, .12, .12], [0, .24, .13]], br * .42, br * .3, 6, 10), belly, { blend: .02 });
+  k.bone('neck1', 'neck0', [0, .26, .08]);
+  k.add('neck1', taper([[0, -.04, -.02], [0, .1, .04], [0, .18, .1]], br * .46, br * .4, 6, 12), c.main, { blend: .05 });
+  if (spec.frill) for (let i = 0; i < 3; i++) k.add('neck1', sphere(.06, 8, 6), c.second, { p: [0, .05 + i * .07, -.06], s: [.2, 1, 1], thin: true });
+  // Head: a broad skull, a long snout, brow ridges and a separate lower jaw.
+  const H = slender ? .15 : .17;
+  k.bone('head', 'neck1', [0, .2, .12]);
+  k.add('head', sphere(H, 16, 12), c.main, { s: [1.02, .9, 1.05], blend: .05 });
+  k.add('head', sphere(H * .78, 14, 10), c.main, { p: [0, -H * .15, H * 1.02], s: [.82, .62, 1.3], blend: .05 });
+  k.add('head', sphere(H * .3, 10, 8), c.main, { p: [0, -H * .02, H * 1.85], s: [1.25, .8, 1], blend: .04 });
   for (const side of [-1, 1]) {
-    if (spec.horns === 'crown') for (let i = 0; i < 3; i++) k.add('head', taper([[side * H * (.3 + i * .25), H * .5, -H * .1 * i], [side * H * (.6 + i * .3), H * 1.0, -H * (.4 + i * .2)], [side * H * (.7 + i * .3), H * 1.4, -H * (.9 + i * .2)]], H * .14, H * .02, 10, 8), '#efe0c0', {});
-    else if (spec.horns === 'long') k.add('head', taper([[side * H * .4, H * .5, -H * .2], [side * H * .7, H * .8, -H * .9], [side * H * .6, H * 1.1, -H * 1.9]], H * .14, H * .015, 12, 8), '#e8d8b0', {});
-    else if (spec.horns === 'antler') {
-      k.add('head', taper([[side * H * .4, H * .5, -H * .1], [side * H * 1.0, H * 1.1, -H * .3], [side * H * 1.3, H * 1.8, -H * .2]], H * .12, H * .03, 10, 7), '#c8b080', {});
-      k.add('head', taper([[side * H * .9, H * 1.0, -H * .3], [side * H * 1.5, H * 1.2, -H * .6], [side * H * 1.9, H * 1.5, -H * .5]], H * .08, H * .02, 8, 6), '#c8b080', {});
-    } else k.add('head', taper([[side * H * .4, H * .5, -H * .3], [side * H * .6, H * .7, -H * .8], [side * H * .5, H * .7, -H * 1.3]], H * .12, H * .02, 10, 7), '#e8d8b0', {});
-    if (spec.frill) k.add('head', sphere(H * .45, 10, 8), c.second, { p: [side * H * .8, H * .1, -H * .4], s: [.15, 1, 1.2], r: [0, side * .5, 0] });
+    k.add('head', sphere(H * .3, 10, 8), shade(c.main, .9), { p: [side * H * .46, H * .52, H * .42], s: [1.1, .5, 1.2], blend: .03 });
+    k.add('head', sphere(H * .07, 6, 5), INK, { p: [side * H * .2, H * .02, H * 2.08], s: [1, .7, .6], detail: true });
   }
-  if (spec.crown) {
+  k.bone('jaw', 'head', [0, -H * .45, H * .3]);
+  k.add('jaw', sphere(H * .62, 12, 8), belly, { p: [0, -.005, H * .85], s: [.78, .34, 1.45], blend: .03 });
+  k.details(() => { for (const x of [-.55, -.2, .2, .55]) k.add('jaw', cone(H * .07, H * .2, 4), WHITE, { p: [x * H * .5, H * .12, H * 1.25 + Math.abs(x) * -H * .3] }); });
+  eyes(k, 'head', H, c, { y: H * .26, spread: .46, z: H * .93, size: 1.15, style: 'fierce', color: '#f2b632', brow: shade(c.main, .5) });
+  for (const side of [-1, 1]) {
+    k.details(() => {
+      if (spec.horns === 'crown') for (let i = 0; i < 3; i++) k.add('head', taper([[side * H * (.3 + i * .25), H * .5, -H * .1 * i], [side * H * (.6 + i * .3), H * 1.05, -H * (.4 + i * .2)], [side * H * (.7 + i * .3), H * 1.5, -H * (.9 + i * .2)]], H * .2, H * .02, 10, 8), '#efe0c0', {});
+      else if (spec.horns === 'long') k.add('head', taper([[side * H * .4, H * .55, -H * .15], [side * H * .8, H * .95, -H * .95], [side * H * .7, H * 1.3, -H * 2.0]], H * .22, H * .015, 12, 10), '#ece0c4', {});
+      else if (spec.horns === 'antler') {
+        k.add('head', taper([[side * H * .4, H * .5, -H * .1], [side * H * 1.0, H * 1.1, -H * .3], [side * H * 1.3, H * 1.8, -H * .2]], H * .14, H * .03, 10, 7), '#c8b080', {});
+        k.add('head', taper([[side * H * .9, H * 1.0, -H * .3], [side * H * 1.5, H * 1.2, -H * .6], [side * H * 1.9, H * 1.5, -H * .5]], H * .09, H * .02, 8, 6), '#c8b080', {});
+      } else {
+        k.add('head', taper([[side * H * .42, H * .55, -H * .15], [side * H * .85, H * 1.0, -H * .8], [side * H * .8, H * 1.15, -H * 1.75]], H * .24, H * .02, 12, 10), '#ece0c4', {});
+        k.add('head', taper([[side * H * .78, H * .1, -H * .25], [side * H * 1.15, H * .2, -H * .85]], H * .11, H * .01, 6, 8), '#ece0c4', {});
+      }
+    });
+    if (spec.frill) k.add('head', sphere(H * .45, 10, 8), c.second, { p: [side * H * .85, H * .1, -H * .4], s: [.15, 1, 1.2], r: [0, side * .5, 0], thin: true });
+  }
+  if (spec.crown) k.details(() => {
     k.add('head', cyl(H * .62, H * .55, H * .35, 12, true), GOLD, { p: [0, H * .85, -H * .1] });
     for (let i = 0; i < 7; i++) { const a = i / 7 * Math.PI * 2; k.add('head', cone(H * .11, H * .35, 5), GOLD, { p: [Math.cos(a) * H * .6, H * 1.15, Math.sin(a) * H * .6 - H * .1] }); }
     for (let i = 0; i < 3; i++) k.add('head', gem(H * .12), ['#ff4a4a', '#4ad0ff', '#7aff6a'][i], { p: [(i - 1) * H * .4, H * .85, H * .45], glow: true });
-  }
-  // Wings.
+  });
+  // Wings: big membranes on strong wing arms.
   const wing = spec.wingColor || c.second;
   for (const side of [-1, 1]) {
-    const name = wingBone(k, 'body', side < 0 ? 'wingL' : 'wingR', [side * br * .5, br * .75, bl * .15], FLAT);
-    batWing(k, name, side, wing, c.main, spec.big ? 1.5 : 1.3);
+    const name = wingBone(k, 'body', side < 0 ? 'wingL' : 'wingR', [side * br * .55, br * .7, bl * .2], FLAT);
+    batWing(k, name, side, wing, c.main, spec.big ? 1.55 : 1.38);
     if (bands) k.add(name, flat([[0, 0], [side * .4, .15], [side * .3, -.05]].map(([x, y]) => [x * 1.4, y * 1.4])), bands[(side + 1) % 5], { thin: true, p: [0, 0, .005] });
   }
-  // Tail.
-  k.bone('tail0', 'body', [0, 0, -bl * .6]);
-  k.add('tail0', taper([[0, 0, 0], [0, -.06, -.2], [0, -.12, -.38]], br * .6, br * .35, 8, 10), c.main, {});
-  k.bone('tail1', 'tail0', [0, -.12, -.38]);
-  k.add('tail1', taper([[0, 0, 0], [0, -.04, -.2], [.04, -.02, -.38]], br * .35, .02, 8, 8), c.main, {});
-  k.add('tail1', cone(.08, .16, 4), bands ? bands[3] : c.trim, { p: [.04, -.02, -.42], r: [-Math.PI / 2, 0, 0], s: [1, 1, .35] });
-  if (bands) for (let i = 0; i < 5; i++) k.add('body', torus(br * (.95 - Math.abs(i - 2) * .05), .025, 5, 18), bands[i], { p: [0, .02, bl * .45 - i * bl * .22], r: [-.25, 0, 0] });
+  // Tail: thick at the base, tapering to a spade.
+  k.bone('tail0', 'body', [0, 0, -bl * .62]);
+  k.add('tail0', taper([[0, .02, .06], [0, -.06, -.18], [0, -.13, -.36]], br * .66, br * .4, 8, 12), c.main, { blend: .05 });
+  k.bone('tail1', 'tail0', [0, -.13, -.36]);
+  k.add('tail1', taper([[0, 0, .02], [0, -.03, -.2], [.04, 0, -.38]], br * .4, .03, 8, 10), c.main, { blend: .04 });
+  k.add('tail1', cone(.09, .18, 4), bands ? bands[3] : c.trim, { p: [.04, 0, -.44], r: [-Math.PI / 2, 0, 0], s: [1, 1, .35], detail: true });
   upgradesBeast(k, spec, 'head', H, 'body', br);
-  return { height: 1.3, headY: 1.15 };
+  return { height: 1.3, headY: 1.12 };
 }
 
 // ----- serpents (the coatl) -----
@@ -712,28 +881,38 @@ function bird(k, spec) {
   const c = spec.colors;
   k.bone('root', null);
   k.bone('body', 'root', [0, .5, 0]);
-  k.add('body', sphere(.2, 16, 12), c.main, { s: [1, .95, 1.3] });
-  k.add('body', sphere(.16, 14, 10), shade(c.main, 1.06), { p: [0, -.04, .1], s: [.95, .9, 1.1] });
-  const H = .14;
-  k.bone('head', 'body', [0, .2, .17]);
-  k.add('head', sphere(H, 16, 12), c.main);
-  k.add('head', cone(H * .35, H * .9, 8), c.trim, { p: [0, -H * .05, H * 1.2], r: [Math.PI / 2 + .25, 0, 0] });
-  k.add('head', sphere(H * .2, 8, 6), c.trim, { p: [0, -H * .32, H * 1.42] });
-  eyes(k, 'head', H, c, { y: H * .2, spread: .55, z: H * .7, style: 'fierce' });
-  if (spec.crest) for (let i = 0; i < 3; i++) k.add('head', sphere(H * .3, 8, 6), c.second, { p: [0, H * (.95 - i * .1), -H * (.3 + i * .35)], s: [.3, 1.4, .6], r: [-.7 - i * .2, 0, 0] });
+  // A plump, egg-shaped body with a pale breast and a tucked rump.
+  k.add('body', sphere(.21, 16, 12), c.main, { s: [1, 1.05, 1.25], r: [-.35, 0, 0], blend: .05 });
+  k.add('body', sphere(.17, 14, 10), shade(c.main, 1.08), { p: [0, -.02, .12], s: [.95, 1, .9], blend: .05 });
+  k.add('body', sphere(.12, 12, 10), c.main, { p: [0, -.05, -.2], s: [.9, .8, 1.2], blend: .05 });
+  const H = .15;
+  k.bone('head', 'body', [0, .22, .16]);
+  k.add('head', sphere(H, 16, 12), c.main, { s: [1, 1, 1.05], blend: .05 });
+  k.add('head', sphere(H * .75, 12, 10), c.main, { p: [0, -H * .55, -H * .25], blend: .06 });
+  // A hooked raptor beak: upper bill with a curled tip, a small lower bill.
+  k.details(() => {
+    k.add('head', taper([[0, H * .05, H * .7], [0, -H * .05, H * 1.25], [0, -H * .45, H * 1.45]], H * .32, H * .05, 8, 10), c.trim, {});
+    k.add('head', sphere(H * .22, 8, 6), shade(c.trim, .8), { p: [0, -H * .3, H * .95], s: [1, .55, 1.3] });
+    k.add('head', sphere(H * .3, 8, 6), shade(c.trim, 1.1), { p: [0, H * .05, H * .72], s: [1.2, .7, .6] });
+  });
+  eyes(k, 'head', H, c, { y: H * .22, spread: .5, z: H * .78, size: 1.15, style: 'fierce', brow: shade(c.main, .55) });
+  if (spec.crest) k.details(() => { for (let i = 0; i < 3; i++) k.add('head', sphere(H * .3, 8, 6), c.second, { p: [0, H * (.95 - i * .12), -H * (.3 + i * .35)], s: [.3, 1.5, .6], r: [-.7 - i * .2, 0, 0] }); });
   if (spec.aura) k.add('body', torus(.26, .012, 4, 24), c.glow, { p: [0, -.25, 0], r: [Math.PI / 2, 0, 0], glow: true });
   for (const side of [-1, 1]) {
-    const leg = k.bone(side < 0 ? 'legL' : 'legR', 'body', [side * .07, -.16, .03]);
-    k.add(leg, cyl(.018, .015, .2, 6), c.trim, { p: [0, -.1, 0] });
-    for (const a of [-.4, 0, .4]) k.add(leg, cone(.012, .07, 4), '#3a2a1e', { p: [Math.sin(a) * .03, -.2, .03], r: [Math.PI / 2, a, 0] });
-    const wing = wingBone(k, 'body', side < 0 ? 'wingL' : 'wingR', [side * .14, .08, 0], FLAT);
-    featherWing(k, wing, side, c.main, .85);
+    const leg = k.bone(side < 0 ? 'legL' : 'legR', 'body', [side * .08, -.16, .03]);
+    k.add(leg, sphere(.06, 10, 8), c.main, { p: [0, .01, 0], s: [1, 1.2, 1], blend: .03 });
+    k.details(() => {
+      k.add(leg, cyl(.022, .018, .18, 6), c.trim, { p: [0, -.1, 0] });
+      for (const a of [-.45, 0, .45]) k.add(leg, taper([[0, -.19, 0], [Math.sin(a) * .05, -.205, Math.cos(a) * .05], [Math.sin(a) * .07, -.23, Math.cos(a) * .07]], .014, .005, 4, 5), '#3a2a1e', {});
+    });
+    const wing = wingBone(k, 'body', side < 0 ? 'wingL' : 'wingR', [side * .15, .08, 0], FLAT);
+    featherWing(k, wing, side, c.main, .9);
     k.add(wing, sphere(.06, 8, 6), c.second, { p: [side * .5, -.2, 0], s: [.5, 1.6, .2], r: [0, 0, side * .9] });
   }
-  k.bone('tail0', 'body', [0, -.04, -.24]);
-  for (let i = -2; i <= 2; i++) k.add('tail0', sphere(.06, 8, 6), i % 2 ? c.second : c.main, { p: [i * .04, 0, -.12], s: [.5, .2, 2.0], r: [0, i * .25, 0] });
+  k.bone('tail0', 'body', [0, -.06, -.26]);
+  k.details(() => { for (let i = -2; i <= 2; i++) k.add('tail0', sphere(.065, 8, 6), i % 2 ? c.second : c.main, { p: [i * .045, 0, -.13], s: [.5, .22, 2.1], r: [0, i * .22, 0] }); });
   upgradesBeast(k, spec, 'head', H, 'body', .2);
-  return { height: .85, headY: .78 };
+  return { height: .88, headY: .8 };
 }
 
 // ----- fish (Mulldrifter) -----
@@ -741,23 +920,28 @@ function fish(k, spec) {
   const c = spec.colors;
   k.bone('root', null);
   k.bone('body', 'root', [0, .55, 0]);
-  k.add('body', sphere(.22, 18, 14), c.main, { s: [.85, .95, 1.6] });
-  k.add('body', sphere(.18, 14, 10), c.second, { p: [0, -.08, .05], s: [.8, .7, 1.5] });
-  for (let i = 0; i < 4; i++) k.add('body', torus(.17 - i * .015, .01, 4, 18), shade(c.main, .8), { p: [0, .01, .05 - i * .1], s: [.85, .95, 1] });
-  k.bone('head', 'body', [0, .02, .3]);
-  k.add('head', sphere(.16, 14, 12), c.main, { s: [.9, .95, 1] });
-  eyes(k, 'head', .16, c, { y: .03, spread: .62, z: .1, size: 1.6, style: 'kind' });
+  // A plump, round-fronted body that tapers into the tail, with a pale belly.
+  k.add('body', sphere(.24, 18, 14), c.main, { p: [0, 0, .04], s: [.9, .95, 1.2], blend: .06 });
+  k.add('body', sphere(.17, 14, 10), c.main, { p: [0, .01, -.2], s: [.75, .85, 1.25], blend: .06 });
+  k.add('body', sphere(.2, 14, 10), c.second, { p: [0, -.1, .04], s: [.82, .6, 1.3], blend: .04 });
+  k.add('body', sphere(.06, 10, 8), c.trim, { p: [0, .2, -.02], s: [.35, 1.5, 2.2], blend: .02 });
+  k.details(() => { for (let i = 0; i < 3; i++) k.add('body', torus(.2 - i * .03, .008, 4, 18, Math.PI), shade(c.main, .78), { p: [0, .02, -.04 - i * .1], r: [0, Math.PI / 2, 0], s: [1, 1, .9] }); });
+  k.bone('head', 'body', [0, .02, .22]);
+  k.add('head', sphere(.19, 14, 12), c.main, { s: [.95, .95, .9], blend: .06 });
+  eyes(k, 'head', .16, c, { y: .05, spread: .58, z: .12, size: 1.6, style: 'kind', brow: shade(c.main, .5) });
   k.bone('jaw', 'head', [0, -.06, .1]);
-  k.add('jaw', sphere(.06, 10, 8), shade(c.main, .7), { p: [0, 0, .06], s: [1.2, .5, 1] });
+  k.add('jaw', sphere(.075, 10, 8), shade(c.main, .7), { p: [0, 0, .07], s: [1.3, .5, 1] });
+  k.add('jaw', sphere(.06, 10, 8), c.second, { p: [0, -.01, .05], s: [1.3, .45, 1] });
   for (const side of [-1, 1]) {
-    const wing = wingBone(k, 'body', side < 0 ? 'wingL' : 'wingR', [side * .14, .06, .05], FLAT);
-    k.add(wing, flat([[0, 0], [side * .6, .25], [side * .7, .05], [side * .5, -.12], [side * .15, -.1]].map(p => p)), c.glow, { thin: true });
-    for (const [x, y] of [[.6, .25], [.7, .05], [.5, -.12]]) k.add(wing, taper([[0, 0, 0], [side * x, y, 0]], .015, .006, 4, 5), c.trim, {});
+    const wing = wingBone(k, 'body', side < 0 ? 'wingL' : 'wingR', [side * .16, .06, .05], FLAT);
+    k.add(wing, flat([[0, 0], [side * .6, .28], [side * .72, .08], [side * .55, -.12], [side * .3, -.08], [side * .15, -.1]]), c.glow, { thin: true });
+    k.details(() => { for (const [x, y] of [[.6, .28], [.72, .08], [.55, -.12], [.3, -.08]]) k.add(wing, taper([[0, 0, 0], [side * x * .5, y * .5 + .03, 0], [side * x, y, 0]], .02, .006, 5, 5), c.trim, {}); });
+    k.add(wing, sphere(.05, 8, 6), c.trim, { p: [side * .02, 0, 0], s: [1.2, 1, .8] });
   }
-  k.bone('tail0', 'body', [0, 0, -.33]);
-  k.add('tail0', flat([[0, 0], [-.12, .22], [0, .12], [.12, .22]]), c.glow, { thin: true, r: [0, Math.PI / 2, 0], p: [0, -.08, -.08] });
-  k.add('tail0', flat([[0, 0], [-.12, -.22], [0, -.1], [.12, -.22]]), c.glow, { thin: true, r: [0, Math.PI / 2, 0], p: [0, .08, -.08] });
-  k.add('tail0', cone(.08, .2, 10), c.main, { p: [0, 0, -.06], r: [-Math.PI / 2, 0, 0] });
+  k.bone('tail0', 'body', [0, 0, -.36]);
+  k.add('tail0', cone(.1, .18, 10), c.main, { p: [0, 0, -.02], r: [-Math.PI / 2, 0, 0], blend: .04 });
+  k.add('tail0', flat([[0, 0], [-.16, .26], [0, .14], [.16, .26]]), c.glow, { thin: true, r: [0, Math.PI / 2, 0], p: [0, -.09, -.1] });
+  k.add('tail0', flat([[0, 0], [-.16, -.26], [0, -.12], [.16, -.26]]), c.glow, { thin: true, r: [0, Math.PI / 2, 0], p: [0, .09, -.1] });
   upgradesBeast(k, spec, 'head', .16, 'body', .2);
   return { height: .85, headY: .6 };
 }
@@ -765,15 +949,23 @@ function fish(k, spec) {
 // ----- centaurs and riders -----
 function horseBody(k, spec, coat, mane, flame) {
   k.bone('root', null);
-  k.bone('body', 'root', [0, .5, 0]);
-  k.add('body', capsule(.18, .42, 6, 14), coat, { r: [Math.PI / 2, 0, 0] });
+  k.bone('body', 'root', [0, .52, 0]);
+  // Deep chest, a dipped back and round haunches, so the barrel reads as a horse.
+  k.add('body', sphere(.2, 16, 12), coat, { p: [0, .02, .17], s: [.95, 1.05, 1.05], blend: .07 });
+  k.add('body', sphere(.19, 16, 12), coat, { p: [0, .03, -.18], s: [1, 1, 1.05], blend: .07 });
+  k.add('body', sphere(.15, 12, 10), coat, { p: [0, -.04, 0], s: [1, .9, 1.4], blend: .07 });
+  k.add('body', sphere(.13, 12, 10), shade(coat, 1.15), { p: [0, -.1, .05], s: [.9, .5, 1.8], blend: .03 });
   for (const [name, x, z] of [['legFL', -1, 1], ['legFR', 1, 1], ['legBL', -1, -1], ['legBR', 1, -1]]) {
-    k.bone(name, 'body', [x * .11, -.1, z * .24]);
-    k.add(name, capsule(.045, .3, 4, 8), coat, { p: [0, -.2, 0] });
-    k.add(name, cyl(.05, .055, .06, 10), flame ? spec.colors.glow : '#2a1e16', { p: [0, -.4, 0], glow: !!flame });
+    const back = z < 0;
+    k.bone(name, 'body', [x * .11, -.08, z * .22]);
+    k.add(name, sphere(back ? .11 : .09, 12, 10), coat, { p: [0, -.02, back ? -.02 : .01], s: [.8, 1.15, 1], blend: .05 });
+    k.add(name, taper(back ? [[0, -.05, -.02], [0, -.2, -.06], [0, -.36, -.01]] : [[0, -.05, .01], [0, -.22, .02], [0, -.36, .01]], .06, .035, 6, 10), coat, { blend: .03 });
+    k.add(name, sphere(.04, 8, 6), coat, { p: [0, -.25, back ? -.05 : .02], blend: .02 });
+    k.add(name, cyl(.045, .058, .07, 10), flame ? spec.colors.glow : '#2a1e16', { p: [0, -.41, 0], glow: !!flame, detail: true });
+    k.add(name, torus(.045, .014, 5, 12), flame ? spec.colors.glow : shade(coat, 1.3), { p: [0, -.37, 0], r: [Math.PI / 2, 0, 0], glow: !!flame, detail: true });
   }
-  k.bone('tail0', 'body', [0, .05, -.38]);
-  k.add('tail0', taper([[0, 0, 0], [0, -.15, -.12], [0, -.35, -.1]], .06, .02, 8, 8), mane, { glow: !!flame });
+  k.bone('tail0', 'body', [0, .08, -.36]);
+  k.add('tail0', taper([[0, 0, 0], [0, -.1, -.14], [0, -.32, -.14], [0, -.42, -.08]], .06, .03, 10, 8), mane, { glow: !!flame });
 }
 
 function centaur(k, spec, rider = false) {
@@ -781,12 +973,19 @@ function centaur(k, spec, rider = false) {
   horseBody(k, spec, c.coat || c.second, rider ? (c.mane || c.glow) : (spec.hairColor || '#3a2618'), rider);
   if (rider) {
     // The flaming horse's head and neck.
+    const coat = c.coat || c.second;
     k.bone('neck0', 'body', [0, .12, .3]);
-    k.add('neck0', taper([[0, 0, 0], [0, .16, .1], [0, .26, .16]], .1, .08, 8, 10), c.coat || c.second, {});
-    for (let i = 0; i < 4; i++) k.add('neck0', cone(.05, .16, 6), c.mane || c.glow, { p: [0, .05 + i * .06, -.03 + i * .04], r: [-.5, 0, 0], glow: true });
-    k.bone('head', 'neck0', [0, .27, .18]);
-    k.add('head', capsule(.07, .14, 4, 10), c.coat || c.second, { r: [Math.PI / 2 - .4, 0, 0] });
-    eyes(k, 'head', .08, c, { y: .03, spread: .7, z: .02, style: 'glow' });
+    k.add('neck0', taper([[0, -.04, -.04], [0, .14, .08], [0, .26, .14]], .13, .085, 8, 12), coat, { blend: .05 });
+    for (let i = 0; i < 5; i++) k.add('neck0', cone(.05, .17, 6), c.mane || c.glow, { p: [0, .02 + i * .06, -.07 + i * .045], r: [-.6, 0, 0], glow: true });
+    k.bone('head', 'neck0', [0, .29, .17]);
+    k.add('head', sphere(.09, 12, 10), coat, { s: [.9, 1, 1.05], blend: .04 });
+    k.add('head', taper([[0, -.01, .04], [0, -.05, .14], [0, -.08, .2]], .075, .06, 6, 10), coat, { blend: .04 });
+    k.add('head', sphere(.06, 10, 8), shade(coat, .7), { p: [0, -.08, .2], s: [1.05, .8, .9], blend: .02 });
+    for (const side of [-1, 1]) {
+      k.add('head', cone(.03, .09, 6), coat, { p: [side * .045, .1, -.02], r: [-.2, 0, side * -.25] });
+      k.add('head', sphere(.012, 6, 5), INK, { p: [side * .025, -.07, .255], detail: true });
+    }
+    eyes(k, 'head', .08, c, { y: .03, spread: .75, z: .03, style: 'glow' });
   }
   // The humanoid upper body.
   const at = rider ? [0, .2, -.02] : [0, .15, .26];
@@ -820,12 +1019,17 @@ function sphinx(k, spec) {
   const c = spec.colors;
   k.bone('root', null);
   k.bone('body', 'root', [0, .42, 0]);
-  k.add('body', capsule(.24, .45, 6, 14), c.main, { r: [Math.PI / 2, 0, 0] });
-  k.add('body', sphere(.2, 12, 10), shade(c.main, 1.12), { p: [0, -.08, .18], s: [1, .7, 1.4] });
+  // A crouching lion: deep chest, a lean waist and powerful haunches.
+  k.add('body', sphere(.25, 16, 12), c.main, { p: [0, .04, .2], s: [1, 1.05, 1.05], blend: .08 });
+  k.add('body', sphere(.22, 16, 12), c.main, { p: [0, .0, -.22], s: [1, .95, 1.1], blend: .08 });
+  k.add('body', sphere(.2, 12, 10), shade(c.main, 1.12), { p: [0, -.1, .2], s: [.9, .7, 1.3], blend: .04 });
   for (const [name, x, z] of [['legFL', -1, 1], ['legFR', 1, 1], ['legBL', -1, -1], ['legBR', 1, -1]]) {
-    k.bone(name, 'body', [x * .16, -.12, z * .26]);
-    k.add(name, capsule(.07, .2, 4, 8), c.main, { p: [0, -.14, 0] });
-    k.add(name, sphere(.085, 10, 8), c.main, { p: [0, -.3, .04], s: [1, .6, 1.3] });
+    const back = z < 0;
+    k.bone(name, 'body', [x * .16, -.1, z * .26]);
+    k.add(name, sphere(back ? .14 : .11, 12, 10), c.main, { p: [x * .02, 0, 0], s: [.8, 1.1, 1.05], blend: .06 });
+    k.add(name, taper([[0, -.04, 0], [0, -.18, back ? -.03 : .02], [0, -.27, .02]], .08, .065, 6, 10), c.main, { blend: .04 });
+    k.add(name, sphere(.09, 10, 8), c.main, { p: [0, -.3, .05], s: [1.05, .62, 1.3], blend: .03 });
+    k.details(() => { for (const cx of [-.04, 0, .04]) k.add(name, cone(.012, .04, 5), '#efe6d2', { p: [cx, -.32, .16], r: [Math.PI / 2 + .3, 0, 0] }); });
   }
   const R = .2;
   k.bone('head', 'body', [0, .3, .4]);
@@ -869,7 +1073,8 @@ function praetor(k, spec) {
   const rad = .14, T = .36;
   k.add('torso', lathe([[rad * .6, 0], [rad * .9, T * .4], [rad * 1.1, T * .8], [rad * .8, T * 1.0], [rad * .3, T * 1.06]], 16), c.skin, { s: [1, 1, .8] });
   for (let i = 0; i < 3; i++) k.add('torso', torus(rad * .8, .012, 5, 18, Math.PI), c.main, { p: [0, T * (.2 + i * .18), 0], r: [Math.PI / 2, 0, Math.PI], s: [1, .8, 1] });
-  k.add('torso', lathe([[rad * .5, 0], [rad * 1.5, .14], [rad * 1.9, .34]], 16), c.main, { p: [0, T * .85, -.02], s: [1, 1, .6], thin: true });
+  k.add('torso', lathe([[rad * .5, 0], [rad * 1.3, .1], [rad * 1.6, .24]], 16), c.second, { p: [0, T * .85, -.04], s: [1, 1, .55], thin: true });
+  k.details(() => k.add('torso', torus(rad * 1.6, .012, 4, 20), c.trim, { p: [0, T * .85 + .24, -.04], r: [Math.PI / 2, 0, 0], s: [1, .55, 1] }));
   const R = .17;
   k.bone('head', 'torso', [0, T + R * .8, 0]);
   head(k, 'head', { ...spec, head: 'praetor' }, R);
@@ -887,13 +1092,53 @@ const BUILDERS = { biped, quad, drake, serpent, bird, fish, centaur, rider: (k, 
 
 // ----- blueprint cache -----
 const cache = new Map();
-export function blueprintFor(card, star = 1) {
-  const key = card.id + ':' + star;
-  if (cache.has(key)) return cache.get(key);
+// Sculpted surfaces per card id. Star upgrades only add crisp details, so one
+// sculpt serves every star level. Filled on demand, or ahead of time by the
+// worker (prewarmFigures) so the first sight of a creature doesn't stall a frame.
+const carvedCache = new Map();
+function buildKit(card, star) {
   const spec = figureRecipe(card, star);
   const kit = new Kit();
   const dims = (BUILDERS[spec.plan] || biped)(kit, spec);
-  const blueprint = { spec, dims, bones: kit.blueprint(spec.plan === 'drake' ? .012 : .016) };
+  return { spec, kit, dims };
+}
+const detailKey = (id, detail) => detail === 'low' ? id + ':low' : id;
+export function sculptCard(card, detail = 'high') {
+  const key = detailKey(card.id, detail);
+  if (!carvedCache.has(key)) {
+    const { kit, spec } = buildKit(card, 1);
+    carvedCache.set(key, detail === 'low' ? kit.carve(0, SCULPT.lowVoxel) : kit.carve(outlineWidth(spec)));
+  }
+  return carvedCache.get(key);
+}
+export function adoptSculpt(id, bones, detail = 'high') { const key = detailKey(id, detail); if (!carvedCache.has(key)) carvedCache.set(key, bones); }
+export function isSculpted(id, detail = 'high') { return carvedCache.has(detailKey(id, detail)); }
+let worker = null;
+// Sculpt cards in a background worker, most important first. Safe to call often:
+// cards already sculpted or queued are skipped.
+const queued = new Set();
+export function prewarmFigures(ids, detail = 'high') {
+  const todo = ids.filter(id => id && !carvedCache.has(detailKey(id, detail)) && !queued.has(detailKey(id, detail)));
+  if (!todo.length) return;
+  if (!worker) {
+    if (typeof Worker === 'undefined') return;
+    try {
+      worker = new Worker(new URL('./sculpt-worker.mjs', import.meta.url), { type: 'module' });
+      worker.onmessage = event => { const { id, bones, detail } = event.data || {}; if (id && bones) adoptSculpt(id, bones, detail); queued.delete(detailKey(id, detail)); };
+      worker.onerror = () => { worker = null; queued.clear(); };
+    } catch { worker = null; return; }
+  }
+  for (const id of todo) queued.add(detailKey(id, detail));
+  worker.postMessage({ ids: todo, detail });
+}
+export function blueprintFor(card, star = 1, detail = 'high') {
+  const key = card.id + ':' + star + ':' + detail;
+  if (cache.has(key)) return cache.get(key);
+  const carved = sculptCard(card, detail);
+  const spec = figureRecipe(card, star);
+  const kit = new Kit();
+  const dims = (BUILDERS[spec.plan] || biped)(kit, spec);
+  const blueprint = { spec, dims, bones: kit.blueprint(detail === 'low' ? 0 : outlineWidth(spec), carved) };
   cache.set(key, blueprint);
   return blueprint;
 }
@@ -910,10 +1155,39 @@ export function toonRamp() {
   return ramp;
 }
 
+// Toon shading with two painted-miniature touches: a soft rim of light around the
+// silhouette, so figures pop off the board, and a crisp highlight on metal parts
+// (the per-vertex 'shine' attribute: armor, buckles, blades).
+const FIGURE_VERTEX = `attribute float shine;
+varying float vShine;
+`;
+export function figureMaterial(ghost = false) {
+  const material = new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: toonRamp(), transparent: true, opacity: ghost ? .72 : 1, side: THREE.DoubleSide });
+  material.onBeforeCompile = shader => {
+    shader.vertexShader = FIGURE_VERTEX + shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  vShine = shine;');
+    shader.fragmentShader = 'varying float vShine;\n' + shader.fragmentShader.replace('#include <opaque_fragment>', `{
+    vec3 viewDir = normalize( vViewPosition );
+    float facing = clamp( dot( normal, viewDir ), 0.0, 1.0 );
+    float rim = smoothstep( 0.62, 0.9, 1.0 - facing );
+    outgoingLight += diffuseColor.rgb * rim * 0.45 + vec3( rim * 0.06 );
+    vec3 halfDir = normalize( viewDir + normalize( vec3( 0.35, 0.8, 0.45 ) ) );
+    float spec = step( 0.93, dot( normal, halfDir ) ) * vShine;
+    outgoingLight = mix( outgoingLight, vec3( 1.0, 0.98, 0.9 ), spec * 0.55 );
+  }
+  #include <opaque_fragment>`);
+  };
+  // Transparent (for fades and ghosts) and double-sided (for wings and capes), but
+  // drawn in one pass: three.js would otherwise draw every figure twice, back
+  // faces first.
+  material.forceSinglePass = true;
+  material.customProgramCacheKey = () => 'figure-toon-1';
+  return material;
+}
+
 // A live rig: a tree of groups whose meshes share the cached geometry.
 export function instantiate(blueprint, { shadows = true, outline = true } = {}) {
   const ghost = !!blueprint.spec.ghost;
-  const material = new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: toonRamp(), transparent: true, opacity: ghost ? .72 : 1, side: THREE.DoubleSide });
+  const material = figureMaterial(ghost);
   const glowMaterial = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true });
   const inkMaterial = new THREE.MeshBasicMaterial({ color: ghost ? '#2a3a7a' : INK, side: THREE.BackSide, transparent: true, opacity: ghost ? .5 : 1 });
   const bones = {};
@@ -923,8 +1197,10 @@ export function instantiate(blueprint, { shadows = true, outline = true } = {}) 
     if (bone.rot) group.rotation.set(...bone.rot);
     group.userData.rest = group.position.clone();
     bones[bone.name] = group;
-    if (bone.solid) { const mesh = new THREE.Mesh(bone.solid, material); mesh.castShadow = shadows; group.add(mesh); }
-    if (bone.outline && outline) group.add(new THREE.Mesh(bone.outline, inkMaterial));
+    // With outlines on, the coarse ink shell casts the shadow (cheaper shadow pass).
+    const inked = !!(bone.outline && outline);
+    if (bone.solid) { const mesh = new THREE.Mesh(bone.solid, material); mesh.castShadow = shadows && !inked; group.add(mesh); }
+    if (inked) { const ink = new THREE.Mesh(bone.outline, inkMaterial); ink.castShadow = shadows; group.add(ink); }
     if (bone.glow) group.add(new THREE.Mesh(bone.glow, glowMaterial));
     if (bone.parent) bones[bone.parent].add(group);
   }

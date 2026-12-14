@@ -233,6 +233,69 @@ test('upgraded figures carry more detail than 1-star ones', async () => {
   assert.equal(richer, UNITS.length);
 });
 
+test('the sculptor meshes a closed, outward-facing surface, the same way every time', async () => {
+  const { placePart, sculpt } = await import('../arena/sculpt.mjs');
+  const ball = () => [placePart({ kind: 'sphere', r: .2 }, { p: [0, 0, 0], color: [1, 0, 0] })];
+  const mesh = sculpt(ball(), { voxel: .02, blend: .03 });
+  assert.ok(mesh && mesh.index.length > 300);
+  let outward = 0, onSurface = 0;
+  const count = mesh.position.length / 3;
+  for (let v = 0; v < count; v++) {
+    const [x, y, z] = [mesh.position[v * 3], mesh.position[v * 3 + 1], mesh.position[v * 3 + 2]];
+    const radius = Math.hypot(x, y, z);
+    if (Math.abs(radius - .2) < .012) onSurface += 1;
+    if ((x * mesh.normal[v * 3] + y * mesh.normal[v * 3 + 1] + z * mesh.normal[v * 3 + 2]) / radius > .95) outward += 1;
+  }
+  assert.equal(onSurface, count, 'vertices sit on the sphere');
+  assert.equal(outward, count, 'normals point out');
+  // Faces wind counter-clockwise seen from outside.
+  let ccw = 0;
+  for (let i = 0; i < mesh.index.length; i += 3) {
+    const [a, b, c] = [mesh.index[i], mesh.index[i + 1], mesh.index[i + 2]].map(n => [mesh.position[n * 3], mesh.position[n * 3 + 1], mesh.position[n * 3 + 2]]);
+    const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], w = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+    const n = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]];
+    if (n[0] * a[0] + n[1] * a[1] + n[2] * a[2] > 0) ccw += 1;
+  }
+  assert.equal(ccw, mesh.index.length / 3);
+  // Every edge is shared by exactly two faces: a closed surface with no holes.
+  const edges = new Map();
+  for (let i = 0; i < mesh.index.length; i += 3) for (let e = 0; e < 3; e++) {
+    const a = mesh.index[i + e], b = mesh.index[i + (e + 1) % 3], key = Math.min(a, b) + ':' + Math.max(a, b);
+    edges.set(key, (edges.get(key) || 0) + 1);
+  }
+  assert.ok([...edges.values()].every(n => n === 2));
+  // Painted with the part color, a touch darker low on the part.
+  for (let v = 0; v < count; v++) assert.ok(mesh.color[v * 3] > .85 && mesh.color[v * 3] < 1.15 && mesh.color[v * 3 + 1] === 0, 'color at ' + v);
+  let bottom = 0, top = 0;
+  for (let v = 1; v < count; v++) { if (mesh.position[v * 3 + 1] < mesh.position[bottom * 3 + 1]) bottom = v; if (mesh.position[v * 3 + 1] > mesh.position[top * 3 + 1]) top = v; }
+  assert.ok(mesh.color[bottom * 3] < mesh.color[top * 3]);
+  const again = sculpt(ball(), { voxel: .02, blend: .03 });
+  assert.deepEqual([...again.position], [...mesh.position]);
+  // The ink shell is the same shape grown by the outline width, on a coarser grid.
+  const shell = sculpt(ball(), { voxel: .03, blend: .03, offset: .016, shell: true });
+  assert.equal(shell.normal, undefined);
+  assert.ok(shell.index.length < mesh.index.length);
+  for (let v = 0; v < shell.position.length; v += 3) assert.ok(Math.abs(Math.hypot(shell.position[v], shell.position[v + 1], shell.position[v + 2]) - .216) < .015);
+});
+
+test('sculpted figures keep their bones and stay inside the triangle budget', async () => {
+  const { blueprintFor } = await import('../arena/figures.mjs');
+  const triangles = (blueprint, key) => blueprint.bones.reduce((sum, bone) => sum + (bone[key] ? bone[key].index.count / 3 : 0), 0);
+  let high = 0, low = 0, ink = 0;
+  for (const card of [...UNITS, ...COMMANDERS]) {
+    const fine = blueprintFor(card, 1), coarse = blueprintFor(card, 1, 'low');
+    assert.deepEqual(coarse.bones.map(bone => bone.name), fine.bones.map(bone => bone.name), card.id);
+    assert.ok(fine.bones.some(bone => bone.solid?.attributes.shine), card.id + ' paints its metal');
+    assert.ok(coarse.bones.every(bone => !bone.outline), card.id + ' battery saver builds no outline');
+    assert.ok(triangles(fine, 'solid') < 36000, card.id + ' ' + triangles(fine, 'solid'));
+    high += triangles(fine, 'solid'); low += triangles(coarse, 'solid'); ink += triangles(fine, 'outline');
+  }
+  const figures = UNITS.length + COMMANDERS.length;
+  assert.ok(high / figures < 15000, 'average ' + Math.round(high / figures));
+  assert.ok(low < high * .75, 'battery saver is lighter');
+  assert.ok(ink < high * .7, 'outline shells are lighter than the surface');
+});
+
 test('the three arenas are cosmetic scenery with their own music', async () => {
   const { ARENAS, arenaById, buildArena } = await import('../arena/environments.mjs');
   const { MUSIC_TRACKS } = await import('../autobattler/sound.mjs');

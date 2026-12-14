@@ -1,5 +1,23 @@
 # Mana Legends changelog
 
+## 2.3.0: sculpted figures and interface fixes (rules version unchanged: `mana-legends-2.2.0-diorama`)
+
+Presentation only. No rules, stats, shop odds or fight results changed, so the rules version stays the same.
+
+### Figures
+- Every creature and commander is now sculpted instead of being assembled from separate primitives. Each figure's big parts (heads, torsos, limbs, armor, wings' arms) are signed-distance shapes that blend into one smooth surface per moving part, meshed with surface nets (`arena/sculpt.mjs`). Small details (eyes, teeth, buckles, weapons, feathers) stay crisp meshes on top. The figures are still original procedural work: no meshes, textures or models were imported.
+- New anatomy for every body plan. Bipeds have heroic miniature proportions: a big head, a broad chest, plate pauldrons, mitt hands and heavy boots. The bear, rats, baloth, thragtusk, cats, dragons, the hawk, Mulldrifter, the centaur and Hellrider's horse, the sphinx and Sheoldred were all rebuilt. The rat has a long snout and whiskers, and the thragtusk has curled tusks.
+- Expressive faces: oval eyes with pupils, highlights and lash lines, and brows whose angle carries the expression (fierce, sly, calm or kind). The viashino now has visible eyes.
+- Paint is layered in the order parts are added, so hair, belts and armor cover what is under them without smearing.
+- Shading adds a soft rim light around the silhouette and a crisp highlight on metal (armor, buckles, blades).
+- Sculpting happens in a background worker (`arena/sculpt-worker.mjs`), most important figures first, so a creature's first appearance doesn't stall a frame.
+- Ink outlines are a second, coarser sculpt of the same shape grown by the outline width, and they cast the figure's shadow. Battery saver sculpts on a coarser grid and skips outlines.
+- Fixed: figures were drawn twice every frame (a transparent double-sided material). Draw calls in a full round 8 fight fell from about 750 to about 630 on High, and from about 480 to about 320 on Battery saver. Measurements are in `docs/PERFORMANCE-2.2.md`.
+
+### Interface
+- When card art can't load (a blocked or slow network), shop cards, the bench, commander chips and the commander list show that creature's own figure instead of a blank tile or a broken image.
+- Short phone screens: the shop row no longer clips the Lock button or the card text, and the hint ribbon moved to the top of the card so it no longer covers the card name.
+
 ## 2.2.0: diorama overhaul (rules version `mana-legends-2.2.0-diorama`)
 
 ### Gameplay and balance
