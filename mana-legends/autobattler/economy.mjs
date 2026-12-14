@@ -1,7 +1,7 @@
 import { ECONOMY, MAX_LEVEL, RULES_VERSION, UNITS, capFor, cardById, copiesForStar, incomeFor, interestFor, levelRow, poolMax, sellValue, shopOdds } from './roster.mjs';
 import { mixSeed, mulberry32 } from './rng.mjs';
-import { COMMANDERS, isCommander, treasureFor } from './commanders.mjs';
-import { simulate } from './simulate.mjs';
+import { COMMANDERS, commanderById, commanderFit, isCommander, treasureFor } from './commanders.mjs';
+import { reachOf, simulate } from './simulate.mjs';
 import { activeTraits } from './traits.mjs';
 
 function ok(state, notice = '') {
@@ -65,33 +65,97 @@ export function toBoard(units, round, level, commander = null) {
   return board;
 }
 
-export function buildOpponent(seed, round) {
+// The AI's board for a round. It picks its commander first and then shops for
+// that commander's plan, the way a player would: matching colors and fits are
+// weighted up, copies are merged into stars as the rounds go on, and the board
+// is set out by role (tough melee in front, ranged and support behind).
+// Round 8 is the boss: a full board with more stars.
+export const BOSS_ROUND = ECONOMY.roundsToWin;
+
+export function opponentPlan(seed, round) {
   const rng = mulberry32(mixSeed(seed, 800000 + round));
-  const level = Math.min(7, 1 + round);
-  const cap = capFor(level);
-  let mana = 2 + round * 3;
+  // The commander is drawn first so the rest of the draw stays stable per round.
+  const commander = COMMANDERS[Math.floor(rng() * COMMANDERS.length)].id;
+  return { rng, commander };
+}
+
+// The AI's strength per round: its level (how many creatures it fields), the
+// mana it builds with, and how many of its creatures start at 2 stars. The
+// curve follows a player who levels on schedule and merges a pair or two, so
+// a careful run can win while a careless one falls behind from round 3.
+// Measured with tools/balance-sim.mjs; see docs/BALANCE-2.2.md.
+export const OPPONENT_CURVE = [
+  null,
+  { level: 2, mana: 4, stars: 0 },
+  { level: 3, mana: 7, stars: 0 },
+  { level: 3, mana: 10, stars: 0 },
+  { level: 4, mana: 11, stars: 1 },
+  { level: 4, mana: 13, stars: 1 },
+  { level: 5, mana: 17, stars: 1 },
+  { level: 5, mana: 20, stars: 2 },
+  { level: 6, mana: 24, stars: 3 },
+];
+
+export function buildOpponent(seed, round) {
+  const { rng, commander } = opponentPlan(seed, round);
+  const boss = round >= BOSS_ROUND;
+  const curve = OPPONENT_CURVE[Math.max(1, Math.min(round, OPPONENT_CURVE.length - 1))];
+  const level = Math.min(MAX_LEVEL, curve.level);
+  const exalted = commanderById(commander)?.passive.kind === 'exalted';
+  // Rafiq's AI fields one fewer creature (but stronger) to use its passive.
+  const cap = Math.max(1, capFor(level) - (exalted && round >= 3 ? 1 : 0));
+  let mana = curve.mana;
+  const own = commanderById(commander);
+  const colors = new Set(own?.colors || []);
   const chosen = [];
   let guard = 0;
-  while (chosen.length < cap && mana > 0 && guard++ < 40) {
+  while (chosen.length < cap && mana > 0 && guard++ < 60) {
     const tier = pickTier(rng, level);
-    const affordable = UNITS.filter(card => card.cost <= mana && (card.cost === tier || chosen.length + 1 === cap));
-    const choices = affordable.filter(card => card.cost === tier);
-    const pool = choices.length ? choices : UNITS.filter(card => card.cost <= mana);
-    if (!pool.length) break;
-    const card = pool[Math.floor(rng() * pool.length)];
+    // Only costs its level's shop can offer: no round-1 Baneslayer.
+    const odds = shopOdds(level);
+    const affordable = UNITS.filter(card => card.cost <= mana && (odds[card.cost - 1] || 0) > 0);
+    if (!affordable.length) break;
+    const fieldColors = new Set(chosen.flatMap(card => card.colors));
+    const weighted = affordable.map(card => {
+      let weight = card.cost === tier ? 3 : 1;
+      if (card.colors.some(color => colors.has(color))) weight *= 2;
+      if (commanderFit(commander, card, { owned: chosen.map(entry => entry.id), colors: fieldColors })) weight *= 2.5;
+      if (chosen.some(entry => entry.id === card.id)) weight *= .5;
+      return { card, weight };
+    });
+    const total = weighted.reduce((sum, entry) => sum + entry.weight, 0);
+    let roll = rng() * total;
+    let card = weighted[weighted.length - 1].card;
+    for (const entry of weighted) { roll -= entry.weight; if (roll < 0) { card = entry.card; break; } }
     mana -= card.cost;
     chosen.push(card);
   }
-  chosen.sort((a, b) => b.toughness - a.toughness || b.power - a.power || (a.id < b.id ? -1 : 1));
-  const units = chosen.map((card, index) => ({
-    instanceId: 'opp-' + round + '-' + index,
-    cardId: card.id,
-    star: round >= 6 && index === 0 ? 2 : 1,
-    col: index % ECONOMY.cols,
-    row: Math.floor(index / ECONOMY.cols),
+  // Stars come from the curve: the strongest creatures are the upgraded ones.
+  const stars = curve.stars;
+  const order = chosen.map((card, index) => ({ card, index })).sort((a, b) => b.card.cost - a.card.cost || a.index - b.index);
+  const starOf = new Map(order.slice(0, stars).map(entry => [entry.index, 2]));
+  // Formation: melee in front by toughness, ranged and support behind.
+  const front = [], back = [];
+  chosen.forEach((card, index) => (reachOf(card) > 1 ? back : front).push({ card, index }));
+  front.sort((a, b) => b.card.toughness - a.card.toughness || b.card.power - a.card.power || (a.card.id < b.card.id ? -1 : 1));
+  back.sort((a, b) => b.card.toughness - a.card.toughness || (a.card.id < b.card.id ? -1 : 1));
+  const cells = [];
+  const slots = [];
+  for (let row = 0; row < ECONOMY.rows; row++) for (const col of [1, 2, 0, 3]) slots.push({ col, row });
+  const take = rows => { const slot = slots.find(entry => rows.includes(entry.row) && !cells.includes(entry)); if (slot) cells.push(slot); return slot; };
+  const placed = [];
+  for (const entry of front) placed.push({ ...entry, cell: take([0, 1]) || take([0, 1, 2, 3]) });
+  for (const entry of back) placed.push({ ...entry, cell: take([2, 1]) || take([0, 1, 2, 3]) });
+  const units = placed.map((entry, order) => ({
+    instanceId: 'opp-' + round + '-' + order,
+    cardId: entry.card.id,
+    star: starOf.get(entry.index) || 1,
+    col: entry.cell.col,
+    row: entry.cell.row,
   }));
-  const commander = COMMANDERS[Math.floor(rng() * COMMANDERS.length)].id;
-  return { round, level, units, traits: activeTraits(units), commander };
+  const board = { round, level, units, traits: activeTraits(units), commander };
+  if (boss) board.boss = true;
+  return board;
 }
 
 export function freshRun(seed) {
@@ -118,6 +182,13 @@ export function freshRun(seed) {
     opponentLabel: 'AI board',
     match: { source: 'ai', id: null, seed: null },
     lastResult: null,
+    // This run's fights won and lost, and why it ended (null while it goes on).
+    // path: one letter per fight, W or L, for the round pips.
+    record: { wins: 0, losses: 0, path: '' },
+    endReason: null,
+    // 'expedition' earns profile rewards and meets recorded boards from other
+    // players; 'practice' is offline against the AI and earns nothing.
+    mode: 'expedition',
     career: { wins: 0, bestRound: 0 },
     settings: { sound: false, motion: true },
     coachSeen: false,
@@ -329,12 +400,21 @@ export function fight(previous) {
   state.lastResult = result;
   state.opponent = boardB;
   state.career.bestRound = Math.max(state.career.bestRound || 0, state.round);
+  state.record ||= { wins: 0, losses: 0, path: '' };
+  state.record.path = (state.record.path || '') + (result.winner === 'A' ? 'W' : 'L');
+  // An expedition is exactly eight fights. Round 8 is the boss: beat it to win
+  // the run. Losing it, or running out of life earlier, ends the run.
+  const last = state.round >= ECONOMY.roundsToWin;
   if (result.winner === 'A') {
-    state.phase = state.round >= ECONOMY.roundsToWin ? 'victory' : 'resolve';
+    state.record.wins += 1;
+    state.phase = last ? 'victory' : 'resolve';
+    state.endReason = last ? 'boss' : null;
     if (state.phase === 'victory') state.career.wins = (state.career.wins || 0) + 1;
   } else {
+    state.record.losses += 1;
     state.health = Math.max(0, state.health - result.healthLoss.A);
-    state.phase = state.health <= 0 ? 'defeat' : 'resolve';
+    state.phase = state.health <= 0 || last ? 'defeat' : 'resolve';
+    state.endReason = state.health <= 0 ? 'life' : last ? 'boss' : null;
   }
   return ok(state);
 }
@@ -357,7 +437,7 @@ export function nextRound(previous) {
   state.shopLocked = false;
   if (!keep) rollShop(state);
   state.opponent = buildOpponent(state.seed, state.round);
-  state.opponentLabel = 'AI board';
+  state.opponentLabel = state.opponent.boss ? 'Boss' : 'AI board';
   state.match = { source: 'ai', id: null, seed: null };
   const parts = [pay.base + ' income'];
   if (pay.win) parts.push(pay.win + ' for the win');
@@ -376,8 +456,9 @@ export function applyOpponent(previous, offer) {
   return state;
 }
 
-export function restart(previous, seed) {
+export function restart(previous, seed, mode = previous?.mode) {
   const next = freshRun(seed);
+  if (mode === 'practice') next.mode = 'practice';
   next.career = {
     wins: previous?.career?.wins || 0,
     bestRound: previous?.career?.bestRound || 0,
@@ -388,8 +469,10 @@ export function restart(previous, seed) {
   };
   // Volume and fight speed are preferences, not run state, so they carry over.
   if (Number.isFinite(previous?.settings?.volume)) next.settings.volume = Math.min(100, Math.max(0, previous.settings.volume));
-  if (previous?.settings?.speed === 2) next.settings.speed = 2;
+  if (previous?.settings?.speed === 2 || previous?.settings?.speed === 3) next.settings.speed = previous.settings.speed;
   if (previous?.settings?.quality === 'low') next.settings.quality = 'low';
+  if (Number.isFinite(previous?.settings?.music)) next.settings.music = Math.min(100, Math.max(0, previous.settings.music));
+  if (previous?.settings?.effects === 'low') next.settings.effects = 'low';
   next.coachSeen = previous?.coachSeen === true;
   return next;
 }

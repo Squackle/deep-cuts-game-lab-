@@ -3,6 +3,7 @@ import { mkdir, readFile } from 'node:fs/promises';
 import { extname, join, resolve } from 'node:path';
 import test from 'node:test';
 import { freshRun } from '../autobattler/economy.mjs';
+import { PROFILE_KEY, freshProfile } from '../autobattler/profile.mjs';
 import { SAVE_KEY } from '../autobattler/save.mjs';
 
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
@@ -47,6 +48,21 @@ function preparedSave() {
   return save;
 }
 
+// A returning player who has finished or skipped the tutorial.
+function preparedProfile(tutorial = 'skipped') {
+  return { ...freshProfile(5), tutorial };
+}
+
+async function seed(page, save = preparedSave(), profile = preparedProfile()) {
+  await page.addInitScript(({ saveKey, profileKey, save, profile }) => {
+    // Seed once: a reload keeps whatever the page saved since.
+    if (sessionStorage.getItem('seeded')) return;
+    sessionStorage.setItem('seeded', '1');
+    if (save) localStorage.setItem(saveKey, JSON.stringify(save));
+    if (profile) localStorage.setItem(profileKey, JSON.stringify(profile));
+  }, { saveKey: SAVE_KEY, profileKey: PROFILE_KEY, save, profile });
+}
+
 // SwiftShader gives headless Chromium a software WebGL, so the 3D arena runs.
 const GL_ARGS = ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'];
 
@@ -69,12 +85,11 @@ async function play(viewport, reduced, touch = false) {
     page.on('response', response => {
       if (response.status() >= 400 && response.url().includes('/mana-legends/') && !response.url().includes('/api/')) assetErrors.push(response.url());
     });
-    await page.addInitScript(({ key, save }) => {
-      localStorage.setItem(key, JSON.stringify(save));
-    }, { key: SAVE_KEY, save: preparedSave() });
+    await seed(page);
     await page.goto(base, { waitUntil: 'domcontentloaded' });
     await page.getByRole('heading', { name: 'Mana Legends', exact: true }).waitFor();
-    await page.getByRole('button', { name: 'Buy Llanowar Elves for 1 mana, shop 1' }).click();
+    // A run in progress opens straight onto the field.
+    await page.getByRole('button', { name: /^Buy Llanowar Elves for 1 mana, shop 1/ }).click();
     const merged = page.getByRole('button', { name: /Llanowar Elves, 2 stars/ });
     await merged.waitFor();
     await merged.click();
@@ -86,14 +101,20 @@ async function play(viewport, reduced, touch = false) {
       assert.equal(await page.locator('#arena').getAttribute('data-renderer'), 'webgl');
       await page.getByRole('button', { name: 'Skip to result' }).click();
     }
+    // The result comes from the fight's own events.
+    await page.getByText('MVP', { exact: true }).waitFor();
     await page.getByRole('button', { name: 'Next round' }).click();
     await page.getByText('Round 2', { exact: true }).waitFor();
-    await page.getByRole('button', { name: 'Leaderboard', exact: true }).click();
-    await page.getByText(/No verified runs yet\.|Leaderboard unavailable\./).waitFor();
+    // The lab leaderboard lives under Progression on the home screen, labelled unranked.
+    await page.getByRole('button', { name: 'Menu', exact: true }).click();
+    await page.getByRole('button', { name: /^Progression/ }).click();
+    await page.getByRole('heading', { name: 'Lab leaderboard (unranked)' }).waitFor();
+    await page.getByText(/No runs recorded yet\.|Leaderboard unavailable\./).waitFor();
     await page.getByRole('button', { name: 'Close', exact: true }).click();
-    await page.getByRole('button', { name: 'Settings' }).click();
+    await page.getByRole('button', { name: /^Continue · Round 2/ }).click();
+    await page.getByRole('button', { name: 'Settings', exact: true }).click();
     assert.equal(await page.getByRole('checkbox', { name: 'Sound effects' }).isChecked(), false);
-    await page.getByRole('button', { name: 'Close' }).click();
+    await page.getByRole('button', { name: 'Close', exact: true }).click();
     const width = await page.evaluate(() => document.documentElement.scrollWidth);
     assert.ok(width <= viewport.width, 'horizontal overflow ' + width + ' > ' + viewport.width);
     if (shots) {
@@ -125,15 +146,13 @@ test('phone held upright asks the player to turn it sideways', { timeout: 60000 
     const page = await newPage(browser, { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
-    await page.addInitScript(({ key, save }) => {
-      localStorage.setItem(key, JSON.stringify(save));
-    }, { key: SAVE_KEY, save: preparedSave() });
+    await seed(page);
     await page.goto(base, { waitUntil: 'domcontentloaded' });
     await page.getByRole('heading', { name: 'Turn your phone sideways' }).waitFor();
     assert.equal(await page.locator('#main').evaluate(node => node.inert), true);
     await page.setViewportSize({ width: 844, height: 390 });
     await page.getByRole('heading', { name: 'Turn your phone sideways' }).waitFor({ state: 'hidden' });
-    await page.getByRole('button', { name: 'Buy Llanowar Elves for 1 mana, shop 1' }).waitFor();
+    await page.getByRole('button', { name: /^Buy Llanowar Elves for 1 mana, shop 1/ }).waitFor();
     if (shots) {
       await mkdir(shots, { recursive: true });
       await page.screenshot({ path: join(shots, 'mana-legends-landscape-844.png') });
@@ -156,9 +175,7 @@ test('touch drag moves a bench creature onto the board', { timeout: 60000 }, asy
   });
   try {
     const page = await newPage(browser, { viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true });
-    await page.addInitScript(({ key, save }) => {
-      localStorage.setItem(key, JSON.stringify(save));
-    }, { key: SAVE_KEY, save: preparedSave() });
+    await seed(page);
     await page.goto(base, { waitUntil: 'domcontentloaded' });
     const unit = page.getByRole('button', { name: /Bench 1: Llanowar Elves/ });
     const cell = page.getByRole('button', { name: 'Empty front, column 1' });
@@ -208,9 +225,7 @@ test('level up, shop lock, enemy inspection, shortcuts, and the damage summary',
     const page = await newPage(browser, { viewport: { width: 1280, height: 800 }, reducedMotion: 'reduce' });
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
-    await page.addInitScript(({ key, save }) => {
-      localStorage.setItem(key, JSON.stringify(save));
-    }, { key: SAVE_KEY, save: preparedSave() });
+    await seed(page);
     await page.goto(base, { waitUntil: 'domcontentloaded' });
     await page.getByRole('button', { name: /^Level up for 4 mana, 0 of 2 XP/ }).click();
     await page.getByText('Level 3 · 2/4 XP', { exact: true }).waitFor();
@@ -250,13 +265,9 @@ test('a finger drag from the bench lands on the 3D field on a phone', { timeout:
     const page = await newPage(browser, { viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true });
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
-    await page.addInitScript(({ key, save }) => {
-      localStorage.setItem(key, JSON.stringify(save));
-    }, { key: SAVE_KEY, save: preparedSave() });
+    await seed(page);
     await page.goto(base, { waitUntil: 'domcontentloaded' });
     await page.locator('#arena[data-renderer="webgl"]').waitFor();
-    // A wide, short arena turns the field sideways so the cells stay big enough to hit.
-    await page.locator('#arena-wrap.side-view').waitFor();
     const cell = await page.getByRole('button', { name: 'Empty front, column 2' }).boundingBox();
     assert.ok(cell.width >= 44 && cell.height >= 38, 'cell too small: ' + cell.width + 'x' + cell.height);
     const unit = await page.getByRole('button', { name: /Bench 1: Llanowar Elves/ }).boundingBox();
@@ -275,7 +286,47 @@ test('a finger drag from the bench lands on the 3D field on a phone', { timeout:
   }
 });
 
-test('a new run asks for a commander first', { timeout: 60000 }, async () => {
+test('practice runs are labelled and the Planar Gate shows its odds', { timeout: 60000 }, async () => {
+  const browser = await chromium.launch({
+    executablePath: process.env.CHROMIUM_PATH || undefined,
+    headless: true,
+    args: ['--no-sandbox', '--disable-dev-shm-usage'],
+  });
+  try {
+    const page = await newPage(browser, { viewport: { width: 1280, height: 800 }, reducedMotion: 'reduce' });
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    const finished = freshRun(8);
+    finished.commander = 'niv-mizzet';
+    finished.phase = 'defeat';
+    finished.endReason = 'life';
+    await seed(page, finished, { ...preparedProfile(), shards: 130, stats: { runs: 1, victories: 0, fights: 3, wins: 1, bestRecord: 1 } });
+    await page.goto(base, { waitUntil: 'domcontentloaded' });
+    // A finished run returns to the home screen.
+    await page.getByRole('button', { name: 'Play expedition' }).waitFor();
+    await page.getByRole('button', { name: /^Planar Gate/ }).click();
+    await page.getByText(/Shards are earned only by playing\. There is nothing to buy\./).waitFor();
+    for (const odds of ['70%', '25%', '5%']) await page.getByRole('cell', { name: odds, exact: true }).waitFor();
+    await page.getByRole('button', { name: /^Open the gate/ }).click();
+    await page.getByText(/Added to your collection\.|You already own this/).waitFor();
+    await page.getByText(/^30 shards$/).first().waitFor();
+    // A reload cannot redo or change the pull.
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.getByRole('button', { name: /^Planar Gate ?30/ }).waitFor();
+    await page.getByRole('button', { name: /^Planar Gate/ }).click();
+    assert.equal(await page.getByRole('button', { name: /^Open the gate/ }).isDisabled(), true);
+    await page.getByRole('button', { name: 'Close', exact: true }).click();
+    await page.getByRole('button', { name: /^Practice/ }).click();
+    await page.getByRole('button', { name: /^Start the run as/ }).click();
+    await page.getByText('Practice', { exact: true }).first().waitFor();
+    assert.equal(await page.locator('#hud-mode').textContent(), 'Practice');
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+  }
+});
+
+test('a first visit goes straight to commander select and into a run', { timeout: 60000 }, async () => {
   const browser = await chromium.launch({
     executablePath: process.env.CHROMIUM_PATH || undefined,
     headless: true,
@@ -287,9 +338,21 @@ test('a new run asks for a commander first', { timeout: 60000 }, async () => {
     page.on('pageerror', error => errors.push(error.message));
     await page.goto(base, { waitUntil: 'domcontentloaded' });
     await page.getByRole('heading', { name: 'Choose your commander' }).waitFor();
+    // The pick screen explains each commander before the run starts.
     await page.getByRole('radio', { name: /Atraxa/ }).check();
-    await page.getByRole('button', { name: 'Start the run' }).click();
+    await page.getByRole('heading', { name: 'Strengths' }).waitFor();
+    await page.getByRole('heading', { name: 'Example team' }).waitFor();
+    await page.getByRole('button', { name: /^Start the run as Atraxa/ }).click();
     await page.getByRole('button', { name: /^Your commander: Atraxa, Praetors' Voice/ }).waitFor();
+    // The tutorial starts on a first run, can be skipped, and stays skipped after a reload.
+    await page.getByText('Tutorial 1 of 6').waitFor();
+    await page.getByRole('button', { name: /^Buy .* shop 1/ }).click();
+    await page.getByText('Tutorial 2 of 6').waitFor();
+    await page.getByRole('button', { name: 'Skip tutorial' }).click();
+    await page.getByRole('dialog', { name: 'Place it on the field' }).waitFor({ state: 'hidden' });
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.getByRole('button', { name: /^Your commander: Atraxa/ }).waitFor();
+    assert.equal(await page.locator('#tutorial').isHidden(), true);
     assert.equal(await page.locator('body').evaluate(() => document.body.textContent.includes('null')), false);
     assert.deepEqual(errors, []);
   } finally {
@@ -308,11 +371,9 @@ test('shop cards explain themselves and can be bought from their info card', { t
       const page = await newPage(browser, { viewport, hasTouch: touch, isMobile: touch, reducedMotion: 'reduce' });
       const errors = [];
       page.on('pageerror', error => errors.push(error.message));
-      await page.addInitScript(({ key, save }) => {
-        localStorage.setItem(key, JSON.stringify(save));
-      }, { key: SAVE_KEY, save: preparedSave() });
+      await seed(page);
       await page.goto(base, { waitUntil: 'domcontentloaded' });
-      const offer = page.getByRole('button', { name: 'Buy Llanowar Elves for 1 mana, shop 1' });
+      const offer = page.getByRole('button', { name: /^Buy Llanowar Elves for 1 mana, shop 1/ });
       assert.match(await offer.getAttribute('aria-description'), /each of your creatures attacks 1 beat faster/);
       await page.getByRole('button', { name: 'What does Llanowar Elves do?' }).first().click();
       await page.getByText(/At the start of the fight: each of your creatures attacks 1 beat faster/).waitFor();

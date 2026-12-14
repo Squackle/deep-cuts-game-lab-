@@ -266,7 +266,7 @@ export function simulate(boardA, boardB, seed) {
       const target = pick(unit, ability.target || 'front');
       if (target) {
         target.stun = Math.max(target.stun, ability.ticks + unit.star - 1);
-        push(tick, { kind: 'ability', side: unit.side, sourceId: unit.instanceId, sourceName: unit.name, targetName: target.name, icon: '⌛', text: unit.name + ' removes ' + target.name + ' from combat for ' + target.stun + ' beats.' });
+        push(tick, { kind: 'ability', side: unit.side, sourceId: unit.instanceId, sourceName: unit.name, targetId: target.instanceId, targetName: target.name, ticks: target.stun, icon: '⌛', text: unit.name + ' removes ' + target.name + ' from combat for ' + target.stun + ' beats.' });
       }
     } else if (kind === 'enter_shield') {
       const target = ability.target === 'self' ? unit : allyWeakest(unit);
@@ -292,7 +292,7 @@ export function simulate(boardA, boardB, seed) {
         const target = pool[Math.floor(rng() * pool.length)];
         const amount = ability.amount * unit.star;
         target.atk += amount;
-        push(tick, { kind: 'ability', side: unit.side, sourceId: unit.instanceId, targetName: target.name, sourceName: unit.name, icon: '⚔', text: possessive(unit.name) + ' cascade gives ' + target.name + ' +' + amount + ' power.' });
+        push(tick, { kind: 'ability', side: unit.side, sourceId: unit.instanceId, targetId: target.instanceId, targetName: target.name, sourceName: unit.name, icon: '⚔', text: possessive(unit.name) + ' cascade gives ' + target.name + ' +' + amount + ' power.' });
       }
     } else if (kind === 'enter_haste') {
       const amount = ability.amount * unit.star;

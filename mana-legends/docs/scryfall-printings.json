@@ -1,0 +1,342 @@
+{
+  "checked": "2026-12-13",
+  "source": "https://api.scryfall.com/cards/collection",
+  "printings": {
+    "069cfaa5-bba4-4503-b54e-b98fa9f0a0fc": {
+      "name": "Healer's Hawk",
+      "set": "fdn",
+      "setName": "Foundations",
+      "collectorNumber": "734",
+      "artist": "Milivoj Ćeran",
+      "scryfallUri": "https://scryfall.com/card/fdn/734/healers-hawk"
+    },
+    "073c301e-5bb6-49fa-bf61-2f662030540f": {
+      "name": "Siren Stormtamer",
+      "set": "lcc",
+      "setName": "The Lost Caverns of Ixalan Commander",
+      "collectorNumber": "171",
+      "artist": "Josu Hernaiz",
+      "scryfallUri": "https://scryfall.com/card/lcc/171/siren-stormtamer"
+    },
+    "6c37f680-770b-4d0e-8bf7-44ba3449d419": {
+      "name": "Typhoid Rats",
+      "set": "j25",
+      "setName": "Foundations Jumpstart",
+      "collectorNumber": "497",
+      "artist": "Dave Kendall",
+      "scryfallUri": "https://scryfall.com/card/j25/497/typhoid-rats"
+    },
+    "3c0f5411-1940-410f-96ce-6f92513f753a": {
+      "name": "Goblin Guide",
+      "set": "2xm",
+      "setName": "Double Masters",
+      "collectorNumber": "127",
+      "artist": "Filip Burburan",
+      "scryfallUri": "https://scryfall.com/card/2xm/127/goblin-guide"
+    },
+    "6a0b230b-d391-4998-a3f7-7b158a0ec2cd": {
+      "name": "Llanowar Elves",
+      "set": "fdn",
+      "setName": "Foundations",
+      "collectorNumber": "227",
+      "artist": "Kev Walker",
+      "scryfallUri": "https://scryfall.com/card/fdn/227/llanowar-elves"
+    },
+    "21c950d7-b4f6-4902-8c9a-98f2933f9fa5": {
+      "name": "Adanto Vanguard",
+      "set": "xln",
+      "setName": "Ixalan",
+      "collectorNumber": "1",
+      "artist": "Anna Steinbauer",
+      "scryfallUri": "https://scryfall.com/card/xln/1/adanto-vanguard"
+    },
+    "3887af00-a87d-4396-b82b-38b88c084e8e": {
+      "name": "Child of Night",
+      "set": "jmp",
+      "setName": "Jumpstart",
+      "collectorNumber": "218",
+      "artist": "Igor Kieryluk",
+      "scryfallUri": "https://scryfall.com/card/jmp/218/child-of-night"
+    },
+    "9f52ada2-cabc-46a3-99df-271833a86909": {
+      "name": "Viashino Pyromancer",
+      "set": "fdn",
+      "setName": "Foundations",
+      "collectorNumber": "634",
+      "artist": "Jesper Ejsing",
+      "scryfallUri": "https://scryfall.com/card/fdn/634/viashino-pyromancer"
+    },
+    "d1995238-79cc-4381-9595-71ef11ea1e36": {
+      "name": "Runeclaw Bear",
+      "set": "m15",
+      "setName": "Magic 2015",
+      "collectorNumber": "197",
+      "artist": "Jesper Ejsing",
+      "scryfallUri": "https://scryfall.com/card/m15/197/runeclaw-bear"
+    },
+    "a103646d-b363-4896-a48f-0527d746587e": {
+      "name": "Qasali Pridemage",
+      "set": "2x2",
+      "setName": "Double Masters 2022",
+      "collectorNumber": "267",
+      "artist": "Chris Rahn",
+      "scryfallUri": "https://scryfall.com/card/2x2/267/qasali-pridemage"
+    },
+    "6a55cfed-e76c-4ade-ac78-a546e05fe8da": {
+      "name": "Ice-Fang Coatl",
+      "set": "mh1",
+      "setName": "Modern Horizons",
+      "collectorNumber": "203",
+      "artist": "Filip Burburan",
+      "scryfallUri": "https://scryfall.com/card/mh1/203/ice-fang-coatl"
+    },
+    "11cbdf06-f6b5-4bd8-80bf-6d7e57649684": {
+      "name": "Phantom Warrior",
+      "set": "m20",
+      "setName": "Core Set 2020",
+      "collectorNumber": "316",
+      "artist": "Anna Podedworna",
+      "scryfallUri": "https://scryfall.com/card/m20/316/phantom-warrior"
+    },
+    "df4615ca-f536-461c-b5a9-156f929d64ca": {
+      "name": "Banisher Priest",
+      "set": "j25",
+      "setName": "Foundations Jumpstart",
+      "collectorNumber": "169",
+      "artist": "Willian Murai",
+      "scryfallUri": "https://scryfall.com/card/j25/169/banisher-priest"
+    },
+    "1640b76d-15d6-4b08-a34b-c5432259d570": {
+      "name": "Aether Adept",
+      "set": "ddm",
+      "setName": "Duel Decks: Jace vs. Vraska",
+      "collectorNumber": "12",
+      "artist": "Eric Deschamps",
+      "scryfallUri": "https://scryfall.com/card/ddm/12/aether-adept"
+    },
+    "7aff07f9-9528-4149-9af0-f4e3c66c9dc5": {
+      "name": "Vampire Nighthawk",
+      "set": "fdn",
+      "setName": "Foundations",
+      "collectorNumber": "757",
+      "artist": "Jason Chan",
+      "scryfallUri": "https://scryfall.com/card/fdn/757/vampire-nighthawk"
+    },
+    "f6bb1ffc-2251-4655-b8f9-4c8047dd5d5f": {
+      "name": "Guttersnipe",
+      "set": "hoc",
+      "setName": "The Hobbit Eternal",
+      "collectorNumber": "196",
+      "artist": "Simon Dominic",
+      "scryfallUri": "https://scryfall.com/card/hoc/196/guttersnipe"
+    },
+    "e8b67ee8-3189-4426-8b1a-b540267768fd": {
+      "name": "Centaur Courser",
+      "set": "m20",
+      "setName": "Core Set 2020",
+      "collectorNumber": "168",
+      "artist": "Vance Kovacs",
+      "scryfallUri": "https://scryfall.com/card/m20/168/centaur-courser"
+    },
+    "674f3a8a-4552-4289-b92a-06ce158f115c": {
+      "name": "Mayhem Devil",
+      "set": "eoc",
+      "setName": "Edge of Eternities Commander",
+      "collectorNumber": "121",
+      "artist": "Dmitry Burmak",
+      "scryfallUri": "https://scryfall.com/card/eoc/121/mayhem-devil"
+    },
+    "9473fe01-83f6-4432-ab01-f7953d2ca904": {
+      "name": "Reflector Mage",
+      "set": "ogw",
+      "setName": "Oath of the Gatewatch",
+      "collectorNumber": "157",
+      "artist": "Willian Murai",
+      "scryfallUri": "https://scryfall.com/card/ogw/157/reflector-mage"
+    },
+    "7bbfd905-8c71-4389-9174-6e84bcbcf05c": {
+      "name": "Hellrider",
+      "set": "jmp",
+      "setName": "Jumpstart",
+      "collectorNumber": "334",
+      "artist": "Svetlin Velinov",
+      "scryfallUri": "https://scryfall.com/card/jmp/334/hellrider"
+    },
+    "93a56610-482b-4ddf-88e1-e4a2edf4fa0f": {
+      "name": "Rumbling Baloth",
+      "set": "jmp",
+      "setName": "Jumpstart",
+      "collectorNumber": "426",
+      "artist": "Jesper Ejsing",
+      "scryfallUri": "https://scryfall.com/card/jmp/426/rumbling-baloth"
+    },
+    "bb6a56ec-4b16-46d4-a1fc-4688e7a89574": {
+      "name": "Bloodbraid Elf",
+      "set": "j25",
+      "setName": "Foundations Jumpstart",
+      "collectorNumber": "743",
+      "artist": "Raymond Swanland",
+      "scryfallUri": "https://scryfall.com/card/j25/743/bloodbraid-elf"
+    },
+    "d67be074-cdd4-41d9-ac89-0a0456c4e4b2": {
+      "name": "Sheoldred, the Apocalypse",
+      "set": "dmu",
+      "setName": "Dominaria United",
+      "collectorNumber": "107",
+      "artist": "Chris Rahn",
+      "scryfallUri": "https://scryfall.com/card/dmu/107/sheoldred-the-apocalypse"
+    },
+    "b8c5e74c-96e7-4a1f-93b7-14d776fe4b2d": {
+      "name": "Serra Angel",
+      "set": "fdn",
+      "setName": "Foundations",
+      "collectorNumber": "740",
+      "artist": "Greg Staples",
+      "scryfallUri": "https://scryfall.com/card/fdn/740/serra-angel"
+    },
+    "3de308cc-14ac-407e-99e7-568572ecd0e7": {
+      "name": "Mulldrifter",
+      "set": "ecc",
+      "setName": "Lorwyn Eclipsed Commander",
+      "collectorNumber": "67",
+      "artist": "Eric Fortune",
+      "scryfallUri": "https://scryfall.com/card/ecc/67/mulldrifter"
+    },
+    "00d001d0-fd29-4b7c-9d0e-9131b995f910": {
+      "name": "Gray Merchant of Asphodel",
+      "set": "dsc",
+      "setName": "Duskmourn: House of Horror Commander",
+      "collectorNumber": "142",
+      "artist": "Scott Murphy",
+      "scryfallUri": "https://scryfall.com/card/dsc/142/gray-merchant-of-asphodel"
+    },
+    "4bd3014b-94bb-4a9f-92cf-239a2dcc7e97": {
+      "name": "Baneslayer Angel",
+      "set": "m21",
+      "setName": "Core Set 2021",
+      "collectorNumber": "6",
+      "artist": "Greg Staples",
+      "scryfallUri": "https://scryfall.com/card/m21/6/baneslayer-angel"
+    },
+    "c9bd60fc-2777-44bc-b314-a792e8e48360": {
+      "name": "Consecrated Sphinx",
+      "set": "2x2",
+      "setName": "Double Masters 2022",
+      "collectorNumber": "43",
+      "artist": "Mark Zug",
+      "scryfallUri": "https://scryfall.com/card/2x2/43/consecrated-sphinx"
+    },
+    "a75f6bb4-ab06-42ca-a0df-326d9a098a26": {
+      "name": "Thundermaw Hellkite",
+      "set": "ima",
+      "setName": "Iconic Masters",
+      "collectorNumber": "149",
+      "artist": "Svetlin Velinov",
+      "scryfallUri": "https://scryfall.com/card/ima/149/thundermaw-hellkite"
+    },
+    "beda7acd-e970-4222-9577-5133765d6052": {
+      "name": "Thragtusk",
+      "set": "ncc",
+      "setName": "New Capenna Commander",
+      "collectorNumber": "316",
+      "artist": "Nils Hamm",
+      "scryfallUri": "https://scryfall.com/card/ncc/316/thragtusk"
+    },
+    "10d42b35-844f-4a64-9981-c6118d45e826": {
+      "name": "The Ur-Dragon",
+      "set": "cmm",
+      "setName": "Commander Masters",
+      "collectorNumber": "361",
+      "artist": "Jaime Jones",
+      "scryfallUri": "https://scryfall.com/card/cmm/361/the-ur-dragon"
+    },
+    "a577ba08-0aa8-45be-aa83-d5078770127c": {
+      "name": "Edgar Markov",
+      "set": "inr",
+      "setName": "Innistrad Remastered",
+      "collectorNumber": "234",
+      "artist": "Volkan Baǵa",
+      "scryfallUri": "https://scryfall.com/card/inr/234/edgar-markov"
+    },
+    "d0d33d52-3d28-4635-b985-51e126289259": {
+      "name": "Atraxa, Praetors' Voice",
+      "set": "2xm",
+      "setName": "Double Masters",
+      "collectorNumber": "190",
+      "artist": "Victor Adame Minguez",
+      "scryfallUri": "https://scryfall.com/card/2xm/190/atraxa-praetors-voice"
+    },
+    "86c5c337-d25f-4c3e-9762-09ed0c2d36d7": {
+      "name": "Niv-Mizzet, Parun",
+      "set": "otc",
+      "setName": "Outlaws of Thunder Junction Commander",
+      "collectorNumber": "235",
+      "artist": "Svetlin Velinov",
+      "scryfallUri": "https://scryfall.com/card/otc/235/niv-mizzet-parun"
+    },
+    "ebdd967d-b364-47ad-a1c2-49b155f72c5b": {
+      "name": "Rafiq of the Many",
+      "set": "cmm",
+      "setName": "Commander Masters",
+      "collectorNumber": "352",
+      "artist": "Michael Komarck",
+      "scryfallUri": "https://scryfall.com/card/cmm/352/rafiq-of-the-many"
+    },
+    "607c1793-8e5a-4ebf-87c6-7f9c99bbd29a": {
+      "name": "Korvold, Fae-Cursed King",
+      "set": "eoc",
+      "setName": "Edge of Eternities Commander",
+      "collectorNumber": "120",
+      "artist": "Wisnu Tan",
+      "scryfallUri": "https://scryfall.com/card/eoc/120/korvold-fae-cursed-king"
+    },
+    "3a06bf6c-1b18-4b00-84a4-d7e36b7ae0c1": {
+      "name": "Dragon's Fire",
+      "set": "j25",
+      "setName": "Foundations Jumpstart",
+      "collectorNumber": "134",
+      "artist": "Diego Gisbert",
+      "scryfallUri": "https://scryfall.com/card/j25/134/dragons-fire"
+    },
+    "c0dacbb2-21e1-4220-bf43-75a0729cdc60": {
+      "name": "Sorin's Thirst",
+      "set": "m20",
+      "setName": "Core Set 2020",
+      "collectorNumber": "325",
+      "artist": "Karl Kopinski",
+      "scryfallUri": "https://scryfall.com/card/m20/325/sorins-thirst"
+    },
+    "29ad5bb3-927d-41d0-a000-3826ea117e52": {
+      "name": "Tezzeret's Gambit",
+      "set": "eoc",
+      "setName": "Edge of Eternities Commander",
+      "collectorNumber": "47",
+      "artist": "Bryan Sola",
+      "scryfallUri": "https://scryfall.com/card/eoc/47/tezzerets-gambit"
+    },
+    "6be3dd3e-50d2-4729-9caa-b2cd984f4c97": {
+      "name": "Ral's Outburst",
+      "set": "war",
+      "setName": "War of the Spark",
+      "collectorNumber": "212",
+      "artist": "Joseph Meehan",
+      "scryfallUri": "https://scryfall.com/card/war/212/rals-outburst"
+    },
+    "a1201875-b3d8-4f95-801e-bf18ee77919b": {
+      "name": "Unflinching Courage",
+      "set": "fdn",
+      "setName": "Foundations",
+      "collectorNumber": "722",
+      "artist": "Mike Bierek",
+      "scryfallUri": "https://scryfall.com/card/fdn/722/unflinching-courage"
+    },
+    "a8beb929-b502-4ed5-940a-d6de233c09a6": {
+      "name": "Fling",
+      "set": "j25",
+      "setName": "Foundations Jumpstart",
+      "collectorNumber": "553",
+      "artist": "Lucas Graciano",
+      "scryfallUri": "https://scryfall.com/card/j25/553/fling"
+    }
+  }
+}

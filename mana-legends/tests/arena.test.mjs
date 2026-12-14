@@ -167,10 +167,10 @@ test('Korvold feeds on deaths and pays mana for them', () => {
   assert.ok(deaths.length >= 1);
   assert.ok(feeds.length >= 1);
   assert.match(feeds[0].text, new RegExp('\\+' + deathBonus(3) + ' attack'));
-  assert.equal(treasureFor('korvold', result), Math.min(3, deaths.length));
+  assert.equal(treasureFor('korvold', result), Math.min(2, deaths.length));
   assert.equal(treasureFor('atraxa', result), 0);
   const run = { ...freshRun(3), commander: 'korvold', lastResult: result, phase: 'resolve' };
-  assert.equal(incomePreview(run, result.winner === 'A').treasure, Math.min(3, deaths.length));
+  assert.equal(incomePreview(run, result.winner === 'A').treasure, Math.min(2, deaths.length));
 });
 
 test('shop cards say why they suit your commander', () => {
@@ -205,4 +205,121 @@ test('Thragtusk raises its allies past full life', () => {
   const result = simulate(board([unit('thragtusk', 1, 1, 0, 't1'), unit('child-of-night', 1, 2, 0, 'a1')]), board([unit('runeclaw-bear', 1, 1, 0, 'b1')]), 2);
   const bear = result.opening.find(entry => entry.instanceId === 'a1');
   assert.equal(bear.hp, baseHp('child-of-night') + cardById('thragtusk').ability.amount);
+});
+
+// ----- the diorama: original procedural figures and planes -----
+test('every creature and commander has a hand-made figure recipe that builds', async () => {
+  const { RECIPE_IDS } = await import('../arena/recipes.mjs');
+  const { blueprintFor, instantiate, disposeRig } = await import('../arena/figures.mjs');
+  for (const card of UNITS) assert.ok(RECIPE_IDS.includes(card.id), 'recipe for ' + card.id);
+  for (const commander of COMMANDERS) assert.ok(RECIPE_IDS.includes(commander.id), 'recipe for ' + commander.id);
+  for (const card of UNITS) {
+    for (const star of [1, 3]) {
+      const blueprint = blueprintFor(card, star);
+      assert.ok(blueprint.bones.length > 2, card.id);
+      assert.ok(blueprint.dims.height > .3 && blueprint.dims.height < 4, card.id + ' height ' + blueprint.dims.height);
+      const rig = instantiate(blueprint, { shadows: false, outline: true });
+      assert.ok(rig.root.children.length > 0);
+      disposeRig(rig);
+    }
+  }
+});
+
+test('upgraded figures carry more detail than 1-star ones', async () => {
+  const { blueprintFor } = await import('../arena/figures.mjs');
+  const parts = blueprint => blueprint.bones.reduce((sum, bone) => sum + (bone.solid?.length || 0) + (bone.glow?.length || 0), 0);
+  let richer = 0;
+  for (const card of UNITS) if (parts(blueprintFor(card, 3)) >= parts(blueprintFor(card, 1))) richer += 1;
+  assert.equal(richer, UNITS.length);
+});
+
+test('the sculptor meshes a closed, outward-facing surface, the same way every time', async () => {
+  const { placePart, sculpt } = await import('../arena/sculpt.mjs');
+  const ball = () => [placePart({ kind: 'sphere', r: .2 }, { p: [0, 0, 0], color: [1, 0, 0] })];
+  const mesh = sculpt(ball(), { voxel: .02, blend: .03 });
+  assert.ok(mesh && mesh.index.length > 300);
+  let outward = 0, onSurface = 0;
+  const count = mesh.position.length / 3;
+  for (let v = 0; v < count; v++) {
+    const [x, y, z] = [mesh.position[v * 3], mesh.position[v * 3 + 1], mesh.position[v * 3 + 2]];
+    const radius = Math.hypot(x, y, z);
+    if (Math.abs(radius - .2) < .012) onSurface += 1;
+    if ((x * mesh.normal[v * 3] + y * mesh.normal[v * 3 + 1] + z * mesh.normal[v * 3 + 2]) / radius > .95) outward += 1;
+  }
+  assert.equal(onSurface, count, 'vertices sit on the sphere');
+  assert.equal(outward, count, 'normals point out');
+  // Faces wind counter-clockwise seen from outside.
+  let ccw = 0;
+  for (let i = 0; i < mesh.index.length; i += 3) {
+    const [a, b, c] = [mesh.index[i], mesh.index[i + 1], mesh.index[i + 2]].map(n => [mesh.position[n * 3], mesh.position[n * 3 + 1], mesh.position[n * 3 + 2]]);
+    const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], w = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+    const n = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]];
+    if (n[0] * a[0] + n[1] * a[1] + n[2] * a[2] > 0) ccw += 1;
+  }
+  assert.equal(ccw, mesh.index.length / 3);
+  // Every edge is shared by exactly two faces: a closed surface with no holes.
+  const edges = new Map();
+  for (let i = 0; i < mesh.index.length; i += 3) for (let e = 0; e < 3; e++) {
+    const a = mesh.index[i + e], b = mesh.index[i + (e + 1) % 3], key = Math.min(a, b) + ':' + Math.max(a, b);
+    edges.set(key, (edges.get(key) || 0) + 1);
+  }
+  assert.ok([...edges.values()].every(n => n === 2));
+  // Painted with the part color, a touch darker low on the part.
+  for (let v = 0; v < count; v++) assert.ok(mesh.color[v * 3] > .85 && mesh.color[v * 3] < 1.15 && mesh.color[v * 3 + 1] === 0, 'color at ' + v);
+  let bottom = 0, top = 0;
+  for (let v = 1; v < count; v++) { if (mesh.position[v * 3 + 1] < mesh.position[bottom * 3 + 1]) bottom = v; if (mesh.position[v * 3 + 1] > mesh.position[top * 3 + 1]) top = v; }
+  assert.ok(mesh.color[bottom * 3] < mesh.color[top * 3]);
+  const again = sculpt(ball(), { voxel: .02, blend: .03 });
+  assert.deepEqual([...again.position], [...mesh.position]);
+  // The ink shell is the same shape grown by the outline width, on a coarser grid.
+  const shell = sculpt(ball(), { voxel: .03, blend: .03, offset: .016, shell: true });
+  assert.equal(shell.normal, undefined);
+  assert.ok(shell.index.length < mesh.index.length);
+  for (let v = 0; v < shell.position.length; v += 3) assert.ok(Math.abs(Math.hypot(shell.position[v], shell.position[v + 1], shell.position[v + 2]) - .216) < .015);
+});
+
+test('sculpted figures keep their bones and stay inside the triangle budget', async () => {
+  const { blueprintFor } = await import('../arena/figures.mjs');
+  const triangles = (blueprint, key) => blueprint.bones.reduce((sum, bone) => sum + (bone[key] ? bone[key].index.count / 3 : 0), 0);
+  let high = 0, low = 0, ink = 0;
+  for (const card of [...UNITS, ...COMMANDERS]) {
+    const fine = blueprintFor(card, 1), coarse = blueprintFor(card, 1, 'low');
+    assert.deepEqual(coarse.bones.map(bone => bone.name), fine.bones.map(bone => bone.name), card.id);
+    assert.ok(fine.bones.some(bone => bone.solid?.attributes.shine), card.id + ' paints its metal');
+    assert.ok(coarse.bones.every(bone => !bone.outline), card.id + ' battery saver builds no outline');
+    assert.ok(triangles(fine, 'solid') < 36000, card.id + ' ' + triangles(fine, 'solid'));
+    high += triangles(fine, 'solid'); low += triangles(coarse, 'solid'); ink += triangles(fine, 'outline');
+  }
+  const figures = UNITS.length + COMMANDERS.length;
+  assert.ok(high / figures < 15000, 'average ' + Math.round(high / figures));
+  assert.ok(low < high * .75, 'battery saver is lighter');
+  assert.ok(ink < high * .7, 'outline shells are lighter than the surface');
+});
+
+test('the three arenas are cosmetic scenery with their own music', async () => {
+  const { ARENAS, arenaById, buildArena } = await import('../arena/environments.mjs');
+  const { MUSIC_TRACKS } = await import('../autobattler/sound.mjs');
+  assert.deepEqual(ARENAS.map(arena => arena.id), ['dominaria', 'innistrad', 'zendikar']);
+  for (const arena of ARENAS) {
+    assert.equal(arenaById(arena.id), arena);
+    assert.ok(MUSIC_TRACKS.includes(arena.music), arena.id);
+    const built = buildArena(arena, { halfX: 5, halfZ: 2.36 });
+    assert.ok(built.scenery);
+  }
+  assert.equal(arenaById('nowhere').id, 'dominaria');
+});
+
+test('the asset manifest lists every image and figure, with Scryfall printings', async () => {
+  const { spawnSync } = await import('node:child_process');
+  const { fileURLToPath } = await import('node:url');
+  const tool = fileURLToPath(new URL('../tools/asset-manifest.mjs', import.meta.url));
+  const check = spawnSync(process.execPath, [tool, '--check'], { encoding: 'utf8' });
+  assert.equal(check.status, 0, check.stderr);
+  const manifest = JSON.parse((await import('node:fs')).readFileSync(fileURLToPath(new URL('../docs/asset-manifest.json', import.meta.url)), 'utf8'));
+  assert.equal(manifest.entries.length, UNITS.length + COMMANDERS.length * 2);
+  for (const entry of manifest.entries) {
+    assert.ok(!entry.printing.missing, entry.id + ' has a recorded printing');
+    assert.ok(entry.artist, entry.id + ' credits an artist');
+    assert.equal(entry.artist, entry.artistPerScryfall, entry.id + ' artist matches Scryfall');
+  }
 });
