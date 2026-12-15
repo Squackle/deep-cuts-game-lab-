@@ -1,6 +1,6 @@
 {
   "generatedFrom": "mana-legends/tools/asset-manifest.mjs",
-  "printingsChecked": "2026-12-13",
+  "printingsChecked": "2026-12-15",
   "local": [
     {
       "path": "mana-legends/assets/firstlight-cover.webp",
@@ -21,6 +21,16 @@
       "path": "vendor/three.mjs",
       "use": "3D renderer",
       "rights": "three.js r187 subset, MIT licence: vendor/LICENSE-three.txt."
+    },
+    {
+      "path": "mana-legends/assets/fonts/lilita-one-latin.woff2",
+      "use": "Display font for menus, buttons and headings",
+      "rights": "Lilita One by Juan Montoreano, unmodified Latin subset as served by Google Fonts. SIL Open Font License 1.1: assets/fonts/LilitaOne-OFL.txt."
+    },
+    {
+      "path": "autobattler/icons.mjs, procedural",
+      "use": "Menu icons",
+      "rights": "Original inline SVG drawn for this project."
     }
   ],
   "entries": [
@@ -38,7 +48,7 @@
       },
       "artist": "Milivoj Ćeran",
       "artistPerScryfall": "Milivoj Ćeran",
-      "model": "Original procedural figure built at runtime from arena/recipes.mjs, arena/figures.mjs and arena/sculpt.mjs for this project. No meshes, textures or rigs from any other game or source.",
+      "model": "Original low-poly procedural figure built at runtime from arena/recipes.mjs and arena/figures.mjs (shape fields in arena/sculpt.mjs), with its face painted in code, for this project. No meshes, textures or rigs from any other game or source.",
       "rights": "Card art is © Wizards of the Coast and its artist. The game hotlinks Scryfall's image CDN and does not copy the image into this repository. Shown as unofficial fan content; this is not a licence. Distribution beyond the Game Lab needs owner review."
     },
     {
@@ -55,7 +65,7 @@
       },
       "artist": "Josu Hernaiz",
       "artistPerScryfall": "Josu Hernaiz",
-      "model": "Original procedural figure built at runtime from arena/recipes.mjs, arena/figures.mjs and arena/sculpt.mjs for this project. No meshes, textures or rigs from any other game or source.",
+      "model": "Original low-poly procedural figure built at runtime from arena/recipes.mjs and arena/figures.mjs (shape fields in arena/sculpt.mjs), with its face painted in code, for this project. No meshes, textures or rigs from any other game or source.",
       "rights": "Card art is © Wizards of the Coast and its artist. The game hotlinks Scryfall's image CDN and does not copy the image into this repository. Shown as unofficial fan content; this is not a licence. Distribution beyond the Game Lab needs owner review."
     },
     {
@@ -72,7 +82,7 @@
       },
       "artist": "Dave Kendall",
       "artistPerScryfall": "Dave Kendall",
-      "model": "Original procedural figure built at runtime from arena/recipes.mjs, arena/figures.mjs and arena/sculpt.mjs for this project. No meshes, textures or rigs from any other game or source.",
+      "model": "Original low-poly procedural figure built at runtime from arena/recipes.mjs and arena/figures.mjs (shape fields in arena/sculpt.mjs), with its face painted in code, for this project. No meshes, textures or rigs from any other game or source.",
       "rights": "Card art is © Wizards of the Coast and its artist. The game hotlinks Scryfall's image CDN and does not copy the image into this repository. Shown as unofficial fan content; this is not a licence. Distribution beyond the Game Lab needs owner review."
     },
     {
@@ -89,7 +99,7 @@
       },
       "artist": "Filip Burburan",
       "artistPerScryfall": "Filip Burburan",
-      "model": "Original procedural figure built at runtime from arena/recipes.mjs, arena/figures.mjs and arena/sculpt.mjs for this project. No meshes, textures or rigs from any other game or source.",
+      "model": "Original low-poly procedural figure built at runtime from arena/recipes.mjs and arena/figures.mjs (shape fields in arena/sculpt.mjs), with its face painted in code, for this project. No meshes, textures or rigs from any other game or source.",
       "rights": "Card art is © Wizards of the Coast and its artist. The game hotlinks Scryfall's image CDN and does not copy the image into this repository. Shown as unofficial fan content; this is not a licence. Distribution beyond the Game Lab needs owner review."
     },
     {
@@ -106,7 +116,58 @@
       },
       "artist": "Kev Walker",
       "artistPerScryfall": "Kev Walker",
-      "model": "Original procedural figure built at runtime from arena/recipes.mjs, arena/figures.mjs and arena/sculpt.mjs for this project. No meshes, textures or rigs from any other game or source.",
+      "model": "Original low-poly procedural figure built at runtime from arena/recipes.mjs and arena/figures.mjs (shape fields in arena/sculpt.mjs), with its face painted in code, for this project. No meshes, textures or rigs from any other game or source.",
+      "rights": "Card art is © Wizards of the Coast and its artist. The game hotlinks Scryfall's image CDN and does not copy the image into this repository. Shown as unofficial fan content; this is not a licence. Distribution beyond the Game Lab needs owner review."
+    },
+    {
+      "id": "ornithopter",
+      "kind": "creature",
+      "name": "Ornithopter",
+      "image": "https://cards.scryfall.io/art_crop/front/3/0/305078a5-ac18-4721-bba2-3434eba5b1cf.jpg?1783918410",
+      "printing": {
+        "scryfallId": "305078a5-ac18-4721-bba2-3434eba5b1cf",
+        "set": "dmr",
+        "setName": "Dominaria Remastered",
+        "collectorNumber": "233",
+        "scryfallUri": "https://scryfall.com/card/dmr/233/ornithopter"
+      },
+      "artist": "Franz Vohwinkel",
+      "artistPerScryfall": "Franz Vohwinkel",
+      "model": "Original low-poly procedural figure built at runtime from arena/recipes.mjs and arena/figures.mjs (shape fields in arena/sculpt.mjs), with its face painted in code, for this project. No meshes, textures or rigs from any other game or source.",
+      "rights": "Card art is © Wizards of the Coast and its artist. The game hotlinks Scryfall's image CDN and does not copy the image into this repository. Shown as unofficial fan content; this is not a licence. Distribution beyond the Game Lab needs owner review."
+    },
+    {
+      "id": "stromkirk-noble",
+      "kind": "creature",
+      "name": "Stromkirk Noble",
+      "image": "https://cards.scryfall.io/art_crop/front/0/f/0f306c7e-cacc-4c26-a3f1-fad4f3ff7cf3.jpg?1783908921",
+      "printing": {
+        "scryfallId": "0f306c7e-cacc-4c26-a3f1-fad4f3ff7cf3",
+        "set": "fdn",
+        "setName": "Foundations",
+        "collectorNumber": "632",
+        "scryfallUri": "https://scryfall.com/card/fdn/632/stromkirk-noble"
+      },
+      "artist": "James Ryman",
+      "artistPerScryfall": "James Ryman",
+      "model": "Original low-poly procedural figure built at runtime from arena/recipes.mjs and arena/figures.mjs (shape fields in arena/sculpt.mjs), with its face painted in code, for this project. No meshes, textures or rigs from any other game or source.",
+      "rights": "Card art is © Wizards of the Coast and its artist. The game hotlinks Scryfall's image CDN and does not copy the image into this repository. Shown as unofficial fan content; this is not a licence. Distribution beyond the Game Lab needs owner review."
+    },
+    {
+      "id": "soul-warden",
+      "kind": "creature",
+      "name": "Soul Warden",
+      "image": "https://cards.scryfall.io/art_crop/front/d/9/d96266b3-a7cb-40ce-a328-ac13719fe5f0.jpg?1783936677",
+      "printing": {
+        "scryfallId": "d96266b3-a7cb-40ce-a328-ac13719fe5f0",
+        "set": "mm3",
+        "setName": "Modern Masters 2017",
+        "collectorNumber": "24",
+        "scryfallUri": "https://scryfall.com/card/mm3/24/soul-warden"
+      },
+      "artist": "Randy Gallegos",
+      "artistPerScryfall": "Randy Gallegos",
+      "model": "Original low-poly procedural figure built at runtime from arena/recipes.mjs and arena/figures.mjs (shape fields in arena/sculpt.mjs), with its face painted in code, for this project. No meshes, textures or rigs from any other game or source.",
       "rights": "Card art is © Wizards of the Coast and its artist. The game hotlinks Scryfall's image CDN and does not copy the image into this repository. Shown as unofficial fan content; this is not a licence. Distribution beyond the Game Lab needs owner review."
     },
     {
@@ -123,7 +184,7 @@
       },
       "artist": "Anna Steinbauer",
       "artistPerScryfall": "Anna Steinbauer",
-      "model": "Original procedural figure built at runtime from arena/recipes.mjs, arena/figures.mjs and arena/sculpt.mjs for this project. No meshes, textures or rigs from any other game or source.",
+      "model": "Original low-poly procedural figure built at runtime from arena/recipes.mjs and arena/figures.mjs (shape fields in arena/sculpt.mjs), with its face painted in code, for this project. No meshes, textures or rigs from any other game or source.",
       "rights": "Card art is © Wizards of the Coast and its artist. The game hotlinks Scryfall's image CDN and does not copy the image into this repository. Shown as unofficial fan content; this is not a licence. Distribution beyond the Game Lab needs owner review."
     },
     {
@@ -140,7 +201,7 @@
       },
       "artist": "Igor Kieryluk",
       "artistPerScryfall": "Igor Kieryluk",
-      "model": "Original procedural figure built at runtime from arena/recipes.mjs, arena/figures.mjs and arena/sculpt.mjs for this project. No meshes, textures or rigs from any other game or source.",
+      "model": "Original low-poly procedural figure built at runtime from arena/recipes.mjs and arena/figures.mjs (shape fields in arena/sculpt.mjs), with its face painted in code, for this project. No meshes, textures or rigs from any other game or source.",
       "rights": "Card art is © Wizards of the Coast and its artist. The game hotlinks Scryfall's image CDN and does not copy the image into this repository. Shown as unofficial fan content; this is not a licence. Distribution beyond the Game Lab needs owner review."
     },
     {
@@ -157,7 +218,7 @@
       },
       "artist": "Jesper Ejsing",
       "artistPerScryfall": "Jesper Ejsing",
-      "model": "Original procedural figure built at runtime from arena/recipes.mjs, arena/figures.mjs and arena/sculpt.mjs for this project. No meshes, textures or rigs from any other game or source.",
+      "model": "Original low-poly procedural figure built at runtime from arena/recipes.mjs and arena/figures.mjs (shape fields in arena/sculpt.mjs), with its face painted in code, for this project. No meshes, textures or rigs from any other game or source.",
       "rights": "Card art is © Wizards of the Coast and its artist. The game hotlinks Scryfall's image CDN and does not copy the image into this repository. Shown as unofficial fan content; this is not a licence. Distribution beyond the Game Lab needs owner review."
     },
     {
@@ -174,7 +235,7 @@
       },
       "artist": "Jesper Ejsing",
       "artistPerScryfall": "Jesper Ejsing",
-      "model": "Original procedural figure built at runtime from arena/recipes.mjs, arena/figures.mjs and arena/sculpt.mjs for this project. No meshes, textures or rigs from any other game or source.",
+      "model": "Original low-poly procedural figure built at runtime from arena/recipes.mjs and arena/figures.mjs (shape fields in arena/sculpt.mjs), with its face painted in code, for this project. No meshes, textures or rigs from any other game or source.",
       "rights": "Card art is © Wizards of the Coast and its artist. The game hotlinks Scryfall's image CDN and does not copy the image into this repository. Shown as unofficial fan content; this is not a licence. Distribution beyond the Game Lab needs owner review."
     },
     {
@@ -191,7 +252,7 @@
       },
       "artist": "Chris Rahn",
       "artistPerScryfall": "Chris Rahn",
-      "model": "Original procedural figure built at runtime from arena/recipes.mjs, arena/figures.mjs and arena/sculpt.mjs for this project. No meshes, textures or rigs from any other game or source.",
+      "model": "Original low-poly procedural figure built at runtime from arena/recipes.mjs and arena/figures.mjs (shape fields in arena/sculpt.mjs), with its face painted in code, for this project. No meshes, textures or rigs from any other game or source.",
       "rights": "Card art is © Wizards of the Coast and its artist. The game hotlinks Scryfall's image CDN and does not copy the image into this repository. Shown as unofficial fan content; this is not a licence. Distribution beyond the Game Lab needs owner review."
     },
     {
@@ -208,7 +269,126 @@
       },
       "artist": "Filip Burburan",
       "artistPerScryfall": "Filip Burburan",
-      "model": "Original procedural figure built at runtime from arena/recipes.mjs, arena/figures.mjs and arena/sculpt.mjs for this project. No meshes, textures or rigs from any other game or source.",
+      "model": "Original low-poly procedural figure built at runtime from arena/recipes.mjs and arena/figures.mjs (shape fields in arena/sculpt.mjs), with its face painted in code, for this project. No meshes, textures or rigs from any other game or source.",
+      "rights": "Card art is © Wizards of the Coast and its artist. The game hotlinks Scryfall's image CDN and does not copy the image into this repository. Shown as unofficial fan content; this is not a licence. Distribution beyond the Game Lab needs owner review."
+    },
+    {
+      "id": "young-pyromancer",
+      "kind": "creature",
+      "name": "Young Pyromancer",
+      "image": "https://cards.scryfall.io/art_crop/front/c/0/c0d74ecd-a595-4012-81b4-083264b40c94.jpg?1783907139",
+      "printing": {
+        "scryfallId": "c0d74ecd-a595-4012-81b4-083264b40c94",
+        "set": "tdc",
+        "setName": "Tarkir: Dragonstorm Commander",
+        "collectorNumber": "95",
+        "scryfallUri": "https://scryfall.com/card/tdc/95/young-pyromancer"
+      },
+      "artist": "Alessandra Pisano",
+      "artistPerScryfall": "Alessandra Pisano",
+      "model": "Original low-poly procedural figure built at runtime from arena/recipes.mjs and arena/figures.mjs (shape fields in arena/sculpt.mjs), with its face painted in code, for this project. No meshes, textures or rigs from any other game or source.",
+      "rights": "Card art is © Wizards of the Coast and its artist. The game hotlinks Scryfall's image CDN and does not copy the image into this repository. Shown as unofficial fan content; this is not a licence. Distribution beyond the Game Lab needs owner review."
+    },
+    {
+      "id": "thalia-guardian-of-thraben",
+      "kind": "creature",
+      "name": "Thalia, Guardian of Thraben",
+      "image": "https://cards.scryfall.io/art_crop/front/c/9/c9f8b8fb-1cd8-450e-a1fe-892e7a323479.jpg?1783924909",
+      "printing": {
+        "scryfallId": "c9f8b8fb-1cd8-450e-a1fe-892e7a323479",
+        "set": "vow",
+        "setName": "Innistrad: Crimson Vow",
+        "collectorNumber": "38",
+        "scryfallUri": "https://scryfall.com/card/vow/38/thalia-guardian-of-thraben"
+      },
+      "artist": "Magali Villeneuve",
+      "artistPerScryfall": "Magali Villeneuve",
+      "model": "Original low-poly procedural figure built at runtime from arena/recipes.mjs and arena/figures.mjs (shape fields in arena/sculpt.mjs), with its face painted in code, for this project. No meshes, textures or rigs from any other game or source.",
+      "rights": "Card art is © Wizards of the Coast and its artist. The game hotlinks Scryfall's image CDN and does not copy the image into this repository. Shown as unofficial fan content; this is not a licence. Distribution beyond the Game Lab needs owner review."
+    },
+    {
+      "id": "steel-overseer",
+      "kind": "creature",
+      "name": "Steel Overseer",
+      "image": "https://cards.scryfall.io/art_crop/front/7/6/7601fbf2-916f-44b2-837a-201fd8304613.jpg?1783906018",
+      "printing": {
+        "scryfallId": "7601fbf2-916f-44b2-837a-201fd8304613",
+        "set": "eoc",
+        "setName": "Edge of Eternities Commander",
+        "collectorNumber": "144",
+        "scryfallUri": "https://scryfall.com/card/eoc/144/steel-overseer"
+      },
+      "artist": "Chris Rahn",
+      "artistPerScryfall": "Chris Rahn",
+      "model": "Original low-poly procedural figure built at runtime from arena/recipes.mjs and arena/figures.mjs (shape fields in arena/sculpt.mjs), with its face painted in code, for this project. No meshes, textures or rigs from any other game or source.",
+      "rights": "Card art is © Wizards of the Coast and its artist. The game hotlinks Scryfall's image CDN and does not copy the image into this repository. Shown as unofficial fan content; this is not a licence. Distribution beyond the Game Lab needs owner review."
+    },
+    {
+      "id": "bloodghast",
+      "kind": "creature",
+      "name": "Bloodghast",
+      "image": "https://cards.scryfall.io/art_crop/front/c/e/cee85485-598f-4dfc-aa0b-7b1de86c7788.jpg?1783903786",
+      "printing": {
+        "scryfallId": "cee85485-598f-4dfc-aa0b-7b1de86c7788",
+        "set": "soc",
+        "setName": "Secrets of Strixhaven Commander",
+        "collectorNumber": "210",
+        "scryfallUri": "https://scryfall.com/card/soc/210/bloodghast"
+      },
+      "artist": "Lixin Yin",
+      "artistPerScryfall": "Lixin Yin",
+      "model": "Original low-poly procedural figure built at runtime from arena/recipes.mjs and arena/figures.mjs (shape fields in arena/sculpt.mjs), with its face painted in code, for this project. No meshes, textures or rigs from any other game or source.",
+      "rights": "Card art is © Wizards of the Coast and its artist. The game hotlinks Scryfall's image CDN and does not copy the image into this repository. Shown as unofficial fan content; this is not a licence. Distribution beyond the Game Lab needs owner review."
+    },
+    {
+      "id": "stoneforge-mystic",
+      "kind": "creature",
+      "name": "Stoneforge Mystic",
+      "image": "https://cards.scryfall.io/art_crop/front/4/d/4d3473d0-b46f-41f5-ac1e-ba217f7747d4.jpg?1783930209",
+      "printing": {
+        "scryfallId": "4d3473d0-b46f-41f5-ac1e-ba217f7747d4",
+        "set": "2xm",
+        "setName": "Double Masters",
+        "collectorNumber": "31",
+        "scryfallUri": "https://scryfall.com/card/2xm/31/stoneforge-mystic"
+      },
+      "artist": "Mike Bierek",
+      "artistPerScryfall": "Mike Bierek",
+      "model": "Original low-poly procedural figure built at runtime from arena/recipes.mjs and arena/figures.mjs (shape fields in arena/sculpt.mjs), with its face painted in code, for this project. No meshes, textures or rigs from any other game or source.",
+      "rights": "Card art is © Wizards of the Coast and its artist. The game hotlinks Scryfall's image CDN and does not copy the image into this repository. Shown as unofficial fan content; this is not a licence. Distribution beyond the Game Lab needs owner review."
+    },
+    {
+      "id": "spellstutter-sprite",
+      "kind": "creature",
+      "name": "Spellstutter Sprite",
+      "image": "https://cards.scryfall.io/art_crop/front/3/8/3899605d-2203-4ab6-9ff5-69490382eea4.jpg?1783939994",
+      "printing": {
+        "scryfallId": "3899605d-2203-4ab6-9ff5-69490382eea4",
+        "set": "mma",
+        "setName": "Modern Masters",
+        "collectorNumber": "65",
+        "scryfallUri": "https://scryfall.com/card/mma/65/spellstutter-sprite"
+      },
+      "artist": "Rebecca Guay",
+      "artistPerScryfall": "Rebecca Guay",
+      "model": "Original low-poly procedural figure built at runtime from arena/recipes.mjs and arena/figures.mjs (shape fields in arena/sculpt.mjs), with its face painted in code, for this project. No meshes, textures or rigs from any other game or source.",
+      "rights": "Card art is © Wizards of the Coast and its artist. The game hotlinks Scryfall's image CDN and does not copy the image into this repository. Shown as unofficial fan content; this is not a licence. Distribution beyond the Game Lab needs owner review."
+    },
+    {
+      "id": "sakura-tribe-elder",
+      "kind": "creature",
+      "name": "Sakura-Tribe Elder",
+      "image": "https://cards.scryfall.io/art_crop/front/7/a/7a8b1c49-8594-426d-b585-41140235bb0e.jpg?1783903761",
+      "printing": {
+        "scryfallId": "7a8b1c49-8594-426d-b585-41140235bb0e",
+        "set": "soc",
+        "setName": "Secrets of Strixhaven Commander",
+        "collectorNumber": "285",
+        "scryfallUri": "https://scryfall.com/card/soc/285/sakura-tribe-elder"
+      },
+      "artist": "Anastasia Ovchinnikova",
+      "artistPerScryfall": "Anastasia Ovchinnikova",
+      "model": "Original low-poly procedural figure built at runtime from arena/recipes.mjs and arena/figures.mjs (shape fields in arena/sculpt.mjs), with its face painted in code, for this project. No meshes, textures or rigs from any other game or source.",
       "rights": "Card art is © Wizards of the Coast and its artist. The game hotlinks Scryfall's image CDN and does not copy the image into this repository. Shown as unofficial fan content; this is not a licence. Distribution beyond the Game Lab needs owner review."
     },
     {
@@ -225,7 +405,7 @@
       },
       "artist": "Anna Podedworna",
       "artistPerScryfall": "Anna Podedworna",
-      "model": "Original procedural figure built at runtime from arena/recipes.mjs, arena/figures.mjs and arena/sculpt.mjs for this project. No meshes, textures or rigs from any other game or source.",
+      "model": "Original low-poly procedural figure built at runtime from arena/recipes.mjs and arena/figures.mjs (shape fields in arena/sculpt.mjs), with its face painted in code, for this project. No meshes, textures or rigs from any other game or source.",
       "rights": "Card art is © Wizards of the Coast and its artist. The game hotlinks Scryfall's image CDN and does not copy the image into this repository. Shown as unofficial fan content; this is not a licence. Distribution beyond the Game Lab needs owner review."
     },
     {
@@ -242,7 +422,7 @@
       },
       "artist": "Willian Murai",
       "artistPerScryfall": "Willian Murai",
-      "model": "Original procedural figure built at runtime from arena/recipes.mjs, arena/figures.mjs and arena/sculpt.mjs for this project. No meshes, textures or rigs from any other game or source.",
+      "model": "Original low-poly procedural figure built at runtime from arena/recipes.mjs and arena/figures.mjs (shape fields in arena/sculpt.mjs), with its face painted in code, for this project. No meshes, textures or rigs from any other game or source.",
       "rights": "Card art is © Wizards of the Coast and its artist. The game hotlinks Scryfall's image CDN and does not copy the image into this repository. Shown as unofficial fan content; this is not a licence. Distribution beyond the Game Lab needs owner review."
     },
     {
@@ -259,7 +439,7 @@
       },
       "artist": "Eric Deschamps",
       "artistPerScryfall": "Eric Deschamps",
-      "model": "Original procedural figure built at runtime from arena/recipes.mjs, arena/figures.mjs and arena/sculpt.mjs for this project. No meshes, textures or rigs from any other game or source.",
+      "model": "Original low-poly procedural figure built at runtime from arena/recipes.mjs and arena/figures.mjs (shape fields in arena/sculpt.mjs), with its face painted in code, for this project. No meshes, textures or rigs from any other game or source.",
       "rights": "Card art is © Wizards of the Coast and its artist. The game hotlinks Scryfall's image CDN and does not copy the image into this repository. Shown as unofficial fan content; this is not a licence. Distribution beyond the Game Lab needs owner review."
     },
     {
@@ -276,7 +456,7 @@
       },
       "artist": "Jason Chan",
       "artistPerScryfall": "Jason Chan",
-      "model": "Original procedural figure built at runtime from arena/recipes.mjs, arena/figures.mjs and arena/sculpt.mjs for this project. No meshes, textures or rigs from any other game or source.",
+      "model": "Original low-poly procedural figure built at runtime from arena/recipes.mjs and arena/figures.mjs (shape fields in arena/sculpt.mjs), with its face painted in code, for this project. No meshes, textures or rigs from any other game or source.",
       "rights": "Card art is © Wizards of the Coast and its artist. The game hotlinks Scryfall's image CDN and does not copy the image into this repository. Shown as unofficial fan content; this is not a licence. Distribution beyond the Game Lab needs owner review."
     },
     {
@@ -293,7 +473,7 @@
       },
       "artist": "Simon Dominic",
       "artistPerScryfall": "Simon Dominic",
-      "model": "Original procedural figure built at runtime from arena/recipes.mjs, arena/figures.mjs and arena/sculpt.mjs for this project. No meshes, textures or rigs from any other game or source.",
+      "model": "Original low-poly procedural figure built at runtime from arena/recipes.mjs and arena/figures.mjs (shape fields in arena/sculpt.mjs), with its face painted in code, for this project. No meshes, textures or rigs from any other game or source.",
       "rights": "Card art is © Wizards of the Coast and its artist. The game hotlinks Scryfall's image CDN and does not copy the image into this repository. Shown as unofficial fan content; this is not a licence. Distribution beyond the Game Lab needs owner review."
     },
     {
@@ -310,7 +490,7 @@
       },
       "artist": "Vance Kovacs",
       "artistPerScryfall": "Vance Kovacs",
-      "model": "Original procedural figure built at runtime from arena/recipes.mjs, arena/figures.mjs and arena/sculpt.mjs for this project. No meshes, textures or rigs from any other game or source.",
+      "model": "Original low-poly procedural figure built at runtime from arena/recipes.mjs and arena/figures.mjs (shape fields in arena/sculpt.mjs), with its face painted in code, for this project. No meshes, textures or rigs from any other game or source.",
       "rights": "Card art is © Wizards of the Coast and its artist. The game hotlinks Scryfall's image CDN and does not copy the image into this repository. Shown as unofficial fan content; this is not a licence. Distribution beyond the Game Lab needs owner review."
     },
     {
@@ -327,7 +507,7 @@
       },
       "artist": "Dmitry Burmak",
       "artistPerScryfall": "Dmitry Burmak",
-      "model": "Original procedural figure built at runtime from arena/recipes.mjs, arena/figures.mjs and arena/sculpt.mjs for this project. No meshes, textures or rigs from any other game or source.",
+      "model": "Original low-poly procedural figure built at runtime from arena/recipes.mjs and arena/figures.mjs (shape fields in arena/sculpt.mjs), with its face painted in code, for this project. No meshes, textures or rigs from any other game or source.",
       "rights": "Card art is © Wizards of the Coast and its artist. The game hotlinks Scryfall's image CDN and does not copy the image into this repository. Shown as unofficial fan content; this is not a licence. Distribution beyond the Game Lab needs owner review."
     },
     {
@@ -344,7 +524,58 @@
       },
       "artist": "Willian Murai",
       "artistPerScryfall": "Willian Murai",
-      "model": "Original procedural figure built at runtime from arena/recipes.mjs, arena/figures.mjs and arena/sculpt.mjs for this project. No meshes, textures or rigs from any other game or source.",
+      "model": "Original low-poly procedural figure built at runtime from arena/recipes.mjs and arena/figures.mjs (shape fields in arena/sculpt.mjs), with its face painted in code, for this project. No meshes, textures or rigs from any other game or source.",
+      "rights": "Card art is © Wizards of the Coast and its artist. The game hotlinks Scryfall's image CDN and does not copy the image into this repository. Shown as unofficial fan content; this is not a licence. Distribution beyond the Game Lab needs owner review."
+    },
+    {
+      "id": "man-o-war",
+      "kind": "creature",
+      "name": "Man-o'-War",
+      "image": "https://cards.scryfall.io/art_crop/front/a/1/a1ef40d5-c287-4229-8059-3505d9f251ca.jpg?1783918492",
+      "printing": {
+        "scryfallId": "a1ef40d5-c287-4229-8059-3505d9f251ca",
+        "set": "dmr",
+        "setName": "Dominaria Remastered",
+        "collectorNumber": "58",
+        "scryfallUri": "https://scryfall.com/card/dmr/58/man-o-war"
+      },
+      "artist": "Jon J Muth",
+      "artistPerScryfall": "Jon J Muth",
+      "model": "Original low-poly procedural figure built at runtime from arena/recipes.mjs and arena/figures.mjs (shape fields in arena/sculpt.mjs), with its face painted in code, for this project. No meshes, textures or rigs from any other game or source.",
+      "rights": "Card art is © Wizards of the Coast and its artist. The game hotlinks Scryfall's image CDN and does not copy the image into this repository. Shown as unofficial fan content; this is not a licence. Distribution beyond the Game Lab needs owner review."
+    },
+    {
+      "id": "kitchen-finks",
+      "kind": "creature",
+      "name": "Kitchen Finks",
+      "image": "https://cards.scryfall.io/art_crop/front/a/8/a844d537-df73-422d-a154-f1c6b92d0469.jpg?1783933770",
+      "printing": {
+        "scryfallId": "a844d537-df73-422d-a154-f1c6b92d0469",
+        "set": "uma",
+        "setName": "Ultimate Masters",
+        "collectorNumber": "216",
+        "scryfallUri": "https://scryfall.com/card/uma/216/kitchen-finks"
+      },
+      "artist": "Kev Walker",
+      "artistPerScryfall": "Kev Walker",
+      "model": "Original low-poly procedural figure built at runtime from arena/recipes.mjs and arena/figures.mjs (shape fields in arena/sculpt.mjs), with its face painted in code, for this project. No meshes, textures or rigs from any other game or source.",
+      "rights": "Card art is © Wizards of the Coast and its artist. The game hotlinks Scryfall's image CDN and does not copy the image into this repository. Shown as unofficial fan content; this is not a licence. Distribution beyond the Game Lab needs owner review."
+    },
+    {
+      "id": "eternal-witness",
+      "kind": "creature",
+      "name": "Eternal Witness",
+      "image": "https://cards.scryfall.io/art_crop/front/3/9/39704000-65d3-4d39-849e-a3b617376bbc.jpg?1783915632",
+      "printing": {
+        "scryfallId": "39704000-65d3-4d39-849e-a3b617376bbc",
+        "set": "cmm",
+        "setName": "Commander Masters",
+        "collectorNumber": "286",
+        "scryfallUri": "https://scryfall.com/card/cmm/286/eternal-witness"
+      },
+      "artist": "Chris Rahn",
+      "artistPerScryfall": "Chris Rahn",
+      "model": "Original low-poly procedural figure built at runtime from arena/recipes.mjs and arena/figures.mjs (shape fields in arena/sculpt.mjs), with its face painted in code, for this project. No meshes, textures or rigs from any other game or source.",
       "rights": "Card art is © Wizards of the Coast and its artist. The game hotlinks Scryfall's image CDN and does not copy the image into this repository. Shown as unofficial fan content; this is not a licence. Distribution beyond the Game Lab needs owner review."
     },
     {
@@ -361,7 +592,7 @@
       },
       "artist": "Svetlin Velinov",
       "artistPerScryfall": "Svetlin Velinov",
-      "model": "Original procedural figure built at runtime from arena/recipes.mjs, arena/figures.mjs and arena/sculpt.mjs for this project. No meshes, textures or rigs from any other game or source.",
+      "model": "Original low-poly procedural figure built at runtime from arena/recipes.mjs and arena/figures.mjs (shape fields in arena/sculpt.mjs), with its face painted in code, for this project. No meshes, textures or rigs from any other game or source.",
       "rights": "Card art is © Wizards of the Coast and its artist. The game hotlinks Scryfall's image CDN and does not copy the image into this repository. Shown as unofficial fan content; this is not a licence. Distribution beyond the Game Lab needs owner review."
     },
     {
@@ -378,7 +609,7 @@
       },
       "artist": "Jesper Ejsing",
       "artistPerScryfall": "Jesper Ejsing",
-      "model": "Original procedural figure built at runtime from arena/recipes.mjs, arena/figures.mjs and arena/sculpt.mjs for this project. No meshes, textures or rigs from any other game or source.",
+      "model": "Original low-poly procedural figure built at runtime from arena/recipes.mjs and arena/figures.mjs (shape fields in arena/sculpt.mjs), with its face painted in code, for this project. No meshes, textures or rigs from any other game or source.",
       "rights": "Card art is © Wizards of the Coast and its artist. The game hotlinks Scryfall's image CDN and does not copy the image into this repository. Shown as unofficial fan content; this is not a licence. Distribution beyond the Game Lab needs owner review."
     },
     {
@@ -395,7 +626,7 @@
       },
       "artist": "Raymond Swanland",
       "artistPerScryfall": "Raymond Swanland",
-      "model": "Original procedural figure built at runtime from arena/recipes.mjs, arena/figures.mjs and arena/sculpt.mjs for this project. No meshes, textures or rigs from any other game or source.",
+      "model": "Original low-poly procedural figure built at runtime from arena/recipes.mjs and arena/figures.mjs (shape fields in arena/sculpt.mjs), with its face painted in code, for this project. No meshes, textures or rigs from any other game or source.",
       "rights": "Card art is © Wizards of the Coast and its artist. The game hotlinks Scryfall's image CDN and does not copy the image into this repository. Shown as unofficial fan content; this is not a licence. Distribution beyond the Game Lab needs owner review."
     },
     {
@@ -412,7 +643,92 @@
       },
       "artist": "Chris Rahn",
       "artistPerScryfall": "Chris Rahn",
-      "model": "Original procedural figure built at runtime from arena/recipes.mjs, arena/figures.mjs and arena/sculpt.mjs for this project. No meshes, textures or rigs from any other game or source.",
+      "model": "Original low-poly procedural figure built at runtime from arena/recipes.mjs and arena/figures.mjs (shape fields in arena/sculpt.mjs), with its face painted in code, for this project. No meshes, textures or rigs from any other game or source.",
+      "rights": "Card art is © Wizards of the Coast and its artist. The game hotlinks Scryfall's image CDN and does not copy the image into this repository. Shown as unofficial fan content; this is not a licence. Distribution beyond the Game Lab needs owner review."
+    },
+    {
+      "id": "solemn-simulacrum",
+      "kind": "creature",
+      "name": "Solemn Simulacrum",
+      "image": "https://cards.scryfall.io/art_crop/front/d/a/daafd816-f7c1-4630-9e5c-a1e5db570a35.jpg?1783903212",
+      "printing": {
+        "scryfallId": "daafd816-f7c1-4630-9e5c-a1e5db570a35",
+        "set": "msc",
+        "setName": "Marvel Super Heroes Commander",
+        "collectorNumber": "215",
+        "scryfallUri": "https://scryfall.com/card/msc/215/solemn-simulacrum"
+      },
+      "artist": "Flavio Greco Paglia",
+      "artistPerScryfall": "Flavio Greco Paglia",
+      "model": "Original low-poly procedural figure built at runtime from arena/recipes.mjs and arena/figures.mjs (shape fields in arena/sculpt.mjs), with its face painted in code, for this project. No meshes, textures or rigs from any other game or source.",
+      "rights": "Card art is © Wizards of the Coast and its artist. The game hotlinks Scryfall's image CDN and does not copy the image into this repository. Shown as unofficial fan content; this is not a licence. Distribution beyond the Game Lab needs owner review."
+    },
+    {
+      "id": "ravenous-chupacabra",
+      "kind": "creature",
+      "name": "Ravenous Chupacabra",
+      "image": "https://cards.scryfall.io/art_crop/front/a/4/a4dfbac0-1849-41c5-853a-1fee108d0b01.jpg?1783913009",
+      "printing": {
+        "scryfallId": "a4dfbac0-1849-41c5-853a-1fee108d0b01",
+        "set": "mkc",
+        "setName": "Murders at Karlov Manor Commander",
+        "collectorNumber": "136",
+        "scryfallUri": "https://scryfall.com/card/mkc/136/ravenous-chupacabra"
+      },
+      "artist": "Daarken",
+      "artistPerScryfall": "Daarken",
+      "model": "Original low-poly procedural figure built at runtime from arena/recipes.mjs and arena/figures.mjs (shape fields in arena/sculpt.mjs), with its face painted in code, for this project. No meshes, textures or rigs from any other game or source.",
+      "rights": "Card art is © Wizards of the Coast and its artist. The game hotlinks Scryfall's image CDN and does not copy the image into this repository. Shown as unofficial fan content; this is not a licence. Distribution beyond the Game Lab needs owner review."
+    },
+    {
+      "id": "restoration-angel",
+      "kind": "creature",
+      "name": "Restoration Angel",
+      "image": "https://cards.scryfall.io/art_crop/front/f/1/f17f85d3-58e5-4128-90c5-98b524256af8.jpg?1783908175",
+      "printing": {
+        "scryfallId": "f17f85d3-58e5-4128-90c5-98b524256af8",
+        "set": "inr",
+        "setName": "Innistrad Remastered",
+        "collectorNumber": "38",
+        "scryfallUri": "https://scryfall.com/card/inr/38/restoration-angel"
+      },
+      "artist": "Johannes Voss",
+      "artistPerScryfall": "Johannes Voss",
+      "model": "Original low-poly procedural figure built at runtime from arena/recipes.mjs and arena/figures.mjs (shape fields in arena/sculpt.mjs), with its face painted in code, for this project. No meshes, textures or rigs from any other game or source.",
+      "rights": "Card art is © Wizards of the Coast and its artist. The game hotlinks Scryfall's image CDN and does not copy the image into this repository. Shown as unofficial fan content; this is not a licence. Distribution beyond the Game Lab needs owner review."
+    },
+    {
+      "id": "murderous-redcap",
+      "kind": "creature",
+      "name": "Murderous Redcap",
+      "image": "https://cards.scryfall.io/art_crop/front/a/c/acadf575-2076-4f0c-b66e-994898adf375.jpg?1783933770",
+      "printing": {
+        "scryfallId": "acadf575-2076-4f0c-b66e-994898adf375",
+        "set": "uma",
+        "setName": "Ultimate Masters",
+        "collectorNumber": "217",
+        "scryfallUri": "https://scryfall.com/card/uma/217/murderous-redcap"
+      },
+      "artist": "Dave Allsop",
+      "artistPerScryfall": "Dave Allsop",
+      "model": "Original low-poly procedural figure built at runtime from arena/recipes.mjs and arena/figures.mjs (shape fields in arena/sculpt.mjs), with its face painted in code, for this project. No meshes, textures or rigs from any other game or source.",
+      "rights": "Card art is © Wizards of the Coast and its artist. The game hotlinks Scryfall's image CDN and does not copy the image into this repository. Shown as unofficial fan content; this is not a licence. Distribution beyond the Game Lab needs owner review."
+    },
+    {
+      "id": "kalitas-traitor-of-ghet",
+      "kind": "creature",
+      "name": "Kalitas, Traitor of Ghet",
+      "image": "https://cards.scryfall.io/art_crop/front/1/7/17a278d0-f601-4d57-bc3d-2972f8602a69.jpg?1783937911",
+      "printing": {
+        "scryfallId": "17a278d0-f601-4d57-bc3d-2972f8602a69",
+        "set": "ogw",
+        "setName": "Oath of the Gatewatch",
+        "collectorNumber": "86",
+        "scryfallUri": "https://scryfall.com/card/ogw/86/kalitas-traitor-of-ghet"
+      },
+      "artist": "Todd Lockwood",
+      "artistPerScryfall": "Todd Lockwood",
+      "model": "Original low-poly procedural figure built at runtime from arena/recipes.mjs and arena/figures.mjs (shape fields in arena/sculpt.mjs), with its face painted in code, for this project. No meshes, textures or rigs from any other game or source.",
       "rights": "Card art is © Wizards of the Coast and its artist. The game hotlinks Scryfall's image CDN and does not copy the image into this repository. Shown as unofficial fan content; this is not a licence. Distribution beyond the Game Lab needs owner review."
     },
     {
@@ -429,7 +745,7 @@
       },
       "artist": "Greg Staples",
       "artistPerScryfall": "Greg Staples",
-      "model": "Original procedural figure built at runtime from arena/recipes.mjs, arena/figures.mjs and arena/sculpt.mjs for this project. No meshes, textures or rigs from any other game or source.",
+      "model": "Original low-poly procedural figure built at runtime from arena/recipes.mjs and arena/figures.mjs (shape fields in arena/sculpt.mjs), with its face painted in code, for this project. No meshes, textures or rigs from any other game or source.",
       "rights": "Card art is © Wizards of the Coast and its artist. The game hotlinks Scryfall's image CDN and does not copy the image into this repository. Shown as unofficial fan content; this is not a licence. Distribution beyond the Game Lab needs owner review."
     },
     {
@@ -446,7 +762,7 @@
       },
       "artist": "Eric Fortune",
       "artistPerScryfall": "Eric Fortune",
-      "model": "Original procedural figure built at runtime from arena/recipes.mjs, arena/figures.mjs and arena/sculpt.mjs for this project. No meshes, textures or rigs from any other game or source.",
+      "model": "Original low-poly procedural figure built at runtime from arena/recipes.mjs and arena/figures.mjs (shape fields in arena/sculpt.mjs), with its face painted in code, for this project. No meshes, textures or rigs from any other game or source.",
       "rights": "Card art is © Wizards of the Coast and its artist. The game hotlinks Scryfall's image CDN and does not copy the image into this repository. Shown as unofficial fan content; this is not a licence. Distribution beyond the Game Lab needs owner review."
     },
     {
@@ -463,7 +779,7 @@
       },
       "artist": "Scott Murphy",
       "artistPerScryfall": "Scott Murphy",
-      "model": "Original procedural figure built at runtime from arena/recipes.mjs, arena/figures.mjs and arena/sculpt.mjs for this project. No meshes, textures or rigs from any other game or source.",
+      "model": "Original low-poly procedural figure built at runtime from arena/recipes.mjs and arena/figures.mjs (shape fields in arena/sculpt.mjs), with its face painted in code, for this project. No meshes, textures or rigs from any other game or source.",
       "rights": "Card art is © Wizards of the Coast and its artist. The game hotlinks Scryfall's image CDN and does not copy the image into this repository. Shown as unofficial fan content; this is not a licence. Distribution beyond the Game Lab needs owner review."
     },
     {
@@ -480,7 +796,7 @@
       },
       "artist": "Greg Staples",
       "artistPerScryfall": "Greg Staples",
-      "model": "Original procedural figure built at runtime from arena/recipes.mjs, arena/figures.mjs and arena/sculpt.mjs for this project. No meshes, textures or rigs from any other game or source.",
+      "model": "Original low-poly procedural figure built at runtime from arena/recipes.mjs and arena/figures.mjs (shape fields in arena/sculpt.mjs), with its face painted in code, for this project. No meshes, textures or rigs from any other game or source.",
       "rights": "Card art is © Wizards of the Coast and its artist. The game hotlinks Scryfall's image CDN and does not copy the image into this repository. Shown as unofficial fan content; this is not a licence. Distribution beyond the Game Lab needs owner review."
     },
     {
@@ -497,7 +813,7 @@
       },
       "artist": "Mark Zug",
       "artistPerScryfall": "Mark Zug",
-      "model": "Original procedural figure built at runtime from arena/recipes.mjs, arena/figures.mjs and arena/sculpt.mjs for this project. No meshes, textures or rigs from any other game or source.",
+      "model": "Original low-poly procedural figure built at runtime from arena/recipes.mjs and arena/figures.mjs (shape fields in arena/sculpt.mjs), with its face painted in code, for this project. No meshes, textures or rigs from any other game or source.",
       "rights": "Card art is © Wizards of the Coast and its artist. The game hotlinks Scryfall's image CDN and does not copy the image into this repository. Shown as unofficial fan content; this is not a licence. Distribution beyond the Game Lab needs owner review."
     },
     {
@@ -514,7 +830,7 @@
       },
       "artist": "Svetlin Velinov",
       "artistPerScryfall": "Svetlin Velinov",
-      "model": "Original procedural figure built at runtime from arena/recipes.mjs, arena/figures.mjs and arena/sculpt.mjs for this project. No meshes, textures or rigs from any other game or source.",
+      "model": "Original low-poly procedural figure built at runtime from arena/recipes.mjs and arena/figures.mjs (shape fields in arena/sculpt.mjs), with its face painted in code, for this project. No meshes, textures or rigs from any other game or source.",
       "rights": "Card art is © Wizards of the Coast and its artist. The game hotlinks Scryfall's image CDN and does not copy the image into this repository. Shown as unofficial fan content; this is not a licence. Distribution beyond the Game Lab needs owner review."
     },
     {
@@ -531,7 +847,41 @@
       },
       "artist": "Nils Hamm",
       "artistPerScryfall": "Nils Hamm",
-      "model": "Original procedural figure built at runtime from arena/recipes.mjs, arena/figures.mjs and arena/sculpt.mjs for this project. No meshes, textures or rigs from any other game or source.",
+      "model": "Original low-poly procedural figure built at runtime from arena/recipes.mjs and arena/figures.mjs (shape fields in arena/sculpt.mjs), with its face painted in code, for this project. No meshes, textures or rigs from any other game or source.",
+      "rights": "Card art is © Wizards of the Coast and its artist. The game hotlinks Scryfall's image CDN and does not copy the image into this repository. Shown as unofficial fan content; this is not a licence. Distribution beyond the Game Lab needs owner review."
+    },
+    {
+      "id": "wurmcoil-engine",
+      "kind": "creature",
+      "name": "Wurmcoil Engine",
+      "image": "https://cards.scryfall.io/art_crop/front/5/d/5d275f04-cc60-4e3f-95cc-3d02bc916b82.jpg?1783930088",
+      "printing": {
+        "scryfallId": "5d275f04-cc60-4e3f-95cc-3d02bc916b82",
+        "set": "2xm",
+        "setName": "Double Masters",
+        "collectorNumber": "308",
+        "scryfallUri": "https://scryfall.com/card/2xm/308/wurmcoil-engine"
+      },
+      "artist": "Raymond Swanland",
+      "artistPerScryfall": "Raymond Swanland",
+      "model": "Original low-poly procedural figure built at runtime from arena/recipes.mjs and arena/figures.mjs (shape fields in arena/sculpt.mjs), with its face painted in code, for this project. No meshes, textures or rigs from any other game or source.",
+      "rights": "Card art is © Wizards of the Coast and its artist. The game hotlinks Scryfall's image CDN and does not copy the image into this repository. Shown as unofficial fan content; this is not a licence. Distribution beyond the Game Lab needs owner review."
+    },
+    {
+      "id": "craterhoof-behemoth",
+      "kind": "creature",
+      "name": "Craterhoof Behemoth",
+      "image": "https://cards.scryfall.io/art_crop/front/2/7/276f5cee-a501-4658-bd4d-7a044bf1ccbc.jpg?1783907345",
+      "printing": {
+        "scryfallId": "276f5cee-a501-4658-bd4d-7a044bf1ccbc",
+        "set": "tdm",
+        "setName": "Tarkir: Dragonstorm",
+        "collectorNumber": "138",
+        "scryfallUri": "https://scryfall.com/card/tdm/138/craterhoof-behemoth"
+      },
+      "artist": "Magali Villeneuve",
+      "artistPerScryfall": "Magali Villeneuve",
+      "model": "Original low-poly procedural figure built at runtime from arena/recipes.mjs and arena/figures.mjs (shape fields in arena/sculpt.mjs), with its face painted in code, for this project. No meshes, textures or rigs from any other game or source.",
       "rights": "Card art is © Wizards of the Coast and its artist. The game hotlinks Scryfall's image CDN and does not copy the image into this repository. Shown as unofficial fan content; this is not a licence. Distribution beyond the Game Lab needs owner review."
     },
     {
@@ -548,7 +898,7 @@
       },
       "artist": "Jaime Jones",
       "artistPerScryfall": "Jaime Jones",
-      "model": "Original procedural figure built at runtime from arena/recipes.mjs, arena/figures.mjs and arena/sculpt.mjs for this project. No meshes, textures or rigs from any other game or source.",
+      "model": "Original low-poly procedural figure built at runtime from arena/recipes.mjs and arena/figures.mjs (shape fields in arena/sculpt.mjs), with its face painted in code, for this project. No meshes, textures or rigs from any other game or source.",
       "rights": "Card art is © Wizards of the Coast and its artist. The game hotlinks Scryfall's image CDN and does not copy the image into this repository. Shown as unofficial fan content; this is not a licence. Distribution beyond the Game Lab needs owner review."
     },
     {
@@ -582,7 +932,7 @@
       },
       "artist": "Volkan Baǵa",
       "artistPerScryfall": "Volkan Baǵa",
-      "model": "Original procedural figure built at runtime from arena/recipes.mjs, arena/figures.mjs and arena/sculpt.mjs for this project. No meshes, textures or rigs from any other game or source.",
+      "model": "Original low-poly procedural figure built at runtime from arena/recipes.mjs and arena/figures.mjs (shape fields in arena/sculpt.mjs), with its face painted in code, for this project. No meshes, textures or rigs from any other game or source.",
       "rights": "Card art is © Wizards of the Coast and its artist. The game hotlinks Scryfall's image CDN and does not copy the image into this repository. Shown as unofficial fan content; this is not a licence. Distribution beyond the Game Lab needs owner review."
     },
     {
@@ -616,7 +966,7 @@
       },
       "artist": "Victor Adame Minguez",
       "artistPerScryfall": "Victor Adame Minguez",
-      "model": "Original procedural figure built at runtime from arena/recipes.mjs, arena/figures.mjs and arena/sculpt.mjs for this project. No meshes, textures or rigs from any other game or source.",
+      "model": "Original low-poly procedural figure built at runtime from arena/recipes.mjs and arena/figures.mjs (shape fields in arena/sculpt.mjs), with its face painted in code, for this project. No meshes, textures or rigs from any other game or source.",
       "rights": "Card art is © Wizards of the Coast and its artist. The game hotlinks Scryfall's image CDN and does not copy the image into this repository. Shown as unofficial fan content; this is not a licence. Distribution beyond the Game Lab needs owner review."
     },
     {
@@ -650,7 +1000,7 @@
       },
       "artist": "Svetlin Velinov",
       "artistPerScryfall": "Svetlin Velinov",
-      "model": "Original procedural figure built at runtime from arena/recipes.mjs, arena/figures.mjs and arena/sculpt.mjs for this project. No meshes, textures or rigs from any other game or source.",
+      "model": "Original low-poly procedural figure built at runtime from arena/recipes.mjs and arena/figures.mjs (shape fields in arena/sculpt.mjs), with its face painted in code, for this project. No meshes, textures or rigs from any other game or source.",
       "rights": "Card art is © Wizards of the Coast and its artist. The game hotlinks Scryfall's image CDN and does not copy the image into this repository. Shown as unofficial fan content; this is not a licence. Distribution beyond the Game Lab needs owner review."
     },
     {
@@ -684,7 +1034,7 @@
       },
       "artist": "Michael Komarck",
       "artistPerScryfall": "Michael Komarck",
-      "model": "Original procedural figure built at runtime from arena/recipes.mjs, arena/figures.mjs and arena/sculpt.mjs for this project. No meshes, textures or rigs from any other game or source.",
+      "model": "Original low-poly procedural figure built at runtime from arena/recipes.mjs and arena/figures.mjs (shape fields in arena/sculpt.mjs), with its face painted in code, for this project. No meshes, textures or rigs from any other game or source.",
       "rights": "Card art is © Wizards of the Coast and its artist. The game hotlinks Scryfall's image CDN and does not copy the image into this repository. Shown as unofficial fan content; this is not a licence. Distribution beyond the Game Lab needs owner review."
     },
     {
@@ -718,7 +1068,7 @@
       },
       "artist": "Wisnu Tan",
       "artistPerScryfall": "Wisnu Tan",
-      "model": "Original procedural figure built at runtime from arena/recipes.mjs, arena/figures.mjs and arena/sculpt.mjs for this project. No meshes, textures or rigs from any other game or source.",
+      "model": "Original low-poly procedural figure built at runtime from arena/recipes.mjs and arena/figures.mjs (shape fields in arena/sculpt.mjs), with its face painted in code, for this project. No meshes, textures or rigs from any other game or source.",
       "rights": "Card art is © Wizards of the Coast and its artist. The game hotlinks Scryfall's image CDN and does not copy the image into this repository. Shown as unofficial fan content; this is not a licence. Distribution beyond the Game Lab needs owner review."
     },
     {
@@ -737,6 +1087,181 @@
       "artistPerScryfall": "Lucas Graciano",
       "model": "none",
       "rights": "Card art is © Wizards of the Coast and its artist. The game hotlinks Scryfall's image CDN and does not copy the image into this repository. Shown as unofficial fan content; this is not a licence. Distribution beyond the Game Lab needs owner review."
+    },
+    {
+      "id": "bonesplitter",
+      "kind": "artifact",
+      "name": "Bonesplitter",
+      "image": "https://cards.scryfall.io/art_crop/front/6/9/690972a8-72df-4050-a353-16e45589167c.jpg?1783928693",
+      "printing": {
+        "scryfallId": "690972a8-72df-4050-a353-16e45589167c",
+        "set": "cmr",
+        "setName": "Commander Legends",
+        "collectorNumber": "458",
+        "scryfallUri": "https://scryfall.com/card/cmr/458/bonesplitter"
+      },
+      "artist": "Darrell Riche",
+      "artistPerScryfall": "Darrell Riche",
+      "model": "Original low-poly procedural model built at runtime from arena/artifact-models.mjs with the figures' kit (arena/figures.mjs), for this project. It follows the object the card art shows; no card art is traced or used as a texture, and no meshes or textures come from any other game or source.",
+      "rights": "Card art is © Wizards of the Coast and its artist. The game hotlinks Scryfall's image CDN and does not copy the image into this repository. Shown as unofficial fan content; this is not a licence. Distribution beyond the Game Lab needs owner review."
+    },
+    {
+      "id": "lightning-greaves",
+      "kind": "artifact",
+      "name": "Lightning Greaves",
+      "image": "https://cards.scryfall.io/art_crop/front/6/5/659ef698-96ea-4fa9-b63c-0da93a2d1e78.jpg?1793197566",
+      "printing": {
+        "scryfallId": "659ef698-96ea-4fa9-b63c-0da93a2d1e78",
+        "set": "trc",
+        "setName": "Star Trek Commander",
+        "collectorNumber": "496",
+        "scryfallUri": "https://scryfall.com/card/trc/496/lightning-greaves"
+      },
+      "artist": "Borja Pindado",
+      "artistPerScryfall": "Borja Pindado",
+      "model": "Original low-poly procedural model built at runtime from arena/artifact-models.mjs with the figures' kit (arena/figures.mjs), for this project. It follows the object the card art shows; no card art is traced or used as a texture, and no meshes or textures come from any other game or source.",
+      "rights": "Card art is © Wizards of the Coast and its artist. The game hotlinks Scryfall's image CDN and does not copy the image into this repository. Shown as unofficial fan content; this is not a licence. Distribution beyond the Game Lab needs owner review."
+    },
+    {
+      "id": "loxodon-warhammer",
+      "kind": "artifact",
+      "name": "Loxodon Warhammer",
+      "image": "https://cards.scryfall.io/art_crop/front/1/3/13eeff85-9e4a-46c9-841f-f3b1c556ef18.jpg?1783927510",
+      "printing": {
+        "scryfallId": "13eeff85-9e4a-46c9-841f-f3b1c556ef18",
+        "set": "c21",
+        "setName": "Commander 2021",
+        "collectorNumber": "249",
+        "scryfallUri": "https://scryfall.com/card/c21/249/loxodon-warhammer"
+      },
+      "artist": "Jeremy Jarvis",
+      "artistPerScryfall": "Jeremy Jarvis",
+      "model": "Original low-poly procedural model built at runtime from arena/artifact-models.mjs with the figures' kit (arena/figures.mjs), for this project. It follows the object the card art shows; no card art is traced or used as a texture, and no meshes or textures come from any other game or source.",
+      "rights": "Card art is © Wizards of the Coast and its artist. The game hotlinks Scryfall's image CDN and does not copy the image into this repository. Shown as unofficial fan content; this is not a licence. Distribution beyond the Game Lab needs owner review."
+    },
+    {
+      "id": "sword-of-fire-and-ice",
+      "kind": "artifact",
+      "name": "Sword of Fire and Ice",
+      "image": "https://cards.scryfall.io/art_crop/front/2/6/2626d4c9-fcef-4057-a154-7d987a4a4b84.jpg?1783930092",
+      "printing": {
+        "scryfallId": "2626d4c9-fcef-4057-a154-7d987a4a4b84",
+        "set": "2xm",
+        "setName": "Double Masters",
+        "collectorNumber": "297",
+        "scryfallUri": "https://scryfall.com/card/2xm/297/sword-of-fire-and-ice"
+      },
+      "artist": "Chris Rahn",
+      "artistPerScryfall": "Chris Rahn",
+      "model": "Original low-poly procedural model built at runtime from arena/artifact-models.mjs with the figures' kit (arena/figures.mjs), for this project. It follows the object the card art shows; no card art is traced or used as a texture, and no meshes or textures come from any other game or source.",
+      "rights": "Card art is © Wizards of the Coast and its artist. The game hotlinks Scryfall's image CDN and does not copy the image into this repository. Shown as unofficial fan content; this is not a licence. Distribution beyond the Game Lab needs owner review."
+    },
+    {
+      "id": "skullclamp",
+      "kind": "artifact",
+      "name": "Skullclamp",
+      "image": "https://cards.scryfall.io/art_crop/front/e/1/e1da8b79-249b-439a-a0ad-c8784bd716df.jpg?1793021175",
+      "printing": {
+        "scryfallId": "e1da8b79-249b-439a-a0ad-c8784bd716df",
+        "set": "trc",
+        "setName": "Star Trek Commander",
+        "collectorNumber": "498",
+        "scryfallUri": "https://scryfall.com/card/trc/498/skullclamp"
+      },
+      "artist": "Anna Pavleeva",
+      "artistPerScryfall": "Anna Pavleeva",
+      "model": "Original low-poly procedural model built at runtime from arena/artifact-models.mjs with the figures' kit (arena/figures.mjs), for this project. It follows the object the card art shows; no card art is traced or used as a texture, and no meshes or textures come from any other game or source.",
+      "rights": "Card art is © Wizards of the Coast and its artist. The game hotlinks Scryfall's image CDN and does not copy the image into this repository. Shown as unofficial fan content; this is not a licence. Distribution beyond the Game Lab needs owner review."
+    },
+    {
+      "id": "sol-ring",
+      "kind": "artifact",
+      "name": "Sol Ring",
+      "image": "https://cards.scryfall.io/art_crop/front/f/c/fc817e07-c1f3-469f-9cf7-0945dea7400f.jpg?1793021181",
+      "printing": {
+        "scryfallId": "fc817e07-c1f3-469f-9cf7-0945dea7400f",
+        "set": "trc",
+        "setName": "Star Trek Commander",
+        "collectorNumber": "499",
+        "scryfallUri": "https://scryfall.com/card/trc/499/sol-ring"
+      },
+      "artist": "Hector Ortiz",
+      "artistPerScryfall": "Hector Ortiz",
+      "model": "Original low-poly procedural model built at runtime from arena/artifact-models.mjs with the figures' kit (arena/figures.mjs), for this project. It follows the object the card art shows; no card art is traced or used as a texture, and no meshes or textures come from any other game or source.",
+      "rights": "Card art is © Wizards of the Coast and its artist. The game hotlinks Scryfall's image CDN and does not copy the image into this repository. Shown as unofficial fan content; this is not a licence. Distribution beyond the Game Lab needs owner review."
+    },
+    {
+      "id": "arcane-signet",
+      "kind": "artifact",
+      "name": "Arcane Signet",
+      "image": "https://cards.scryfall.io/art_crop/front/7/9/795df2ee-fbfc-4961-852c-e3ec50cc52da.jpg?1793021117",
+      "printing": {
+        "scryfallId": "795df2ee-fbfc-4961-852c-e3ec50cc52da",
+        "set": "trc",
+        "setName": "Star Trek Commander",
+        "collectorNumber": "485",
+        "scryfallUri": "https://scryfall.com/card/trc/485/arcane-signet"
+      },
+      "artist": "Tomáš Honz",
+      "artistPerScryfall": "Tomáš Honz",
+      "model": "Original low-poly procedural model built at runtime from arena/artifact-models.mjs with the figures' kit (arena/figures.mjs), for this project. It follows the object the card art shows; no card art is traced or used as a texture, and no meshes or textures come from any other game or source.",
+      "rights": "Card art is © Wizards of the Coast and its artist. The game hotlinks Scryfall's image CDN and does not copy the image into this repository. Shown as unofficial fan content; this is not a licence. Distribution beyond the Game Lab needs owner review."
+    },
+    {
+      "id": "mind-stone",
+      "kind": "artifact",
+      "name": "Mind Stone",
+      "image": "https://cards.scryfall.io/art_crop/front/0/9/091600ae-6578-4353-8e0f-d170f555bcd0.jpg?1793965409",
+      "printing": {
+        "scryfallId": "091600ae-6578-4353-8e0f-d170f555bcd0",
+        "set": "trc",
+        "setName": "Star Trek Commander",
+        "collectorNumber": "497",
+        "scryfallUri": "https://scryfall.com/card/trc/497/mind-stone"
+      },
+      "artist": "Racrufi",
+      "artistPerScryfall": "Racrufi",
+      "model": "Original low-poly procedural model built at runtime from arena/artifact-models.mjs with the figures' kit (arena/figures.mjs), for this project. It follows the object the card art shows; no card art is traced or used as a texture, and no meshes or textures come from any other game or source.",
+      "rights": "Card art is © Wizards of the Coast and its artist. The game hotlinks Scryfall's image CDN and does not copy the image into this repository. Shown as unofficial fan content; this is not a licence. Distribution beyond the Game Lab needs owner review."
+    },
+    {
+      "id": "jeweled-lotus",
+      "kind": "artifact",
+      "name": "Jeweled Lotus",
+      "image": "https://cards.scryfall.io/art_crop/front/d/7/d7183700-6941-4a3d-a581-4f33bea795e9.jpg?1783915595",
+      "printing": {
+        "scryfallId": "d7183700-6941-4a3d-a581-4f33bea795e9",
+        "set": "cmm",
+        "setName": "Commander Masters",
+        "collectorNumber": "396",
+        "scryfallUri": "https://scryfall.com/card/cmm/396/jeweled-lotus"
+      },
+      "artist": "Alayna Danner",
+      "artistPerScryfall": "Alayna Danner",
+      "model": "Original low-poly procedural model built at runtime from arena/artifact-models.mjs with the figures' kit (arena/figures.mjs), for this project. It follows the object the card art shows; no card art is traced or used as a texture, and no meshes or textures come from any other game or source.",
+      "rights": "Card art is © Wizards of the Coast and its artist. The game hotlinks Scryfall's image CDN and does not copy the image into this repository. Shown as unofficial fan content; this is not a licence. Distribution beyond the Game Lab needs owner review."
+    }
+  ],
+  "tokens": [
+    {
+      "id": "elemental-token",
+      "name": "Elemental token",
+      "model": "Original low-poly procedural figure built at runtime from arena/recipes.mjs and arena/figures.mjs (shape fields in arena/sculpt.mjs), with its face painted in code, for this project. No meshes, textures or rigs from any other game or source."
+    },
+    {
+      "id": "zombie-token",
+      "name": "Zombie token",
+      "model": "Original low-poly procedural figure built at runtime from arena/recipes.mjs and arena/figures.mjs (shape fields in arena/sculpt.mjs), with its face painted in code, for this project. No meshes, textures or rigs from any other game or source."
+    },
+    {
+      "id": "wurm-token",
+      "name": "Wurm token",
+      "model": "Original low-poly procedural figure built at runtime from arena/recipes.mjs and arena/figures.mjs (shape fields in arena/sculpt.mjs), with its face painted in code, for this project. No meshes, textures or rigs from any other game or source."
+    },
+    {
+      "id": "wurm-token-lifelink",
+      "name": "Wurm token",
+      "model": "Original low-poly procedural figure built at runtime from arena/recipes.mjs and arena/figures.mjs (shape fields in arena/sculpt.mjs), with its face painted in code, for this project. No meshes, textures or rigs from any other game or source."
     }
   ]
 }

@@ -1,11 +1,12 @@
-// Living-figurine models for the battlefield (Mana Legends 2.3).
-// Every creature is sculpted from blended rounded parts (sculpt.mjs) with painted
-// vertex colors, crisp small details, toon shading, a rim light and an ink outline, posed on bones so it can breathe, walk and
-// fight. Each card has its own recipe (arena/recipes.mjs); a model is built once
-// per card and star level, cached, and shared by every copy on the field.
+// Low-poly figures for the battlefield (Mana Legends 2.7).
+// Every creature is built from a few dozen plain low-poly shapes in the style of
+// late-1990s console models: straight-edged silhouettes, flat-shaded clothes and
+// armor, Gouraud-style color gradients, and faces painted on as a small texture
+// instead of modeled. Each card has its own recipe (arena/recipes.mjs); a model
+// is built once per card and star level, cached, and shared by every copy.
 import * as THREE from '../vendor/three.mjs';
 import { figureRecipe } from './recipes.mjs';
-import { placePart, sculpt } from './sculpt.mjs';
+import { fieldAt, placePart, surfaceZ } from './sculpt.mjs';
 
 const tmpM = new THREE.Matrix4(), tmpQ = new THREE.Quaternion(), tmpE = new THREE.Euler();
 const tmpP = new THREE.Vector3(), tmpS = new THREE.Vector3(), tmpC = new THREE.Color();
@@ -13,36 +14,32 @@ const V2 = (x, y) => new THREE.Vector2(x, y);
 const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
 
 // ----- geometry kit -----
-// Parts are collected per bone and merged into one indexed geometry per bone, so a
-// figure costs one draw call per moving part (plus its outline and any glow).
-// Big parts are sculpted (see sculpt.mjs): they blend into one smooth surface per
-// bone. Small details (eyes, teeth, buckles) and thin sheets (wings, capes) stay
-// crisp meshes on top of that surface.
-// The ink outline is a second, coarser sculpt of the same parts grown by the
-// outline width: a few thousand triangles instead of a copy of the surface. It
-// also casts the figure's shadow.
-// Battery saver sculpts on a coarser grid (about half the triangles) and skips
-// the outline, which that setting doesn't draw.
-export const SCULPT = { voxel: .03, blend: .03, minThin: .02, shellVoxel: .045, lowVoxel: .042 };
-const outlineWidth = spec => spec.plan === 'drake' ? .012 : .016;
+// Parts are collected per bone and merged into one indexed geometry per bone, so
+// a figure costs one draw call per moving part (plus any glow). For figures
+// (new Kit({ figure: true })) each shape also keeps its signed-distance
+// description (sculpt.mjs), used to delete triangles buried inside another part
+// of the same bone: like a hand-made low-poly model, a figure carries no hidden
+// geometry. Faces (eyes, brows, mouths) are recorded as decals and painted onto
+// the head by instantiate(). Scenery uses the same kit with smooth shapes and an
+// ink outline.
 export class Kit {
-  constructor({ sculpted = true } = {}) { this.bones = new Map(); this.sculpted = sculpted; this.crisp = 0; this.noInk = 0; }
-  // Everything added inside fn stays a crisp mesh (faces, weapons, jewelry).
-  details(fn, { ink = true } = {}) { this.crisp++; if (!ink) this.noInk++; try { return fn(); } finally { this.crisp--; if (!ink) this.noInk--; } }
+  constructor({ figure = false } = {}) { this.bones = new Map(); this.decals = []; this.figure = figure; }
+  // Small details (faces, weapons, jewelry). Kept for the recipes' structure:
+  // with { ink: false } they are also left out of the buried-triangle check.
+  details(fn, { ink = true } = {}) { if (!ink) this.loose = (this.loose || 0) + 1; try { return fn(); } finally { if (!ink) this.loose--; } }
   bone(name, parent, pos = [0, 0, 0], rot = null) {
-    this.bones.set(name, { name, parent, pos, rot, solid: [], thin: [], glow: [], sculpt: [] });
+    this.bones.set(name, { name, parent, pos, rot, solid: [], thin: [], glow: [], parts: [] });
     return name;
   }
   has(name) { return this.bones.has(name); }
-  add(bone, geometry, color, { p = [0, 0, 0], r = [0, 0, 0], s = [1, 1, 1], glow = false, thin = false, grade = .22, detail = false, blend = null, shine = 0 } = {}) {
+  add(bone, geometry, color, { p = [0, 0, 0], r = [0, 0, 0], s = [1, 1, 1], glow = false, thin = false, grade = .22, shine = 0 } = {}) {
     const geo = geometry;
     const entry = this.bones.get(bone);
     if (!entry) throw new Error('No bone ' + bone);
     const shape = geo.userData.sdf;
-    if (this.sculpted && shape && !glow && !thin && !detail && !this.crisp) {
-      tmpC.set(color);
-      const part = placePart(shape, { p, r, s, color: [tmpC.r, tmpC.g, tmpC.b], grade, blend, shine });
-      if (part.thin >= SCULPT.minThin) { entry.sculpt.push(part); geo.dispose(); return; }
+    if (this.figure && shape && !glow && !thin) {
+      geo.userData.part = placePart(shape, { p, r, s });
+      entry.parts.push(geo.userData.part);
     }
     if (!geo.attributes.normal) geo.computeVertexNormals();
     tmpE.set(r[0], r[1], r[2]);
@@ -55,79 +52,49 @@ export class Kit {
     for (let i = 1; i < pos.length; i += 3) { if (pos[i] < low) low = pos[i]; if (pos[i] > high) high = pos[i]; }
     tmpC.set(color);
     const colors = new Float32Array(count * 3);
+    // Vertex-color shading: each part runs from a darker base to a lighter top
+    // (stronger on figures, like the era's Gouraud-painted models).
+    const gr = this.figure ? grade * 1.7 : grade;
     for (let v = 0; v < count; v++) {
-      // Painted-miniature look: parts are a touch darker at the bottom.
-      const f = glow ? 1 : 1 - grade / 2 + grade * ((pos[v * 3 + 1] - low) / Math.max(1e-4, high - low));
+      const f = glow ? 1 : 1 - gr / 2 + gr * ((pos[v * 3 + 1] - low) / Math.max(1e-4, high - low));
       colors[v * 3] = tmpC.r * f; colors[v * 3 + 1] = tmpC.g * f; colors[v * 3 + 2] = tmpC.b * f;
     }
     geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
     if (shine) geo.setAttribute('shine', new THREE.Float32BufferAttribute(new Float32Array(count).fill(shine), 1));
-    entry[glow ? 'glow' : thin || this.noInk ? 'thin' : 'solid'].push(geo);
+    entry[glow ? 'glow' : thin || this.loose ? 'thin' : 'solid'].push(geo);
   }
-  // Sculpt every bone's big parts: { boneName: { position, normal, color, shine, index, shell } }.
-  carve(outline = .016, voxel = SCULPT.voxel) {
-    const out = {};
-    for (const bone of this.bones.values()) {
-      const carved = sculpt(bone.sculpt, { ...SCULPT, voxel });
-      if (!carved) continue;
-      if (outline) carved.shell = sculpt(bone.sculpt, { voxel: SCULPT.shellVoxel, blend: SCULPT.blend, offset: outline, shell: true });
-      out[bone.name] = carved;
-    }
-    return out;
-  }
-  blueprint(outline = .016, carvedBones = null) {
-    const carvedAll = carvedBones || this.carve(outline);
+  // outline: ink width for scenery (figures have none).
+  blueprint(outline = 0) {
     return [...this.bones.values()].map(bone => {
-      // Thin parts share the solid material but get no outline, so the outline is
-      // built from the solid parts alone and both are drawn as one mesh.
-      const carved = carvedAll[bone.name];
-      // Crisp parts get a pushed-out hull; the sculpted surface its coarse shell.
-      const crisp = merge(bone.solid);
-      const inks = [];
-      if (crisp && outline) inks.push(hull(crisp, outline));
-      if (carved?.shell && outline) {
-        const geo = new THREE.BufferGeometry();
-        geo.setAttribute('position', new THREE.BufferAttribute(carved.shell.position, 3));
-        geo.setIndex(new THREE.BufferAttribute(carved.shell.index, 1));
-        inks.push(geo);
-      }
-      bone.solid = crisp ? [crisp] : [];
-      if (carved) {
-        const geo = new THREE.BufferGeometry();
-        geo.setAttribute('position', new THREE.BufferAttribute(carved.position, 3));
-        geo.setAttribute('normal', new THREE.BufferAttribute(carved.normal, 3));
-        geo.setAttribute('color', new THREE.BufferAttribute(carved.color, 3));
-        if (carved.shine) geo.setAttribute('shine', new THREE.BufferAttribute(carved.shine, 1));
-        geo.setIndex(new THREE.BufferAttribute(carved.index, 1));
-        bone.solid.unshift(geo);
-      }
+      if (this.figure) cullBuried(bone.solid);
       const solid = merge(bone.solid), thin = merge(bone.thin);
-      const ink = mergeShapes(inks);
+      const ink = solid && outline ? hull(solid, outline) : null;
       const body = solid && thin ? merge([solid, thin]) : solid || thin;
       return { name: bone.name, parent: bone.parent, pos: bone.pos, rot: bone.rot, solid: body, outline: ink, glow: merge(bone.glow) };
     });
   }
 }
 
-// Positions and faces only (ink shells).
-function mergeShapes(list) {
-  if (!list.length) return null;
-  if (list.length === 1) return list[0];
-  let total = 0, indexCount = 0;
-  for (const g of list) { total += g.attributes.position.count; indexCount += g.index.count; }
-  const position = new Float32Array(total * 3), index = new (total > 65535 ? Uint32Array : Uint16Array)(indexCount);
-  let offset = 0, at = 0;
-  for (const g of list) {
-    position.set(g.attributes.position.array, offset * 3);
-    for (let i = 0; i < g.index.count; i++) index[at++] = g.index.array[i] + offset;
-    offset += g.attributes.position.count;
-    g.dispose();
+// Drop the triangles of each part that lie wholly inside another part of the
+// same bone. Plain union, no blending, so nothing visible is ever removed.
+function cullBuried(list) {
+  const parts = list.map(geo => geo.userData.part).filter(Boolean);
+  if (parts.length < 2) return;
+  for (const geo of list) {
+    const own = geo.userData.part;
+    const others = parts.filter(part => part !== own);
+    const pos = geo.attributes.position;
+    const inside = new Uint8Array(pos.count);
+    for (let i = 0; i < pos.count; i++) inside[i] = fieldAt(others, pos.getX(i), pos.getY(i), pos.getZ(i), .0005) < -.004 ? 1 : 0;
+    const src = geo.index ? geo.index.array : null;
+    const total = src ? src.length : pos.count;
+    const keep = [];
+    for (let t = 0; t < total; t += 3) {
+      const a = src ? src[t] : t, b = src ? src[t + 1] : t + 1, c = src ? src[t + 2] : t + 2;
+      if (!(inside[a] && inside[b] && inside[c])) keep.push(a, b, c);
+    }
+    geo.setIndex(keep);
   }
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.BufferAttribute(position, 3));
-  geo.setIndex(new THREE.BufferAttribute(index, 1));
-  geo.computeBoundingSphere();
-  return geo;
 }
 
 export function merge(list) {
@@ -182,40 +149,47 @@ function hull(geo, width) {
   return shell;
 }
 
-// Primitive helpers (smooth, rounded).
+// Primitive helpers. The recipes ask for smooth shapes. While a figure is built
+// (lowPoly) the helpers build them low-poly instead, with sides sized to the
+// part: 4 to 7 around, so silhouettes break into straight edges and small parts
+// stay a handful of triangles. Scenery keeps the smooth counts.
 // Each helper's geometry also carries a signed-distance description of the same
-// shape (userData.sdf), which the kit sculpts when the part is big enough.
+// shape (userData.sdf), used to cull buried triangles and to find the face.
+let lowPoly = false;
 const withSdf = (geo, sdf) => { geo.userData.sdf = sdf; return geo; };
-const sphere = (r, w = 16, h = 12) => withSdf(new THREE.SphereGeometry(r, w, h), { kind: 'sphere', r });
-const capsule = (r, len, cap = 4, rad = 10) => withSdf(new THREE.CapsuleGeometry(r, Math.max(.001, len), cap, rad), { kind: 'capsule', r, len: Math.max(.001, len) });
+const sides = r => r > .1 ? 6 : r > .04 ? 5 : 4;
+const sphere = (r, w = 16, h = 12) => withSdf(new THREE.SphereGeometry(r, ...(!lowPoly ? [w, h] : w >= 20 ? [7, 5] : r > .15 ? [6, 4] : r > .07 ? [5, 3] : [4, 3])), { kind: 'sphere', r });
+const capsule = (r, len, cap = 4, rad = 10) => withSdf(new THREE.CapsuleGeometry(r, Math.max(.001, len), lowPoly ? 1 : cap, lowPoly ? (r > .06 ? 5 : 4) : rad), { kind: 'capsule', r, len: Math.max(.001, len) });
 const cyl = (rt, rb, h, seg = 12, open = false, start = 0, len = Math.PI * 2) => {
-  const geo = new THREE.CylinderGeometry(rt, rb, h, seg, 1, open, start, len);
+  const geo = new THREE.CylinderGeometry(rt, rb, h, lowPoly ? Math.min(seg, sides(Math.max(rt, rb))) : seg, 1, open, start, len);
   if (open || len < Math.PI * 2 - .01) return geo;
   const round = Math.min(rt || rb, rb || rt, h / 2) * .18;
   return withSdf(geo, { kind: 'cyl', rt: Math.max(.0005, rt - round), rb: Math.max(.0005, rb - round), h: Math.max(.001, h - round * 2), round });
 };
-const cone = (r, h, seg = 12) => withSdf(new THREE.ConeGeometry(r, h, seg), { kind: 'cone', r, h });
+const cone = (r, h, seg = 12) => withSdf(new THREE.ConeGeometry(r, h, lowPoly ? Math.min(seg, r > .08 ? 5 : 4) : seg), { kind: 'cone', r, h });
 const lathe = (points, seg = 16) => {
   const pts = points.map(([x, y]) => [Math.max(0, x), y]);
   const poly = [0, pts[0][1], ...pts.flat(), 0, pts[pts.length - 1][1]];
-  return withSdf(new THREE.LatheGeometry(points.map(([x, y]) => V2(Math.max(0.0001, x), y)), seg), { kind: 'lathe', poly });
+  return withSdf(new THREE.LatheGeometry(points.map(([x, y]) => V2(Math.max(0.0001, x), y)), lowPoly ? 6 : seg), { kind: 'lathe', poly });
 };
 const torus = (r, t, rs = 8, ts = 20, arc = Math.PI * 2) => {
-  const geo = new THREE.TorusGeometry(r, t, rs, ts, arc);
+  const geo = new THREE.TorusGeometry(r, t, lowPoly ? 3 : rs, lowPoly ? (r > .15 ? 6 : 5) : ts, arc);
   return arc < Math.PI * 2 - .01 ? geo : withSdf(geo, { kind: 'torus', r, t });
 };
 const box = (w, h, d) => withSdf(new THREE.BoxGeometry(w, h, d), { kind: 'box', w, h, d, round: Math.min(w, h, d) * .2 });
 // Upper part of a sphere (hair, helmets, pauldrons) and a hood open at the front.
-const dome = (r, frac = .5, w = 18, h = 10) => withSdf(new THREE.SphereGeometry(r, w, h, 0, Math.PI * 2, 0, Math.PI * frac), { kind: 'dome', r, cut: r * Math.cos(Math.PI * frac) });
-const hood = r => new THREE.SphereGeometry(r, 18, 12, Math.PI / 2 + .9, Math.PI * 2 - 1.8, 0, Math.PI * .8);
+const dome = (r, frac = .5, w = 18, h = 10) => withSdf(new THREE.SphereGeometry(r, lowPoly ? 6 : w, lowPoly ? 2 : h, 0, Math.PI * 2, 0, Math.PI * frac), { kind: 'dome', r, cut: r * Math.cos(Math.PI * frac) });
+const hood = r => new THREE.SphereGeometry(r, lowPoly ? 6 : 18, lowPoly ? 4 : 12, Math.PI / 2 + .9, Math.PI * 2 - 1.8, 0, Math.PI * .8);
 const gem = r => withSdf(new THREE.OctahedronGeometry(r, 0), { kind: 'gem', r });
-const rock = (r, d = 0) => withSdf(new THREE.IcosahedronGeometry(r, d), { kind: 'sphere', r: r * .92 });
+const rock = (r, d = 0) => withSdf(new THREE.IcosahedronGeometry(r, lowPoly ? 0 : d), { kind: 'sphere', r: r * .92 });
 const flat = points => {
   const shape = new THREE.Shape(points.map(([x, y]) => V2(x, y)));
-  return new THREE.ShapeGeometry(shape, 6);
+  return new THREE.ShapeGeometry(shape, lowPoly ? 2 : 6);
 };
 // A tube that tapers from r0 to r1 along a smooth curve (horns, tails, necks, tentacles).
 function taper(points, r0, r1, seg = 12, rad = 8) {
+  // On figures: two segments and four or three sides, so horns, tails and locks read as wedges.
+  if (lowPoly) { seg = 2; rad = Math.max(r0, r1) > .03 ? 4 : 3; }
   const curve = new THREE.CatmullRomCurve3(points.map(p => V3(...p)));
   const frames = curve.computeFrenetFrames(seg, false);
   const position = [], index = [];
@@ -239,7 +213,7 @@ function taper(points, r0, r1, seg = 12, rad = 8) {
   geo.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
   geo.setIndex(index);
   geo.computeVertexNormals();
-  // The sculpted version uses fewer, longer round-cone segments.
+  // Its shape field uses a few round-cone segments along the same curve.
   const path = [], steps = Math.min(seg, 5);
   for (let i = 0; i <= steps; i++) { const c = curve.getPointAt(i / steps); path.push(c.x, c.y, c.z, Math.max(.0005, r0 + (r1 - r0) * i / steps)); }
   return withSdf(geo, { kind: 'tube', path });
@@ -253,41 +227,21 @@ function shade(hex, f) {
 const GOLD = '#f0c95a', INK = '#1a1420', WHITE = '#fbf7ee', BOOT = '#4a3424';
 
 // ----- faces -----
-function eyes(k, bone, R, c, { y = 0, z, spread = .36, size = 1, style = 'kind', color = c.eye || '#1d1a22', brow = c.brow || '#2a1d18' } = {}) {
-  return k.details(() => {
-  const front = z ?? R * .96 * Math.sqrt(Math.max(.05, 1 - spread * spread - (y / R) ** 2)) - R * .03;
-  for (const side of [-1, 1]) {
-    const x = side * R * spread;
-    if (style === 'glow') {
-      k.add(bone, sphere(R * .13 * size, 10, 8), c.glow, { p: [x, y + R * .04, front + R * .04], s: [1.2, .8, .5], glow: true });
-      k.add(bone, box(R * .32 * size, R * .05, R * .05), INK, { p: [x, y + R * .2, front + R * .02], r: [0, 0, side * .35] });
-      continue;
-    }
-    // Oval white, a big pupil with a highlight, a lash line and a bold brow whose
-    // angle carries the expression.
-    k.add(bone, sphere(R * .165 * size, 14, 10), WHITE, { p: [x, y, front], s: [.92, 1.2, .5] });
-    k.add(bone, sphere(R * .108 * size, 12, 10), color, { p: [x - side * R * .025, y - R * .02, front + R * .06], s: [.95, 1.15, .5] });
-    k.add(bone, sphere(R * .05 * size, 8, 6), shade(color, .35), { p: [x - side * R * .025, y - R * .02, front + R * .09], s: [1, 1.1, .4] });
-    k.add(bone, sphere(R * .036 * size, 6, 5), '#ffffff', { p: [x - side * R * .055, y + R * .04, front + R * .11], glow: true });
-    k.add(bone, sphere(R * .17 * size, 12, 8), INK, { p: [x, y + R * .075, front - R * .02], s: [.98, .42, .48] });
-    if (style === 'sly') k.add(bone, sphere(R * .17 * size, 12, 8), shade(c.skin, .92), { p: [x, y + R * .09, front + R * .01], s: [1.02, .55, .56] });
-    const tilt = { fierce: .42, sly: side > 0 ? .3 : -.1, calm: 0, kind: -.2 }[style] ?? -.15;
-    const lift = style === 'sly' && side > 0 ? R * .06 : 0;
-    k.add(bone, box(R * .36 * size, R * .085, R * .07), brow, { p: [x + side * R * .02, y + R * .27 + lift, front - R * .005], r: [-.15, 0, side * tilt] });
-  }
-  }, { ink: false });
+// The z of the face at (x, y) on a bone, from the parts added so far;
+// falls back to a sphere of radius R when nothing is there.
+function faceZ(k, bone, R, x, y) {
+  const parts = k.bones.get(bone)?.parts || [];
+  const hit = parts.length ? surfaceZ(parts, x, y, { from: R * 2.2, to: -R, blend: .0005 }) : null;
+  return hit ?? R * Math.sqrt(Math.max(.05, 1 - (x / R) ** 2 - (y / R) ** 2));
+}
+// Faces are painted, not modeled: eyes, brows and mouths are recorded as decals
+// and drawn into a small texture on the head (see paintFace).
+function eyes(k, bone, R, c, { y = 0, spread = .36, size = 1, style = 'kind', color = c.eye || '#1d1a22', brow = c.brow || '#2a1d18' } = {}) {
+  k.decals.push({ kind: 'eyes', bone, R, y, spread, size, style, color, brow, glow: c.glow || '#ffffff', skin: c.skin });
 }
 
 function mouth(k, bone, R, c, { y = -R * .38, grin = false, fangs = false } = {}) {
-  return k.details(() => {
-  if (grin) {
-    k.add(bone, torus(R * .26, R * .045, 6, 14, Math.PI), '#3a1418', { p: [0, y + R * .1, R * .88], r: [0, 0, Math.PI] });
-    for (const x of [-.14, -.05, .05, .14]) k.add(bone, cone(R * .035, R * .08, 4), WHITE, { p: [x * R * 1.6, y + R * .02, R * .9], r: [Math.PI, 0, 0] });
-  } else {
-    k.add(bone, sphere(R * .07, 8, 6), '#6a2a2a', { p: [0, y, R * .88], s: [1.6, .55, .5] });
-  }
-  if (fangs) for (const side of [-1, 1]) k.add(bone, cone(R * .03, R * .1, 5), WHITE, { p: [side * R * .08, y - R * .06, R * .9], r: [Math.PI, 0, 0] });
-  }, { ink: false });
+  k.decals.push({ kind: 'mouth', bone, R, y, grin, fangs, skin: c.skin });
 }
 
 // ----- weapons and held items (blade along +z when the arm hangs) -----
@@ -438,7 +392,7 @@ function head(k, bone, spec, R) {
     return;
   }
   // Skull shape per head type.
-  const shapes = { human: [1, 1.04, .96], elf: [.97, 1.06, .95], goblin: [1.18, .92, 1], vampire: [.95, 1.08, .95], zombie: [1.02, 1.02, .98], lizard: [.9, .9, 1.05], cat: [1.05, .98, 1], devil: [1.02, 1, 1] };
+  const shapes = { human: [1, 1.04, .96], elf: [.97, 1.06, .95], goblin: [1.18, .92, 1], vampire: [.95, 1.08, .95], zombie: [1.02, 1.02, .98], lizard: [.9, .9, 1.05], cat: [1.05, .98, 1], devil: [1.02, 1, 1], angel: [.92, 1.08, .96] };
   k.add(bone, sphere(R, 20, 16), skin, { s: shapes[kind] || shapes.human, grade: .14 });
   if (kind === 'lizard') {
     k.add(bone, sphere(R * .6, 14, 10), skin, { p: [0, -R * .25, R * .7], s: [.9, .7, 1.3] });
@@ -459,13 +413,23 @@ function head(k, bone, spec, R) {
     eyes(k, bone, R, { ...c, eye: '#3a7a2a' }, { y: R * .12, spread: .34, style: spec.eyes });
     return headHair(k, bone, spec, R);
   }
-  // Nose and ears for human-like heads.
+  // Face planes: a jaw and cheeks under the skull and a brow ridge over the
+  // eyes, so a face reads as a face (with shadow under the brow and along the
+  // jaw) instead of an egg.
+  const jaw = { goblin: [1.14, .78, .95], zombie: [.98, .82, .9], devil: [.96, .8, .9], vampire: [.86, .84, .86], elf: [.86, .78, .86] }[kind] || [.92, .76, .86];
+  // A low-poly jaw gives the head its chin; brows, nose and mouth are painted.
+  k.add(bone, sphere(R * .8), skin, { p: [0, -R * .26, R * .12], s: jaw, grade: .1 });
+  // Nose: a bridge and a rounded tip (a big hooked one for goblins).
   if (kind === 'goblin') {
     k.add(bone, sphere(R * .22, 10, 8), shade(skin, .92), { p: [0, -R * .08, R * .98], s: [1, .85, 1.5] });
-  } else if (kind !== 'zombie' && kind !== 'devil') {
-    k.add(bone, sphere(R * .1, 8, 6), shade(skin, .94), { p: [0, -R * .12, R * .97] });
+  } else if (kind === 'angel') {
+    // A porcelain mask: a fine ridge for a nose.
+    k.add(bone, sphere(R * .09, 10, 8), skin, { p: [0, -R * .02, R * .9], s: [.7, 1.7, .8], blend: .025 });
+  } else if (kind === 'never') {
+    k.add(bone, sphere(R * .11, 10, 8), shade(skin, .97), { p: [0, R * .02, R * .9], s: [.8, 1.5, .9], blend: .025 });
+    k.add(bone, sphere(R * .125, 10, 8), shade(skin, .97), { p: [0, -R * .13, R * .97], s: [1.1, .9, .95], blend: .025 });
   }
-  const ears = spec.ears || (kind === 'vampire' || kind === 'devil' ? 'small' : 'none');
+  const ears = spec.ears || (kind === 'vampire' || kind === 'devil' ? 'small' : kind === 'angel' ? 'hidden' : 'none');
   for (const side of [-1, 1]) {
     if (ears === 'goblin') {
       k.add(bone, cone(R * .22, R * 1.05, 8), skin, { p: [side * R * 1.15, R * .12, -R * .05], r: [0, 0, side * -1.32], s: [1, 1, .45] });
@@ -474,7 +438,7 @@ function head(k, bone, spec, R) {
       k.add(bone, cone(R * .12, R * .6, 8), skin, { p: [side * R * .98, R * .25, -R * .1], r: [-.3, 0, side * -1.0], s: [1, 1, .5] });
     } else if (ears === 'small') {
       k.add(bone, cone(R * .1, R * .32, 6), skin, { p: [side * R * .95, R * .12, -R * .05], r: [0, 0, side * -1.1], s: [1, 1, .5] });
-    } else if (kind !== 'zombie') {
+    } else if (kind !== 'zombie' && ears !== 'hidden') {
       k.add(bone, sphere(R * .14, 8, 6), skin, { p: [side * R * .98, R * .02, 0], s: [.5, 1, .8] });
     }
   }
@@ -488,7 +452,7 @@ function head(k, bone, spec, R) {
   if (spec.horns === 'nubs') for (const side of [-1, 1]) k.add(bone, cone(R * .12, R * .35, 8), c.trim, { p: [side * R * .45, R * .85, -R * .2], r: [-.5, 0, side * -.3] });
   if (spec.warpaint) for (const side of [-1, 1]) k.add(bone, box(R * .35, R * .07, R * .05), '#b8321e', { p: [side * R * .4, -R * .12, R * .84], r: [0, side * .4, side * .2] });
   const brow = spec.hairColor && !['none', 'flame'].includes(spec.hair) ? shade(spec.hairColor, .75) : shade(skin, .45);
-  eyes(k, bone, R, c, { y: R * .08, spread: kind === 'goblin' ? .4 : .35, size: kind === 'goblin' ? 1.1 : 1, style: spec.eyes, brow });
+  eyes(k, bone, R, c, { y: R * .06, spread: kind === 'goblin' ? .4 : .36, size: kind === 'goblin' ? 1.18 : 1.12, style: spec.eyes, brow });
   mouth(k, bone, R, c, { grin: spec.grin, fangs: spec.fangs });
   if (spec.beard === 'goatee') k.add(bone, cone(R * .16, R * .35, 8), spec.hairColor || INK, { p: [0, -R * .78, R * .7], r: [Math.PI + .3, 0, 0] });
   if (spec.beard === 'full') k.add(bone, sphere(R * .62, 14, 10), spec.hairColor || INK, { p: [0, -R * .55, R * .48], s: [1.05, .9, .6] });
@@ -497,9 +461,28 @@ function head(k, bone, spec, R) {
 
 function headHair(k, bone, spec, R) {
   const c = spec.colors, hc = spec.hairColor || '#3b2a1e';
-  const cap = () => { k.add(bone, dome(R * 1.07, .4), hc, { p: [0, R * .02, -R * .02], r: [-.25, 0, 0] }); k.add(bone, sphere(R * 1.0, 16, 12), hc, { p: [0, -R * .02, -R * .2] }); };
+  // A cap of hair with a hairline well up the forehead, locks over the temples
+  // and a side-swept fringe, so the hair reads as hair and leaves the face open.
+  const cap = (fringe = true) => {
+    k.add(bone, dome(R * 1.08, .36), hc, { p: [0, R * .04, -R * .04], r: [-.42, 0, 0] });
+    k.add(bone, sphere(R * 1.0, 16, 12), hc, { p: [0, R * .02, -R * .24] });
+    for (const side of [-1, 1]) k.add(bone, sphere(R * .34, 10, 8), hc, { p: [side * R * .8, R * .32, R * .18], s: [.5, 1.1, .9], blend: .04 });
+    if (fringe) {
+      k.add(bone, sphere(R * .36, 12, 8), hc, { p: [-R * .3, R * .74, R * .6], s: [1.5, .55, .8], r: [0, 0, .35], blend: .04 });
+      k.add(bone, sphere(R * .26, 10, 8), hc, { p: [R * .34, R * .8, R * .52], s: [1.3, .5, .8], r: [0, 0, -.3], blend: .04 });
+    }
+  };
   switch (spec.hair) {
     case 'short': cap(); break;
+    case 'swept': {
+      // Swept back from a widow's peak, with volume on top and length behind.
+      cap(false);
+      k.add(bone, taper([[0, R * .62, R * .62], [0, R * 1.02, R * .1], [0, R * .9, -R * .55], [0, R * .3, -R * .95]], R * .44, R * .3, 14, 12), hc, { blend: .05 });
+      for (const side of [-1, 1]) k.add(bone, taper([[side * R * .45, R * .7, R * .45], [side * R * .8, R * .75, -R * .2], [side * R * .78, R * .15, -R * .7]], R * .26, R * .14, 10, 10), hc, { blend: .05 });
+      k.add(bone, cone(R * .16, R * .3, 8), hc, { p: [0, R * .56, R * .84], r: [Math.PI + .5, 0, 0], s: [1, 1, .6] });
+      k.add(bone, capsule(R * .55, R * .9, 4, 12), hc, { p: [0, -R * .55, -R * .62], s: [1.25, 1, .55], blend: .05 });
+      break;
+    }
     case 'slick': cap(); k.add(bone, cone(R * .2, R * .4, 6), hc, { p: [0, R * .78, R * .62], r: [Math.PI - .5, 0, 0] }); break;
     case 'long': cap(); k.add(bone, capsule(R * .7, R * 1.0, 4, 14), hc, { p: [0, -R * .5, -R * .55], s: [1.2, 1, .55] }); break;
     case 'braid': cap(); for (let i = 0; i < 6; i++) k.add(bone, sphere(R * (.24 - i * .02), 10, 8), i % 2 ? shade(hc, .85) : hc, { p: [0, -R * (.2 + i * .32), -R * (.9 + i * .05)] }); break;
@@ -548,6 +531,21 @@ function headHair(k, bone, spec, R) {
     case 'hood':
       k.add(bone, hood(R * 1.16), c.main, { p: [0, R * .08, -R * .04] });
       break;
+    case 'angel': {
+      const plate = c.plates || WHITE;
+      k.add(bone, dome(R * 1.1, .42), plate, { p: [0, R * .06, -R * .12], r: [-.62, 0, 0], shine: .6 });
+      k.add(bone, sphere(R * 1.02, 16, 12), plate, { p: [0, R * .05, -R * .3], shine: .6 });
+      k.add(bone, taper([[0, R * .7, R * .3], [0, R * 1.15, -R * .2], [0, R * 1.0, -R * .95], [0, R * .5, -R * 1.25]], R * .2, R * .05, 14, 10), plate, { blend: .04, shine: .6 });
+      k.details(() => {
+        k.add(bone, torus(R * 1.03, R * .045, 6, 28, Math.PI * 1.15), c.trim, { p: [0, R * .12, -R * .1], r: [-.95, 0, -Math.PI * .075], shine: 1 });
+        for (const side of [-1, 1]) {
+          k.add(bone, taper([[side * R * .55, R * .62, -R * .05], [side * R * 1.15, R * 1.05, -R * .3], [side * R * 1.25, R * 1.7, -R * .75], [side * R * .95, R * 2.25, -R * 1.2]], R * .2, R * .02, 16, 10), INK, { shine: .8 });
+          k.add(bone, taper([[side * R * .85, R * .25, -R * .35], [side * R * 1.35, R * .45, -R * .9], [side * R * 1.5, R * .9, -R * 1.45]], R * .12, R * .015, 12, 8), INK, { shine: .8 });
+        }
+        k.add(bone, gem(R * .13), c.glow, { p: [0, R * .62, R * .78], glow: true });
+      });
+      break;
+    }
   }
   if (spec.halo) k.add(bone, torus(R * .7, R * .07, 6, 24), '#ffe7a0', { p: [0, R * 1.5, -R * .2], r: [Math.PI / 2 - .2, 0, 0], glow: true });
 }
@@ -556,7 +554,7 @@ function biped(k, spec) {
   const c = spec.colors, B = BUILDS[spec.build] || BUILDS.normal;
   const plate = spec.outfit === 'plate', robe = spec.outfit === 'robe', porcelain = spec.outfit === 'porcelain', bare = spec.outfit === 'none';
   const lower = spec.lower || (robe ? 'robe' : 'legs');
-  const armor = plate || porcelain ? c.main : null;
+  const armor = porcelain ? c.plates || c.main : plate ? c.main : null;
   const pants = plate ? shade(c.main, .82) : c.second;
   const torsoColor = bare ? c.skin : c.main;
   const L = B.leg, T = B.tor, rad = B.rad, limb = B.limb;
@@ -588,7 +586,7 @@ function biped(k, spec) {
   } else if (lower === 'wisp') {
     k.add('body', taper([[0, 0, 0], [0, -L * .5, -.06], [.06, -L * .95, -.16]], rad * .9, .02, 12, 12), c.main, {});
   }
-  // Torso: belly, a broad chest and round shoulders, sculpted as one piece.
+  // Torso: belly, a broad chest and round shoulders.
   k.bone('torso', 'body', [0, .02, 0]);
   k.add('torso', sphere(rad * .9, 14, 10), torsoColor, { p: [0, T * .24, 0], s: [1, .9, .82], blend: .05 });
   k.add('torso', sphere(rad, 16, 12), torsoColor, { p: [0, T * .62, .005], s: [1.12, .78, .86], blend: .05 });
@@ -794,7 +792,7 @@ function drake(k, spec) {
   k.add('neck1', taper([[0, -.04, -.02], [0, .1, .04], [0, .18, .1]], br * .46, br * .4, 6, 12), c.main, { blend: .05 });
   if (spec.frill) for (let i = 0; i < 3; i++) k.add('neck1', sphere(.06, 8, 6), c.second, { p: [0, .05 + i * .07, -.06], s: [.2, 1, 1], thin: true });
   // Head: a broad skull, a long snout, brow ridges and a separate lower jaw.
-  const H = slender ? .15 : .17;
+  const H = slender ? .165 : .185;
   k.bone('head', 'neck1', [0, .2, .12]);
   k.add('head', sphere(H, 16, 12), c.main, { s: [1.02, .9, 1.05], blend: .05 });
   k.add('head', sphere(H * .78, 14, 10), c.main, { p: [0, -H * .15, H * 1.02], s: [.82, .62, 1.3], blend: .05 });
@@ -806,7 +804,7 @@ function drake(k, spec) {
   k.bone('jaw', 'head', [0, -H * .45, H * .3]);
   k.add('jaw', sphere(H * .62, 12, 8), belly, { p: [0, -.005, H * .85], s: [.78, .34, 1.45], blend: .03 });
   k.details(() => { for (const x of [-.55, -.2, .2, .55]) k.add('jaw', cone(H * .07, H * .2, 4), WHITE, { p: [x * H * .5, H * .12, H * 1.25 + Math.abs(x) * -H * .3] }); });
-  eyes(k, 'head', H, c, { y: H * .26, spread: .46, z: H * .93, size: 1.15, style: 'fierce', color: '#f2b632', brow: shade(c.main, .5) });
+  eyes(k, 'head', H, c, { y: H * .26, spread: .46, z: H * .9, size: 1.4, style: 'fierce', color: c.eye && c.eye !== '#1d1a22' ? c.eye : '#f2b632', brow: shade(c.main, .45) });
   for (const side of [-1, 1]) {
     k.details(() => {
       if (spec.horns === 'crown') for (let i = 0; i < 3; i++) k.add('head', taper([[side * H * (.3 + i * .25), H * .5, -H * .1 * i], [side * H * (.6 + i * .3), H * 1.05, -H * (.4 + i * .2)], [side * H * (.7 + i * .3), H * 1.5, -H * (.9 + i * .2)]], H * .2, H * .02, 10, 8), '#efe0c0', {});
@@ -845,19 +843,21 @@ function drake(k, spec) {
 
 // ----- serpents (the coatl) -----
 function serpent(k, spec) {
-  const c = spec.colors, n = spec.segments || 5;
+  // girth: how thick the coils are (Wurmcoil Engine and its Wurms are heavy).
+  const c = spec.colors, n = spec.segments || 5, g = spec.girth || 1;
   k.bone('root', null);
-  k.bone('body', 'root', [0, .1, 0]);
-  k.add('body', torus(.2, .09, 8, 18), c.main, { p: [0, .02, -.05], r: [Math.PI / 2, 0, 0] });
+  k.bone('body', 'root', [0, .1 * g, 0]);
+  k.add('body', torus(.2 * g, .09 * g, 8, 18), c.main, { p: [0, .02, -.05], r: [Math.PI / 2, 0, 0] });
   let parent = 'body';
   for (let i = 0; i < n; i++) {
-    const name = k.bone('seg' + i, parent, i ? [0, .15, .02] : [0, .08, .1]);
-    const r = .1 - i * .008;
+    const name = k.bone('seg' + i, parent, i ? [0, .15, .02] : [0, .08 * g, .1]);
+    const r = (.1 - i * .008) * g;
     k.add(name, sphere(r, 12, 10), i % 2 ? c.main : shade(c.main, 1.08), { p: [0, .07, 0], s: [1, 1.3, 1] });
     k.add(name, sphere(r * .8, 10, 8), c.second, { p: [0, .07, r * .35], s: [.9, 1.2, .7] });
+    if (spec.plating) k.details(() => k.add(name, torus(r * .95, .012 * g, 3, 8), c.trim, { p: [0, .02, 0], r: [Math.PI / 2, 0, 0] }));
     parent = name;
   }
-  const H = .13;
+  const H = .13 * Math.sqrt(g);
   k.bone('head', parent, [0, .17, .04]);
   k.add('head', sphere(H, 14, 12), c.main, { s: [1, .85, 1.3] });
   k.add('head', sphere(H * .6, 10, 8), c.main, { p: [0, -H * .2, H * .95], s: [.8, .6, 1.2] });
@@ -872,7 +872,7 @@ function serpent(k, spec) {
       featherWing(k, name, side, spec.wingColor || c.second, .75);
     }
   }
-  upgradesBeast(k, spec, 'head', H, 'seg0', .1);
+  upgradesBeast(k, spec, 'head', H, 'seg0', .1 * g);
   return { height: .2 + n * .15 + .3, headY: .2 + n * .15 + .15 };
 }
 
@@ -944,6 +944,31 @@ function fish(k, spec) {
   k.add('tail0', flat([[0, 0], [-.16, -.26], [0, -.12], [.16, -.26]]), c.glow, { thin: true, r: [0, Math.PI / 2, 0], p: [0, .09, -.1] });
   upgradesBeast(k, spec, 'head', .16, 'body', .2);
   return { height: .85, headY: .6 };
+}
+
+// ----- jellyfish (Man-o'-War) -----
+// A domed bell floating over a fringe of trailing tentacles. No limbs: it
+// drifts, and its tentacles sway on the tail bones.
+function jelly(k, spec) {
+  const c = spec.colors;
+  k.bone('root', null);
+  k.bone('body', 'root', [0, .62, 0]);
+  k.bone('head', 'body', [0, 0, 0]);
+  k.add('head', dome(.27, .55), c.main, { p: [0, -.05, 0], s: [1, 1.05, 1] });
+  k.add('head', sphere(.13), c.glow, { p: [0, .04, 0], glow: true });
+  k.add('head', torus(.26, .035), c.second, { p: [0, -.04, 0], r: [Math.PI / 2, 0, 0] });
+  k.details(() => { for (let i = 0; i < 6; i++) { const a = i / 6 * Math.PI * 2; k.add('head', sphere(.045), c.trim, { p: [Math.cos(a) * .26, -.07, Math.sin(a) * .26] }); } });
+  eyes(k, 'head', .2, c, { y: .06, spread: .5, size: 1.1, style: 'glow', color: c.eye, brow: shade(c.main, .6) });
+  // Two rings of tentacles: short frilled ones in front, long stinging ones behind.
+  for (const [name, z, long] of [['tail0', .06, false], ['tail1', -.06, true]]) {
+    k.bone(name, 'body', [0, -.08, z]);
+    for (let i = 0; i < 4; i++) {
+      const x = (i - 1.5) * .11, len = long ? .5 : .32;
+      k.add(name, taper([[x, 0, 0], [x * 1.1 + .02, -len * .5, (long ? -.05 : .04)], [x * 1.2, -len, (long ? -.1 : .07)]], .03, .008), i % 2 ? c.second : c.main, {});
+    }
+  }
+  upgradesBeast(k, spec, 'head', .2, 'body', .22);
+  return { height: .95, headY: .7 };
 }
 
 // ----- centaurs and riders -----
@@ -1088,108 +1113,198 @@ function praetor(k, spec) {
   return { height: 1.15, headY: .95 };
 }
 
-const BUILDERS = { biped, quad, drake, serpent, bird, fish, centaur, rider: (k, s) => centaur(k, s, true), sphinx, praetor };
+const BUILDERS = { biped, quad, drake, serpent, bird, fish, jelly, centaur, rider: (k, s) => centaur(k, s, true), sphinx, praetor };
 
 // ----- blueprint cache -----
 const cache = new Map();
-// Sculpted surfaces per card id. Star upgrades only add crisp details, so one
-// sculpt serves every star level. Filled on demand, or ahead of time by the
-// worker (prewarmFigures) so the first sight of a creature doesn't stall a frame.
-const carvedCache = new Map();
-function buildKit(card, star) {
-  const spec = figureRecipe(card, star);
-  const kit = new Kit();
-  const dims = (BUILDERS[spec.plan] || biped)(kit, spec);
-  return { spec, kit, dims };
-}
-const detailKey = (id, detail) => detail === 'low' ? id + ':low' : id;
-export function sculptCard(card, detail = 'high') {
-  const key = detailKey(card.id, detail);
-  if (!carvedCache.has(key)) {
-    const { kit, spec } = buildKit(card, 1);
-    carvedCache.set(key, detail === 'low' ? kit.carve(0, SCULPT.lowVoxel) : kit.carve(outlineWidth(spec)));
-  }
-  return carvedCache.get(key);
-}
-export function adoptSculpt(id, bones, detail = 'high') { const key = detailKey(id, detail); if (!carvedCache.has(key)) carvedCache.set(key, bones); }
-export function isSculpted(id, detail = 'high') { return carvedCache.has(detailKey(id, detail)); }
-let worker = null;
-// Sculpt cards in a background worker, most important first. Safe to call often:
-// cards already sculpted or queued are skipped.
-const queued = new Set();
-export function prewarmFigures(ids, detail = 'high') {
-  const todo = ids.filter(id => id && !carvedCache.has(detailKey(id, detail)) && !queued.has(detailKey(id, detail)));
-  if (!todo.length) return;
-  if (!worker) {
-    if (typeof Worker === 'undefined') return;
-    try {
-      worker = new Worker(new URL('./sculpt-worker.mjs', import.meta.url), { type: 'module' });
-      worker.onmessage = event => { const { id, bones, detail } = event.data || {}; if (id && bones) adoptSculpt(id, bones, detail); queued.delete(detailKey(id, detail)); };
-      worker.onerror = () => { worker = null; queued.clear(); };
-    } catch { worker = null; return; }
-  }
-  for (const id of todo) queued.add(detailKey(id, detail));
-  worker.postMessage({ ids: todo, detail });
-}
-export function blueprintFor(card, star = 1, detail = 'high') {
-  const key = card.id + ':' + star + ':' + detail;
+// One blueprint per card and star level, built on first sight. Low-poly figures
+// build in a millisecond or two, so there is no background worker any more.
+export function blueprintFor(card, star = 1) {
+  const key = card.id + ':' + star;
   if (cache.has(key)) return cache.get(key);
-  const carved = sculptCard(card, detail);
   const spec = figureRecipe(card, star);
-  const kit = new Kit();
-  const dims = (BUILDERS[spec.plan] || biped)(kit, spec);
-  const blueprint = { spec, dims, bones: kit.blueprint(detail === 'low' ? 0 : outlineWidth(spec), carved) };
+  const kit = new Kit({ figure: true });
+  lowPoly = true;
+  let dims;
+  try { dims = (BUILDERS[spec.plan] || biped)(kit, spec); } finally { lowPoly = false; }
+  const blueprint = { spec, dims, bones: kit.blueprint(), decals: kit.decals };
   cache.set(key, blueprint);
   return blueprint;
+}
+// A low-poly prop in the same style (the artifacts, arena/artifact-models.mjs):
+// build(kit, prim) adds parts to a 'root' bone. Its dims are measured from the
+// built mesh: height, the widest extent (size) and the middle (center). Cached by key.
+export function propBlueprint(key, build) {
+  if (cache.has(key)) return cache.get(key);
+  const kit = new Kit({ figure: true });
+  kit.bone('root', null);
+  lowPoly = true;
+  try { build(kit, prim); } finally { lowPoly = false; }
+  const bones = kit.blueprint();
+  const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+  for (const bone of bones) for (const geo of [bone.solid, bone.glow]) {
+    const pos = geo?.attributes.position.array || [];
+    for (let i = 0; i < pos.length; i++) { const axis = i % 3; if (pos[i] < lo[axis]) lo[axis] = pos[i]; if (pos[i] > hi[axis]) hi[axis] = pos[i]; }
+  }
+  const dims = { height: hi[1], size: Math.max(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]), center: lo.map((v, axis) => (v + hi[axis]) / 2) };
+  const blueprint = { spec: { ghost: false, prop: true }, dims, bones, decals: [] };
+  cache.set(key, blueprint);
+  return blueprint;
+}
+// Triangles in a blueprint, glow included (for tests and the performance notes).
+export function triangleCount(blueprint) {
+  let total = 0;
+  for (const bone of blueprint.bones) for (const geo of [bone.solid, bone.glow]) if (geo) total += (geo.index ? geo.index.count : geo.attributes.position.count) / 3;
+  return total;
 }
 
 // Toon ramp: three painted tones plus a highlight.
 let ramp = null;
 export function toonRamp() {
   if (ramp) return ramp;
-  const data = new Uint8Array([96, 96, 96, 255, 168, 168, 168, 255, 226, 226, 226, 255, 255, 255, 255, 255]);
-  ramp = new THREE.DataTexture(data, 4, 1, THREE.RGBAFormat);
-  ramp.minFilter = ramp.magFilter = THREE.NearestFilter;
+  // A soft painted terminator rather than hard bands: the baked occlusion and
+  // edge highlights now carry the form, and hard bands fought them.
+  const tones = [92, 98, 112, 150, 196, 224, 240, 250];
+  const data = new Uint8Array(tones.flatMap(v => [v, v, v, 255]));
+  ramp = new THREE.DataTexture(data, tones.length, 1, THREE.RGBAFormat);
+  // three.js LinearFilter (1006): the vendored subset exports only NearestFilter.
+  ramp.minFilter = ramp.magFilter = 1006;
   ramp.generateMipmaps = false;
   ramp.needsUpdate = true;
   return ramp;
 }
 
-// Toon shading with two painted-miniature touches: a soft rim of light around the
-// silhouette, so figures pop off the board, and a crisp highlight on metal parts
-// (the per-vertex 'shine' attribute: armor, buckles, blades).
-const FIGURE_VERTEX = `attribute float shine;
-varying float vShine;
-`;
-export function figureMaterial(ghost = false) {
-  const material = new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: toonRamp(), transparent: true, opacity: ghost ? .72 : 1, side: THREE.DoubleSide });
+// ----- painted faces -----
+// A face is a 64 px texture projected straight onto the front of the head and
+// shown only on skin-colored surface, so hair, helmets and collars are never
+// painted. Big eyes with a dark lid, a tall iris and a catchlight; brows angled
+// by temperament; a short mouth, fangs or a grin. Textures are shared per face.
+const FACE_PX = 64;
+const faceCache = new Map();
+function hexRgb(hex, f = 1) {
+  tmpC.set(hex);
+  const ch = [tmpC.r, tmpC.g, tmpC.b].map(v => Math.max(0, Math.min(255, Math.round(Math.pow(v, 1 / 2.2) * 255 * f))));
+  return 'rgb(' + ch.join(',') + ')';
+}
+function makeCanvas() {
+  if (typeof OffscreenCanvas !== 'undefined') return new OffscreenCanvas(FACE_PX, FACE_PX);
+  if (typeof document !== 'undefined') { const c = document.createElement('canvas'); c.width = c.height = FACE_PX; return c; }
+  return null;
+}
+export function paintFace(decals) {
+  const key = JSON.stringify(decals);
+  if (faceCache.has(key)) return faceCache.get(key);
+  const color = makeCanvas(), lit = makeCanvas();
+  if (!color || !lit) return null;
+  const R = decals[0].R, faceW = R * 2.1, faceY = -R * .12, S = FACE_PX;
+  const g = color.getContext('2d'), e = lit.getContext('2d');
+  const X = x => (x / faceW + .5) * S, Y = y => (.5 - (y - faceY) / faceW) * S, L = d => d / faceW * S;
+  const ell = (c, x, y, rx, ry, rot = 0) => { c.beginPath(); c.ellipse(x, y, Math.max(.5, rx), Math.max(.5, ry), rot, 0, Math.PI * 2); c.fill(); };
+  for (const d of decals) {
+    if (d.kind === 'eyes') {
+      for (const side of [-1, 1]) {
+        const cx = X(side * R * d.spread), cy = Y(d.y), ew = L(R * .34 * d.size), eh = L(R * .42 * d.size);
+        const tilt = { fierce: .38, sly: side > 0 ? .28 : -.08, calm: 0, kind: -.18, glow: .32 }[d.style] ?? -.12;
+        if (d.style === 'glow') {
+          g.fillStyle = '#140c18'; ell(g, cx, cy, ew * .62, eh * .3, -side * .3);
+          g.fillStyle = d.glow; e.fillStyle = '#fff';
+          ell(g, cx, cy, ew * .46, eh * .19, -side * .3); ell(e, cx, cy, ew * .46, eh * .19, -side * .3);
+        } else {
+          g.fillStyle = '#fbf7ee'; ell(g, cx, cy, ew * .5, eh * .5);
+          const ix = cx - side * ew * .07, iy = cy + eh * .06;
+          const grad = g.createLinearGradient(0, iy - eh * .42, 0, iy + eh * .42);
+          grad.addColorStop(0, hexRgb(d.color, .35)); grad.addColorStop(.55, hexRgb(d.color)); grad.addColorStop(1, hexRgb(d.color, 1.35));
+          g.fillStyle = grad; ell(g, ix, iy, ew * .34, eh * .4);
+          g.fillStyle = '#120a10'; ell(g, ix, iy + eh * .02, ew * .15, eh * .2);
+          g.fillStyle = '#fff'; e.fillStyle = '#fff';
+          ell(g, ix + side * ew * .1, iy - eh * .17, ew * .11, eh * .1); ell(e, ix + side * ew * .1, iy - eh * .17, ew * .11, eh * .1);
+          ell(g, ix - side * ew * .1, iy + eh * .17, ew * .05, eh * .05);
+          // Lid: a thick dark arc, flicked out at the outer corner and tilted by mood.
+          g.save(); g.translate(cx, cy); g.rotate(-side * tilt * .6);
+          g.fillStyle = '#1a1018';
+          g.beginPath(); g.ellipse(0, 0, ew * .58, eh * .56, 0, Math.PI * 1.08, Math.PI * 1.92); g.ellipse(0, eh * .1, ew * .5, eh * .5, 0, Math.PI * 1.92, Math.PI * 1.08, true); g.fill();
+          g.beginPath(); g.moveTo(side * ew * .42, -eh * .3); g.lineTo(side * ew * .72, -eh * .42); g.lineTo(side * ew * .5, -eh * .14); g.fill();
+          if (d.style === 'fierce' || d.style === 'sly') {
+            g.fillStyle = hexRgb(d.skin); g.beginPath(); g.moveTo(-side * ew * .62, -eh * .62); g.lineTo(side * ew * .7, -eh * .62); g.lineTo(-side * ew * .62, -eh * .1); g.fill();
+          }
+          g.restore();
+        }
+        g.save(); g.translate(cx + side * ew * .05, cy - eh * .62); g.rotate(-side * tilt);
+        g.fillStyle = hexRgb(d.brow); g.beginPath(); g.moveTo(-ew * .58, -eh * .07); g.lineTo(ew * .58, -eh * .1); g.lineTo(ew * .5, eh * .08); g.lineTo(-ew * .58, eh * .06); g.fill();
+        g.restore();
+      }
+    } else if (d.kind === 'mouth') {
+      const mx = X(0), my = Y(d.y), mw = L(R * (d.grin ? .5 : .26));
+      g.strokeStyle = '#4a1820'; g.lineWidth = Math.max(1.2, L(R * .045)); g.lineCap = 'round';
+      if (d.grin) {
+        g.fillStyle = '#3a1418'; g.beginPath(); g.ellipse(mx, my - mw * .08, mw * .5, mw * .32, 0, 0, Math.PI); g.fill();
+        g.fillStyle = '#fbf7ee'; g.fillRect(mx - mw * .4, my - mw * .08, mw * .8, mw * .1);
+      } else {
+        g.beginPath(); g.moveTo(mx - mw * .5, my - mw * .05); g.quadraticCurveTo(mx, my + mw * .18, mx + mw * .5, my - mw * .05); g.stroke();
+      }
+      if (d.fangs) { g.fillStyle = '#fff'; for (const sx of [-1, 1]) { g.beginPath(); g.moveTo(mx + sx * mw * .2, my); g.lineTo(mx + sx * mw * .34, my); g.lineTo(mx + sx * mw * .27, my + mw * .3); g.fill(); } }
+    }
+  }
+  const texture = c => {
+    const t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    // Soft, bilinear-filtered texels (three.js LinearFilter, 1006), like the era's hardware.
+    t.magFilter = t.minFilter = 1006; t.generateMipmaps = false;
+    return t;
+  };
+  tmpC.set(decals[0].skin);
+  const face = { map: texture(color), lit: texture(lit), faceW, faceY, skin: new THREE.Vector3(tmpC.r, tmpC.g, tmpC.b) };
+  faceCache.set(key, face);
+  return face;
+}
+
+// ----- materials -----
+// Lambert lighting. Clothes, armor and hide are flat-shaded so every facet
+// reads; the head stays smooth so its painted face does. Metal parts (the
+// per-vertex 'shine' attribute) get a broad sheen.
+export function figureMaterial({ ghost = false, face = null } = {}) {
+  const material = new THREE.MeshLambertMaterial({ vertexColors: true, transparent: true, opacity: ghost ? .72 : 1, side: THREE.DoubleSide, flatShading: !face });
   material.onBeforeCompile = shader => {
-    shader.vertexShader = FIGURE_VERTEX + shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  vShine = shine;');
-    shader.fragmentShader = 'varying float vShine;\n' + shader.fragmentShader.replace('#include <opaque_fragment>', `{
+    if (face) Object.assign(shader.uniforms, { faceMap: { value: face.map }, faceLit: { value: face.lit }, faceW: { value: face.faceW }, faceY: { value: face.faceY }, faceSkin: { value: face.skin } });
+    shader.vertexShader = 'attribute float shine;\nvarying float vShine;\nvarying vec3 vLocal;\n' + shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  vShine = shine;\n  vLocal = position;');
+    shader.fragmentShader = 'varying float vShine;\nvarying vec3 vLocal;\n'
+      + (face ? 'uniform sampler2D faceMap; uniform sampler2D faceLit; uniform float faceW; uniform float faceY; uniform vec3 faceSkin;\n' : '')
+      + shader.fragmentShader
+        .replace('#include <color_fragment>', `#include <color_fragment>
+  float faceA = 0.0, faceE = 0.0;
+  ${face ? `if (vLocal.z > 0.0) {
+    vec2 fuv = vec2(vLocal.x / faceW + .5, (vLocal.y - faceY) / faceW + .5);
+    float skin = step(distance(normalize(vColor.rgb + 1e-4), normalize(faceSkin + 1e-4)), .07);
+    if (skin > .5 && fuv.x > 0.0 && fuv.x < 1.0 && fuv.y > 0.0 && fuv.y < 1.0) {
+      vec4 paint = texture2D(faceMap, fuv);
+      faceA = paint.a; faceE = texture2D(faceLit, fuv).r;
+      diffuseColor.rgb = mix(diffuseColor.rgb, paint.rgb, paint.a);
+    }
+  }` : ''}`)
+        .replace('#include <opaque_fragment>', `{
     vec3 viewDir = normalize( vViewPosition );
-    float facing = clamp( dot( normal, viewDir ), 0.0, 1.0 );
-    float rim = smoothstep( 0.62, 0.9, 1.0 - facing );
-    outgoingLight += diffuseColor.rgb * rim * 0.45 + vec3( rim * 0.06 );
     vec3 halfDir = normalize( viewDir + normalize( vec3( 0.35, 0.8, 0.45 ) ) );
-    float spec = step( 0.93, dot( normal, halfDir ) ) * vShine;
-    outgoingLight = mix( outgoingLight, vec3( 1.0, 0.98, 0.9 ), spec * 0.55 );
+    float ndh = max( dot( normal, halfDir ), 0.0 );
+    outgoingLight += diffuseColor.rgb * pow( ndh, 6.0 ) * vShine * 0.4 + vec3( 1.0, 0.96, 0.86 ) * pow( ndh, 40.0 ) * vShine * 0.35;
+    // A painted face reads flat-lit; catchlights and glowing eyes are full bright.
+    outgoingLight = mix( outgoingLight, diffuseColor.rgb * 1.05, faceA * 0.45 );
+    outgoingLight = mix( outgoingLight, diffuseColor.rgb * 1.6, faceE );
   }
   #include <opaque_fragment>`);
   };
-  // Transparent (for fades and ghosts) and double-sided (for wings and capes), but
-  // drawn in one pass: three.js would otherwise draw every figure twice, back
-  // faces first.
   material.forceSinglePass = true;
-  material.customProgramCacheKey = () => 'figure-toon-1';
+  material.customProgramCacheKey = () => 'figure-lowpoly-1' + (face ? '-face' : '');
   return material;
 }
 
 // A live rig: a tree of groups whose meshes share the cached geometry.
-export function instantiate(blueprint, { shadows = true, outline = true } = {}) {
+export function instantiate(blueprint, { shadows = true } = {}) {
   const ghost = !!blueprint.spec.ghost;
-  const material = figureMaterial(ghost);
+  const material = figureMaterial({ ghost });
   const glowMaterial = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true });
-  const inkMaterial = new THREE.MeshBasicMaterial({ color: ghost ? '#2a3a7a' : INK, side: THREE.BackSide, transparent: true, opacity: ghost ? .5 : 1 });
+  const materials = [material];
+  const faces = {};
+  for (const decal of blueprint.decals || []) (faces[decal.bone] ||= []).push(decal);
   const bones = {};
   for (const bone of blueprint.bones) {
     const group = new THREE.Group();
@@ -1197,28 +1312,34 @@ export function instantiate(blueprint, { shadows = true, outline = true } = {}) 
     if (bone.rot) group.rotation.set(...bone.rot);
     group.userData.rest = group.position.clone();
     bones[bone.name] = group;
-    // With outlines on, the coarse ink shell casts the shadow (cheaper shadow pass).
-    const inked = !!(bone.outline && outline);
-    if (bone.solid) { const mesh = new THREE.Mesh(bone.solid, material); mesh.castShadow = shadows && !inked; group.add(mesh); }
-    if (inked) { const ink = new THREE.Mesh(bone.outline, inkMaterial); ink.castShadow = shadows; group.add(ink); }
+    if (bone.solid) {
+      const face = faces[bone.name] ? paintFace(faces[bone.name]) : null;
+      let skin = material;
+      if (face) { skin = figureMaterial({ ghost, face }); materials.push(skin); }
+      const mesh = new THREE.Mesh(bone.solid, skin);
+      mesh.castShadow = shadows;
+      group.add(mesh);
+    }
     if (bone.glow) group.add(new THREE.Mesh(bone.glow, glowMaterial));
     if (bone.parent) bones[bone.parent].add(group);
   }
-  return { root: bones.root, bones, material, glowMaterial, inkMaterial, spec: blueprint.spec, dims: blueprint.dims, ghost };
+  return { root: bones.root, bones, material, materials, glowMaterial, spec: blueprint.spec, dims: blueprint.dims, ghost };
 }
 
 export function setRigOpacity(rig, value) {
   const base = rig.ghost ? .72 : 1;
-  rig.material.opacity = base * value;
+  for (const material of rig.materials) material.opacity = base * value;
   rig.glowMaterial.opacity = value;
-  rig.inkMaterial.opacity = (rig.ghost ? .5 : 1) * value;
-  rig.inkMaterial.visible = value > .5;
+}
+
+// The white hit flash, on every lit material of the rig.
+export function flashRig(rig, amount) {
+  for (const material of rig.materials) material.emissive.setRGB(amount * .9, amount * .8, amount * .7);
 }
 
 export function disposeRig(rig) {
-  rig.material.dispose();
+  for (const material of rig.materials) material.dispose();
   rig.glowMaterial.dispose();
-  rig.inkMaterial.dispose();
 }
 
 // ----- animation -----
@@ -1241,7 +1362,7 @@ const GAITS = {
   slither: { f: 8, amp: .4, bounce: 0 },
 };
 
-// Pose a rig for one frame. a = { attack (0..1, 1 = idle), hit, cast, walking, phase, cheer, look }.
+// Pose a rig for one frame. a = { attack (0..1, 1 = idle), hit, cast, walking, phase, cheer, look, lift }.
 export function pose(rig, a, t) {
   const B = rig.bones, S = rig.spec;
   const gait = GAITS[S.gait] || GAITS.march;
@@ -1251,7 +1372,8 @@ export function pose(rig, a, t) {
   const walk = a.walking, cast = a.cast, hit = a.hit, cheer = a.cheer || 0;
   const step = Math.sin(t * gait.f + a.phase);
   const flying = S.flying;
-  const hover = flying ? .28 + Math.sin(t * 2.2 + a.phase) * .06 : 0;
+  // a.lift scales the hover (the menu pedestal keeps fliers close to it).
+  const hover = flying ? (.28 + Math.sin(t * 2.2 + a.phase) * .06) * (a.lift ?? 1) : 0;
   const bodyRest = B.body.userData.rest;
   // Root: squash on hit and impact, hop when cheering.
   const squash = hit * .1 + impact * .04;
@@ -1332,7 +1454,7 @@ export function pose(rig, a, t) {
 // The point a projectile or effect comes from, in the rig's root space.
 export function muzzle(rig) {
   const S = rig.spec, d = rig.dims;
-  if (S.plan === 'drake' || S.plan === 'serpent' || S.plan === 'bird' || S.plan === 'fish') return V3(0, d.headY, .45);
+  if (S.plan === 'drake' || S.plan === 'serpent' || S.plan === 'bird' || S.plan === 'fish' || S.plan === 'jelly') return V3(0, d.headY, .45);
   if (S.weapon === 'staff') return V3(.25, d.headY + .15, .1);
   return V3(.2, d.headY * .75, .25);
 }

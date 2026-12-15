@@ -2,8 +2,9 @@
 // commanders and fight playback from simulate()'s event log. Rendering only: it
 // reads boards and events and never changes a result.
 import * as THREE from '../vendor/three.mjs';
-import { Kit, prim, blueprintFor, instantiate, disposeRig, pose, setRigOpacity, toonRamp, muzzle } from './figures.mjs';
+import { Kit, prim, blueprintFor, instantiate, disposeRig, flashRig, pose, setRigOpacity, toonRamp, muzzle } from './figures.mjs';
 import { arenaById, buildArena, makeAnimated } from './environments.mjs';
+import { ARTIFACT_LOOK, artifactBlueprint } from './artifact-models.mjs';
 
 // Figure portraits outlive one stage (a new stage is built when settings change).
 const PORTRAIT_SIZE = 192;
@@ -155,6 +156,29 @@ export function makeArena(canvas, options = {}) {
   const rim = new THREE.DirectionalLight('#fff', .6);
   rim.position.set(4, 6, -10);
   scene.add(rim);
+  // A warm back light that only the menu showcase uses. It stays in the scene at
+  // zero so turning it on never recompiles the materials.
+  const kick = new THREE.DirectionalLight('#ffb36b', 0);
+  kick.position.set(-4, 3, -4);
+  scene.add(kick);
+  function lightFor(def) {
+    if (def === 'studio') {
+      // Studio light for one posing figure: a warm key from the front left, a
+      // cool rim from behind on the right and a warm kick on the left, so the
+      // silhouette reads against the painted panorama.
+      hemi.color.set('#c9d4ff'); hemi.groundColor.set('#33283d'); hemi.intensity = .5;
+      sun.color.set('#ffe9cf'); sun.intensity = 2.2; sun.position.set(-3.5, 5.5, 7); sun.target.position.set(0, 1, .4);
+      rim.color.set('#8fc8ff'); rim.intensity = 2.4; rim.position.set(4, 4.5, -5);
+      kick.intensity = 1.3;
+      renderer.toneMappingExposure = .92;
+      return;
+    }
+    hemi.color.set(def.hemi[0]); hemi.groundColor.set(def.hemi[1]); hemi.intensity = def.hemi[2];
+    sun.color.set(def.sun[0]); sun.intensity = def.sun[1]; sun.position.set(...def.sun[2]); sun.target.position.set(0, 0, 0);
+    rim.color.set(def.rim[0]); rim.intensity = def.rim[1]; rim.position.set(4, 6, -10);
+    kick.intensity = 0;
+    renderer.toneMappingExposure = 1.05;
+  }
   const dot = dotTexture(), star = starTexture();
   const sparks = new Particles(scene, 700, .16, dot);
   const puffs = new Particles(scene, 260, .55, dot);
@@ -179,7 +203,7 @@ export function makeArena(canvas, options = {}) {
     const def = arenaById(id);
     if (env?.def.id === def.id) return def;
     disposeEnv();
-    const built = buildArena(def, { halfX: HALF.x, halfZ: HALF.z });
+    const built = buildArena(def, { halfX: HALF.x, halfZ: HALF.z, clear: relicClearings() });
     const mat = new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: toon });
     const ink = new THREE.MeshBasicMaterial({ color: '#1a1420', side: THREE.BackSide });
     const glowMat = new THREE.MeshBasicMaterial({ vertexColors: true });
@@ -196,7 +220,7 @@ export function makeArena(canvas, options = {}) {
     if (high && built.scenery.outline) group.add(mesh(built.scenery.outline, ink, { receive: false }));
     if (built.scenery.glow) group.add(mesh(built.scenery.glow, glowMat, { receive: false }));
     // The 32 tiles in two tones with a soft team tint per half, and a rune seam down the middle.
-    const kit = new Kit({ sculpted: false });
+    const kit = new Kit();
     kit.bone('tiles', null);
     for (let y = 0; y < 8; y++) for (let x = 0; x < 4; x++) {
       const w = cellToWorld(x, y);
@@ -213,7 +237,7 @@ export function makeArena(canvas, options = {}) {
     group.add(mesh(tileBlue.glow, glowMat, { receive: false }));
     // Commander daises at either end of the field.
     for (const side of ['A', 'B']) {
-      const dk = new Kit({ sculpted: false });
+      const dk = new Kit();
       dk.bone('d', null);
       dk.add('d', prim.cyl(1.31, 1.36, .04, 32), def.grass2, { p: [0, -.035, 0] });
       dk.add('d', prim.cyl(1.05, 1.25, .42, 32), '#796550', { grade: .45 });
@@ -239,9 +263,7 @@ export function makeArena(canvas, options = {}) {
     // Ambient life: pollen, wisps or rising motes.
     const ambient = new Particles(scene, 60, def.ambient === 'pollen' ? .12 : .2, dot);
     const seeds = Array.from({ length: def.ambient === 'pollen' ? 40 : 28 }, (_, i) => ({ x: (Math.random() * 2 - 1) * (HALF.x + 3), y: .3 + Math.random() * 3, z: (Math.random() * 2 - 1) * (HALF.z + 2.5), p: i * 1.7 }));
-    hemi.color.set(def.hemi[0]); hemi.groundColor.set(def.hemi[1]); hemi.intensity = def.hemi[2];
-    sun.color.set(def.sun[0]); sun.intensity = def.sun[1]; sun.position.set(...def.sun[2]); sun.target.position.set(0, 0, 0);
-    rim.color.set(def.rim[0]); rim.intensity = def.rim[1];
+    lightFor(showcase ? 'studio' : def);
     scene.fog = new THREE.Fog(def.fog, def.fogNear, def.fogFar);
     const host = canvas.parentElement;
     host?.style.setProperty('--sky-top', def.sky[0]);
@@ -284,7 +306,7 @@ export function makeArena(canvas, options = {}) {
   const actors = new Map();
   const fx = [];
   const later = [];
-  let frame = 0, stopped = false, clock = 0, lastFrame = performance.now();
+  let frame = 0, stopped = false, clock = 0, lastFrame = performance.now(), relicsBusy = false;
   let view = { shop: true, selected: null, hover: null, targets: false, enemyCells: [] };
   let fight = null;
   let shake = 0, timeScale = 1, slowUntil = 0, focus = null, focusUntil = 0;
@@ -313,9 +335,41 @@ export function makeArena(canvas, options = {}) {
     return texture;
   }
 
+  // The plate under a creature while you plan: its stars, and a chip with the
+  // icon of the equipment it wears.
+  function rankLabel(star, gear) {
+    const key = 'rank:' + star + ':' + (gear || '');
+    if (labels.has(key)) return labels.get(key);
+    const c = document.createElement('canvas');
+    c.width = 200; c.height = 64;
+    const g = c.getContext('2d');
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    const text = star > 1 ? '★'.repeat(star) : '';
+    g.font = '900 34px system-ui, sans-serif';
+    const textWidth = text ? g.measureText(text).width : 0;
+    const chip = gear ? 58 : 0;
+    const gap = text && gear ? 6 : 0;
+    let x = 100 - (textWidth + gap + chip) / 2;
+    if (text) {
+      g.lineWidth = 8; g.strokeStyle = '#120c08'; g.strokeText(text, x + textWidth / 2, 34);
+      g.fillStyle = '#ffd98a'; g.fillText(text, x + textWidth / 2, 34);
+      x += textWidth + gap;
+    }
+    if (gear) {
+      g.beginPath(); g.arc(x + 29, 32, 26, 0, Math.PI * 2);
+      g.fillStyle = '#16283a'; g.fill();
+      g.lineWidth = 5; g.strokeStyle = '#9fd8ff'; g.stroke();
+      g.font = '900 32px system-ui, sans-serif'; g.fillStyle = '#eaf6ff'; g.fillText(gear, x + 29, 34);
+    }
+    const texture = new THREE.CanvasTexture(c);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    labels.set(key, texture);
+    return texture;
+  }
+
   function createActor(unit) {
-    const blueprint = blueprintFor(unit.card, unit.star || 1, high ? 'high' : 'low');
-    const rig = instantiate(blueprint, { shadows: high, outline: high });
+    const blueprint = blueprintFor(unit.card, unit.star || 1);
+    const rig = instantiate(blueprint, { shadows: high });
     const holder = new THREE.Group();
     const commander = !!unit.commander;
     const starScale = [1, 1.08, 1.14][(unit.star || 1) - 1] || 1;
@@ -345,10 +399,10 @@ export function makeArena(canvas, options = {}) {
     const lag = barSprite('#ffe2b0'); lag.scale.set(width, .095, 1); lag.renderOrder = 9;
     const fill = barSprite(BAR[unit.side]); fill.scale.set(width, .095, 1); fill.renderOrder = 11;
     const shield = barSprite('#f4f6ff'); shield.position.y = .075; shield.scale.set(0, .05, 1); shield.renderOrder = 11;
-    const stars = new THREE.Sprite(new THREE.SpriteMaterial({ map: label('★'.repeat(unit.star || 1), '#ffd98a'), transparent: true, depthTest: false }));
+    const stars = new THREE.Sprite(new THREE.SpriteMaterial({ map: rankLabel(unit.star || 1, unit.gearIcon || null), transparent: true, depthTest: false }));
     // Pin the rank to its own base. A tall figure's overhead rank can look
     // like it belongs to a different creature in the next row.
-    stars.scale.set(.82, .246, 1);
+    stars.scale.set(1.025, .328, 1);
     stars.renderOrder = 11;
     if (!commander) bar.add(bg, lag, fill, shield, stars);
     const height = rig.dims.height * scale + .18;
@@ -373,7 +427,7 @@ export function makeArena(canvas, options = {}) {
       from: holder.position.clone(), to: holder.position.clone(), moveAt: -9, moveDur: 0,
       attack: 1, attackAt: -9, attackDur: .5, hit: 0, hitAt: -9, castAt: -9, walking: 0, phase: Math.random() * 6,
       yaw, yawTarget: yaw, knock: new THREE.Vector3(), knockAt: -9, dead: false, deadAt: -9, cheerUntil: -9, popAt: -9, stunUntil: -9, flashAt: -9, bubbleAt: -9,
-      cardId: unit.card.id, star: unit.star || 1, rim: unit.rim || null, colors: unit.card.colors || [],
+      cardId: unit.card.id, star: unit.star || 1, rim: unit.rim || null, colors: unit.card.colors || [], gear: unit.gearIcon || null,
     };
   }
 
@@ -418,6 +472,30 @@ export function makeArena(canvas, options = {}) {
     return unit.commander ? { x: unit.side === 'A' ? -DAIS_X : DAIS_X, z: 0 } : cellToWorld(unit.x, unit.y);
   }
 
+  // A creature made during a fight (a token, or one that returns): its actor
+  // joins the field where the event puts it, with a puff when shown live.
+  function spawnActor(event, live) {
+    const unit = event.unit;
+    if (!fight || !unit) return null;
+    const key = event.side + ':' + unit.instanceId;
+    if (actors.has(key)) return actors.get(key);
+    const actor = createActor({ ...unit, key, side: event.side, card: fight.cardFor(unit), rim: fight.rimFor?.(event.side) || null });
+    actors.set(key, actor);
+    const w = homeOf(unit);
+    actor.holder.position.set(w.x, 0, w.z);
+    actor.from.copy(actor.holder.position); actor.to.copy(actor.holder.position);
+    actor.hp = unit.hp; actor.maxHp = unit.maxHp || unit.hp || 1; actor.shieldValue = unit.shield || 0;
+    paintBar(actor);
+    actor.shown = actor.ratio;
+    setBar(actor.lag, actor.width || 1, actor.ratio);
+    if (live && motion()) {
+      actor.popAt = now();
+      ring(actor.holder.position, unit.token ? '#ffe7a8' : '#9dffb8', 1.1, .6);
+      puffs.burst(actor.holder.position.clone().setY(.2), '#fff4d8', 8, { up: .8, speed: .9, life: .6, spread: .6 });
+    }
+    return actor;
+  }
+
   // Shop view: place every creature on its cell. Keeps actors that still exist.
   function setScene(next) {
     dirty = true;
@@ -428,6 +506,13 @@ export function makeArena(canvas, options = {}) {
       seen.add(unit.key);
       let actor = actors.get(unit.key);
       if (actor && (actor.cardId !== unit.card.id || actor.star !== (unit.star || 1) || actor.rim !== (unit.rim || null))) { disposeActor(actor); actor = null; }
+      // Equipping only changes the plate under the figure.
+      if (actor && actor.gear !== (unit.gearIcon || null) && actor.width) {
+        actor.gear = unit.gearIcon || null;
+        const plate = actor.bar.children[4].material;
+        plate.map = rankLabel(actor.star, actor.gear);
+        plate.needsUpdate = true;
+      }
       const fresh = !actor;
       if (!actor) { actor = createActor(unit); actors.set(unit.key, actor); }
       const w = homeOf(unit);
@@ -664,6 +749,8 @@ export function makeArena(canvas, options = {}) {
       case 'damage': {
         const target = actorFor(event.side, event.targetId);
         const source = actorFor(other(event.side), event.sourceId);
+        const worn = event.via === 'melee' || event.via === 'shot' ? fight.gear?.get(other(event.side) + ':' + event.sourceId) : null;
+        if (worn) after(.12, () => useRelic(other(event.side), worn, source));
         if (event.via === 'commander') { hurt(target, null, event, .55, 'spell'); break; }
         if (source && target) face(source, target.holder.position);
         if (event.via === 'melee' && source) {
@@ -712,6 +799,7 @@ export function makeArena(canvas, options = {}) {
       }
       case 'ability': {
         const source = actorFor(event.side, event.sourceId);
+        if (event.icon === '⛨' && !event.targetId && fight.gear?.get(event.side + ':' + event.sourceId) === 'sword-of-fire-and-ice') useRelic(event.side, 'sword-of-fire-and-ice', source, { force: true });
         if (source && !source.commander) { source.castAt = now(); icon(source, event.icon || '✦', '#ffe7a8'); }
         if (event.icon === '⌛' && event.targetId) {
           const target = actorFor(other(event.side), event.targetId);
@@ -721,6 +809,8 @@ export function makeArena(canvas, options = {}) {
           }
         } else if (event.icon === '⚡' && source) {
           for (const ally of actors.values()) if (ally.side === event.side && !ally.dead && !ally.commander) sparks.burst(chestOf(ally), '#c9f27a', 6, { up: 1.2, gravity: .2, life: .6, spread: .3 });
+        } else if (event.icon === '⚔' && event.team) {
+          for (const ally of actors.values()) if (ally.side === event.side && !ally.dead && !ally.commander) ring(ally.holder.position, '#ff9a5a', .9, .5);
         } else if (event.icon === '⚔' && event.targetId) {
           const ally = actorFor(event.side, event.targetId);
           if (ally) { ring(ally.holder.position, '#ff9a5a', .9, .5); sparks.burst(chestOf(ally), '#ff9a5a', 10, { up: 1.5, gravity: .3, life: .7, spread: .35 }); }
@@ -735,6 +825,11 @@ export function makeArena(canvas, options = {}) {
       case 'commander': {
         const caster = actorFor(event.side, event.sourceId);
         const spell = SPELL[event.spellKind] || { color: '#ffd98a' };
+        if (fight.casts) {
+          fight.casts[event.side] += 1;
+          if (fight.casts[event.side] === 1) useRelic(event.side, 'jeweled-lotus', caster, { force: true });
+          after(.25, () => useRelic(event.side, 'arcane-signet', caster, { force: true }));
+        }
         fight.onSpell?.(event);
         const target = event.targetId ? actorFor(other(event.side), event.targetId) : null;
         const ally = event.allyId ? actorFor(event.side, event.allyId) : null;
@@ -770,6 +865,18 @@ export function makeArena(canvas, options = {}) {
             if (event.shields?.[id] !== undefined) { actor.shieldValue = event.shields[id]; paintBar(actor); actor.bubbleAt = now(); }
           }
         }
+        break;
+      }
+      case 'spawn': {
+        const source = actorFor(event.side, event.sourceId);
+        if (source && !source.dead && !source.dying) source.castAt = now();
+        spawnActor(event, true);
+        break;
+      }
+      case 'treasure': {
+        const source = actorFor(event.side, event.sourceId);
+        if (fight.gear?.get(event.side + ':' + event.sourceId) === 'skullclamp') useRelic(event.side, 'skullclamp', source, { force: true, inward: true });
+        if (source) { icon(source, '◆', '#ffd36a'); sparks.burst(chestOf(source), '#ffd36a', 12, { up: 1.6, gravity: .3, life: .8, spread: .4 }); }
         break;
       }
       case 'death': {
@@ -811,7 +918,13 @@ export function makeArena(canvas, options = {}) {
     fight = {
       result, events: result.events, index: 0, t: -4, end: (result.events.at(-1)?.tick || 0) + 8,
       speed: hooks.speed, onEvent: hooks.onEvent, onDone: hooks.onDone, onTick: hooks.onTick, onSpell: hooks.onSpell, onStrike: hooks.onStrike, lastTick: -1,
+      cardFor: hooks.cardFor, rimFor: hooks.rimFor,
+      // Who wears which equipment, and each side's spell casts so far (for the artifacts' glow).
+      gear: new Map(result.opening.filter(unit => unit.gear).map(unit => [unit.side + ':' + unit.instanceId, unit.gear])), casts: { A: 0, B: 0 },
     };
+    // Lightning Greaves: the creature wearing them charges in at once.
+    let greaves = 0;
+    for (const [key, id] of fight.gear) if (id === 'lightning-greaves') { const at = .45 + greaves++ * .3; after(at, () => useRelic(key[0], id, actors.get(key), { force: true })); }
     if (!motion()) skip();
   }
 
@@ -833,13 +946,14 @@ export function makeArena(canvas, options = {}) {
         if (actor) { const w = cellToWorld(event.x, event.y); actor.to.set(w.x, 0, w.z); actor.holder.position.copy(actor.to); actor.moveAt = -9; }
       } else if (event.kind === 'heal') {
         for (const [id, hp] of Object.entries(event.hps || {})) { const ally = actorFor(event.side, id); if (ally) { ally.hp = hp; if (hp > ally.maxHp) ally.maxHp = hp; paintBar(ally); } }
-      }
+      } else if (event.kind === 'spawn') spawnActor(event, false);
     }
     later.length = 0;
     numberLane.clear(); numbersLive = 0;
     for (const item of fx) dropFx(item);
     fx.length = 0;
     sparks.clear(); puffs.clear();
+    for (const relic of relics.values()) relic.glowAt = -9;
     timeScale = 1;
     for (const actor of actors.values()) {
       actor.stunUntil = -9;
@@ -915,21 +1029,236 @@ export function makeArena(canvas, options = {}) {
     if (fight && fight.index >= fight.events.length && fight.t >= fight.end) finishFight(true);
   }
 
+  // ----- artifacts on display -----
+  // Each side's artifacts float over small stone plinths in front of its
+  // commander's dais, turning slowly. When one is used it glows for a second,
+  // twirls, and a spark streaks to whatever it powered.
+  // Slots, from the dais: [toward the field, toward the camera]. The first sits nearest the field.
+  const RELIC_SLOTS = [[.95, 1.5], [.17, 1.8], [-.6, 1.65]];
+  const RELIC_SIZE = .8, RELIC_LIFT = 1.02;
+  // Scenery leaves the plinths' ground clear.
+  function relicClearings() {
+    return ['A', 'B'].flatMap(side => RELIC_SLOTS.map((_, slot) => { const at = relicSlot(side, slot); return [at.x, at.z, .36]; }));
+  }
+  const relicGroup = new THREE.Group();
+  scene.add(relicGroup);
+  const relics = new Map();
+  const plinths = {};
+  let relicsSynced = false;
+  function plinthParts(side) {
+    if (plinths[side]) return plinths[side];
+    const pk = new Kit();
+    pk.bone('p', null);
+    pk.add('p', prim.cyl(.25, .29, .07, 6), '#796550', { p: [0, .035, 0], grade: .4 });
+    pk.add('p', prim.cyl(.15, .18, .3, 6), '#a89a80', { p: [0, .22, 0], grade: .45 });
+    pk.add('p', prim.cyl(.23, .2, .07, 6), '#a89a80', { p: [0, .4, 0] });
+    pk.add('p', prim.cyl(.17, .17, .012, 6), side === 'A' ? '#145653' : '#722d38', { p: [0, .44, 0], thin: true });
+    pk.add('p', prim.torus(.215, .018, 4, 6), '#ffe1a0', { p: [0, .436, 0], r: [Math.PI / 2, 0, 0], glow: true });
+    const built = pk.blueprint(.015)[0];
+    plinths[side] = {
+      solid: built.solid, outline: built.outline, glow: built.glow,
+      stone: new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: toon }),
+      ink: new THREE.MeshBasicMaterial({ color: '#1a1420', side: THREE.BackSide }),
+      lit: new THREE.MeshBasicMaterial({ vertexColors: true }),
+    };
+    return plinths[side];
+  }
+  function relicSlot(side, slot) {
+    const [dx, dz] = RELIC_SLOTS[slot] || RELIC_SLOTS[0];
+    return side === 'A' ? { x: -DAIS_X + dx, z: dz } : { x: DAIS_X - dx, z: dz };
+  }
+  function makeRelic(side, id) {
+    const blueprint = artifactBlueprint(id);
+    if (!blueprint) return null;
+    const parts = plinthParts(side);
+    const holder = new THREE.Group();
+    const stone = new THREE.Mesh(parts.solid, parts.stone);
+    stone.castShadow = high; stone.receiveShadow = true;
+    holder.add(stone);
+    if (high) holder.add(new THREE.Mesh(parts.outline, parts.ink));
+    holder.add(new THREE.Mesh(parts.glow, parts.lit));
+    const rig = instantiate(blueprint, { shadows: high });
+    const [cx, cy, cz] = blueprint.dims.center;
+    rig.root.position.set(-cx, -cy, -cz);
+    const spin = new THREE.Group();
+    spin.add(rig.root);
+    holder.add(spin);
+    const look = ARTIFACT_LOOK[id] || { glow: '#ffffff', sparks: ['#ffffff'] };
+    const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: dot, color: look.glow, transparent: true, opacity: .2, depthWrite: false, blending: THREE.AdditiveBlending }));
+    holder.add(halo);
+    relicGroup.add(holder);
+    const phase = Math.random() * 6;
+    return { key: side + ':' + id, side, id, holder, spin, rig, halo, look, color: new THREE.Color(look.glow), fit: RELIC_SIZE / Math.max(.2, blueprint.dims.size), glowAt: -9, popAt: -9, phase, turn: phase };
+  }
+  function dropRelic(relic) {
+    relicGroup.remove(relic.holder);
+    disposeRig(relic.rig);
+    relic.halo.material.dispose();
+  }
+  // next: { A: [artifact ids], B: [...] }, at most three a side, in slot order.
+  function setArtifacts(next = {}) {
+    const seen = new Set();
+    for (const side of ['A', 'B']) {
+      let slot = 0;
+      for (const id of next[side] || []) {
+        const key = side + ':' + id;
+        if (slot >= RELIC_SLOTS.length || seen.has(key)) continue;
+        let relic = relics.get(key);
+        const fresh = !relic;
+        if (fresh) relic = makeRelic(side, id);
+        if (!relic) continue;
+        seen.add(key);
+        relics.set(key, relic);
+        const at = relicSlot(side, slot++);
+        relic.holder.position.set(at.x, 0, at.z);
+        // A new artifact rises out of its plinth, glowing.
+        if (fresh && relicsSynced) { relic.popAt = now(); glowRelic(relic, { force: true, quiet: true }); }
+      }
+    }
+    for (const [key, relic] of relics) if (!seen.has(key)) { dropRelic(relic); relics.delete(key); }
+    relicsSynced = true;
+    canvas.dataset.artifacts = [...relics.keys()].join(',');
+    dirty = true;
+  }
+  const relicCenter = relic => relic.holder.position.clone().setY(relic.spin.position.y || RELIC_LIFT);
+  // Light an artifact for a second. `to`: a point its spark streaks to; `from`:
+  // a point a spark streaks in from. Repeated uses (every swing of the creature
+  // wearing it) light it at most once every 1.6 seconds unless `force`.
+  function glowRelic(relic, { to = null, from = null, force = false, quiet = false } = {}) {
+    if (!relic) return false;
+    if (!force && now() - relic.glowAt < 1.6) return false;
+    relic.glowAt = now();
+    dirty = true;
+    canvas.dataset.artifactGlows = String((Number(canvas.dataset.artifactGlows) || 0) + 1);
+    if (!motion()) return true;
+    const at = relicCenter(relic);
+    if (!lowFx()) {
+      flashStar(at, relic.look.glow, quiet ? .7 : 1);
+      for (const color of relic.look.sparks) sparks.burst(at, color, quiet ? 4 : 7, { up: 1, speed: 1.1, life: .6, spread: .35 });
+    }
+    if (to) after(.06, () => streak(at, to, relic.look));
+    if (from) streak(from, at, relic.look);
+    return true;
+  }
+  function streak(from, to, look) {
+    const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: dot, color: look.glow, transparent: true, depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending }));
+    sprite.renderOrder = 11;
+    const start = from.clone(), end = to.clone();
+    const dist = start.distanceTo(end), dur = Math.min(.5, .18 + dist * .035), arc = Math.min(1.1, dist * .12);
+    addFx(sprite, dur, p => {
+      sprite.position.lerpVectors(start, end, ease(p));
+      sprite.position.y += Math.sin(p * Math.PI) * arc;
+      sprite.scale.setScalar(.45 * (1 - p * .35));
+      if (!lowFx()) sparks.burst(sprite.position, look.sparks[Math.floor(p * 12) % look.sparks.length], 1, { speed: .15, life: .35, spread: .1 });
+    });
+    after(dur, () => flashStar(end, look.glow, .6));
+  }
+  // An artifact used by a creature (or a commander): glow, and a spark to it.
+  function useRelic(side, id, actor, options = {}) {
+    const relic = relics.get(side + ':' + id);
+    const point = actor && !actor.dead && !actor.dying ? (actor.commander ? headOf(actor) : chestOf(actor)) : null;
+    return glowRelic(relic, options.inward ? { force: options.force, from: point } : { force: options.force, to: point });
+  }
+  // Returns whether any artifact is still glowing or rising (so the loop keeps drawing).
+  function animateRelics(t, dt) {
+    const moving = motion();
+    let busy = false;
+    for (const relic of relics.values()) {
+      const age = t - relic.glowAt;
+      const glow = age < 0 ? 0 : age < .12 ? age / .12 : Math.max(0, 1 - (age - .12) / .9);
+      const risen = moving ? ease(Math.min(1, (t - relic.popAt) / .6)) : 1;
+      if (moving) {
+        relic.turn += dt * (.55 + glow * 5);
+        relic.spin.rotation.y = relic.turn;
+        relic.spin.position.y = RELIC_LIFT + Math.sin(t * 1.5 + relic.phase) * .035 + glow * .08 - (1 - risen) * .42;
+      } else {
+        relic.spin.rotation.y = .55;
+        relic.spin.position.y = RELIC_LIFT;
+      }
+      const swell = moving ? 1 + pulse(age / .5, 0, 1) * .22 : 1;
+      relic.spin.scale.setScalar(relic.fit * swell * (.25 + .75 * risen));
+      for (const material of relic.rig.materials) material.emissive.copy(relic.color).multiplyScalar(glow * .95);
+      relic.halo.position.y = relic.spin.position.y;
+      relic.halo.material.opacity = .2 + glow * .75;
+      relic.halo.scale.setScalar((.85 + glow * 1.1) * risen);
+      if (glow > 0 || risen < 1) busy = true;
+    }
+    return busy;
+  }
+  // Screen point of an artifact on display (for the HUD's mana blips and tap targets).
+  function artifactPoint(side, id) {
+    const relic = relics.get(side + ':' + id);
+    if (!relic || !relicGroup.visible) return null;
+    const rect = canvas.getBoundingClientRect();
+    const p = relic.holder.position.clone().setY(RELIC_LIFT).project(camera);
+    return { x: (p.x + 1) / 2 * rect.width, y: (1 - p.y) / 2 * rect.height };
+  }
+
   // ----- showcase (menus): one figure, close up, posing -----
+  // The figure stands on a stone pedestal with a gold rim, a warm glow behind it
+  // and motes rising in its colors. Built once, kept while the arena lives.
+  let plinth = null;
+  const SHOWCASE_LIFT = .3;
+  const MOTE = { W: '#fff1b8', U: '#8fd0ff', B: '#c69bff', R: '#ffa060', G: '#9be37f' };
+  function buildPlinth() {
+    const pk = new Kit();
+    pk.bone('p', null);
+    pk.add('p', prim.cyl(1.3, 1.42, .2, 48), '#2f2a44', { p: [0, -.42, 0], grade: .5 });
+    pk.add('p', prim.cyl(1.16, 1.26, .16, 48), '#4a4266', { p: [0, -.25, 0], grade: .4 });
+    pk.add('p', prim.cyl(1.02, 1.08, .12, 48), '#2a2340', { p: [0, -.11, 0], grade: .3 });
+    pk.add('p', prim.cyl(.98, .98, .03, 48), '#3b3258', { p: [0, -.04, 0] });
+    pk.add('p', prim.torus(1.03, .04, 8, 64), '#ffd27a', { p: [0, -.05, 0], r: [Math.PI / 2, 0, 0], glow: true });
+    pk.add('p', prim.torus(1.27, .025, 6, 64), '#d9a65a', { p: [0, -.17, 0], r: [Math.PI / 2, 0, 0] });
+    pk.add('p', prim.torus(.7, .014, 4, 64), '#ffe1a0', { p: [0, -.022, 0], r: [Math.PI / 2, 0, 0], glow: true });
+    for (let i = 0; i < 8; i++) {
+      const a = i * Math.PI / 4 + Math.PI / 8;
+      pk.add('p', prim.gem(.07), i % 2 ? '#7fe7ff' : '#ffd27a', { p: [Math.cos(a) * 1.22, -.25, Math.sin(a) * 1.22], glow: true });
+      pk.add('p', prim.box(.1, .012, .1), '#ffe09b', { p: [Math.cos(a) * .85, -.02, Math.sin(a) * .85], r: [0, Math.PI / 4 - a, 0], thin: true });
+    }
+    const built = pk.blueprint(.022)[0];
+    const group = new THREE.Group();
+    const add = (geo, material, opts = {}) => { if (!geo) return; const m = new THREE.Mesh(geo, material); m.castShadow = !!opts.cast && high; m.receiveShadow = opts.receive !== false; group.add(m); };
+    const stone = new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: toon });
+    const lit = new THREE.MeshBasicMaterial({ vertexColors: true });
+    const ink = new THREE.MeshBasicMaterial({ color: '#120e1a', side: THREE.BackSide });
+    add(built.solid, stone);
+    add(built.glow, lit, { receive: false });
+    add(built.outline, ink, { receive: false });
+    // The back glow: a soft warm halo the figure stands in front of.
+    const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: dot, color: '#ffc870', transparent: true, opacity: .42, depthWrite: false, blending: THREE.AdditiveBlending }));
+    halo.position.set(0, 1.25, -1.1);
+    halo.scale.set(4.4, 4.4, 1);
+    group.add(halo);
+    const pool = new THREE.Mesh(new THREE.CircleGeometry(1, 48), new THREE.MeshBasicMaterial({ map: dot, color: '#ffd889', transparent: true, opacity: .55, depthWrite: false, blending: THREE.AdditiveBlending }));
+    pool.rotation.x = -Math.PI / 2;
+    pool.position.y = .005;
+    group.add(pool);
+    group.position.set(0, .1, .4);
+    group.scale.setScalar(.8);
+    group.visible = false;
+    scene.add(group);
+    return { group, halo, nextMote: 0 };
+  }
   function setShowcase(card) {
     // The menus re-sync often: keep the figure that is already posing.
-    if (card && showcase && showcase.id === card.id && showcase.detail === high) return;
+    if (card && showcase && showcase.id === card.id) return;
     // Menu figures stand on their own dais against a painted panorama.
     if (env) {
       env.group.visible = !card;
       for (const item of env.live) item.mesh.visible = !card;
+      lightFor(card ? 'studio' : env.def);
     }
     dirty = true;
     if (showcase) { scene.remove(showcase.group); disposeRig(showcase.rig); showcase = null; }
     for (const actor of actors.values()) actor.holder.visible = !card;
+    relicGroup.visible = !card;
     sizeKey = '';
+    if (plinth) plinth.group.visible = !!card;
     if (!card) return;
-    const rig = instantiate(blueprintFor(card, 1, high ? 'high' : 'low'), { shadows: high, outline: true });
+    plinth ||= buildPlinth();
+    plinth.group.visible = true;
+    plinth.colors = (card.colors?.length ? card.colors : ['W']).map(c => MOTE[c] || MOTE.W);
+    const rig = instantiate(blueprintFor(card, 1), { shadows: high });
     const group = new THREE.Group();
     const s = 2.4 / Math.max(.9, rig.dims.height);
     // pose() sets the root scale every frame. Size the parent instead.
@@ -937,7 +1266,9 @@ export function makeArena(canvas, options = {}) {
     group.add(rig.root);
     group.position.set(0, .1, .4);
     scene.add(group);
-    showcase = { group, rig, at: clock, height: rig.dims.height * s, id: card.id, detail: high };
+    // Fliers hover above the pedestal, and held weapons can rise past the head.
+    const reach = rig.dims.height + (rig.spec.flying ? .36 * SHOWCASE_LIFT : 0) + .1;
+    showcase = { group, rig, at: clock, height: reach * s, id: card.id, card };
   }
 
   // ----- camera -----
@@ -950,7 +1281,8 @@ export function makeArena(canvas, options = {}) {
   function framePoints() {
     if (showcase) {
       const h = showcase.height;
-      return [[-1.3, 0, .4], [1.3, 0, .4], [-1.3, h + .2, .4], [1.3, h + .2, .4]].map(([x, y, z]) => new THREE.Vector3(x, y, z));
+      // The figure, and the pedestal's front edge, which reaches toward the camera.
+      return [[-1.2, -.1, .4], [1.2, -.1, .4], [0, -.34, 1.5], [-1.2, h + .05, .4], [1.2, h + .05, .4]].map(([x, y, z]) => new THREE.Vector3(x, y, z));
     }
     const out = [];
     // A short phone screen trims the margins so the tiles stay big enough to tap;
@@ -974,8 +1306,12 @@ export function makeArena(canvas, options = {}) {
     layout = showcase ? 'showcase' : aspect < 1.05 ? 'behind' : 'diorama';
     // The app may reserve screen bands for its HUD and tray: frame the field in
     // the rest, then shift the view so the field sits in that window.
-    const band = showcase ? { top: .52, bottom: -.59 } : { top: .92, bottom: -.96, ...(options.frame?.() || {}) };
+    // A menu may mark where its figure stands (options.showcase: a box in
+    // normalized device coordinates); otherwise it stands in the middle.
+    const band = showcase ? { top: .52, bottom: -.59, left: -1, right: 1, ...(options.showcase?.() || {}) }
+      : { top: .92, bottom: -.96, left: -1, right: 1, ...(options.frame?.() || {}) };
     const center = (band.top + band.bottom) / 2, span = (band.top - band.bottom) / 2;
+    const middle = (band.left + band.right) / 2, spanX = (band.right - band.left) / 2;
     let elevation = canvas.getBoundingClientRect().height < 520 ? .97 : .84, yaw = 0;
     camera.fov = 30;
     camera.clearViewOffset();
@@ -987,13 +1323,13 @@ export function makeArena(canvas, options = {}) {
     for (let i = 0; i < 26; i++) {
       const dist = (lo + hi) / 2;
       place(dist, elevation, yaw);
-      const fits = pts.every(point => { const p = point.clone().project(camera); return Math.abs(p.x) <= .98 && Math.abs(p.y) <= span; });
+      const fits = pts.every(point => { const p = point.clone().project(camera); return Math.abs(p.x) <= .98 * spanX && Math.abs(p.y) <= span; });
       if (fits) hi = dist; else lo = dist;
     }
     place(hi, elevation, yaw);
-    if (Math.abs(center) > .001) {
+    if (Math.abs(center) > .001 || Math.abs(middle) > .001) {
       const w = 1000, h = Math.round(1000 / aspect);
-      camera.setViewOffset(w, h, 0, Math.round(center * h / 2), w, h);
+      camera.setViewOffset(w, h, Math.round(-middle * w / 2), Math.round(center * h / 2), w, h);
       camera.updateMatrixWorld();
     }
   }
@@ -1007,7 +1343,8 @@ export function makeArena(canvas, options = {}) {
       ? [high ? 2 : 1.6, high ? 3200000 : 1800000, Math.max(devicePixelRatio || 1, 1.5)]
       : [high ? 2 : 1.25, high ? 2600000 : 900000, devicePixelRatio || 1];
     const dpr = Math.min(cap, want, Math.sqrt(budget / (w * h)));
-    const next = w + 'x' + h + 'x' + dpr + (showcase ? 's' : '');
+    const box = showcase ? options.showcase?.() : null;
+    const next = w + 'x' + h + 'x' + dpr + (showcase ? 's' + (box ? [box.top, box.bottom, box.left, box.right].map(v => v.toFixed(3)).join() : '') : '');
     if (next === sizeKey) return false;
     dirty = true;
     sizeKey = next;
@@ -1077,11 +1414,11 @@ export function makeArena(canvas, options = {}) {
     const pop = Math.max(0, 1 - (t - actor.popAt) / .45);
     actor.lift.scale.setScalar(1 + Math.sin(pop * Math.PI) * .25);
     const flash = Math.max(0, 1 - (t - actor.flashAt) / .18);
-    actor.rig.material.emissive.setRGB(flash * .9, flash * .8, flash * .7);
+    flashRig(actor.rig, flash);
     if (actor.width) {
       const planning = view.shop && !fight;
       for (let i = 0; i < 4; i++) actor.bar.children[i].visible = !planning;
-      actor.bar.children[4].visible = planning && actor.star > 1;
+      actor.bar.children[4].visible = planning && (actor.star > 1 || !!actor.gear);
       actor.shown = actor.shown > actor.ratio ? Math.max(actor.ratio, actor.shown - dt * .9) : actor.ratio;
       setBar(actor.lag, actor.width, actor.shown);
     }
@@ -1107,7 +1444,7 @@ export function makeArena(canvas, options = {}) {
     if (stopped || document.hidden || (options.paused?.() && !portraitQueue.length && !fight)) { lastFrame = stamp; return; }
     // Reduced motion needs a new frame only after interaction, a resize or
     // a queued portrait. Avoid rendering an idle island at display refresh.
-    if (!dirty && !fight && !portraitQueue.length) {
+    if (!dirty && !fight && !portraitQueue.length && !relicsBusy) {
       if (!motion()) { lastFrame = stamp; return; }
       if (stamp - lastFrame < (high ? 1000 / 35 : 1000 / 24)) return;
     }
@@ -1123,10 +1460,21 @@ export function makeArena(canvas, options = {}) {
     stepFight(dt);
     for (let i = later.length - 1; i >= 0; i--) if (later[i].at <= clock) { const job = later[i]; later.splice(i, 1); job.fn(); }
     for (const actor of actors.values()) if (actor.holder.visible) animateActor(actor, t, dt);
+    relicsBusy = relicGroup.visible && relics.size ? animateRelics(t, dt) : false;
     if (showcase) {
       showcase.group.rotation.y = motion() ? .5 + Math.sin(t * .4) * .45 : .46;
       const cycle = motion() ? (t - showcase.at) % 4.5 : 1.8;
-      pose(showcase.rig, { attack: cycle / 1.1, hit: 0, cast: pulse((cycle - 2.4) / 1.2, 0, 1), walking: 0, phase: 1, cheer: 0 }, t);
+      if (plinth && motion() && !lowFx() && t > plinth.nextMote) {
+        plinth.nextMote = t + .16;
+        const a = Math.random() * Math.PI * 2, r = .4 + Math.random() * .45;
+        const color = plinth.colors[Math.floor(Math.random() * plinth.colors.length)];
+        sparks.burst(new THREE.Vector3(Math.cos(a) * r, .12, .4 + Math.sin(a) * r * .6), color, 1, { up: .9, speed: .25, life: 2.4, gravity: .25, spread: .4 });
+      }
+      if (plinth) plinth.halo.material.opacity = .36 + Math.sin(t * 1.3) * .06;
+      // A tap on the figure makes it cheer for a moment.
+      const cheer = showcase.cheer && motion() ? pulse((t - showcase.cheer) / 1.4, 0, 1) : 0;
+      if (cheer) dirty = true;
+      pose(showcase.rig, { attack: cheer ? 1 : cycle / 1.1, hit: 0, cast: cheer ? 0 : pulse((cycle - 2.4) / 1.2, 0, 1), walking: 0, phase: 1, cheer, lift: SHOWCASE_LIFT }, t);
     }
     const enemyCells = new Set(view.enemyCells || []);
     for (const [cell, tile] of tiles) {
@@ -1182,7 +1530,7 @@ export function makeArena(canvas, options = {}) {
     if (canvas.width < size || canvas.height < size) { job.resolve(null); return; }
     let rig = null;
     try {
-      rig = instantiate(blueprintFor(job.card, 1, high ? 'high' : 'low'), { shadows: false, outline: true });
+      rig = instantiate(blueprintFor(job.card, 1), { shadows: false });
       pose(rig, { attack: 1, hit: 0, cast: 0, walking: 0, phase: 0, cheer: 0, look: 0 }, .5);
       rig.root.rotation.y = .45;
       portraitScene.add(rig.root);
@@ -1224,6 +1572,14 @@ export function makeArena(canvas, options = {}) {
     setScene,
     setArena,
     setShowcase,
+    cheerShowcase() {
+      if (!showcase) return false;
+      showcase.cheer = clock;
+      flashStar(new THREE.Vector3(0, showcase.height * .9, .4), '#ffe39a', 1.4);
+      if (motion()) sparks.burst(new THREE.Vector3(0, showcase.height * .75, .4), '#ffd56b', 34, { up: 1.6, speed: 2.2, life: .9, gravity: -.7, spread: 1.4 });
+      dirty = true;
+      return true;
+    },
     setView(next) { dirty = true; view = { ...view, ...next }; },
     get layout() { return layout; },
     get sideView() { return layout === 'diorama'; },
@@ -1231,6 +1587,14 @@ export function makeArena(canvas, options = {}) {
     skip,
     cellRect,
     commanderPoint,
+    setArtifacts,
+    artifactPoint,
+    // Light an artifact on display (an app action used it): `unit` is the key
+    // of the creature it powers ('A:u7'), if any.
+    pulseArtifact(side, id, { unit = null } = {}) {
+      const actor = unit ? actors.get(unit) : null;
+      return useRelic(side, id, actor?.holder.visible ? actor : null, { force: true });
+    },
     resize() { sizeKey = ''; return resize(); },
     get playing() { return !!fight; },
     stats() {
@@ -1245,6 +1609,9 @@ export function makeArena(canvas, options = {}) {
       for (const job of portraitQueue.splice(0)) job.resolve(null);
       for (const actor of actors.values()) disposeActor(actor);
       actors.clear();
+      for (const relic of relics.values()) dropRelic(relic);
+      relics.clear();
+      for (const parts of Object.values(plinths)) { for (const geo of [parts.solid, parts.outline, parts.glow]) geo?.dispose(); parts.stone.dispose(); parts.ink.dispose(); parts.lit.dispose(); }
       if (showcase) setShowcase(null);
       disposeEnv();
       for (const item of fx) dropFx(item);

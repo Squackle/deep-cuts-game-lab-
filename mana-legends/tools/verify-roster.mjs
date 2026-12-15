@@ -3,6 +3,7 @@
 // CI looks the ids up in one collection request so a per-card rate limit does not fail the check.
 // The page does not call Scryfall.
 import game from '../autobattler/game-data.mjs';
+import { ARTIFACTS } from '../autobattler/artifacts.mjs';
 
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 const headers = {
@@ -30,12 +31,13 @@ async function collection(identifiers) {
   return response;
 }
 
-if (game.units.length < 20 || game.units.length > 30) {
-  console.error('Roster should hold about 20 to 30 creatures, found ' + game.units.length);
+if (game.units.length < 40 || game.units.length > 60) {
+  console.error('Roster should hold about 40 to 60 creatures, found ' + game.units.length);
   process.exit(1);
 }
 
-const response = await collection(game.units.map(unit => ({ id: unit.scryfallId })));
+// One request holds up to 75 identifiers: the creatures and the artifacts.
+const response = await collection([...game.units, ...ARTIFACTS].map(entry => ({ id: entry.scryfallId })));
 if (!response.ok) {
   console.error('Scryfall collection returned HTTP ' + response.status);
   process.exit(1);
@@ -68,8 +70,29 @@ for (const unit of game.units) {
   } else console.log('ok ' + unit.name + ' · ' + card.type_line + ' · ' + card.color_identity.join('') + ' · mv ' + card.cmc);
 }
 
+// Artifacts come from the Cache, not the shop: check the name, that the card
+// is an artifact, and that the art is this printing's.
+for (const artifact of ARTIFACTS) {
+  const card = byId.get(artifact.scryfallId);
+  if (!card) {
+    console.error(artifact.name + ' id ' + artifact.scryfallId + ' was not returned');
+    failed += 1;
+    continue;
+  }
+  const problems = [];
+  if (card.name !== artifact.name) problems.push('name ' + card.name);
+  if (!String(card.type_line).includes('Artifact')) problems.push('not an artifact: ' + card.type_line);
+  if (String(card.type_line).includes('Creature')) problems.push('an artifact creature belongs in the roster');
+  if (!artifact.art.includes(artifact.scryfallId)) problems.push('art is not from this printing');
+  if (card.artist !== artifact.artist) problems.push('artist ' + card.artist);
+  if (problems.length) {
+    console.error(artifact.name + ': ' + problems.join('; '));
+    failed += 1;
+  } else console.log('ok ' + artifact.name + ' · ' + card.type_line + ' · art ' + card.artist);
+}
+
 if (failed) {
   console.error(failed + ' roster check(s) failed');
   process.exit(1);
 }
-console.log('Verified ' + game.units.length + ' creatures against Scryfall.');
+console.log('Verified ' + game.units.length + ' creatures and ' + ARTIFACTS.length + ' artifacts against Scryfall.');

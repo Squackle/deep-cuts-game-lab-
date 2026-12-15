@@ -1,5 +1,6 @@
 import { COLORS, UNITS, cardById } from './roster.mjs';
 import { teamTraits } from './traits.mjs';
+import { MAX_ARTIFACTS, isEquipment, isRelic } from './artifacts.mjs';
 
 export const BOARD_COUNT = 8;
 export const BALANCE_MAX_AGE_MS = 90 * 24 * 60 * 60 * 1000;
@@ -56,7 +57,8 @@ function shopRow(cardId, buys, sells, onBoard, star) {
 export function payloadFromRun(state) {
   const phase = state.phase === 'victory' || state.phase === 'defeat' ? state.phase : 'abandon';
   const place = placementFor(state.round, phase);
-  const units = (state.board || []).map(unit => ({ cardId: unit.cardId, star: unit.star, items: [] }));
+  // Artifacts ride in the summary's item slots: a creature's equipment, the board's relics.
+  const units = (state.board || []).map(unit => ({ cardId: unit.cardId, star: unit.star, items: isEquipment(unit.gear) ? [unit.gear] : [] }));
   const traits = teamTraits(state.board || [], state.commander)
     .map(trait => ({ color: trait.color, count: trait.count, breakpoint: breakpointFor(trait.count) }))
     .filter(trait => trait.breakpoint > 0);
@@ -77,7 +79,7 @@ export function payloadFromRun(state) {
     phase,
     round: state.round,
     ...place,
-    board: { units, items: [] },
+    board: { units, items: (state.artifacts || []).filter(isRelic) },
     traits,
     shop,
   };
@@ -105,7 +107,7 @@ export function validateBalance(input) {
   const place = placementFor(input.round, input.phase);
   const board = input.board;
   if (!board || !Array.isArray(board.units) || !Array.isArray(board.items)) return { ok: false, error: 'A board summary is required.' };
-  if (board.items.length) return { ok: false, error: 'Items are not in this rules version.' };
+  if (board.items.length > MAX_ARTIFACTS || !board.items.every(isRelic) || new Set(board.items).size !== board.items.length) return { ok: false, error: 'Those relics are not playable.' };
   if (board.units.length > 16) return { ok: false, error: 'That board has too many creatures.' };
   const units = [];
   for (const unit of board.units) {
@@ -113,8 +115,8 @@ export function validateBalance(input) {
     let card;
     try { card = cardById(unit.cardId); } catch { return { ok: false, error: 'Unknown creature.' }; }
     if (![1, 2, 3].includes(unit.star)) return { ok: false, error: card.name + ' has an illegal star level.' };
-    if (!Array.isArray(unit.items) || unit.items.length) return { ok: false, error: 'Items are not in this rules version.' };
-    units.push({ cardId: card.id, star: unit.star, items: [] });
+    if (!Array.isArray(unit.items) || unit.items.length > 1 || !unit.items.every(isEquipment)) return { ok: false, error: 'That equipment is not playable.' };
+    units.push({ cardId: card.id, star: unit.star, items: [...unit.items] });
   }
   if (!Array.isArray(input.traits) || input.traits.length > 5) return { ok: false, error: 'Traits are invalid.' };
   const seenColors = new Set();
@@ -155,7 +157,7 @@ export function validateBalance(input) {
       ...place,
       verified: 0,
       units,
-      items: [],
+      items: [...board.items],
       traits,
       shop,
     },

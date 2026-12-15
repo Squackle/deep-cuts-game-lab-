@@ -63,10 +63,13 @@ function spots(rand, count, { minX, maxX, zFar, zNear }) {
 // plus the animated pieces (banners, hedrons, lanterns) the stage updates.
 export function buildArena(def, layout) {
   const rand = seeded(def.id.length * .137 + .21);
-  const kit = new Kit({ sculpted: false });
+  const kit = new Kit();
   kit.bone('env', null);
   const add = (geo, color, opts = {}) => kit.add('env', geo, color, opts);
   const { halfX, halfZ } = layout;
+  // Spots the stage keeps clear of scenery ([x, z, radius]): the artifacts' plinths.
+  const clear = layout.clear || [];
+  const open = (x, z, r = 0) => clear.every(([cx, cz, cr]) => Math.hypot(x - cx, z - cz) > cr + r);
   // The island: a grassy top on a cliff of soil and rock, so the board reads as a tabletop diorama.
   const R = halfX + 3.2;
   add(cyl(R, R * .97, .5, 48), def.grass, { p: [0, -.28, 0], s: [1, 1, .62], grade: .1 });
@@ -79,7 +82,7 @@ export function buildArena(def, layout) {
   for (let i = 0; i < 110; i++) {
     const x = (rand() * 2 - 1) * (R - .6), z = (rand() * 2 - 1) * (R * .6 - .5);
     if (Math.abs(x) < halfX + .55 && Math.abs(z) < halfZ + .5) continue;
-    if ((x / R) ** 2 + (z / (R * .6)) ** 2 > .9) continue;
+    if ((x / R) ** 2 + (z / (R * .6)) ** 2 > .9 || !open(x, z, .1)) continue;
     add(cone(.07 + rand() * .05, .18 + rand() * .14, 5), rand() > .5 ? def.grass : def.grass2, { p: [x, .08, z], r: [rand() * .3, rand() * 3, rand() * .3] });
   }
   // A narrow contact shadow keeps the platform grounded on low graphics.
@@ -100,9 +103,9 @@ export function buildArena(def, layout) {
   const animated = [];
   const far = -halfZ - 1.2;
   const near = halfZ + 1.2;
-  if (def.id === 'dominaria') dominaria(add, rand, { halfX, halfZ, far, near, R }, animated);
-  else if (def.id === 'innistrad') innistrad(add, rand, { halfX, halfZ, far, near, R }, animated);
-  else zendikar(add, rand, { halfX, halfZ, far, near, R }, animated);
+  if (def.id === 'dominaria') dominaria(add, rand, { halfX, halfZ, far, near, R, open }, animated);
+  else if (def.id === 'innistrad') innistrad(add, rand, { halfX, halfZ, far, near, R, open }, animated);
+  else zendikar(add, rand, { halfX, halfZ, far, near, R, open }, animated);
   return { scenery: kit.blueprint(.009)[0], animated };
 }
 
@@ -161,6 +164,7 @@ function dominaria(add, rand, L, animated) {
         const x = side * (halfX + .85 + rand() * .92);
         const z = end * (1.7 + rand() * .9);
         const scale = .15 + rand() * .28;
+        if (!L.open(x, z, scale)) continue;
         add(rock(scale, 0), leaf[j % 4], { p: [x, .08, z], grade: .5 });
         add(sphere(.057, 6, 4), bloom[j % 4], { p: [x, scale, z], thin: true });
       }
@@ -195,8 +199,9 @@ function innistrad(add, rand, L, animated) {
   // Iron fence posts and lanterns.
   for (let i = 0; i < 18; i++) { const x = -halfX - 1.5 + i * (halfX * 2 + 3) / 17; add(cyl(.03, .03, .9, 6), '#2a2a32', { p: [x, .45, far + .1] }); add(cone(.05, .14, 6), '#2a2a32', { p: [x, .95, far + .1] }); }
   add(box(halfX * 2 + 3, .05, .05), '#2a2a32', { p: [0, .75, far + .1] });
+  // Lanterns at the ends of the fence (the artifacts' plinths stand in front of the daises).
   for (const side of [-1, 1]) {
-    const x = side * (halfX + 1.0), z = near - .4;
+    const x = side * (halfX + 1.75), z = far + .25;
     add(cyl(.05, .06, 1.5, 8), '#2a2a32', { p: [x, .75, z] });
     animated.push({ kind: 'lantern', at: [x, 1.6, z], color: '#ffd27a' });
   }

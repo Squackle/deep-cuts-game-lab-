@@ -1,6 +1,6 @@
 // Roster and balance for Mana Legends. The Pages Functions bundler on this project cannot import JSON.
 export default {
-  "rulesVersion": "mana-legends-2.4.0-bonds",
+  "rulesVersion": "mana-legends-2.7.0-artifacts",
   "balance": {
     "hpPerToughness": 60,
     "atkPerPower": 8,
@@ -337,6 +337,64 @@ export default {
       "art": "https://cards.scryfall.io/art_crop/front/6/a/6a0b230b-d391-4998-a3f7-7b158a0ec2cd.jpg?1783909057"
     },
     {
+      "id": "ornithopter",
+      "name": "Ornithopter",
+      "scryfallId": "305078a5-ac18-4721-bba2-3434eba5b1cf",
+      "typeLine": "Artifact Creature \u2014 Thopter",
+      "colors": [],
+      "manaValue": 0,
+      "cost": 1,
+      "power": 0,
+      "toughness": 2,
+      "keywords": [
+        "flying"
+      ],
+      "ability": {
+        "kind": "none"
+      },
+      "art": "https://cards.scryfall.io/art_crop/front/3/0/305078a5-ac18-4721-bba2-3434eba5b1cf.jpg?1783918410"
+    },
+    {
+      "id": "stromkirk-noble",
+      "name": "Stromkirk Noble",
+      "scryfallId": "0f306c7e-cacc-4c26-a3f1-fad4f3ff7cf3",
+      "typeLine": "Creature \u2014 Vampire Noble",
+      "colors": [
+        "R"
+      ],
+      "manaValue": 1,
+      "cost": 1,
+      "power": 1,
+      "toughness": 1,
+      "keywords": [],
+      "ability": {
+        "kind": "grow",
+        "amount": 3,
+        "max": 6
+      },
+      "art": "https://cards.scryfall.io/art_crop/front/0/f/0f306c7e-cacc-4c26-a3f1-fad4f3ff7cf3.jpg?1783908921"
+    },
+    {
+      "id": "soul-warden",
+      "name": "Soul Warden",
+      "scryfallId": "d96266b3-a7cb-40ce-a328-ac13719fe5f0",
+      "typeLine": "Creature \u2014 Human Cleric",
+      "colors": [
+        "W"
+      ],
+      "manaValue": 1,
+      "cost": 1,
+      "power": 1,
+      "toughness": 1,
+      "keywords": [],
+      "ability": {
+        "kind": "enter_heal",
+        "amount": 6,
+        "target": "all"
+      },
+      "art": "https://cards.scryfall.io/art_crop/front/d/9/d96266b3-a7cb-40ce-a328-ac13719fe5f0.jpg?1783936677"
+    },
+    {
       "id": "adanto-vanguard",
       "name": "Adanto Vanguard",
       "scryfallId": "21c950d7-b4f6-4902-8c9a-98f2933f9fa5",
@@ -454,6 +512,143 @@ export default {
         "amount": 1
       },
       "art": "https://cards.scryfall.io/art_crop/front/6/a/6a55cfed-e76c-4ade-ac78-a546e05fe8da.jpg?1783933081"
+    },
+    {
+      "id": "young-pyromancer",
+      "name": "Young Pyromancer",
+      "scryfallId": "c0d74ecd-a595-4012-81b4-083264b40c94",
+      "typeLine": "Creature \u2014 Human Shaman",
+      "colors": [
+        "R"
+      ],
+      "manaValue": 2,
+      "cost": 2,
+      "power": 2,
+      "toughness": 1,
+      "keywords": [],
+      "ability": {
+        "kind": "spawn_on_cast",
+        "token": "elemental",
+        "max": 1
+      },
+      "art": "https://cards.scryfall.io/art_crop/front/c/0/c0d74ecd-a595-4012-81b4-083264b40c94.jpg?1783907139"
+    },
+    {
+      "id": "thalia-guardian-of-thraben",
+      "name": "Thalia, Guardian of Thraben",
+      "scryfallId": "c9f8b8fb-1cd8-450e-a1fe-892e7a323479",
+      "typeLine": "Legendary Creature \u2014 Human Soldier",
+      "colors": [
+        "W"
+      ],
+      "manaValue": 2,
+      "cost": 2,
+      "power": 2,
+      "toughness": 1,
+      "keywords": [
+        "first_strike"
+      ],
+      "ability": {
+        "kind": "tax",
+        "amount": 8
+      },
+      "art": "https://cards.scryfall.io/art_crop/front/c/9/c9f8b8fb-1cd8-450e-a1fe-892e7a323479.jpg?1783924909"
+    },
+    {
+      "id": "steel-overseer",
+      "name": "Steel Overseer",
+      "scryfallId": "7601fbf2-916f-44b2-837a-201fd8304613",
+      "typeLine": "Artifact Creature \u2014 Construct",
+      "colors": [],
+      "manaValue": 2,
+      "cost": 2,
+      "power": 1,
+      "toughness": 1,
+      "keywords": [],
+      "ability": {
+        "kind": "artifact_buff",
+        "amount": 4,
+        "life": 12,
+        "cooldown": 14
+      },
+      "art": "https://cards.scryfall.io/art_crop/front/7/6/7601fbf2-916f-44b2-837a-201fd8304613.jpg?1783906018"
+    },
+    {
+      "id": "bloodghast",
+      "name": "Bloodghast",
+      "scryfallId": "cee85485-598f-4dfc-aa0b-7b1de86c7788",
+      "typeLine": "Creature \u2014 Vampire Spirit",
+      "colors": [
+        "B"
+      ],
+      "manaValue": 2,
+      "cost": 2,
+      "power": 2,
+      "toughness": 1,
+      "keywords": [],
+      "ability": {
+        "kind": "survive_once"
+      },
+      "art": "https://cards.scryfall.io/art_crop/front/c/e/cee85485-598f-4dfc-aa0b-7b1de86c7788.jpg?1783903786"
+    },
+    {
+      "id": "stoneforge-mystic",
+      "name": "Stoneforge Mystic",
+      "scryfallId": "4d3473d0-b46f-41f5-ac1e-ba217f7747d4",
+      "typeLine": "Creature \u2014 Kor Artificer",
+      "colors": [
+        "W"
+      ],
+      "manaValue": 2,
+      "cost": 2,
+      "power": 1,
+      "toughness": 2,
+      "keywords": [],
+      "ability": {
+        "kind": "gear_shield",
+        "amount": 18
+      },
+      "art": "https://cards.scryfall.io/art_crop/front/4/d/4d3473d0-b46f-41f5-ac1e-ba217f7747d4.jpg?1783930209"
+    },
+    {
+      "id": "spellstutter-sprite",
+      "name": "Spellstutter Sprite",
+      "scryfallId": "3899605d-2203-4ab6-9ff5-69490382eea4",
+      "typeLine": "Creature \u2014 Faerie Wizard",
+      "colors": [
+        "U"
+      ],
+      "manaValue": 2,
+      "cost": 2,
+      "power": 1,
+      "toughness": 1,
+      "keywords": [
+        "flying"
+      ],
+      "ability": {
+        "kind": "counter",
+        "amount": 1
+      },
+      "art": "https://cards.scryfall.io/art_crop/front/3/8/3899605d-2203-4ab6-9ff5-69490382eea4.jpg?1783939994"
+    },
+    {
+      "id": "sakura-tribe-elder",
+      "name": "Sakura-Tribe Elder",
+      "scryfallId": "7a8b1c49-8594-426d-b585-41140235bb0e",
+      "typeLine": "Creature \u2014 Snake Shaman",
+      "colors": [
+        "G"
+      ],
+      "manaValue": 2,
+      "cost": 2,
+      "power": 1,
+      "toughness": 1,
+      "keywords": [],
+      "ability": {
+        "kind": "treasure_death",
+        "amount": 1
+      },
+      "art": "https://cards.scryfall.io/art_crop/front/7/a/7a8b1c49-8594-426d-b585-41140235bb0e.jpg?1783903761"
     },
     {
       "id": "phantom-warrior",
@@ -621,6 +816,67 @@ export default {
       "art": "https://cards.scryfall.io/art_crop/front/9/4/9473fe01-83f6-4432-ab01-f7953d2ca904.jpg?1783937896"
     },
     {
+      "id": "man-o-war",
+      "name": "Man-o'-War",
+      "scryfallId": "a1ef40d5-c287-4229-8059-3505d9f251ca",
+      "typeLine": "Creature \u2014 Jellyfish",
+      "colors": [
+        "U"
+      ],
+      "manaValue": 3,
+      "cost": 3,
+      "power": 2,
+      "toughness": 2,
+      "keywords": [],
+      "ability": {
+        "kind": "enter_stun",
+        "ticks": 10,
+        "target": "strongest"
+      },
+      "art": "https://cards.scryfall.io/art_crop/front/a/1/a1ef40d5-c287-4229-8059-3505d9f251ca.jpg?1783918492"
+    },
+    {
+      "id": "kitchen-finks",
+      "name": "Kitchen Finks",
+      "scryfallId": "a844d537-df73-422d-a154-f1c6b92d0469",
+      "typeLine": "Creature \u2014 Ouphe",
+      "colors": [
+        "G",
+        "W"
+      ],
+      "manaValue": 3,
+      "cost": 3,
+      "power": 3,
+      "toughness": 2,
+      "keywords": [],
+      "ability": {
+        "kind": "enter_heal",
+        "amount": 6,
+        "target": "all",
+        "persist": 0.5
+      },
+      "art": "https://cards.scryfall.io/art_crop/front/a/8/a844d537-df73-422d-a154-f1c6b92d0469.jpg?1783933770"
+    },
+    {
+      "id": "eternal-witness",
+      "name": "Eternal Witness",
+      "scryfallId": "39704000-65d3-4d39-849e-a3b617376bbc",
+      "typeLine": "Creature \u2014 Human Shaman",
+      "colors": [
+        "G"
+      ],
+      "manaValue": 3,
+      "cost": 3,
+      "power": 2,
+      "toughness": 1,
+      "keywords": [],
+      "ability": {
+        "kind": "regrowth",
+        "restore": 0.5
+      },
+      "art": "https://cards.scryfall.io/art_crop/front/3/9/39704000-65d3-4d39-849e-a3b617376bbc.jpg?1783915632"
+    },
+    {
       "id": "hellrider",
       "name": "Hellrider",
       "scryfallId": "7bbfd905-8c71-4389-9174-6e84bcbcf05c",
@@ -704,6 +960,112 @@ export default {
         "target": "all"
       },
       "art": "https://cards.scryfall.io/art_crop/front/d/6/d67be074-cdd4-41d9-ac89-0a0456c4e4b2.jpg?1783921327"
+    },
+    {
+      "id": "solemn-simulacrum",
+      "name": "Solemn Simulacrum",
+      "scryfallId": "daafd816-f7c1-4630-9e5c-a1e5db570a35",
+      "typeLine": "Artifact Creature \u2014 Golem",
+      "colors": [],
+      "manaValue": 4,
+      "cost": 4,
+      "power": 2,
+      "toughness": 2,
+      "keywords": [],
+      "ability": {
+        "kind": "treasure_death",
+        "amount": 2
+      },
+      "art": "https://cards.scryfall.io/art_crop/front/d/a/daafd816-f7c1-4630-9e5c-a1e5db570a35.jpg?1783903212"
+    },
+    {
+      "id": "ravenous-chupacabra",
+      "name": "Ravenous Chupacabra",
+      "scryfallId": "a4dfbac0-1849-41c5-853a-1fee108d0b01",
+      "typeLine": "Creature \u2014 Beast Horror",
+      "colors": [
+        "B"
+      ],
+      "manaValue": 4,
+      "cost": 4,
+      "power": 2,
+      "toughness": 2,
+      "keywords": [],
+      "ability": {
+        "kind": "enter_slay",
+        "percent": [
+          30,
+          45,
+          60
+        ]
+      },
+      "art": "https://cards.scryfall.io/art_crop/front/a/4/a4dfbac0-1849-41c5-853a-1fee108d0b01.jpg?1783913009"
+    },
+    {
+      "id": "restoration-angel",
+      "name": "Restoration Angel",
+      "scryfallId": "f17f85d3-58e5-4128-90c5-98b524256af8",
+      "typeLine": "Creature \u2014 Angel",
+      "colors": [
+        "W"
+      ],
+      "manaValue": 4,
+      "cost": 4,
+      "power": 3,
+      "toughness": 4,
+      "keywords": [
+        "flying"
+      ],
+      "ability": {
+        "kind": "enter_shield",
+        "amount": 24,
+        "target": "weakest"
+      },
+      "art": "https://cards.scryfall.io/art_crop/front/f/1/f17f85d3-58e5-4128-90c5-98b524256af8.jpg?1783908175"
+    },
+    {
+      "id": "murderous-redcap",
+      "name": "Murderous Redcap",
+      "scryfallId": "acadf575-2076-4f0c-b66e-994898adf375",
+      "typeLine": "Creature \u2014 Goblin Assassin",
+      "colors": [
+        "B",
+        "R"
+      ],
+      "manaValue": 4,
+      "cost": 4,
+      "power": 2,
+      "toughness": 2,
+      "keywords": [],
+      "ability": {
+        "kind": "enter_ping",
+        "amount": 16,
+        "target": "weakest",
+        "persist": 0.5
+      },
+      "art": "https://cards.scryfall.io/art_crop/front/a/c/acadf575-2076-4f0c-b66e-994898adf375.jpg?1783933770"
+    },
+    {
+      "id": "kalitas-traitor-of-ghet",
+      "name": "Kalitas, Traitor of Ghet",
+      "scryfallId": "17a278d0-f601-4d57-bc3d-2972f8602a69",
+      "typeLine": "Legendary Creature \u2014 Vampire Warrior",
+      "colors": [
+        "B"
+      ],
+      "manaValue": 4,
+      "cost": 4,
+      "power": 3,
+      "toughness": 4,
+      "keywords": [
+        "lifelink"
+      ],
+      "ability": {
+        "kind": "foe_death_token",
+        "token": "zombie",
+        "max": 1
+      },
+      "art": "https://cards.scryfall.io/art_crop/front/1/7/17a278d0-f601-4d57-bc3d-2972f8602a69.jpg?1783937911"
     },
     {
       "id": "serra-angel",
@@ -859,6 +1221,48 @@ export default {
         "onLeave": 14
       },
       "art": "https://cards.scryfall.io/art_crop/front/b/e/beda7acd-e970-4222-9577-5133765d6052.jpg?1783923239"
+    },
+    {
+      "id": "wurmcoil-engine",
+      "name": "Wurmcoil Engine",
+      "scryfallId": "5d275f04-cc60-4e3f-95cc-3d02bc916b82",
+      "typeLine": "Artifact Creature \u2014 Phyrexian Wurm",
+      "colors": [],
+      "manaValue": 6,
+      "cost": 5,
+      "power": 6,
+      "toughness": 6,
+      "keywords": [
+        "deathtouch",
+        "lifelink"
+      ],
+      "ability": {
+        "kind": "death_split",
+        "token": "wurm"
+      },
+      "art": "https://cards.scryfall.io/art_crop/front/5/d/5d275f04-cc60-4e3f-95cc-3d02bc916b82.jpg?1783930088"
+    },
+    {
+      "id": "craterhoof-behemoth",
+      "name": "Craterhoof Behemoth",
+      "scryfallId": "276f5cee-a501-4658-bd4d-7a044bf1ccbc",
+      "typeLine": "Creature \u2014 Beast",
+      "colors": [
+        "G"
+      ],
+      "manaValue": 8,
+      "cost": 5,
+      "power": 5,
+      "toughness": 5,
+      "keywords": [
+        "haste"
+      ],
+      "ability": {
+        "kind": "enter_buff",
+        "amount": 1,
+        "target": "all"
+      },
+      "art": "https://cards.scryfall.io/art_crop/front/2/7/276f5cee-a501-4658-bd4d-7a044bf1ccbc.jpg?1783907345"
     }
   ]
 };

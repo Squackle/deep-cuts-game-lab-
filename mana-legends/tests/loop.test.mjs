@@ -4,7 +4,7 @@ import { applySchema } from '../../functions/api/mana-legends/schema.mjs';
 import { payloadFromRun } from '../autobattler/balance.mjs';
 import { validateBalance } from '../autobattler/balance.mjs';
 import { dropAction } from '../autobattler/drag.mjs';
-import { buy, fight, freshRun, nextRound, place, reroll, sell } from '../autobattler/economy.mjs';
+import { buy, equip, fight, freshRun, looseGear, nextRound, pickArtifact, place, reroll, sell } from '../autobattler/economy.mjs';
 import { capFor } from '../autobattler/roster.mjs';
 import { validSave } from '../autobattler/save.mjs';
 
@@ -21,6 +21,17 @@ function play(seed) {
     assert.equal(state.shop.length, 5);
     assert.ok(state.board.length <= capFor(state.level));
     assert.equal(new Set(idsOf(state)).size, idsOf(state).length, 'duplicate ids');
+    if (state.phase === 'shop' && state.cache) {
+      // Take an artifact from the Cache (a different slot each run) and wear any loose equipment.
+      const picked = pickArtifact(state, state.cache.offer[seed % state.cache.offer.length]);
+      assert.equal(picked.ok, true, picked.error);
+      state = picked.state;
+      assert.equal(validSave(state), true, 'save after the Cache, seed ' + seed);
+    }
+    if (state.phase === 'shop' && looseGear(state).length && state.board.length) {
+      const wearer = state.board.find(unit => !unit.gear);
+      if (wearer) state = equip(state, looseGear(state)[0], wearer.instanceId).state;
+    }
     if (state.phase === 'shop') {
       const affordable = state.shop.findIndex(offer => offer.cardId && !offer.sold);
       if (affordable >= 0 && state.mana >= 1) {
@@ -55,8 +66,8 @@ function play(seed) {
   }
   const payload = payloadFromRun(state);
   assert.equal(validateBalance(payload).ok, true, validateBalance(payload).error);
-  assert.equal(payload.board.items.length, 0);
-  return { phase: state.phase, round: state.round, health: state.health, fights: seen.length };
+  assert.ok(payload.board.items.length <= 3);
+  return { phase: state.phase, round: state.round, health: state.health, fights: seen.length, artifacts: state.artifacts.length };
 }
 
 test('full runs keep a legal save, health, and a balance summary', () => {
@@ -64,6 +75,7 @@ test('full runs keep a legal save, health, and a balance summary', () => {
   for (let seed = 1; seed <= 12; seed++) finished.push(play(seed));
   assert.ok(finished.some(run => run.phase === 'victory' || run.phase === 'defeat' || run.fights > 0));
   assert.ok(finished.every(run => run.health >= 0 && run.round >= 1));
+  assert.ok(finished.some(run => run.artifacts > 0), 'some run reaches an Artifact Cache');
 });
 
 test('drag drops buy, place, and sell without a scroll gesture', () => {

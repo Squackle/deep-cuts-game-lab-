@@ -6,6 +6,7 @@ import { chooseCommander, freshRun, incomePreview } from '../autobattler/economy
 import { validateBoard, verifyFight } from '../autobattler/online.mjs';
 import { BALANCE, UNITS, baseStats, cardById } from '../autobattler/roster.mjs';
 import { fieldCell, reachOf, simulate, stepTicks } from '../autobattler/simulate.mjs';
+import { ARTIFACTS } from '../autobattler/artifacts.mjs';
 
 const unit = (cardId, star, col, row, instanceId = cardId + col + row) => ({ instanceId, cardId, star, col, row });
 const baseHp = id => baseStats(cardById(id), 1).hp;
@@ -236,67 +237,46 @@ test('upgraded figures carry more detail than 1-star ones', async () => {
   assert.equal(richer, UNITS.length);
 });
 
-test('the sculptor meshes a closed, outward-facing surface, the same way every time', async () => {
-  const { placePart, sculpt } = await import('../arena/sculpt.mjs');
-  const ball = () => [placePart({ kind: 'sphere', r: .2 }, { p: [0, 0, 0], color: [1, 0, 0] })];
-  const mesh = sculpt(ball(), { voxel: .02, blend: .03 });
-  assert.ok(mesh && mesh.index.length > 300);
-  let outward = 0, onSurface = 0;
-  const count = mesh.position.length / 3;
-  for (let v = 0; v < count; v++) {
-    const [x, y, z] = [mesh.position[v * 3], mesh.position[v * 3 + 1], mesh.position[v * 3 + 2]];
-    const radius = Math.hypot(x, y, z);
-    if (Math.abs(radius - .2) < .012) onSurface += 1;
-    if ((x * mesh.normal[v * 3] + y * mesh.normal[v * 3 + 1] + z * mesh.normal[v * 3 + 2]) / radius > .95) outward += 1;
+test('figures are low-poly: a small triangle budget, no buried faces, painted faces', async () => {
+  const { blueprintFor, triangleCount } = await import('../arena/figures.mjs');
+  const { fieldAt, placePart } = await import('../arena/sculpt.mjs');
+  let total = 0;
+  for (const card of [...UNITS, ...COMMANDERS]) {
+    const one = blueprintFor(card, 1), three = blueprintFor(card, 3);
+    assert.deepEqual(three.bones.map(bone => bone.name), one.bones.map(bone => bone.name), card.id);
+    assert.ok(triangleCount(one) < 1400, card.id + ' ' + triangleCount(one));
+    assert.ok(triangleCount(three) < 1500, card.id + '@3 ' + triangleCount(three));
+    assert.ok(one.bones.every(bone => !bone.outline), card.id + ' has no ink shell');
+    total += triangleCount(one);
   }
-  assert.equal(onSurface, count, 'vertices sit on the sphere');
-  assert.equal(outward, count, 'normals point out');
-  // Faces wind counter-clockwise seen from outside.
-  let ccw = 0;
-  for (let i = 0; i < mesh.index.length; i += 3) {
-    const [a, b, c] = [mesh.index[i], mesh.index[i + 1], mesh.index[i + 2]].map(n => [mesh.position[n * 3], mesh.position[n * 3 + 1], mesh.position[n * 3 + 2]]);
-    const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], w = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
-    const n = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]];
-    if (n[0] * a[0] + n[1] * a[1] + n[2] * a[2] > 0) ccw += 1;
+  assert.ok(total / (UNITS.length + COMMANDERS.length) < 900, 'average ' + Math.round(total / (UNITS.length + COMMANDERS.length)));
+  assert.ok(blueprintFor(COMMANDERS.find(entry => entry.id === 'edgar-markov'), 1).bones.some(bone => bone.solid?.attributes.shine), 'armor and blades keep their metal sheen');
+  // Faces are decals with eyes for every humanoid head.
+  for (const id of ['edgar-markov', 'llanowar-elves', 'goblin-guide', 'atraxa']) {
+    const card = [...UNITS, ...COMMANDERS].find(entry => entry.id === id);
+    assert.ok(blueprintFor(card, 1).decals.some(decal => decal.kind === 'eyes' && decal.bone === 'head'), id + ' paints its eyes');
   }
-  assert.equal(ccw, mesh.index.length / 3);
-  // Every edge is shared by exactly two faces: a closed surface with no holes.
-  const edges = new Map();
-  for (let i = 0; i < mesh.index.length; i += 3) for (let e = 0; e < 3; e++) {
-    const a = mesh.index[i + e], b = mesh.index[i + (e + 1) % 3], key = Math.min(a, b) + ':' + Math.max(a, b);
-    edges.set(key, (edges.get(key) || 0) + 1);
-  }
-  assert.ok([...edges.values()].every(n => n === 2));
-  // Painted with the part color, a touch darker low on the part.
-  for (let v = 0; v < count; v++) assert.ok(mesh.color[v * 3] > .85 && mesh.color[v * 3] < 1.15 && mesh.color[v * 3 + 1] === 0, 'color at ' + v);
-  let bottom = 0, top = 0;
-  for (let v = 1; v < count; v++) { if (mesh.position[v * 3 + 1] < mesh.position[bottom * 3 + 1]) bottom = v; if (mesh.position[v * 3 + 1] > mesh.position[top * 3 + 1]) top = v; }
-  assert.ok(mesh.color[bottom * 3] < mesh.color[top * 3]);
-  const again = sculpt(ball(), { voxel: .02, blend: .03 });
-  assert.deepEqual([...again.position], [...mesh.position]);
-  // The ink shell is the same shape grown by the outline width, on a coarser grid.
-  const shell = sculpt(ball(), { voxel: .03, blend: .03, offset: .016, shell: true });
-  assert.equal(shell.normal, undefined);
-  assert.ok(shell.index.length < mesh.index.length);
-  for (let v = 0; v < shell.position.length; v += 3) assert.ok(Math.abs(Math.hypot(shell.position[v], shell.position[v + 1], shell.position[v + 2]) - .216) < .015);
+  // The shape fields the builder culls with: inside is negative, outside positive.
+  const ball = placePart({ kind: 'sphere', r: .2 }, { p: [0, 0, 0] });
+  assert.ok(fieldAt([ball], 0, 0, 0, .0005) < -.19);
+  assert.ok(Math.abs(fieldAt([ball], .2, 0, 0, .0005)) < 1e-6);
+  assert.ok(fieldAt([ball], .3, 0, 0, .0005) > .09);
 });
 
-test('sculpted figures keep their bones and stay inside the triangle budget', async () => {
-  const { blueprintFor } = await import('../arena/figures.mjs');
-  const triangles = (blueprint, key) => blueprint.bones.reduce((sum, bone) => sum + (bone[key] ? bone[key].index.count / 3 : 0), 0);
-  let high = 0, low = 0, ink = 0;
-  for (const card of [...UNITS, ...COMMANDERS]) {
-    const fine = blueprintFor(card, 1), coarse = blueprintFor(card, 1, 'low');
-    assert.deepEqual(coarse.bones.map(bone => bone.name), fine.bones.map(bone => bone.name), card.id);
-    assert.ok(fine.bones.some(bone => bone.solid?.attributes.shine), card.id + ' paints its metal');
-    assert.ok(coarse.bones.every(bone => !bone.outline), card.id + ' battery saver builds no outline');
-    assert.ok(triangles(fine, 'solid') < 36000, card.id + ' ' + triangles(fine, 'solid'));
-    high += triangles(fine, 'solid'); low += triangles(coarse, 'solid'); ink += triangles(fine, 'outline');
-  }
-  const figures = UNITS.length + COMMANDERS.length;
-  assert.ok(high / figures < 15000, 'average ' + Math.round(high / figures));
-  assert.ok(low < high * .75, 'battery saver is lighter');
-  assert.ok(ink < high * .7, 'outline shells are lighter than the surface');
+test('buried triangles are culled and nothing visible is', async () => {
+  const { Kit, prim } = await import('../arena/figures.mjs');
+  const build = figure => {
+    const kit = new Kit({ figure });
+    kit.bone('root', null);
+    kit.add('root', prim.box(.4, .4, .4), '#808080');
+    kit.add('root', prim.box(.1, .1, .1), '#ff0000', { p: [0, 0, 0] });
+    kit.add('root', prim.box(.1, .1, .1), '#00ff00', { p: [0, .22, 0] });
+    return kit.blueprint()[0].solid;
+  };
+  const tris = geo => geo.index.count / 3;
+  // The hidden red cube disappears; the green one poking out keeps its outside.
+  assert.equal(tris(build(false)), 36);
+  assert.ok(tris(build(true)) < 36 && tris(build(true)) >= 12 + 6, 'culled ' + tris(build(true)));
 });
 
 test('the three arenas are cosmetic scenery with their own music', async () => {
@@ -312,6 +292,37 @@ test('the three arenas are cosmetic scenery with their own music', async () => {
   assert.equal(arenaById('nowhere').id, 'dominaria');
 });
 
+test('every artifact has a low-poly model in the figures\' style, with its own glow', async () => {
+  const { ARTIFACT_LOOK, ARTIFACT_MODEL_IDS, artifactBlueprint } = await import('../arena/artifact-models.mjs');
+  const { instantiate, disposeRig, triangleCount } = await import('../arena/figures.mjs');
+  assert.deepEqual([...ARTIFACT_MODEL_IDS].sort(), ARTIFACTS.map(artifact => artifact.id).sort());
+  for (const artifact of ARTIFACTS) {
+    const blueprint = artifactBlueprint(artifact.id);
+    assert.equal(artifactBlueprint(artifact.id), blueprint, 'built once and cached');
+    const tris = triangleCount(blueprint);
+    assert.ok(tris >= 100 && tris <= 400, artifact.id + ' ' + tris + ' triangles');
+    assert.ok(blueprint.dims.size > .4 && blueprint.dims.size < 1.4, artifact.id + ' size ' + blueprint.dims.size);
+    assert.match(ARTIFACT_LOOK[artifact.id].glow, /^#[0-9a-f]{6}$/);
+    const rig = instantiate(blueprint, { shadows: false });
+    assert.ok(rig.root.children.length >= 1);
+    disposeRig(rig);
+  }
+  assert.equal(artifactBlueprint('nothing'), null);
+});
+
+test('arena scenery leaves the artifact plinths beside each dais clear', async () => {
+  const { ARENAS, buildArena } = await import('../arena/environments.mjs');
+  // The plinths' spots, as the stage places them: in front of each dais at x = ±6.55.
+  const spots = [[.95, 1.5], [.17, 1.8], [-.6, 1.65]].flatMap(([dx, z]) => [[-6.55 + dx, z, .36], [6.55 - dx, z, .36]]);
+  for (const arena of ARENAS) {
+    const pos = buildArena(arena, { halfX: 5, halfZ: 2.36, clear: spots }).scenery.solid.attributes.position.array;
+    for (let i = 0; i < pos.length; i += 3) {
+      if (pos[i + 1] < .03) continue;
+      for (const [x, z, r] of spots) assert.ok(Math.hypot(pos[i] - x, pos[i + 2] - z) > r - .05, arena.id + ' has scenery on a plinth at ' + [pos[i], pos[i + 1], pos[i + 2]].map(v => v.toFixed(2)));
+    }
+  }
+});
+
 test('the asset manifest lists every image and figure, with Scryfall printings', async () => {
   const { spawnSync } = await import('node:child_process');
   const { fileURLToPath } = await import('node:url');
@@ -319,7 +330,8 @@ test('the asset manifest lists every image and figure, with Scryfall printings',
   const check = spawnSync(process.execPath, [tool, '--check'], { encoding: 'utf8' });
   assert.equal(check.status, 0, check.stderr);
   const manifest = JSON.parse((await import('node:fs')).readFileSync(fileURLToPath(new URL('../docs/asset-manifest.json', import.meta.url)), 'utf8'));
-  assert.equal(manifest.entries.length, UNITS.length + COMMANDERS.length * 2);
+  assert.equal(manifest.entries.length, UNITS.length + COMMANDERS.length * 2 + ARTIFACTS.length);
+  assert.ok(manifest.tokens.every(token => token.model !== 'none'), 'every token has a figure');
   for (const entry of manifest.entries) {
     assert.ok(!entry.printing.missing, entry.id + ' has a recorded printing');
     assert.ok(entry.artist, entry.id + ' credits an artist');

@@ -2,6 +2,7 @@ import { isCommander } from './commanders.mjs';
 import { ECONOMY, RULES_VERSION, capFor, cardById } from './roster.mjs';
 import { simulate } from './simulate.mjs';
 import { teamTraits } from './traits.mjs';
+import { artifactAllowance, isEquipment, isRelic } from './artifacts.mjs';
 
 export const PLAYER_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const INSTANCE = /^[A-Za-z0-9_-]{1,40}$/;
@@ -47,6 +48,7 @@ export function validateBoard(input) {
   }
   const seen = new Set();
   const cells = new Set();
+  const worn = new Set();
   const units = [];
   for (const unit of input.units) {
     if (!unit || typeof unit !== 'object') return { ok: false, error: 'A creature on the board is invalid.' };
@@ -61,13 +63,22 @@ export function validateBoard(input) {
     }
     const cell = unit.col + ':' + unit.row;
     if (cells.has(cell)) return { ok: false, error: 'Two creatures share a cell.' };
+    if (unit.gear !== undefined && (!isEquipment(unit.gear) || worn.has(unit.gear))) return { ok: false, error: card.name + ' has equipment it cannot wear.' };
     seen.add(unit.instanceId);
     cells.add(cell);
-    units.push({ instanceId: unit.instanceId, cardId: card.id, star: unit.star, col: unit.col, row: unit.row });
+    const entry = { instanceId: unit.instanceId, cardId: card.id, star: unit.star, col: unit.col, row: unit.row };
+    if (unit.gear !== undefined) { worn.add(unit.gear); entry.gear = unit.gear; }
+    units.push(entry);
   }
+  // Relics: known, once each. A board carries no more artifacts than the
+  // Caches opened by its round (one each at rounds 3, 5 and 7).
+  const relics = input.relics === undefined ? [] : input.relics;
+  if (!Array.isArray(relics) || !relics.every(isRelic) || new Set(relics).size !== relics.length) return { ok: false, error: 'Those relics are not playable.' };
+  if (worn.size + relics.length > artifactAllowance(round)) return { ok: false, error: 'That board has more artifacts than its round allows.' };
   if (input.commander !== undefined && input.commander !== null && !isCommander(input.commander)) return { ok: false, error: 'Unknown commander.' };
   const board = { round, level, rulesVersion: RULES_VERSION, units, traits: teamTraits(units, input.commander) };
   if (isCommander(input.commander)) board.commander = input.commander;
+  if (relics.length) board.relics = [...relics];
   return { ok: true, board };
 }
 

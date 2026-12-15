@@ -165,9 +165,10 @@ export function exaltedBonus(commander, open) {
   return commander.passive.perSlot * Math.max(0, Math.min(commander.passive.maxSlots, open));
 }
 
-// Abilities that are "used" (they go through a creature's cast). Niv-Mizzet
-// strikes on these. Passive rules such as deathtouch or surviving once don't count.
-export const CAST_KINDS = new Set(['enter_ping', 'enter_stun', 'enter_shield', 'enter_heal', 'enter_drain', 'enter_buff', 'enter_haste', 'exalted', 'stun_fliers']);
+// Abilities that are "used" (they go through a creature's cast at the start of
+// the fight). Niv-Mizzet strikes on these. Passive rules such as deathtouch,
+// surviving once or making tokens don't count.
+export const CAST_KINDS = new Set(['enter_ping', 'enter_stun', 'enter_shield', 'enter_heal', 'enter_drain', 'enter_buff', 'enter_haste', 'exalted', 'stun_fliers', 'enter_slay', 'artifact_buff', 'gear_shield', 'tax']);
 
 // Korvold's mana after a fight: one for each of your creatures that died.
 export function treasureFor(commanderId, result, side = 'A') {
@@ -191,10 +192,11 @@ export function commanderFit(commanderId, card, { owned = [], colors = new Set()
     if (word) return word[0].toUpperCase() + word.slice(1);
     return ability === 'enter_shield' ? 'Shields' : null;
   }
-  if (kind === 'spellslinger') return CAST_KINDS.has(ability) ? 'Ability' : null;
+  if (kind === 'spellslinger') return CAST_KINDS.has(ability) ? 'Ability' : ability === 'spawn_on_cast' ? 'Spell tokens' : null;
   if (kind === 'exalted') return owned.includes(card.id) ? 'Merge' : card.cost >= 4 ? 'Big' : null;
   if (kind === 'sacrifice') {
-    if (ability === 'on_death_ping' || card.ability?.onLeave) return 'Death value';
+    if (ability === 'treasure_death') return 'Treasure';
+    if (ability === 'on_death_ping' || ability === 'death_split' || card.ability?.onLeave || card.ability?.persist) return 'Death value';
     return card.cost <= 2 ? 'Fodder' : null;
   }
   return null;

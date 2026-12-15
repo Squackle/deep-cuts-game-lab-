@@ -1,4 +1,5 @@
-import { freshRun, restart, nextRound, buildOpponent, toBoard } from './economy.mjs';
+import { freshRun, restart, nextRound, buildOpponent, runBoard, emptyPool } from './economy.mjs';
+import { ARTIFACTS, CACHE_SIZE, MAX_ARTIFACTS, isEquipment } from './artifacts.mjs';
 import { simulate } from './simulate.mjs';
 import { PLAYER_ID } from './online.mjs';
 import { isCommander } from './commanders.mjs';
@@ -10,6 +11,7 @@ export const LEGACY_KEY = 'mana-legends-save-legacy';
 const MAX_BYTES = 200000;
 const phases = new Set(['shop', 'resolve', 'victory', 'defeat']);
 const ids = new Set(UNITS.map(card => card.id));
+const artifactIds = new Set(ARTIFACTS.map(artifact => artifact.id));
 
 export function randomSeed() {
   const buf = new Uint32Array(1);
@@ -53,9 +55,14 @@ export function validSave(save) {
     if (!plain(offer) || typeof offer.sold !== 'boolean') return false;
     if (offer.cardId !== null && !ids.has(offer.cardId)) return false;
   }
+  if (!validArtifacts(save)) return false;
+  const worn = new Set();
   for (const unit of [...save.bench, ...save.board]) {
     if (!plain(unit) || typeof unit.instanceId !== 'string' || seen.has(unit.instanceId)) return false;
     if (!ids.has(unit.cardId) || ![1, 2, 3].includes(unit.star)) return false;
+    // Equipment a creature wears must be held, and worn by one creature only.
+    if (unit.gear !== undefined && (!isEquipment(unit.gear) || !save.artifacts.includes(unit.gear) || worn.has(unit.gear))) return false;
+    if (unit.gear !== undefined) worn.add(unit.gear);
     seen.add(unit.instanceId);
   }
   const cells = new Set();
@@ -83,6 +90,18 @@ export function validSave(save) {
     return false;
   }
   return true;
+}
+
+// Artifacts held (known, once each, at most three) and the Cache's open offer.
+function validArtifacts(save) {
+  const held = save.artifacts;
+  if (!Array.isArray(held) || held.length > MAX_ARTIFACTS || new Set(held).size !== held.length) return false;
+  if (!held.every(id => artifactIds.has(id))) return false;
+  if (save.cache === null) return true;
+  if (!plain(save.cache) || !integer(save.cache.round, 1, 99) || !Array.isArray(save.cache.offer)) return false;
+  const offer = save.cache.offer;
+  return offer.length >= 1 && offer.length <= CACHE_SIZE && new Set(offer).size === offer.length
+    && offer.every(id => artifactIds.has(id) && !held.includes(id));
 }
 
 function archiveOnce(storage, raw) {
@@ -120,13 +139,22 @@ function emptyLedger() {
 }
 
 // Older autobattler saves that can be carried forward in place.
-const UPGRADABLE = new Set(['mana-legends-1.0.0-autobattler', 'mana-legends-1.1.0-multiplayer', 'mana-legends-1.2.0-balance', 'mana-legends-1.3.0-economy', 'mana-legends-2.0.0-arena', 'mana-legends-2.1.0-commanders', 'mana-legends-2.2.0-diorama']);
+const UPGRADABLE = new Set(['mana-legends-1.0.0-autobattler', 'mana-legends-1.1.0-multiplayer', 'mana-legends-1.2.0-balance', 'mana-legends-1.3.0-economy', 'mana-legends-2.0.0-arena', 'mana-legends-2.1.0-commanders', 'mana-legends-2.2.0-diorama', 'mana-legends-2.4.0-bonds']);
+// Versions whose finished fight can be settled once under its old payout.
+const SETTLE = new Set(['mana-legends-2.2.0-diorama', 'mana-legends-2.4.0-bonds']);
+const bare = unit => plain(unit) ? Object.fromEntries(Object.entries(unit).filter(([key]) => key !== 'gear')) : unit;
 
 function upgradeAutobattler(parsed) {
   if (!parsed || !UPGRADABLE.has(parsed.version)) return null;
   const next = {
     ...parsed,
     version: RULES_VERSION,
+    // New creatures arrive with full pools; artifacts start with the next Cache.
+    pool: plain(parsed.pool) ? { ...emptyPool(), ...parsed.pool } : parsed.pool,
+    artifacts: [],
+    cache: null,
+    board: Array.isArray(parsed.board) ? parsed.board.map(bare) : parsed.board,
+    bench: Array.isArray(parsed.bench) ? parsed.bench.map(bare) : parsed.bench,
     shopLocked: parsed.shopLocked === true,
     commander: isCommander(parsed.commander) ? parsed.commander : null,
     // A fight from the old rules cannot be replayed on the new field.
@@ -149,9 +177,9 @@ function upgradeAutobattler(parsed) {
     next.endReason = 'boss';
   }
   if (!validSave(next)) return null;
-  // A 2.2/2.3 result already cost life and recorded a win or loss. Settle
+  // A 2.2 to 2.6 result already cost life and recorded a win or loss. Settle
   // that round once with its original payout, never refight it under new rules.
-  if (parsed.version === 'mana-legends-2.2.0-diorama' && parsed.phase === 'resolve' && parsed.round < ECONOMY.roundsToWin) {
+  if (SETTLE.has(parsed.version) && parsed.phase === 'resolve' && parsed.round < ECONOMY.roundsToWin) {
     const events = Array.isArray(parsed.lastResult?.events) ? parsed.lastResult.events.filter(event => event?.kind === 'death') : [];
     return nextRound({ ...next, phase: 'resolve', lastResult: { winner: parsed.lastResult?.winner, events } }).state;
   }
@@ -169,7 +197,7 @@ function restoreReplay(save) {
   if (save.lastResult?.replaySeed !== undefined) {
     if (!integer(save.lastResult.replaySeed, 0, 0xffffffff)) return null;
     try {
-      const board = toBoard(save.board, save.round, save.level, save.commander);
+      const board = runBoard(save);
       save.lastResult = simulate(board, save.opponent, save.lastResult.replaySeed);
     } catch { return null; }
   }

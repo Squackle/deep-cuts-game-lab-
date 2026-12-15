@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdir, readFile } from 'node:fs/promises';
 import { extname, join, resolve } from 'node:path';
 import test from 'node:test';
-import { freshRun } from '../autobattler/economy.mjs';
+import { buy, chooseCommander, fight, fillBoard, freshRun, nextRound } from '../autobattler/economy.mjs';
 import { PROFILE_KEY, freshProfile } from '../autobattler/profile.mjs';
 import { SAVE_KEY } from '../autobattler/save.mjs';
 
@@ -468,6 +468,14 @@ test('home features a live commander, mana flies into the flask, and the loser i
     await page.getByRole('button', { name: /^Continue · Round 1/ }).waitFor();
     assert.equal(await page.locator('#home-stage strong').textContent(), 'Edgar Markov');
     assert.equal(await page.locator('#arena').evaluate(node => getComputedStyle(node).visibility), 'visible');
+    // The lobby: the run's path, the dock of destinations and the display face.
+    await page.getByRole('list', { name: /^Expedition path, round 1 of 8/ }).waitFor();
+    for (const name of ['Commanders', 'Collection', 'Progression', 'Color guide', 'How to play']) {
+      await page.getByRole('navigation', { name: 'Menu' }).getByRole('button', { name: new RegExp('^' + name) }).waitFor();
+    }
+    await page.waitForFunction(() => document.fonts.check('20px "Lilita One"'));
+    // The figure stands in the stage's box, and a tap on it cheers.
+    await page.locator('#home-stage [data-showcase]').click();
     await page.getByRole('button', { name: 'Next commander' }).click();
     assert.equal(await page.locator('#home-stage strong').textContent(), 'Atraxa');
     await page.getByRole('button', { name: 'Previous commander' }).click();
@@ -529,6 +537,82 @@ test('a new deploy shows a reload banner that waits for the player', { timeout: 
     await page.waitForFunction(() => !!window.__manaLegends);
     assert.equal(await page.evaluate(() => window.__manaLegends.state.mana), mana);
     assert.equal(await page.locator('#update-banner').isHidden(), true);
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+  }
+});
+
+// Plays a real run to the start of round 3, where the Artifact Cache opens.
+function cacheSave() {
+  let save = chooseCommander(freshRun(7), 'edgar-markov').state;
+  save.coachSeen = true;
+  while (!(save.phase === 'shop' && save.cache)) {
+    if (save.phase === 'resolve') { save = nextRound(save).state; continue; }
+    for (let index = 0; index < 5; index++) { const bought = buy(save, index); if (bought.ok) save = bought.state; }
+    save = fillBoard(save).state;
+    save = fight(save).state;
+  }
+  return save;
+}
+
+test('the Artifact Cache opens after fight 2, and equipment goes on by tap and by drag', { timeout: 60000 }, async () => {
+  const browser = await chromium.launch({
+    executablePath: process.env.CHROMIUM_PATH || undefined,
+    headless: true,
+    args: ['--no-sandbox', '--disable-dev-shm-usage'],
+  });
+  try {
+    const page = await newPage(browser, { viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true, reducedMotion: 'reduce' });
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    const save = cacheSave();
+    assert.equal(save.round, 3);
+    assert.deepEqual(save.cache.offer, ['mind-stone', 'loxodon-warhammer', 'skullclamp']);
+    await seed(page, save);
+    await page.goto(base, { waitUntil: 'domcontentloaded' });
+    // It opens by itself, and fighting waits for a pick.
+    const cache = page.getByRole('dialog', { name: 'Artifact Cache' });
+    await cache.waitFor();
+    await cache.getByRole('button', { name: 'Close' }).click();
+    await cache.waitFor({ state: 'hidden' });
+    assert.equal(await page.getByRole('button', { name: 'Fight', exact: true }).count(), 0);
+    await page.getByRole('button', { name: 'Open the Artifact Cache before you fight' }).click();
+    await cache.getByRole('button', { name: /^Take Loxodon Warhammer\. Equipment\./ }).click();
+    await cache.waitFor({ state: 'hidden' });
+    assert.deepEqual(await page.evaluate(() => window.__manaLegends.state.artifacts), ['loxodon-warhammer']);
+    // It also stands on a plinth beside your dais, and lights up as it arrives.
+    assert.match(await page.locator('#arena').getAttribute('data-artifacts'), /(^|,)A:loxodon-warhammer(,|$)/);
+    assert.equal(await page.locator('.relic-spot[data-relic="A:loxodon-warhammer"]').count(), 1);
+    const glows = async () => Number(await page.locator('#arena').getAttribute('data-artifact-glows') || 0);
+    assert.equal(await glows(), 1);
+    // A new piece is handed straight over: the next creature tapped wears it.
+    const target = page.locator('#cells button[aria-label^="Equip Loxodon Warhammer to "]').first();
+    const wearer = await target.getAttribute('data-unit');
+    await target.click();
+    await page.getByRole('button', { name: /^Loxodon Warhammer, on / }).waitFor();
+    assert.equal(await page.evaluate(id => window.__manaLegends.state.board.find(unit => unit.instanceId === id)?.gear, wearer), 'loxodon-warhammer');
+    // Unequip from the creature's info card, then drag it onto the first bench creature.
+    await page.locator('#cells [data-unit="' + wearer + '"]').click();
+    await page.locator('#info').getByRole('button', { name: 'Unequip' }).click();
+    await page.getByRole('button', { name: /^Loxodon Warhammer, not equipped/ }).waitFor();
+    const benched = await page.evaluate(() => window.__manaLegends.state.bench[0].instanceId);
+    await page.getByRole('button', { name: /^Loxodon Warhammer, not equipped/ }).dragTo(page.locator('#bench [data-unit="' + benched + '"]'));
+    await page.getByRole('button', { name: /^Loxodon Warhammer, on / }).waitFor();
+    assert.equal(await page.evaluate(() => window.__manaLegends.state.bench[0].gear), 'loxodon-warhammer');
+    // Or tap it on its plinth, then tap a creature on the field: it lights up as it goes on.
+    await page.locator('.relic-spot[data-relic="A:loxodon-warhammer"]').click();
+    const next = page.locator('#cells button[aria-label^="Equip Loxodon Warhammer to "]').first();
+    const holder = await next.getAttribute('data-unit');
+    await next.click();
+    await page.waitForFunction(id => window.__manaLegends.state.board.find(unit => unit.instanceId === id)?.gear === 'loxodon-warhammer', holder);
+    assert.ok(await glows() >= 3, 'glows ' + await glows());
+    // The Cache stays shut once it is used, and the fight goes ahead.
+    await page.getByRole('button', { name: 'Fight', exact: true }).click();
+    await page.waitForFunction(() => window.__manaLegends.state.phase !== 'shop');
+    assert.equal(await cache.isHidden(), true);
+    const width = await page.evaluate(() => document.documentElement.scrollWidth);
+    assert.ok(width <= 844, 'overflow ' + width);
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();

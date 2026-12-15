@@ -40,3 +40,10 @@ It would need server-side replay of the whole run from its seed and action log (
 ## What 2.5 changed at the boundary
 
 - `pickOpponent` (shared by the opponent function and the client) only serves recorded boards whose commander is a known commander. Boards recorded by older clients without one stayed in the pool and left the enemy dais empty. The client's `applyOpponent` also ignores any offer without a commander and keeps its AI opponent. No tables, bindings or infrastructure changed.
+
+## What 2.7 changed at the boundary
+
+- Boards may carry equipment (`unit.gear`) and relics (`relics`). `validateBoard` accepts only known artifacts, each piece once, and no more than one artifact per Cache opened by that round (`artifactAllowance`: one from round 3, two from round 5, three from round 7). The stored snapshot keeps them, and the server replays fights with them, so a client cannot claim an equipment effect its board does not carry.
+- As with creatures, the server cannot tell whether a player was offered those artifacts by its seeded Cache. A modified client could post any three it likes within the allowance. Recorded fights stay unranked for the same reason as before.
+- Fights can now create tokens and Treasure. Both come from `simulate()` itself, so the server's replay produces them too. Treasure only changes the next round's income on the client, which the server does not track.
+- Balance reports carry each creature's equipment in its `items` list and the run's relics in the board's `items`, checked by `validateBalance` (at most one equipment per creature and three relics). They use the existing `items_json` column; no table, binding or route was added.

@@ -5,7 +5,7 @@
 // renders as a blank. Pure module: no DOM or WebGL, safe to test in Node.
 
 // Body plans the model builder knows.
-export const PLANS = ['biped', 'quad', 'drake', 'serpent', 'bird', 'fish', 'centaur', 'rider', 'sphinx', 'praetor'];
+export const PLANS = ['biped', 'quad', 'drake', 'serpent', 'bird', 'fish', 'jelly', 'centaur', 'rider', 'sphinx', 'praetor'];
 
 // Attack presentations. Each one has its own animation and effect in the arena.
 export const ATTACKS = ['swing', 'thrust', 'chop', 'stab', 'claw', 'cast', 'bite', 'gore', 'slam', 'breath', 'sting', 'peck'];
@@ -179,6 +179,121 @@ const R = {
     colors: { skin: '#5a6a4a', main: '#5a6a4a', second: '#8a8a6a', trim: '#efe6d0', glow: '#c9f27a', eye: '#f2a23a' },
     tusks: true, plates: true,
   },
+  // ----- added in 2.7 -----
+  'ornithopter': {
+    plan: 'bird', size: .72, flying: true, attack: 'peck', gait: 'glide', projectile: null,
+    colors: { main: '#b58a4a', second: '#7a5a3a', trim: '#e0b85a', glow: '#ffe7a8', eye: '#2a2018' },
+    crest: true,
+  },
+  'stromkirk-noble': {
+    plan: 'biped', size: .82, attack: 'stab', gait: 'prowl', build: 'slim', head: 'vampire', eyes: 'fierce', fangs: true,
+    hair: 'slick', hairColor: '#2a1a1a', outfit: 'leather', cape: '#7a1626', collar: true,
+    colors: { skin: '#e2d4d8', main: '#5a1a24', second: '#2a1418', trim: '#c9a35a', glow: '#ff4d6d' },
+    weapon: 'sabre', offhand: 'none',
+  },
+  'soul-warden': {
+    plan: 'biped', size: .8, attack: 'cast', gait: 'march', projectile: 'holy', build: 'slim', head: 'human', eyes: 'kind',
+    hair: 'long', hairColor: '#e8d8b0', helm: 'hood', outfit: 'robe',
+    colors: { skin: '#e8bf98', main: '#efe7cf', second: '#b89a5a', trim: '#d9b45a', glow: '#fff1b0' },
+    weapon: 'staff', staffTop: 'sun', offhand: 'lighthand',
+  },
+  'young-pyromancer': {
+    plan: 'biped', size: .8, attack: 'cast', gait: 'quick', projectile: 'fire', build: 'slim', head: 'human', eyes: 'fierce',
+    hair: 'messy', hairColor: '#e0461e', outfit: 'robe',
+    colors: { skin: '#e2b086', main: '#b8452f', second: '#4a2620', trim: '#e0a24a', glow: '#ffb03a' },
+    weapon: 'flame', offhand: 'flame',
+  },
+  'thalia-guardian-of-thraben': {
+    plan: 'biped', size: .88, attack: 'thrust', gait: 'march', build: 'slim', head: 'human', eyes: 'calm',
+    hair: 'long', hairColor: '#e8d8a8', helm: 'none', outfit: 'plate', cape: '#3f5f8a',
+    colors: { skin: '#f0d2b4', main: '#e9edf2', second: '#3f5f8a', trim: '#d9b45a', glow: '#fff4cc' },
+    weapon: 'rapier', offhand: 'none',
+  },
+  'steel-overseer': {
+    plan: 'biped', size: .86, attack: 'slam', gait: 'march', build: 'normal', head: 'helm', eyes: 'glow',
+    helm: 'greathelm', outfit: 'plate',
+    colors: { skin: '#9aa0a8', main: '#8c939c', second: '#4f5660', trim: '#c9a35a', glow: '#7fd4ff' },
+    weapon: 'staff', staffTop: 'orb', offhand: 'none',
+  },
+  'bloodghast': {
+    plan: 'biped', size: .82, attack: 'claw', gait: 'glide', build: 'slim', head: 'vampire', eyes: 'glow', fangs: true, ghost: true,
+    hair: 'messy', hairColor: '#2a2030', outfit: 'rags', lower: 'wisp',
+    colors: { skin: '#c8c0d8', main: '#4a3a5a', second: '#2a2032', trim: '#8a7a96', glow: '#c78bff' },
+    weapon: 'claws', offhand: 'claws',
+  },
+  'stoneforge-mystic': {
+    plan: 'biped', size: .84, attack: 'swing', gait: 'march', build: 'slim', head: 'human', eyes: 'calm',
+    hair: 'bun', hairColor: '#f2f0ea', outfit: 'robe',
+    colors: { skin: '#d8dde4', main: '#c9b28a', second: '#6a5a8a', trim: '#d9b45a', glow: '#fff1b0' },
+    weapon: 'sword', offhand: 'none',
+  },
+  'spellstutter-sprite': {
+    plan: 'biped', size: .64, flying: true, attack: 'cast', gait: 'glide', projectile: 'arcane', build: 'child', head: 'elf', ears: 'elf', eyes: 'sly',
+    hair: 'messy', hairColor: '#2a2a5a', outfit: 'leather', lower: 'legs',
+    colors: { skin: '#b8c8e8', main: '#2a3a6a', second: '#1a1a3a', trim: '#9ab8d0', glow: '#9ff0ff' },
+    wings: 'four', wingColor: '#bff0ff', weapon: 'aether', offhand: 'none',
+  },
+  'sakura-tribe-elder': {
+    plan: 'biped', size: .84, attack: 'cast', gait: 'march', projectile: 'nature', build: 'normal', head: 'lizard', eyes: 'calm',
+    hair: 'none', outfit: 'robe', tail: 'lizard',
+    colors: { skin: '#7a9a5a', main: '#d8a0b8', second: '#5a4028', trim: '#f0c8d8', glow: '#ffc8e0' },
+    weapon: 'staff', staffTop: 'leaf', offhand: 'none',
+  },
+  'man-o-war': {
+    plan: 'jelly', size: .88, attack: 'sting', gait: 'glide', projectile: 'frost',
+    colors: { skin: '#7fb8e8', main: '#7fb8e8', second: '#d8ecf6', trim: '#4a7ab8', glow: '#bff0ff', eye: '#16202a' },
+  },
+  'kitchen-finks': {
+    plan: 'biped', size: .7, attack: 'stab', gait: 'quick', build: 'goblin', head: 'goblin', ears: 'goblin', eyes: 'kind', grin: true,
+    hair: 'messy', hairColor: '#6a8a3a', outfit: 'rags',
+    colors: { skin: '#c8d8a0', main: '#e8e0c8', second: '#4f7a3a', trim: '#a8c46a', glow: '#c9f27a' },
+    weapon: 'dagger', offhand: 'none',
+  },
+  'eternal-witness': {
+    plan: 'biped', size: .84, attack: 'cast', gait: 'march', projectile: 'nature', build: 'slim', head: 'human', eyes: 'calm',
+    hair: 'long', hairColor: '#3a2618', helm: 'leafhood', outfit: 'robe',
+    colors: { skin: '#e2b893', main: '#4f7a3a', second: '#8a6a3a', trim: '#c9d88a', glow: '#c9f27a' },
+    weapon: 'staff', staffTop: 'leaf', offhand: 'lighthand',
+  },
+  'solemn-simulacrum': {
+    plan: 'biped', size: .96, attack: 'slam', gait: 'march', build: 'tall', head: 'helm', eyes: 'glow',
+    helm: 'greathelm', outfit: 'plate',
+    colors: { skin: '#a8a090', main: '#9a9484', second: '#5a564e', trim: '#c9a35a', glow: '#7fd4ff' },
+    weapon: 'none', offhand: 'none',
+  },
+  'ravenous-chupacabra': {
+    plan: 'quad', size: .92, attack: 'bite', gait: 'prowl', species: 'cat',
+    colors: { skin: '#3a3a4a', main: '#3a3a4a', second: '#5a4a5a', trim: '#d8cfb0', glow: '#c78bff', eye: '#ff4a3a' },
+    plates: true,
+  },
+  'restoration-angel': {
+    plan: 'biped', size: 1.0, flying: true, attack: 'swing', gait: 'glide', build: 'tall', head: 'human', eyes: 'calm',
+    hair: 'long', hairColor: '#d8c8a0', helm: 'circlet', outfit: 'plate', cape: '#2f4f8a',
+    colors: { skin: '#f0d2b4', main: '#6f8fc8', second: '#2f4f8a', trim: '#e8eef6', glow: '#d8f0ff' },
+    wings: 'feather', wingColor: '#eef4fb', weapon: 'sword', offhand: 'none',
+  },
+  'murderous-redcap': {
+    plan: 'biped', size: .74, attack: 'stab', gait: 'quick', build: 'goblin', head: 'goblin', ears: 'goblin', eyes: 'fierce', grin: true,
+    hair: 'none', helm: 'hood', outfit: 'rags',
+    colors: { skin: '#7a8a5a', main: '#b8282a', second: '#3a2a22', trim: '#9a9aa0', glow: '#ff5a3a' },
+    weapon: 'dagger', offhand: 'dagger',
+  },
+  'kalitas-traitor-of-ghet': {
+    plan: 'biped', size: 1.0, attack: 'swing', gait: 'march', build: 'tall', head: 'vampire', eyes: 'fierce', fangs: true,
+    hair: 'none', outfit: 'plate', cape: '#3a1a2a', collar: true,
+    colors: { skin: '#c8b8c0', main: '#2a2230', second: '#5a1a2a', trim: '#a89bb7', glow: '#ff4d6d' },
+    weapon: 'sword', offhand: 'claws',
+  },
+  'wurmcoil-engine': {
+    plan: 'serpent', size: 1.1, attack: 'bite', gait: 'slither', segments: 5, girth: 2, plating: true,
+    colors: { skin: '#8c8e88', main: '#8c8e88', second: '#4a4c48', trim: '#c9a35a', glow: '#7fd4ff', eye: '#ff4a3a' },
+    frill: true, wingColor: '#c9a35a',
+  },
+  'craterhoof-behemoth': {
+    plan: 'quad', size: 1.24, attack: 'gore', gait: 'stomp', species: 'baloth',
+    colors: { skin: '#8a6a3a', main: '#8a6a3a', second: '#c8b08a', trim: '#efe6d0', glow: '#c9f27a', eye: '#f2a23a' },
+    tusks: true, plates: true,
+  },
   // The commanders (they stand on a raised dais behind each board).
   'the-ur-dragon': {
     plan: 'drake', size: 1.0, flying: true, attack: 'breath', gait: 'glide', projectile: 'prism',
@@ -186,15 +301,15 @@ const R = {
     horns: 'crown', wingColor: '#6a2a3a', prism: true, spikes: true, big: true,
   },
   'edgar-markov': {
-    plan: 'biped', size: 1.0, attack: 'swing', gait: 'march', build: 'tall', head: 'vampire', eyes: 'glow', fangs: true,
-    hair: 'long', hairColor: '#ece6dc', helm: 'none', outfit: 'plate', cape: '#7a1622', collar: true,
-    colors: { skin: '#e2dae2', main: '#2a2230', second: '#7a1622', trim: '#c9a35a', glow: '#ff4d6d' },
+    plan: 'biped', size: 1.0, attack: 'swing', gait: 'march', build: 'tall', head: 'vampire', eyes: 'fierce', fangs: true,
+    hair: 'swept', hairColor: '#8d90ad', helm: 'none', outfit: 'plate', cape: '#8a1626', collar: true,
+    colors: { skin: '#e8d2cb', main: '#3b2a45', second: '#8a1626', trim: '#d9a94a', glow: '#ff4d6d', eye: '#c8142e', brow: '#5a5468' },
     weapon: 'rapier', offhand: 'none',
   },
   'atraxa': {
-    plan: 'biped', size: 1.0, flying: true, attack: 'thrust', gait: 'glide', build: 'tall', head: 'praetor', eyes: 'glow',
-    hair: 'none', outfit: 'porcelain', lower: 'legs',
-    colors: { skin: '#f2efe6', main: '#f2efe6', second: '#1c1a20', trim: '#7fb89a', glow: '#b8f3ff' },
+    plan: 'biped', size: 1.0, flying: true, attack: 'thrust', gait: 'glide', build: 'tall', head: 'angel', eyes: 'glow',
+    hair: 'none', helm: 'angel', outfit: 'porcelain', lower: 'legs',
+    colors: { skin: '#ece6dc', main: '#24222c', second: '#1c1a20', trim: '#5fc7a4', glow: '#9ff6ff', plates: '#f6f2ea', brow: '#2a2632' },
     wings: 'four', wingColor: '#f6f3ea', weapon: 'spear', offhand: 'none',
   },
   'niv-mizzet': {
@@ -205,7 +320,7 @@ const R = {
   'rafiq': {
     plan: 'biped', size: 1.0, attack: 'swing', gait: 'march', build: 'tall', head: 'human', eyes: 'fierce',
     hair: 'short', hairColor: '#2a2018', helm: 'plumed', outfit: 'plate', cape: '#2f5f9a',
-    colors: { skin: '#c8905e', main: '#e9edf2', second: '#2f5f9a', trim: '#e0b85a', glow: '#fff2b0' },
+    colors: { skin: '#c8905e', main: '#c3ccd8', second: '#2f5f9a', trim: '#e0b85a', glow: '#fff2b0', eye: '#3a2a1e' },
     weapon: 'greatsword', offhand: 'shield', shield: 'kite', crest: '#3f7a3a',
   },
   'korvold': {
@@ -218,6 +333,27 @@ const R = {
     hair: 'slick', hairColor: '#20182a', outfit: 'leather', cape: '#4a1420',
     colors: { skin: '#e2dae2', main: '#2a1a24', second: '#4a1420', trim: '#a89bb7', glow: '#ff8c9a' },
     weapon: 'dagger', offhand: 'none',
+  },
+  // Tokens made during a fight (autobattler/tokens.mjs).
+  'elemental-token': {
+    plan: 'biped', size: .62, attack: 'claw', gait: 'glide', build: 'imp', head: 'devil', eyes: 'glow', ghost: true,
+    hair: 'flame', outfit: 'none', lower: 'wisp',
+    colors: { skin: '#ff7a2a', main: '#e0501e', second: '#7a2a1a', trim: '#ffd23a', glow: '#ffd23a' },
+    weapon: 'flame', offhand: 'flame',
+  },
+  'zombie-token': {
+    plan: 'biped', size: .78, attack: 'claw', gait: 'shamble', build: 'normal', head: 'zombie', eyes: 'glow',
+    hair: 'none', outfit: 'rags',
+    colors: { skin: '#8a9a7a', main: '#4a4a3a', second: '#2a2a22', trim: '#8a7a6a', glow: '#c78bff' },
+    weapon: 'claws', offhand: 'claws',
+  },
+  'wurm-token': {
+    plan: 'serpent', size: .8, attack: 'bite', gait: 'slither', segments: 4, girth: 1.5, plating: true,
+    colors: { skin: '#8c8e88', main: '#8c8e88', second: '#4a4c48', trim: '#c9a35a', glow: '#c78bff', eye: '#ff4a3a' },
+  },
+  'wurm-token-lifelink': {
+    plan: 'serpent', size: .8, attack: 'bite', gait: 'slither', segments: 4, girth: 1.5, plating: true,
+    colors: { skin: '#8c8e88', main: '#8c8e88', second: '#4a4c48', trim: '#c9a35a', glow: '#9dffb8', eye: '#3aff8a' },
   },
 };
 
