@@ -57,16 +57,31 @@ export function paintMaterial(material, { cellL = 1.25, cellW = 1.18, halfX = 5,
     );
     shader.fragmentShader = 'varying vec3 vPaintWorld;\nuniform sampler2D uBrush;\nuniform vec2 uCell;\nuniform vec2 uHalf;\n'
       + shader.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
-        vec3 brush = texture2D(uBrush, vPaintWorld.xz * 0.38 + vPaintWorld.xy * 0.05).rgb;
-        diffuseColor.rgb *= mix(vec3(0.8), brush, 0.62);
-        diffuseColor.rgb *= vec3(1.06, 0.99, 0.92);
+        vec3 brush = texture2D(uBrush, vPaintWorld.xz * 0.62 + vPaintWorld.y * 0.08).rgb;
+        vec3 broad = texture2D(uBrush, vPaintWorld.xz * 0.18 + vec2(0.31, 0.17)).rgb;
+        vec3 paint = brush * 0.62 + broad * 0.38;
         float onBoard = step(abs(vPaintWorld.y), 0.22) * step(abs(vPaintWorld.x), uHalf.x + 0.05) * step(abs(vPaintWorld.z), uHalf.y + 0.05);
+        // Ground, hedges, trees and ruins: break the flat facet color with
+        // visible strokes and a warm lobby grade. The board itself stays quieter
+        // so the cells and the two halves remain readable.
+        vec3 scenery = diffuseColor.rgb * mix(vec3(0.62), paint, 0.92);
+        scenery = mix(scenery, scenery * vec3(1.14, 0.95, 0.78) + vec3(0.04, 0.025, 0.01), 0.5);
+        float leafy = smoothstep(0.02, 0.2, diffuseColor.g - max(diffuseColor.r, diffuseColor.b));
+        scenery = mix(scenery, scenery * vec3(0.78, 1.22, 0.7), leafy * 0.65);
+        vec3 board = diffuseColor.rgb * mix(vec3(0.84), paint, 0.45);
+        board *= vec3(1.04, 0.99, 0.93);
+        diffuseColor.rgb = mix(scenery, board, onBoard);
         float fx = abs(fract(vPaintWorld.x / uCell.x + 0.5) - 0.5);
         float fz = abs(fract(vPaintWorld.z / uCell.y + 0.5) - 0.5);
         float edge = (1.0 - smoothstep(0.012, 0.05, min(fx, fz))) * onBoard;
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.91, 0.75, 0.38), edge * 0.42);
-      `);
+      `).replace('#include <opaque_fragment>', `
+        vec3 stroke = texture2D(uBrush, vPaintWorld.xz * 0.85 + vPaintWorld.y * 0.12).rgb;
+        float ground = 1.0 - (step(abs(vPaintWorld.y), 0.22) * step(abs(vPaintWorld.x), uHalf.x + 0.05) * step(abs(vPaintWorld.z), uHalf.y + 0.05));
+        outgoingLight *= mix(vec3(1.0), stroke, 0.28 + ground * 0.55);
+        outgoingLight = mix(outgoingLight, outgoingLight * vec3(1.1, 0.96, 0.84), ground * 0.4);
+        #include <opaque_fragment>`);
   };
-  material.customProgramCacheKey = () => 'arena-paint-1';
+  material.customProgramCacheKey = () => 'arena-paint-2';
   return material;
 }

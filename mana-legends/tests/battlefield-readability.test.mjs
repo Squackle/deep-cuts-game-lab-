@@ -1,11 +1,22 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { BOARD_MERGE_BADGE_CSS, pairedUnitIds } from '../arena/board-badge.mjs';
 import { STAR_METAL, abilityCue } from '../arena/cues.mjs';
 import { ARENAS } from '../arena/environments.mjs';
 import { simulate } from '../autobattler/simulate.mjs';
 
 const unit = (cardId, star, col, row, instanceId) => ({ instanceId, cardId, star, col, row });
 const board = (units, commander = null, round = 4) => ({ round, level: 6, units, ...(commander ? { commander } : {}) });
+
+test('the 3D board hides its floating merge badge and leaves the bench alone', () => {
+  assert.match(BOARD_MERGE_BADGE_CSS, /#arena-wrap:not\(\.flat\) #cells > \.cell \.merge-badge/);
+  assert.equal(BOARD_MERGE_BADGE_CSS.includes('.bench'), false);
+  assert.equal(BOARD_MERGE_BADGE_CSS.includes('display: none'), false);
+  const cell = { dataset: { unit: 'elf' }, closest() { return this; } };
+  const root = { querySelectorAll: () => [{ closest: () => cell }] };
+  assert.deepEqual(pairedUnitIds(root), ['elf']);
+  assert.deepEqual(pairedUnitIds({ querySelectorAll: () => [] }), []);
+});
 
 test('star gems use bronze, silver and gold', () => {
   assert.deepEqual(STAR_METAL, { 1: '#c4844a', 2: '#d5dde8', 3: '#f0c95a' });

@@ -12,7 +12,7 @@ export const ARENAS = [
     blurb: 'Warm stone ruins and old banners on a green hill.',
     sky: ['#1a3f86', '#ff8a48', '#ffd7a6'], fog: '#d8c4b8', fogNear: 24, fogFar: 58,
     hemi: ['#ffe6c8', '#3a4558', 1.05], sun: ['#ffd2a4', 2.35, [-7, 13, 8]], rim: ['#ffb070', .75],
-    grass: '#2f6e48', grass2: '#1d4c36', soil: '#7a5340', rockColor: '#6d7c94',
+    grass: '#3c7a4a', grass2: '#245438', soil: '#8a5a3c', rockColor: '#7d8ea4',
     tiles: ['#6e82a0', '#627694'], tileEdge: '#3d5270', seam: '#e8c56a', ambient: 'pollen',
     music: 'dominaria',
   },
@@ -141,7 +141,7 @@ function dominaria(add, rand, L, animated) {
     if (h > 1.4) add(box(.62, .16, .62), '#aeb8c4', { p: [x, h + .08, z] });
     else add(rock(.3, 0), '#d2dae2', { p: [x + .5, .15, z + .3] });
   }
-  for (const [x, z, s] of [[-L.R + 2, far - 1.4, 1.1], [L.R - 2.2, far - 1.2, 1.2], [-L.R + 1.0, far - .2, .9], [L.R - 1.0, far - .4, 1.0], [-3.2, far - 3, 1.25], [3.4, far - 3.2, 1.15]]) tree(add, x, z, s, '#6ab04a', '#4f9a3a');
+  for (const [x, z, s] of [[-L.R + 2, far - 1.4, 1.1], [L.R - 2.2, far - 1.2, 1.2], [-L.R + 1.0, far - .2, .9], [L.R - 1.0, far - .4, 1.0], [-3.2, far - 3, 1.25], [3.4, far - 3.2, 1.15]]) tree(add, x, z, s, '#4e8a46', '#356838');
   // Low flowering bushes frame the stone. Keep the footprints on the
   // elliptical island so no flowers hang in midair over the cliff.
   const leaf = ['#1d584b', '#237361', '#318058', '#447d43'];

@@ -7,6 +7,7 @@ import { arenaById, buildArena, makeAnimated } from './environments.mjs';
 import { ARTIFACT_LOOK, artifactBlueprint } from './artifact-models.mjs';
 import { STAR_METAL, abilityCue } from './cues.mjs';
 import { paintMaterial } from './paint.mjs';
+import { installBoardMergeBadgeHider, pairedUnitIds } from './board-badge.mjs';
 
 // Figure portraits outlive one stage (a new stage is built when settings change).
 const PORTRAIT_SIZE = 192;
@@ -112,38 +113,48 @@ class Particles {
   dispose() { this.scene.remove(this.points); this.geo.dispose(); this.points.material.dispose(); }
 }
 
-// Attack lines from a small pool. The vendored three build has Line, not
-// LineSegments, and instancing fought the sprite shaders, so each live line is
-// one draw and idle lines stay hidden.
+// Thick attack beams with an arrow at the target. WebGL ignores line width, and
+// instancing fought the sprite shaders, so each live beam is its own mesh.
+const BEAM_SHAFT = new THREE.CylinderGeometry(.07, .09, 1, 7, 1, false);
+BEAM_SHAFT.rotateX(Math.PI / 2);
+BEAM_SHAFT.translate(0, 0, .5);
+const BEAM_HEAD = new THREE.ConeGeometry(.18, .36, 8);
+BEAM_HEAD.rotateX(Math.PI / 2);
 class AttackLines {
   constructor(scene, max) {
     this.free = [];
     this.live = [];
     this.scene = scene;
     for (let i = 0; i < max; i++) {
-      const geo = new THREE.BufferGeometry();
-      geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(6), 3));
-      const mat = new THREE.LineBasicMaterial({ transparent: true, depthTest: false });
-      const line = new THREE.Line(geo, mat);
-      line.visible = false;
-      line.frustumCulled = false;
-      line.renderOrder = 7;
-      scene.add(line);
-      this.free.push({ line, geo, mat });
+      const mat = new THREE.MeshBasicMaterial({ transparent: true, depthTest: false, depthWrite: false });
+      const headMat = mat.clone();
+      const shaft = new THREE.Mesh(BEAM_SHAFT, mat);
+      const head = new THREE.Mesh(BEAM_HEAD, headMat);
+      const group = new THREE.Group();
+      group.add(shaft, head);
+      group.visible = false;
+      group.renderOrder = 8;
+      shaft.renderOrder = 8;
+      head.renderOrder = 9;
+      scene.add(group);
+      this.free.push({ group, shaft, head, mat, headMat });
     }
   }
-  add(from, to, color, life = .34) {
+  add(from, to, color, life = .7) {
     if (!from || !to) return;
     const slot = this.free.pop() || this.live.shift();
     if (!slot) return;
-    const pos = slot.geo.attributes.position.array;
-    pos[0] = from.x; pos[1] = from.y; pos[2] = from.z;
-    pos[3] = to.x; pos[4] = to.y; pos[5] = to.z;
-    slot.geo.attributes.position.needsUpdate = true;
-    slot.geo.computeBoundingSphere();
+    const dx = to.x - from.x, dy = to.y - from.y, dz = to.z - from.z;
+    const len = Math.max(.2, Math.hypot(dx, dy, dz));
+    slot.group.position.set(from.x, from.y, from.z);
+    slot.group.lookAt(to.x, to.y, to.z);
+    slot.shaft.scale.set(1, 1, Math.max(.12, len - .22));
+    slot.head.position.set(0, 0, len - .16);
     slot.mat.color.set(color);
+    slot.headMat.color.set('#fffef6');
     slot.mat.opacity = 1;
-    slot.line.visible = true;
+    slot.headMat.opacity = 1;
+    slot.group.visible = true;
     slot.life = life;
     slot.age = 0;
     this.live.push(slot);
@@ -151,21 +162,25 @@ class AttackLines {
   update(dt) {
     this.live = this.live.filter(slot => {
       slot.age += dt;
-      if (slot.age >= slot.life) { slot.line.visible = false; this.free.push(slot); return false; }
-      slot.mat.opacity = 1 - slot.age / slot.life;
+      if (slot.age >= slot.life) { slot.group.visible = false; this.free.push(slot); return false; }
+      const fade = 1 - slot.age / slot.life;
+      slot.mat.opacity = fade;
+      slot.headMat.opacity = fade;
       return true;
     });
   }
   clear() {
-    for (const slot of this.live) { slot.line.visible = false; this.free.push(slot); }
+    for (const slot of this.live) { slot.group.visible = false; this.free.push(slot); }
     this.live = [];
   }
   dispose() {
     for (const slot of [...this.free, ...this.live]) {
-      this.scene.remove(slot.line);
-      slot.geo.dispose();
+      this.scene.remove(slot.group);
       slot.mat.dispose();
+      slot.headMat.dispose();
     }
+    this.free = [];
+    this.live = [];
   }
 }
 
@@ -195,6 +210,7 @@ export function makeArena(canvas, options = {}) {
     return null;
   }
   if (!renderer.getContext()) return null;
+  installBoardMergeBadgeHider();
   const motion = () => options.motion ? options.motion() : true;
   const lowFx = () => options.effects?.() === 'low';
   renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -603,6 +619,20 @@ export function makeArena(canvas, options = {}) {
     return actor;
   }
 
+  // The HUD badge already includes a copy sitting on the bench. Mirror it onto
+  // the base ring, on top of a pair that is entirely on the board.
+  function syncPairRings() {
+    if (fight) return;
+    let marked = null;
+    try { marked = new Set(pairedUnitIds().map(id => 'A:' + id)); } catch { marked = new Set(); }
+    for (const actor of actors.values()) {
+      if (!actor.pairMark) continue;
+      const show = !!(actor.boardPair || marked.has(actor.key)) && view.shop && !actor.dead;
+      actor.pair = show;
+      actor.pairMark.visible = show;
+    }
+  }
+
   // Shop view: place every creature on its cell. Keeps actors that still exist.
   function setScene(next) {
     dirty = true;
@@ -632,7 +662,8 @@ export function makeArena(canvas, options = {}) {
       if (!actor) { actor = createActor(unit); actors.set(unit.key, actor); }
       if (actor.pairMark) {
         const id = unit.card?.id + ':' + (unit.star || 1);
-        actor.pair = unit.side === 'A' && pairCount.get(id) === 2;
+        actor.boardPair = unit.side === 'A' && pairCount.get(id) === 2;
+        actor.pair = actor.boardPair;
         actor.pairMark.visible = actor.pair;
       }
       const w = homeOf(unit);
@@ -785,16 +816,16 @@ export function makeArena(canvas, options = {}) {
   // A short ability name above the caster. Stays put when motion is reduced.
   function nameplate(actor, text, color) {
     if (!actor) return;
-    const sprite = textSprite(text, color, { size: 42, scale: .62, outline: '#140e18' });
-    const at = headOf(actor).add(new THREE.Vector3(0, .42, 0));
+    const sprite = textSprite(text, color, { size: 52, scale: .58, outline: '#12080e' });
+    const at = headOf(actor).add(new THREE.Vector3(0, .55, 0));
     sprite.position.copy(at);
-    addFx(sprite, motion() ? .85 : .7, p => {
-      if (motion()) sprite.position.y = at.y + ease(p) * .22;
-      sprite.material.opacity = p < .7 ? 1 : 1 - (p - .7) / .3;
+    addFx(sprite, motion() ? 1.8 : 1.4, p => {
+      if (motion()) sprite.position.y = at.y + ease(Math.min(1, p * 3)) * .18;
+      sprite.material.opacity = p < .78 ? 1 : 1 - (p - .78) / .22;
     }, () => sprite.material.map.dispose());
   }
   function linkStrike(from, to, color) {
-    attackLines.add(from, to, color, motion() ? .32 : .5);
+    attackLines.add(from, to, color, motion() ? .85 : .7);
   }
   function aimAt(actor, color) {
     if (!actor?.mark) { if (actor) ring(actor.holder.position, color, .85, motion() ? .35 : .45); return; }
@@ -904,7 +935,7 @@ export function makeArena(canvas, options = {}) {
         if (event.via === 'commander') { hurt(target, null, event, .55, 'spell'); break; }
         if (source && target) {
           face(source, target.holder.position);
-          const tint = source.side === 'A' ? '#e7fff8' : '#ffe0d6';
+          const tint = source.side === 'A' ? '#14ffe4' : '#ff4a38';
           linkStrike(chestOf(source), chestOf(target), tint);
           aimAt(target, tint);
         }
@@ -913,7 +944,7 @@ export function makeArena(canvas, options = {}) {
           const strikeAt = source.attackDur * .5;
           const kind = source.rig.spec.attack;
           if (target) after(strikeAt * .9, () => {
-            linkStrike(chestOf(source), chestOf(target), source.side === 'A' ? '#e7fff8' : '#ffe0d6');
+            linkStrike(chestOf(source), chestOf(target), source.side === 'A' ? '#14ffe4' : '#ff4a38');
             if (motion() && (kind === 'claw' || kind === 'bite' || kind === 'gore')) clawMarks(target, kind === 'bite' ? '#ffffff' : '#ffe0c0');
             else if (motion()) swoosh(source, target, source.side === 'A' ? '#dffcff' : '#fff0e6');
           });
@@ -1678,6 +1709,7 @@ export function makeArena(canvas, options = {}) {
       if (p >= 1) { dropFx(item); fx.splice(i, 1); }
     }
     sparks.update(dt); puffs.update(dt); attackLines.update(dt);
+    syncPairRings();
     if (!showcase) ambientUpdate(t);
     for (const item of env?.live || []) item.update(t);
     // Camera: a short, gentle push toward big moments, and small shakes on heavy hits.
