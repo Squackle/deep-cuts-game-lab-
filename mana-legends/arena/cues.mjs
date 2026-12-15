@@ -2,21 +2,105 @@
 // simulate()'s log. It does not change a result, a tick, or a rule.
 export const STAR_METAL = { 1: '#e07028', 2: '#6e86a8', 3: '#ffcf3a' };
 
-// How a cast name finds a free spot. Lanes step sideways and up so a label
-// clears the health bar and the damage numbers, which sit lower. A full field
-// or a blocked lane drops the label instead of drawing it on top of another.
-export const CAST_LABEL = { max: 4, life: 0.9, lanes: 3, gap: 0.78, reach: 0.66, rise: 0.32 };
+// A cast name is about 1.2 world units wide (sprite scale 0.5, times 2.4) and
+// half a unit tall. Floating numbers are a similar size and rise 0.55 while
+// they live. Placement works in screen space so those sizes, the rise, and
+// the HUD band are all the same kind of obstacle.
+export const CAST_LABEL = { max: 12, life: 0.85, pad: 3 };
 
-export function placeCastLabel(existing, at, now, options = CAST_LABEL) {
-  const { max, life, lanes, gap, reach, rise } = { ...CAST_LABEL, ...options };
+// Screen box of a floater, including the vertical sweep of a rising number.
+// project() returns pixels with y growing downward.
+export function screenBox(item, project) {
+  const rise = item.rise || 0;
+  let left = Infinity, right = -Infinity, top = Infinity, bottom = -Infinity;
+  for (const dy of rise > 0 ? [0, rise] : [0]) {
+    const y = item.y + dy;
+    const center = project({ x: item.x, y, z: item.z || 0 });
+    // px is the on-screen size of one world unit for a camera-facing sprite.
+    // Tests omit it and the box is taken from projected corners instead.
+    if (center.px) {
+      const halfW = item.w * center.px / 2;
+      const halfH = item.h * center.px / 2;
+      left = Math.min(left, center.x - halfW); right = Math.max(right, center.x + halfW);
+      top = Math.min(top, center.y - halfH); bottom = Math.max(bottom, center.y + halfH);
+      continue;
+    }
+    const samples = [
+      project({ x: item.x - item.w / 2, y, z: item.z || 0 }),
+      project({ x: item.x + item.w / 2, y, z: item.z || 0 }),
+      project({ x: item.x, y: y + item.h / 2, z: item.z || 0 }),
+      project({ x: item.x, y: y - item.h / 2, z: item.z || 0 }),
+    ];
+    for (const point of samples) {
+      left = Math.min(left, point.x); right = Math.max(right, point.x);
+      top = Math.min(top, point.y); bottom = Math.max(bottom, point.y);
+    }
+  }
+  return { left, right, top, bottom };
+}
+
+export function screenBoxesOverlap(a, b, pad = 0) {
+  return a.left < b.right + pad && a.right + pad > b.left && a.top < b.bottom + pad && a.bottom + pad > b.top;
+}
+
+// Find a spot for a cast name or a floating number. Candidates step sideways
+// and downward before they step up, so a back-row name moves out from under
+// the HUD instead of climbing into it. A spot that still overlaps is skipped.
+// The label is dropped only when every candidate is blocked.
+export function placeCastLabel(existing, at, now, options = {}) {
+  const project = options.project || (point => ({ x: point.x, y: -point.y }));
+  const hudBottom = options.hudBottom ?? -Infinity;
+  const view = options.view || null;
+  const max = options.max ?? CAST_LABEL.max;
+  const life = options.life ?? CAST_LABEL.life;
+  const pad = options.pad ?? CAST_LABEL.pad;
+  const w = at.w ?? 1.2;
+  const h = at.h ?? 0.5;
+  const rise = at.rise || 0;
+  const kind = at.kind || 'label';
   const live = existing.filter(item => now < item.until);
-  if (live.length >= max) return null;
-  if (at.key && live.some(item => item.key === at.key && item.text === at.text)) return null;
-  for (let lane = 0; lane < lanes; lane++) {
-    const side = lane === 0 ? 0 : (lane % 2 === 1 ? 1 : -1) * Math.ceil(lane / 2);
-    const spot = { x: at.x + side * gap, y: at.y + lane * rise, z: at.z };
-    const blocked = live.some(item => Math.hypot(item.x - spot.x, item.z - spot.z) < reach && Math.abs(item.y - spot.y) < rise * 0.9);
-    if (!blocked) return { x: spot.x, y: spot.y, z: spot.z, until: now + life, life, key: at.key || '', text: at.text || '' };
+  const labels = live.filter(item => item.kind !== 'number' && item.kind !== 'bar');
+  if (kind !== 'number' && labels.length >= max) return null;
+  if (kind !== 'number' && at.key && labels.some(item => item.key === at.key && item.text === at.text)) return null;
+  // Drop the anchor until the whole label sits under the HUD, then search
+  // sideways from there. A blocked lane moves sideways before it moves down.
+  let baseY = at.y;
+  if (Number.isFinite(hudBottom)) {
+    for (let i = 0; i < 6; i++) {
+      const box = screenBox({ x: at.x, y: baseY, z: at.z || 0, w, h, rise }, project);
+      if (box.top >= hudBottom) break;
+      const probe = screenBox({ x: at.x, y: baseY - .2, z: at.z || 0, w, h, rise }, project);
+      const perUnit = (probe.top - box.top) / .2;
+      if (perUnit < .5) break;
+      baseY -= Math.min(1.4, (hudBottom - box.top) / perUnit + .05);
+    }
+  }
+  // Step by a full label plus a neighbor's half-width, so two names of the
+  // drawn size cannot sit in adjacent lanes and still overlap.
+  const gapX = w + .8;
+  const gapY = h + .35;
+    const offsets = [
+    [0, 0],
+    [gapX * .55, 0], [-gapX * .55, 0],
+    [gapX, 0], [-gapX, 0],
+    [0, -gapY * .65],
+    [gapX * .55, -gapY * .5], [-gapX * .55, -gapY * .5],
+    [gapX, -gapY], [-gapX, -gapY],
+    [0, -gapY * 1.3],
+    [gapX * 1.5, 0], [-gapX * 1.5, 0],
+    [0, gapY * .45],
+  ];
+  const obstacles = live.map(item => screenBox(item, project));
+  for (const [dx, dy] of offsets) {
+    const spot = { x: at.x + dx, y: baseY + dy, z: at.z || 0, w, h, rise };
+    const box = screenBox(spot, project);
+    if (box.top < hudBottom) continue;
+    if (view && (box.left < view.left || box.right > view.right || box.bottom > view.bottom)) continue;
+    if (obstacles.some(other => screenBoxesOverlap(box, other, pad))) continue;
+    return {
+      x: spot.x, y: spot.y, z: spot.z, w, h, rise, until: now + life, life,
+      key: at.key || '', text: at.text || '', kind,
+    };
   }
   return null;
 }

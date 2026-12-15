@@ -72,14 +72,14 @@ export function buildArena(def, layout) {
   const open = (x, z, r = 0) => clear.every(([cx, cz, cr]) => Math.hypot(x - cx, z - cz) > cr + r);
   // The island: a grassy top on a cliff of soil and rock, so the board reads as a tabletop diorama.
   const R = halfX + 3.2;
-  add(cyl(R, R * .97, .5, 48), def.grass, { p: [0, -.28, 0], s: [1, 1, .62], grade: .1 });
-  add(lathe([[R * .97, 0], [R * .9, -.9], [R * .7, -2.0], [R * .35, -3.2], [0, -3.8]], 40), def.soil, { p: [0, -.5, 0], s: [1, 1, .62], grade: .5 });
+  add(cyl(R, R * .97, .5, 28), def.grass, { p: [0, -.28, 0], s: [1, 1, .62], grade: .1 });
+  add(lathe([[R * .97, 0], [R * .9, -.9], [R * .7, -2.0], [R * .35, -3.2], [0, -3.8]], 22), def.soil, { p: [0, -.5, 0], s: [1, 1, .62], grade: .5 });
   for (let i = 0; i < 22; i++) {
     const a = i / 22 * Math.PI * 2;
     const r = .55 + rand() * .45;
     const x = Math.cos(a) * R * .9, y = -.85 - rand() * .9, z = Math.sin(a) * R * .56;
-    add(sphere(r, 16, 12), def.rockColor, { p: [x, y, z], s: [1.05, .72, .95] });
-    add(sphere(r * .62, 12, 10), def.soil, { p: [x + r * .3, y - r * .15, z + r * .1], s: [1, .8, .9] });
+    add(sphere(r, 12, 8), def.rockColor, { p: [x, y, z], s: [1.05, .72, .95] });
+    add(sphere(r * .62, 10, 7), def.soil, { p: [x + r * .3, y - r * .15, z + r * .1], s: [1, .8, .9] });
   }
   // Soft grass clumps around the field, never on a cell.
   for (let i = 0; i < 80; i++) {
@@ -115,18 +115,18 @@ export function buildArena(def, layout) {
 
 function tree(add, x, z, s, leaf, leaf2, trunk = '#5c3d28') {
   // Layered pine, the same silhouette as the painted lobby trees.
-  add(lathe([[.07 * s, 0], [.09 * s, .2 * s], [.05 * s, .7 * s], [.03 * s, 1.15 * s]], 12), trunk, { p: [x, 0, z] });
+  add(lathe([[.07 * s, 0], [.09 * s, .2 * s], [.05 * s, .7 * s], [.03 * s, 1.15 * s]], 8), trunk, { p: [x, 0, z] });
   const layers = [[0, .55, 0, 1.05, .7], [.04, 1.05, -.03, .78, .62], [-.03, 1.5, .04, .55, .58], [.02, 1.95, 0, .32, .62]];
   for (const [dx, dy, dz, r, h] of layers) {
-    add(cone(r * s, h * s, 22), dy > 1.3 ? leaf : leaf2, { p: [x + dx * s, dy * s + h * s * .45, z + dz * s], grade: .35 });
+    add(cone(r * s, h * s, 12), dy > 1.3 ? leaf : leaf2, { p: [x + dx * s, dy * s + h * s * .45, z + dz * s], grade: .35 });
   }
 }
 
 // A rounded hedge clump. Replaces the faceted rock blobs.
 function hedge(add, x, z, size, color, bloom) {
-  add(sphere(size, 16, 12), color, { p: [x, size * .62, z], s: [1.2, .82, 1.05], grade: .45 });
-  add(sphere(size * .7, 14, 10), color, { p: [x + size * .55, size * .42, z + size * .08], s: [1, .78, .92] });
-  add(sphere(size * .58, 12, 10), color, { p: [x - size * .42, size * .36, z - size * .12] });
+  add(sphere(size, 12, 8), color, { p: [x, size * .62, z], s: [1.2, .82, 1.05], grade: .45 });
+  add(sphere(size * .7, 10, 8), color, { p: [x + size * .55, size * .42, z + size * .08], s: [1, .78, .92] });
+  add(sphere(size * .58, 10, 7), color, { p: [x - size * .42, size * .36, z - size * .12] });
   if (bloom) add(sphere(size * .2, 10, 8), bloom, { p: [x + size * .08, size * 1.15, z + size * .28] });
 }
 
@@ -141,7 +141,7 @@ function dominaria(add, rand, L, animated) {
   // Worn towers behind each army: a lathe of stone with ivy, not a crenellated cylinder.
   for (const side of [-1, 1]) {
     const x = side * (halfX - 1.2), z = far - 1.6;
-    add(lathe([[1.25, 0], [1.12, .35], [.95, 1.5], [.86, 2.55], [1.0, 3.15], [.62, 3.55], [.22, 3.95], [.04, 4.15]], 22), '#c5d0dc', { p: [x, 0, z], grade: .4 });
+    add(lathe([[1.25, 0], [1.12, .35], [.95, 1.5], [.86, 2.55], [1.0, 3.15], [.62, 3.55], [.22, 3.95], [.04, 4.15]], 14), '#c5d0dc', { p: [x, 0, z], grade: .4 });
     add(sphere(.42, 14, 12), '#3d7a48', { p: [x + side * .35, 1.15, z + .75], s: [1.1, .8, .9] });
     add(sphere(.3, 12, 10), '#2f6840', { p: [x - side * .15, 1.85, z + .9] });
     add(sphere(.16, 10, 8), '#2a2430', { p: [x, 1.55, z + 1.02] });

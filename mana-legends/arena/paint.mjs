@@ -45,7 +45,7 @@ export function brushTexture() {
 }
 
 // One toon material, brush-multiplied, with gold grout on the board cells.
-export function paintMaterial(material, { cellL = 1.25, cellW = 1.18, halfX = 5, halfZ = 2.36, key = 'arena-paint-2' } = {}) {
+export function paintMaterial(material, { cellL = 1.25, cellW = 1.18, halfX = 5, halfZ = 2.36, key = 'arena-paint-3' } = {}) {
   const map = brushTexture();
   material.onBeforeCompile = shader => {
     shader.uniforms.uBrush = { value: map };
@@ -57,9 +57,7 @@ export function paintMaterial(material, { cellL = 1.25, cellW = 1.18, halfX = 5,
     );
     shader.fragmentShader = 'varying vec3 vPaintWorld;\nuniform sampler2D uBrush;\nuniform vec2 uCell;\nuniform vec2 uHalf;\n'
       + shader.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
-        vec3 brush = texture2D(uBrush, vPaintWorld.xz * 0.62 + vPaintWorld.y * 0.08).rgb;
-        vec3 broad = texture2D(uBrush, vPaintWorld.xz * 0.18 + vec2(0.31, 0.17)).rgb;
-        vec3 paint = brush * 0.62 + broad * 0.38;
+        vec3 paint = texture2D(uBrush, vPaintWorld.xz * 0.42 + vPaintWorld.y * 0.08).rgb;
         float onBoard = step(abs(vPaintWorld.y), 0.22) * step(abs(vPaintWorld.x), uHalf.x + 0.05) * step(abs(vPaintWorld.z), uHalf.y + 0.05);
         // Ground, hedges, trees and ruins: break the flat facet color with
         // visible strokes and a warm lobby grade. The board itself stays quieter
@@ -75,12 +73,7 @@ export function paintMaterial(material, { cellL = 1.25, cellW = 1.18, halfX = 5,
         float fz = abs(fract(vPaintWorld.z / uCell.y + 0.5) - 0.5);
         float edge = (1.0 - smoothstep(0.012, 0.05, min(fx, fz))) * onBoard;
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.91, 0.75, 0.38), edge * 0.42);
-      `).replace('#include <opaque_fragment>', `
-        vec3 stroke = texture2D(uBrush, vPaintWorld.xz * 0.85 + vPaintWorld.y * 0.12).rgb;
-        float ground = 1.0 - (step(abs(vPaintWorld.y), 0.22) * step(abs(vPaintWorld.x), uHalf.x + 0.05) * step(abs(vPaintWorld.z), uHalf.y + 0.05));
-        outgoingLight *= mix(vec3(1.0), stroke, 0.28 + ground * 0.55);
-        outgoingLight = mix(outgoingLight, outgoingLight * vec3(1.1, 0.96, 0.84), ground * 0.4);
-        #include <opaque_fragment>`);
+      `);
   };
   material.customProgramCacheKey = () => key;
   return material;

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { BOARD_MERGE_BADGE_CSS, pairedUnitIds } from '../arena/board-badge.mjs';
-import { STAR_METAL, abilityCue, placeCastLabel } from '../arena/cues.mjs';
+import { STAR_METAL, abilityCue, placeCastLabel, screenBox, screenBoxesOverlap } from '../arena/cues.mjs';
 import { ARENAS } from '../arena/environments.mjs';
 import { simulate } from '../autobattler/simulate.mjs';
 
@@ -27,30 +27,30 @@ test('star gems use bronze, silver and gold', () => {
   assert.ok(gold[0] > 200 && gold[1] > 160 && gold[2] < 120);
 });
 
-test('simultaneous cast names take separate lanes and drop when the field is full', () => {
-  const at = (key, text, x) => ({ x, y: 2, z: 0, key, text });
-  const first = placeCastLabel([], at('a', 'Stun', 0), 0);
-  assert.ok(first);
-  assert.equal(first.x, 0);
-  assert.equal(first.y, 2);
-  const second = placeCastLabel([first], at('b', 'Ward', 0.1), 0.1);
-  assert.ok(second);
-  assert.notEqual(second.x, first.x);
-  assert.ok(Math.hypot(second.x - first.x, second.z - first.z) >= 0.66);
-  const third = placeCastLabel([first, second], at('c', 'Haste', 0), 0.2);
-  assert.ok(third);
-  assert.ok(Math.abs(third.y - first.y) > 0.2 || Math.abs(third.x - first.x) > 0.5);
-  const live = [first, second, third];
-  let next = live;
-  while (next.length < 4) {
-    const placed = placeCastLabel(next, at('u' + next.length, 'Heal', 3), 0.3);
-    assert.ok(placed, 'a distant label still fits under the cap');
-    next = [...next, placed];
-  }
-  assert.equal(placeCastLabel(next, at('overflow', 'Bolt', 6), 0.4), null);
-  assert.equal(placeCastLabel([first], at('a', 'Stun', 0), 0.2), null);
-  const later = placeCastLabel([first], at('a', 'Stun', 0), first.until + 0.01);
-  assert.ok(later, 'an expired label frees its lane');
+test('cast names stay below the HUD and clear of each other and rising numbers', () => {
+  // 40 screen pixels per world unit. y grows downward, matching the HUD.
+  const project = point => ({ x: 400 + point.x * 40, y: 300 - point.y * 40 });
+  const opts = { project, hudBottom: -1000, life: 1, pad: 1 };
+  const label = (key, text, x, y) => ({ x, y, z: 0, w: 1.2, h: 0.5, key, text, kind: 'label', rise: 0 });
+  const clear = (a, b) => assert.equal(screenBoxesOverlap(screenBox(a, project), screenBox(b, project), 0), false);
+
+  const haste = placeCastLabel([], label('a', 'Haste', 0, 1), 0, opts);
+  const stun = placeCastLabel([haste], label('b', 'Stun', 0.3, 1), 0.05, opts);
+  assert.ok(haste && stun, 'a crowded name moves instead of being dropped');
+  clear(haste, stun);
+
+  const heal = { x: 0, y: 1.15, z: 0, w: 1.32, h: 0.55, rise: 0.55, until: 2, kind: 'number', key: 'n', text: '+6 all' };
+  const ward = placeCastLabel([heal], label('c', 'Ward', 0, 1.5), 0.1, opts);
+  assert.ok(ward);
+  clear(ward, heal);
+
+  const high = placeCastLabel([], label('d', 'Ward', 0, 7), 0.2, { ...opts, hudBottom: 42 });
+  assert.ok(high);
+  assert.ok(screenBox(high, project).top >= 42, 'back-row name top is ' + screenBox(high, project).top);
+
+  assert.equal(placeCastLabel([haste], label('a', 'Haste', 0, 1), 0.3, opts), null);
+  const later = placeCastLabel([haste], label('a', 'Haste', 0, 1), haste.until + 0.01, opts);
+  assert.ok(later, 'an expired label frees its spot');
 });
 
 test('arena tiles follow the painted lobby palette instead of the flat beige grid', () => {

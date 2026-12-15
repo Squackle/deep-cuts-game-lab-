@@ -284,7 +284,7 @@ export function makeArena(canvas, options = {}) {
     const paintOpts = { cellL: CELL.L, cellW: CELL.W, halfX: HALF.x, halfZ: HALF.z };
     // Smooth lighting on the island, hedges and ruins. The tiles stay toon so the
     // grid and the two halves stay easy to read.
-    const sceneryMat = paintMaterial(new THREE.MeshLambertMaterial({ vertexColors: true }), { ...paintOpts, key: 'arena-paint-lambert-1' });
+    const sceneryMat = paintMaterial(new THREE.MeshLambertMaterial({ vertexColors: true }), { ...paintOpts, key: 'arena-paint-lambert-2' });
     const mat = paintMaterial(new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: toon }), paintOpts);
     const ink = new THREE.MeshBasicMaterial({ color: '#1a1420', side: THREE.BackSide });
     const glowMat = new THREE.MeshBasicMaterial({ vertexColors: true });
@@ -297,7 +297,9 @@ export function makeArena(canvas, options = {}) {
       m.castShadow = cast && high; m.receiveShadow = receive;
       return m;
     };
-    group.add(mesh(built.scenery.solid, sceneryMat, { cast: true }));
+    // The island is one large mesh. Casting its shadow redraws every tree and
+    // hedge into the shadow map. Figures still cast; the ground still receives.
+    group.add(mesh(built.scenery.solid, sceneryMat, { cast: false }));
     if (high && built.scenery.outline) group.add(mesh(built.scenery.outline, ink, { receive: false }));
     if (built.scenery.glow) group.add(mesh(built.scenery.glow, glowMat, { receive: false }));
     // The 32 tiles in two tones with a soft team tint per half, and a rune seam down the middle.
@@ -388,10 +390,10 @@ export function makeArena(canvas, options = {}) {
   const markGeo = new THREE.RingGeometry(.42, .56, 28); markGeo.rotateX(-Math.PI / 2);
   const discMat = new THREE.MeshToonMaterial({ color: '#243044', gradientMap: toon });
   const shadowMat = new THREE.MeshBasicMaterial({ color: '#140e0c', transparent: true, depthWrite: false, opacity: .38 });
-  const gemMaps = new Map();
+  const gemPacks = new Map();
   function gemSprite(color) {
-    let map = gemMaps.get(color);
-    if (!map) {
+    let pack = gemPacks.get(color);
+    if (!pack) {
       const canvas = document.createElement('canvas');
       canvas.width = canvas.height = 64;
       const g = canvas.getContext('2d');
@@ -403,11 +405,12 @@ export function makeArena(canvas, options = {}) {
       diamond(21); g.fill();
       g.fillStyle = color === STAR_METAL[2] ? '#d5e4f6' : color === STAR_METAL[1] ? '#ffc48a' : '#fff3c0';
       diamond(8); g.fill();
-      map = new THREE.CanvasTexture(canvas);
+      const map = new THREE.CanvasTexture(canvas);
       map.colorSpace = THREE.SRGBColorSpace;
-      gemMaps.set(color, map);
+      pack = { map, material: new THREE.SpriteMaterial({ map, transparent: true, depthTest: false, depthWrite: false }) };
+      gemPacks.set(color, pack);
     }
-    const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map, transparent: true, depthTest: false, depthWrite: false }));
+    const sprite = new THREE.Sprite(pack.material);
     sprite.scale.set(.5, .5, 1);
     sprite.renderOrder = 30;
     return sprite;
@@ -416,7 +419,7 @@ export function makeArena(canvas, options = {}) {
   const attackLines = new AttackLines(scene, 28);
   const actors = new Map();
   const fx = [];
-  const castLabels = [];
+  const floaters = [];
   const later = [];
   let frame = 0, stopped = false, clock = 0, lastFrame = performance.now(), relicsBusy = false;
   let view = { shop: true, selected: null, hover: null, targets: false, enemyCells: [] };
@@ -579,7 +582,6 @@ export function makeArena(canvas, options = {}) {
       if (!child.material || child.material === discMat || child === actor.pips) continue;
       child.material.dispose();
     }
-    if (actor.pips) for (const gem of actor.pips.children) gem.material.dispose();
     for (const sprite of actor.bar.children) sprite.material.dispose();
     actor.bubble.material.dispose();
     for (const s of actor.stunRing.children) s.material.dispose();
@@ -835,19 +837,61 @@ export function makeArena(canvas, options = {}) {
     sprite.position.copy(at);
     addFx(sprite, .9, p => { sprite.position.y = at.y + (motion() ? ease(p) * .35 : 0); sprite.material.opacity = p < .7 ? 1 : 1 - (p - .7) / .3; }, () => sprite.material.map.dispose());
   }
-  // A short ability name above the caster. Concurrent names take separate lanes
-  // and a name that cannot land clear of the others is dropped.
+  // Screen pixels, y growing downward, matching the fixed HUD at the top.
+  function projectWorld(point) {
+    const world = new THREE.Vector3(point.x, point.y, point.z);
+    const projected = world.clone().project(camera);
+    const rect = canvas.getBoundingClientRect();
+    const dist = Math.max(.4, camera.position.distanceTo(world));
+    const px = rect.height / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2) * dist);
+    return {
+      x: rect.left + (projected.x * .5 + .5) * rect.width,
+      y: rect.top + (-projected.y * .5 + .5) * rect.height,
+      px,
+    };
+  }
+  function labelView() {
+    const rect = canvas.getBoundingClientRect();
+    const short = rect.height < 520;
+    const side = rect.width * (short ? .16 : .1);
+    return {
+      left: rect.left + side,
+      right: rect.right - side,
+      bottom: rect.bottom - 6,
+    };
+  }
+  function hudBottom() {
+    const height = canvas.getBoundingClientRect().height;
+    return (height < 520 ? 42 : 52) + 4;
+  }
+  function pruneFloaters(t) {
+    for (let i = floaters.length - 1; i >= 0; i--) if (floaters[i].until <= t) floaters.splice(i, 1);
+  }
+  function barObstacles(t) {
+    const bars = [];
+    for (const other of actors.values()) {
+      if (other.commander || other.dead || !other.holder.visible) continue;
+      const p = other.holder.position;
+      bars.push({ x: p.x, y: other.height, z: p.z, w: .95, h: .28, rise: 0, until: t + 2, kind: 'bar', key: '', text: '' });
+    }
+    return bars;
+  }
+  // A short ability name near the caster. It steps sideways or down to stay
+  // under the HUD and clear of other names and the rising heal numbers.
   function nameplate(actor, text, color) {
     if (!actor) return;
     const t = now();
-    for (let i = castLabels.length - 1; i >= 0; i--) if (castLabels[i].until <= t) castLabels.splice(i, 1);
+    pruneFloaters(t);
     const head = headOf(actor);
-    const placed = placeCastLabel(castLabels, { x: head.x, y: head.y + 1.02, z: head.z, key: actor.key, text }, t);
+    const scale = .5;
+    const placed = placeCastLabel([...floaters, ...barObstacles(t)], {
+      x: head.x, y: head.y + .95, z: head.z, w: scale * 2.4, h: scale,
+      key: actor.key, text, kind: 'label', rise: 0,
+    }, t, { project: projectWorld, hudBottom: hudBottom(), view: labelView(), life: .85 });
     if (!placed) return;
-    castLabels.push(placed);
-    const sprite = textSprite(text, color, { size: 48, scale: .5, outline: '#12080e' });
-    const at = new THREE.Vector3(placed.x, placed.y, placed.z);
-    sprite.position.copy(at);
+    floaters.push(placed);
+    const sprite = textSprite(text, color, { size: 48, scale, outline: '#12080e' });
+    sprite.position.set(placed.x, placed.y, placed.z);
     addFx(sprite, placed.life, p => {
       sprite.material.opacity = p < .72 ? 1 : 1 - (p - .72) / .28;
     }, () => sprite.material.map.dispose());
@@ -886,8 +930,20 @@ export function makeArena(canvas, options = {}) {
     numberLane.set(actor.key, lane);
     after(.5, () => numberLane.set(actor.key, Math.max(0, (numberLane.get(actor.key) || 1) - 1)));
     const scale = big ? .78 : .55;
+    const grow = big ? 1.3 : 1;
+    const t = now();
+    pruneFloaters(t);
+    const head = headOf(actor);
+    const life = big ? 1.1 : .9;
+    const placed = placeCastLabel([...floaters, ...barObstacles(t)], {
+      x: head.x + (lane % 2 ? -.18 : .18), y: head.y + .25 + lane * .08, z: head.z,
+      w: scale * 2.4 * grow, h: scale * grow, rise: .55, kind: 'number', key: actor.key + ':num', text,
+    }, t, { project: projectWorld, hudBottom: hudBottom(), view: labelView(), life, max: 24 });
+    const at = placed
+      ? new THREE.Vector3(placed.x, placed.y, placed.z)
+      : head.clone().add(new THREE.Vector3(lane % 2 ? -.18 : .18, .25 + lane * .08, 0));
+    floaters.push(placed || { x: at.x, y: at.y, z: at.z, w: scale * 2.4 * grow, h: scale * grow, rise: .55, until: t + life, kind: 'number', key: '', text });
     const sprite = textSprite(text, color, { size: big ? 60 : 46, scale, outline: heal ? '#0c2a14' : '#1b0f12' });
-    const at = headOf(actor).add(new THREE.Vector3(lane % 2 ? -.18 : .18, .25 + lane * .08, 0));
     sprite.position.copy(at);
     addFx(sprite, big ? 1.1 : .9, p => {
       const s = big ? (p < .15 ? .6 + p / .15 * .7 : Math.max(1, 1.3 - (p - .15))) : 1;
@@ -1170,7 +1226,7 @@ export function makeArena(canvas, options = {}) {
       } else if (event.kind === 'spawn') spawnActor(event, false);
     }
     later.length = 0;
-    numberLane.clear(); numbersLive = 0;
+    numberLane.clear(); numbersLive = 0; floaters.length = 0;
     for (const item of fx) dropFx(item);
     fx.length = 0;
     sparks.clear(); puffs.clear(); attackLines.clear();
@@ -1861,7 +1917,7 @@ export function makeArena(canvas, options = {}) {
       for (const texture of labels.values()) texture.dispose();
       for (const geo of [tileGeo, discGeo, rimGeo, bubbleGeo, ringGeo, swooshGeo, shadowGeo, pairGeo, markGeo]) geo.dispose();
       discMat.dispose(); shadowMat.dispose();
-      for (const map of gemMaps.values()) map.dispose();
+      for (const pack of gemPacks.values()) { pack.material.dispose(); pack.map.dispose(); }
       for (const tile of tiles.values()) tile.material.dispose();
       renderer.dispose();
     },
