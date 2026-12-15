@@ -11,11 +11,12 @@ import {
   BOSS_ROUND, applyOpponent, buy, buyXp, chooseCommander, equip as equipGear, fight, fillBoard, incomePreview, nextRound, pickArtifact, place, recall, reroll,
   relicsOf, restart, sell, runBoard, toggleLock, unequip,
 } from './economy.mjs';
-import { COMMANDER_GUIDE, DIFFICULTY, HOW_TO } from './guide.mjs';
+import { COLOR_SHORT, COMMANDER_GUIDE, DIFFICULTY, EFFECT_LOOK, HOW_TO, ROLE_SHORT } from './guide.mjs';
+import { GUIDE_ART, WHEEL, wheelLines } from './art.mjs';
 import { fightInsights } from './insights.mjs';
 import {
-  ACHIEVEMENTS, ARENA_UNLOCKS, COSMETICS, GATE, MASTERY_REWARDS, arenaOpen, cosmeticById, equip, masteryLevel, noteFight, noteRun, openProfile,
-  playerLevel, pullGate, setTutorial, settleRun, titleName, titlesFromMastery, writeProfile,
+  ACHIEVEMENTS, ARENA_UNLOCKS, COMMANDER_UNLOCKS, COSMETICS, GATE, MASTERY_REWARDS, RARITIES, arenaOpen, commanderItem, commanderOwned, cosmeticById, equip,
+  markRevealed, masteryLevel, noteFight, noteRun, openProfile, playerLevel, pullGate, setTutorial, settleRun, titleName, titlesFromMastery, unlockProgress, writeProfile,
 } from './profile.mjs';
 import { COLORS, ECONOMY, MAX_LEVEL, TRAIT_TABLE, UNITS, baseStats, capFor, cardById, rowName, sellValue, xpProgress } from './roster.mjs';
 import { fieldChanges, roleOf, shopHints } from './roles.mjs';
@@ -266,6 +267,16 @@ function showcaseBox() {
   const x = v => (v - canvasRect.left) / canvasRect.width * 2 - 1, y = v => 1 - (v - canvasRect.top) / canvasRect.height * 2;
   return { top: y(r.top), bottom: y(r.bottom), left: x(r.left), right: x(r.right) };
 }
+// Where the gate screen wants the Planar Gate drawn.
+function gateBox() {
+  const box = document.querySelector('#gate:not([hidden]) [data-gate]');
+  const canvasRect = $('#arena').getBoundingClientRect();
+  if (!box || canvasRect.width < 1 || canvasRect.height < 1) return null;
+  const r = box.getBoundingClientRect();
+  if (r.width < 40 || r.height < 60) return null;
+  const x = v => (v - canvasRect.left) / canvasRect.width * 2 - 1, y = v => 1 - (v - canvasRect.top) / canvasRect.height * 2;
+  return { top: y(r.top), bottom: y(r.bottom), left: x(r.left), right: x(r.right) };
+}
 // Default modest devices to the lighter meshes. An explicit choice wins.
 function graphics() {
   return state.settings.quality || (navigator.hardwareConcurrency <= 4 ? 'low' : 'high');
@@ -281,6 +292,7 @@ async function createArena() {
       arena: currentArena,
       frame: frameBand,
       showcase: showcaseBox,
+      gate: gateBox,
       onLayout: placeCells,
       onLost: () => {
         // The GPU dropped the page's WebGL context: fall back to the flat board.
@@ -420,6 +432,8 @@ let shownArtifacts = { arena: null, key: '' };
 function syncArena() {
   if (!arena || playing) return;
   arena.setArena(currentArena());
+  arena.setGate?.(screen === 'gate');
+  if (screen === 'gate') return;
   // Menus show one commander posing on a dais: the featured one on the home
   // screen, the highlighted one on commander select.
   if (screen === 'pick' || screen === 'home') {
@@ -593,41 +607,67 @@ function roundHistory() {
 function colorNames(key) {
   return [...key].map(color => TRAIT_TABLE[color].name).join(' · ');
 }
+// The color guide: the five colors on a wheel. Tap colors to see the bond
+// their mix makes, shown as icons. Below, each color's three tiers as a meter.
+function effectChips(bond) {
+  return el('div', { class: 'effect-chips' }, ...Object.entries(bond.effects).map(([id, n]) => {
+    const look = EFFECT_LOOK[id];
+    return el('span', { class: 'effect-chip' }, el('i', { 'aria-hidden': 'true' }, look?.icon || '✦'), look ? look.short(n) : id + ' ' + n);
+  }));
+}
 function bondGuide(units = state.board, commander = state.commander, enemy = false) {
   const group = formation(units);
   const traits = teamTraits(units, commander);
   const selectedColors = new Set(group.key);
   const preview = el('div', { class: 'bond-preview', 'aria-live': 'polite' });
-  const buttons = COLORS.map(color => el('button', { type: 'button', 'data-color': color,
+  const lines = el('div', { class: 'wheel-back' });
+  const buttons = COLORS.map(color => el('button', { type: 'button', class: 'wheel-orb pip-' + color, 'data-color': color, style: 'left:' + WHEEL[color][0] + '%;top:' + WHEEL[color][1] + '%',
     'aria-label': TRAIT_TABLE[color].name, onClick: () => {
       if (selectedColors.has(color)) selectedColors.delete(color);
       else selectedColors.add(color);
+      sound.play('click');
       update();
-    } }, ...pips([color]), el('span', {}, TRAIT_TABLE[color].name)));
+    } }, el('b', { 'aria-hidden': 'true' }, color), el('span', {}, TRAIT_TABLE[color].name)));
+  const center = el('div', { class: 'wheel-center', 'aria-hidden': 'true' });
   function update() {
     buttons.forEach((button, i) => button.setAttribute('aria-pressed', String(selectedColors.has(COLORS[i]))));
     const key = COLORS.filter(color => selectedColors.has(color)).join('');
     const bond = BONDS.find(entry => entry.key === key);
     const live = group.active && key === group.key;
-    fill(preview, el('small', {}, live ? (enemy ? 'Enemy bond' : 'Active bond') : 'Try a combination'),
+    fill(lines, wheelLines(selectedColors));
+    fill(center, bond ? el('b', {}, bond.name) : el('small', {}, 'Tap colors'));
+    fill(preview, el('small', { class: live ? 'live' : '' }, live ? (enemy ? 'Enemy bond' : 'Active bond') : bond ? key.length + '-color bond' : 'Try a combination'),
       el('h3', {}, bond?.name || 'Pick one or more colors'),
-      el('p', {}, bond?.text || 'Tap the colors above to explore all 31 combinations.'),
-      bond ? el('p', { class: 'note' }, colorNames(key)) : null);
+      bond ? effectChips(bond) : el('p', {}, 'Every mix of colors has its own bond: 31 in all.'),
+      bond ? el('details', { class: 'in-words' }, el('summary', {}, 'In words'), el('p', {}, bond.text)) : null);
   }
   update();
+  const tierRows = traits.map(trait => {
+    const table = TRAIT_TABLE[trait.color];
+    const top = table.thresholds.at(-1).count;
+    return el('div', { class: 'tier-row' + (trait.tier ? ' on' : ''), 'data-color': trait.color },
+      el('span', { class: 'tier-orb pip-' + trait.color, 'aria-hidden': 'true' }, trait.color),
+      el('b', {}, table.name, el('small', {}, ' ' + trait.count + ' pip' + (trait.count === 1 ? '' : 's'))),
+      el('span', { class: 'tier-meter', role: 'img', 'aria-label': table.name + ': ' + trait.count + ' of ' + top + ' pips' },
+        ...Array.from({ length: top }, (_, i) => el('i', { class: (i < trait.count ? 'got ' : '') + (table.thresholds.some(row => row.count === i + 1) ? 'step' : '') }))),
+      el('span', { class: 'tier-steps' }, ...table.thresholds.map((row, i) => el('span', { class: trait.tier === i + 1 ? 'current' : trait.count >= row.count ? 'reached' : '' },
+        el('em', {}, String(row.count)), ' ' + row.label))));
+  });
   openPanel('Color guide',
-    el('p', {}, 'Field two stars to activate one bond. Every color on your field shapes it. A 2★ creature can carry a bond alone.'),
-    el('div', { class: 'color-picker' }, ...buttons),
-    preview,
-    el('div', { class: 'guide-tools' },
-      el('button', { type: 'button', onClick: () => { selectedColors.clear(); update(); } }, 'Clear'),
-      el('button', { type: 'button', onClick: () => { selectedColors.clear(); for (const c of group.key) selectedColors.add(c); update(); } }, 'Reset to field')),
+    el('ol', { class: 'how-strip', 'aria-label': 'How color bonds work' },
+      el('li', {}, el('span', { class: 'step-art', 'aria-hidden': 'true' }, '★'), el('span', {}, 'Each star adds a pip to its creature’s colors')),
+      el('li', {}, el('span', { class: 'step-art', 'aria-hidden': 'true' }, '★★'), el('span', {}, 'Two stars on the field turn on a bond')),
+      el('li', {}, el('span', { class: 'step-art wheel-mini', 'aria-hidden': 'true' }), el('span', {}, 'The exact mix of colors picks the bond'))),
+    el('div', { class: 'bond-explorer' },
+      el('div', { class: 'color-wheel color-picker' }, lines, center, ...buttons),
+      el('div', { class: 'bond-side' }, preview,
+        el('div', { class: 'guide-tools' },
+          el('button', { type: 'button', onClick: () => { selectedColors.clear(); update(); } }, 'Clear'),
+          el('button', { type: 'button', onClick: () => { selectedColors.clear(); for (const c of group.key) selectedColors.add(c); update(); } }, enemy ? 'Their field' : 'My field')))),
     el('h3', {}, 'Color tiers'),
-    el('p', { class: 'note' }, 'Each star adds a pip to each of its creature’s colors. Only the highest tier applies. Bench units, tokens and commanders add no colors.' +
+    el('p', { class: 'note' }, 'Pips of one color power that color. Only the highest step counts. Bench creatures, tokens and commanders add none.' +
       (commander === 'the-ur-dragon' ? ' Prismatic crown adds one pip per color in play.' : '')),
-    el('div', { class: 'tier-table' }, ...traits.map(trait => el('div', { class: 'tier-line' },
-      el('b', {}, ...pips([trait.color]), ' ' + trait.name + ' · ' + trait.count),
-      ...TRAIT_TABLE[trait.color].thresholds.map((row, i) => el('span', { class: trait.tier === i + 1 ? 'current' : '' }, row.count + ' · ' + row.label))))));
+    el('div', { class: 'tier-table' }, ...tierRows));
 }
 $('#pick-guide').addEventListener('click', () => bondGuide([], pickId));
 function traitChips(units, label, commander) {
@@ -1158,9 +1198,12 @@ function render() {
   document.body.className = document.body.className.replace(/\bscreen-\w+/g, '').trim() + ' screen-' + screen;
   $('#home').hidden = screen !== 'home';
   $('#pick').hidden = screen !== 'pick';
+  $('#gate').hidden = screen !== 'gate';
   $('#tray').hidden = !(screen === 'game' && state.phase === 'shop' && !playing);
   if (screen === 'home') renderHome();
   if (screen === 'pick') renderPick();
+  if (screen === 'gate') renderGate();
+  if (screen === 'home' && profile.heroes.fresh.length && !panelDialog.open && !settings.open) queueMicrotask(() => revealUnlock(profile.heroes.fresh[0]));
   if (screen === 'game') {
     renderHud();
     renderSides();
@@ -1331,18 +1374,22 @@ function replayFight() {
 }
 function afterFightProfile() {
   if (practice()) { lastRewards = null; return; }
+  let settledOpened = [];
   const fought = noteFight(profile, state, Date.now());
   let next = fought.profile;
   let gained = fought.gained;
   lastRewards = null;
   if (state.phase === 'victory' || state.phase === 'defeat') {
     const settled = settleRun(next, state, Date.now());
+    settledOpened = settled.opened || [];
     next = settled.profile;
     gained = [...gained, ...settled.gained];
     lastRewards = { shards: settled.shards, xp: settled.xp + fought.xp, gained };
   }
+  const opened = [...(fought.opened || []), ...(lastRewards ? settledOpened : [])];
   if (next !== profile) saveProfile(next);
   if (gained.length) celebrate(gained);
+  for (const id of opened) setTimeout(() => { say('👑 ' + shortName(commanderById(id).name) + ' unlocked! Visit the menu to meet them.', 'good'); sound.play('upgrade'); }, 900);
 }
 function skipFight() {
   if (playing) arena?.skip();
@@ -1470,8 +1517,12 @@ function renderHome() {
         el('span', {}, stop.def.name, el('span', { class: 'sr-only' }, stop.open ? ', open' : ', unlocks at level ' + stop.at)))))));
   // Centre: the featured commander's nameplate, carousel and the figure itself.
   const at = Math.max(0, COMMANDERS.findIndex(commander => commander.id === featured.id));
+  const featuredOpen = commanderOwned(profile, featured.id);
+  const featuredGoal = unlockProgress(profile, featured.id);
   fill($('#home-stage'),
-    el('div', { class: 'nameplate' },
+    featuredOpen ? null : el('div', { class: 'lock-plate' }, icon('lock'), el('span', {}, el('b', {}, 'Locked'), el('small', {}, unlockLabel(featured.id))),
+      el('span', { class: 'gauge', 'aria-hidden': 'true' }, el('i', { style: 'width:' + pct(featuredGoal.have, featuredGoal.need) + '%' }))),
+    el('div', { class: 'nameplate' + (featuredOpen ? '' : ' locked') },
       el('span', { class: 'mastery-badge', title: 'Mastery ' + mastery.level, 'aria-hidden': 'true' }, String(mastery.level)),
       el('span', { class: 'nameplate-text' },
         el('strong', {}, shortName(featured.name)),
@@ -1496,6 +1547,10 @@ function renderHome() {
       el('span', { class: 'play-text' },
         el('b', {}, 'Continue · Round ' + state.round + (practice() ? ' (practice)' : '')),
         el('small', {}, shortName(runner.name) + ' · ' + state.health + ' life · ' + (state.record?.wins || 0) + '–' + (state.record?.losses || 0)))));
+  } else if (!featuredOpen) {
+    actions.push(el('button', { type: 'button', class: 'play-big locked', onClick: () => openPick('practice') },
+      el('span', { class: 'play-icon', 'aria-hidden': 'true' }, icon('lock')),
+      el('span', { class: 'play-text' }, el('b', {}, 'Try ' + shortName(featured.name)), el('small', {}, 'in practice · ' + featuredGoal.have + ' / ' + featuredGoal.need + ' to unlock'))));
   } else {
     actions.push(el('button', { type: 'button', class: 'play-big', onClick: () => openPick('expedition') },
       el('span', { class: 'play-icon', 'aria-hidden': 'true' }, icon('swords')),
@@ -1510,10 +1565,10 @@ function renderHome() {
   const goal = ACHIEVEMENTS.find(entry => !profile.achievements[entry.id]);
   fill($('#home-rail-right'),
     el('button', { type: 'button', class: 'rail-card gate-card' + (ready ? ' ready' : ''), onClick: () => openGate() },
-      el('div', { class: 'rail-head' }, gem('gate', 'violet'), el('b', {}, 'Planar Gate'),
+      el('div', { class: 'rail-head' }, el('span', { class: 'css-gate mini', 'aria-hidden': 'true' }, el('i'), el('i')), el('b', {}, 'Planar Gate'),
         el('span', { class: 'gate-count' }, String(profile.shards), el('small', {}, ' / ' + GATE.cost))),
       el('span', { class: 'gauge violet', 'aria-hidden': 'true' }, el('i', { style: 'width:' + Math.min(100, pct(profile.shards, GATE.cost)) + '%' })),
-      el('p', {}, ready ? 'Ready: open it for a cosmetic' : (GATE.cost - profile.shards) + ' more shards to open')),
+      el('p', {}, ready ? 'Ready to open: cosmetics and commanders' : (GATE.cost - profile.shards) + ' more shards to open')),
     el('button', { type: 'button', class: 'rail-card goal-card', onClick: openAchievements },
       el('div', { class: 'rail-head' }, gem('star', 'gold'), el('b', {}, 'Achievements'), el('span', { class: 'gate-count' }, String(done), el('small', {}, ' / ' + ACHIEVEMENTS.length))),
       el('span', { class: 'gauge gold', 'aria-hidden': 'true' }, el('i', { style: 'width:' + pct(done, ACHIEVEMENTS.length) + '%' })),
@@ -1521,7 +1576,7 @@ function renderHome() {
   const tab = (name, label, onClick, badge, tone = '') => el('button', { type: 'button', class: 'nav-tab ' + tone, onClick },
     gem(name, tone), el('span', { class: 'tab-label' }, label), badge === undefined ? null : el('span', { class: 'count' }, badge));
   fill($('#home-menu'),
-    tab('crown', 'Commanders', () => openPick(null), undefined, 'gold'),
+    tab('crown', 'Commanders', () => openPick(null), profile.heroes.owned.length + '/' + COMMANDERS.length, 'gold'),
     tab('cards', 'Collection', openCollection, undefined, 'blue'),
     tab('ladder', 'Progression', openProgress, 'Lv ' + level.level, 'teal'),
     tab('wheel', 'Color guide', () => bondGuide(), undefined, 'rose'),
@@ -1537,16 +1592,19 @@ function openPick(mode) {
   showScreen('pick');
 }
 function renderPick() {
-  $('#pick-mode').textContent = pickMode === 'practice' ? 'Practice' : pickMode === 'expedition' ? 'Expedition · 8 fights' : 'Commanders';
+  $('#pick-mode').textContent = pickMode === 'practice' ? 'Practice' : pickMode === 'expedition' ? 'Expedition · 8 fights' : 'Commanders · ' + profile.heroes.owned.length + ' of ' + COMMANDERS.length + ' unlocked';
   fill($('#commander-list'), ...COMMANDERS.map(commander => {
-    return el('label', { class: 'commander-option' + (pickId === commander.id ? ' picked' : '') },
+    const open = commanderOwned(profile, commander.id);
+    return el('label', { class: 'commander-option' + (pickId === commander.id ? ' picked' : '') + (open ? '' : ' locked') },
       el('input', { type: 'radio', name: 'commander', value: commander.id, checked: pickId === commander.id, onChange: () => { pickId = commander.id; sound.play('click'); renderPick(); syncArena();
         $('#commander-list input:checked')?.focus({ preventScroll: true });
         $('#commander-list input:checked')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } }),
       withFigureFallback(el('img', { src: commander.art, alt: '', loading: 'eager', draggable: 'false' }), commander),
       el('span', {},
         el('b', { class: 'commander-name' }, shortName(commander.name)),
-        el('span', { class: 'commander-meta' }, ...pips(commander.colors), el('span', { class: 'style-name' }, commander.plan.name))));
+        el('span', { class: 'commander-meta' }, ...pips(commander.colors), el('span', { class: 'style-name' }, open ? commander.plan.name : 'Locked'))),
+      open ? null : el('span', { class: 'lock-badge', 'aria-hidden': 'true' }, icon('lock')),
+      open ? null : el('span', { class: 'sr-only' }, ', locked'));
   }));
   const chosen = commanderById(pickId);
   const guide = COMMANDER_GUIDE[pickId];
@@ -1554,7 +1612,14 @@ function renderPick() {
   const names = ids => el('div', { class: 'chips' }, ...ids.map(id => el('span', {}, cardById(id).name)));
   fill($('#hero-label'), el('small', {}, chosen.plan.name), el('strong', {}, shortName(chosen.name)));
   $('#commander-detail').scrollTop = 0;
+  const chosenOpen = commanderOwned(profile, pickId);
+  const goal = unlockProgress(profile, pickId);
   fill($('#commander-detail'),
+    chosenOpen ? null : el('div', { class: 'unlock-box' },
+      el('b', {}, icon('lock'), ' Locked'),
+      el('p', {}, unlockLabel(pickId) + '.'),
+      el('span', { class: 'gauge', role: 'img', 'aria-label': goal.have + ' of ' + goal.need }, el('i', { style: 'width:' + pct(goal.have, goal.need) + '%' }), el('em', {}, goal.have + ' / ' + goal.need)),
+      el('p', { class: 'note' }, 'Or answer the Planar Gate: a legendary pull unlocks a commander. You can try it in practice now.')),
     el('h3', {}, chosen.name),
     el('p', { class: 'commander-meta' }, ...pips(chosen.colors), ' ' + guide.style + ' · ' + DIFFICULTY[guide.difficulty]),
     el('div', { class: 'mastery-line' }, 'Mastery ' + mastery.level, el('span', { class: 'bar' }, el('i', { style: 'width:' + (mastery.next ? pct(mastery.xp - mastery.prev, mastery.next - mastery.prev) : 100) + '%' }))),
@@ -1578,11 +1643,14 @@ function renderPick() {
   }));
   const start = $('#start-run');
   if (pickMode === null && runInProgress()) start.textContent = 'Back to the run';
+  else if (!chosenOpen && pickMode !== 'practice') fill(start, 'Try in practice', el('small', {}, ' as ' + shortName(chosen.name)));
   else fill(start, 'Start the run', el('small', {}, ' as ' + shortName(chosen.name)));
+  start.classList.toggle('locked', !chosenOpen);
 }
 function startRun() {
-  const mode = pickMode;
-  if (mode === null && runInProgress()) { showScreen('game'); return; }
+  // A locked commander can lead practice runs only.
+  const mode = commanderOwned(profile, pickId) ? pickMode : 'practice';
+  if (pickMode === null && runInProgress()) { showScreen('game'); return; }
   const fresh = !state.commander && state.round === 1 && state.board.length === 0 && state.bench.length === 0;
   reportBalance(state);
   let next = fresh ? structuredClone(state) : restart(state, randomSeed(), mode || 'expedition');
@@ -1628,59 +1696,207 @@ function openCollection() {
       el('b', {}, artifact.icon + ' ' + artifact.name), el('span', {}, isEquipment(artifact.id) ? 'Equipment' : 'Relic'),
       el('span', { class: 'note' }, artifact.text), el('span', { class: 'credit' }, 'Art: ' + artifact.artist)))));
 }
-function gateBody(result) {
-  const total = Object.values(GATE.odds).reduce((sum, value) => sum + value, 0);
-  return [
-    el('p', {}, 'Open the gate with shards to find cosmetics: figure rims, titles and battlefields. ', el('b', {}, 'Shards are earned only by playing. There is nothing to buy.'), ' Cosmetics never change a fight.'),
-    el('p', {}, el('b', {}, profile.shards + ' shards'), ' · one pull costs ' + GATE.cost + '.'),
-    result ? el('div', { class: 'gate-result' }, el('span', { class: 'rarity-' + result.item.rarity }, result.item.rarity.toUpperCase()), el('b', {}, result.item.name),
-      result.duplicate ? el('span', { class: 'note' }, 'You already own this: +' + result.refund + ' shards back.') : el('span', { class: 'note' }, 'Added to your collection.')) : null,
-    el('div', { class: 'actions' }, el('button', { type: 'button', class: 'primary', disabled: profile.shards < GATE.cost, onClick: doPull }, 'Open the gate (' + GATE.cost + ' shards)')),
-    el('h3', {}, 'Odds'),
-    el('table', { class: 'odds' }, el('tr', {}, el('th', {}, 'Rarity'), el('th', {}, 'Chance'), el('th', {}, 'Items'), el('th', {}, 'Duplicate refund')),
-      ...['common', 'rare', 'mythic'].map(rarity => el('tr', {}, el('td', { class: 'rarity-' + rarity }, rarity), el('td', {}, Math.round(GATE.odds[rarity] / total * 100) + '%'),
-        el('td', {}, COSMETICS.filter(item => item.rarity === rarity).length + ' (each equally likely)'), el('td', {}, GATE.refund[rarity] + ' shards')))),
-    el('p', { class: 'note' }, 'Every ' + GATE.pity + 'th pull in a row without a rare or better is a guaranteed rare. You are ' + (GATE.pity - profile.gate.sinceRare) + ' pulls from it. Pulls are seeded to your profile, so reloading the page does not change a result.'),
-    el('h3', {}, 'Owned'),
-    el('div', { class: 'grid' }, ...COSMETICS.map(item => {
-      const owned = profile.cosmetics.owned.includes(item.id);
-      const on = profile.cosmetics.rim === item.id || profile.cosmetics.title === item.id || (item.arena && profile.cosmetics.arena === item.arena);
-      return el('div', { class: 'tile' + (owned ? '' : ' locked') + (on ? ' on' : '') }, el('b', { class: 'rarity-' + item.rarity }, item.name), el('span', { class: 'note' }, item.rarity + (owned ? ' · owned' : '')),
-        owned ? el('button', { type: 'button', onClick: () => { saveProfile(equip(profile, item.kind === 'arena' ? { arena: item.arena } : { [item.kind]: on ? null : item.id })); sceneKey = ''; render(); openGate(); } }, on ? 'Unequip' : 'Use') : null);
-    })),
-  ];
+// ----- Planar Gate -----
+// Its own screen: the 3D gate stands in the middle, the reward card appears
+// beside it once the reveal lands. The odds, pity count and every cosmetic
+// sit one tap away. A commander unlocked by play is revealed here too.
+const RARITY_NAME = { common: 'Common', rare: 'Rare', mythic: 'Mythic', legendary: 'Legendary' };
+const KIND_NAME = { rim: 'Figure rim', title: 'Title', arena: 'Battlefield', commander: 'Commander' };
+let gateReveal = null;
+function rewardModel(item) {
+  if (!item) return null;
+  if (item.kind === 'commander') return { kind: 'commander', card: commanderCard(item.commander) };
+  if (item.kind === 'rim') return { kind: 'rim', color: item.color };
+  if (item.kind === 'title') return { kind: 'title', rarity: item.rarity };
+  if (item.kind === 'arena') return { kind: 'arena', arena: item.arena };
+  return null;
 }
-function openGate(result) { openPanel('Planar Gate', ...gateBody(result)); }
+function pullRarity(pull) { return pull.item.kind === 'commander' ? 'legendary' : pull.item.rarity; }
+function openGate() {
+  gateReveal = null;
+  arena?.resetGate?.();
+  showScreen('gate');
+}
+function startReveal(pull, unlock = null) {
+  gateReveal = { pull, unlock, shown: false };
+  const rarity = pullRarity(pull);
+  document.body.dataset.gateRarity = '';
+  const done = () => {
+    if (!gateReveal || gateReveal.pull !== pull) return;
+    gateReveal.shown = true;
+    document.body.dataset.gateRarity = rarity;
+    renderGate();
+    $('#gate-reveal button')?.focus({ preventScroll: true });
+  };
+  if (!arena?.openGate) {
+    sound.play(rarity === 'common' ? 'buy' : 'reward');
+    done();
+    return;
+  }
+  arena.openGate({ rarity, item: rewardModel(pull.item) }, {
+    onTick: (shown, last) => { document.body.dataset.gateRarity = shown; sound.play(last ? 'pickup' : 'click'); },
+    onBurst: () => sound.play(rarity === 'legendary' || rarity === 'mythic' ? 'upgrade' : 'reward'),
+    onReveal: done,
+  });
+  renderGate();
+}
 function doPull() {
+  if (gateReveal && !gateReveal.shown) return;
   const pulled = pullGate(profile);
   if (!pulled.ok) { say(pulled.error, 'error'); return; }
   saveProfile(pulled.profile);
-  sound.play(pulled.item.rarity === 'common' ? 'buy' : 'reward');
-  openGate(pulled);
+  startReveal(pulled);
+}
+// A commander whose unlock was earned in play opens through the gate.
+function revealUnlock(id) {
+  if (!profile.heroes.fresh.includes(id)) return;
+  saveProfile(markRevealed(profile, id));
+  showScreen('gate');
+  startReveal({ item: commanderItem(id), duplicate: false, refund: 0 }, id);
+}
+function skipReveal() {
+  if (!gateReveal || gateReveal.shown) return;
+  arena?.skipGate?.();
+}
+function unlockLabel(id) {
+  const rule = COMMANDER_UNLOCKS[id];
+  return rule.method === 'starter' ? 'Starter' : rule.label + ': ' + rule.text.charAt(0).toLowerCase() + rule.text.slice(1);
+}
+function cosmeticOn(item) {
+  return profile.cosmetics.rim === item.id || profile.cosmetics.title === item.id || (!!item.arena && profile.cosmetics.arena === item.arena);
+}
+function useCosmetic(item, toggle = true) {
+  const on = cosmeticOn(item);
+  saveProfile(equip(profile, item.kind === 'arena' ? { arena: item.arena } : { [item.kind]: on && toggle ? null : item.id }));
+  sceneKey = '';
+}
+function rewardCard() {
+  const { pull, unlock } = gateReveal;
+  const item = pull.item, rarity = pullRarity(pull);
+  const commander = item.kind === 'commander' ? commanderById(item.commander) : null;
+  const note = commander
+    ? (unlock ? unlockLabel(unlock) + ' complete.' : 'A legendary pull: this commander answers the gate.') + ' ' + shortName(commander.name) + ' is ready to lead.'
+    : pull.duplicate ? 'You already own this: +' + pull.refund + ' shards back.' : 'Added to your collection.';
+  const actions = [];
+  if (commander) actions.push(el('button', { type: 'button', class: 'primary', onClick: () => { pickId = commander.id; openPick('expedition'); } }, 'Lead with ' + shortName(commander.name)));
+  else if (!pull.duplicate && item.kind !== 'title') actions.push(el('button', { type: 'button', class: 'primary', disabled: cosmeticOn(item), onClick: () => { useCosmetic(item, false); renderGate(); say(item.name + ' equipped.', 'good'); } }, cosmeticOn(item) ? 'Equipped' : 'Use it'));
+  else if (!pull.duplicate) actions.push(el('button', { type: 'button', class: 'primary', disabled: cosmeticOn(item), onClick: () => { useCosmetic(item, false); renderGate(); } }, cosmeticOn(item) ? 'Equipped' : 'Wear title'));
+  if (!unlock && profile.shards >= GATE.cost) actions.push(el('button', { type: 'button', class: 'again', onClick: doPull }, 'Open again'));
+  actions.push(el('button', { type: 'button', class: 'ghost-button', onClick: () => { gateReveal = null; arena?.resetGate?.(); renderGate(); } }, unlock ? 'Continue' : 'Done'));
+  return el('div', { class: 'reward-card rarity-' + rarity, role: 'group', 'aria-label': RARITY_NAME[rarity] + ' reward' },
+    el('span', { class: 'reward-ribbon' }, unlock ? 'New commander' : RARITY_NAME[rarity]),
+    el('small', {}, KIND_NAME[item.kind] || ''),
+    el('h3', {}, commander ? commander.name : item.name.replace('Title: ', '')),
+    commander ? el('span', { class: 'commander-meta' }, ...pips(commander.colors), el('span', { class: 'style-name' }, commander.plan.name)) : null,
+    el('p', {}, note),
+    el('div', { class: 'actions' }, ...actions));
+}
+function gateOddsPanel() {
+  const total = Object.values(GATE.odds).reduce((sum, value) => sum + value, 0);
+  const locked = COMMANDERS.filter(commander => !commanderOwned(profile, commander.id));
+  openPanel('Planar Gate odds',
+    el('p', {}, 'Shards open the gate. ', el('b', {}, 'Shards are earned only by playing. There is nothing to buy.'), ' Cosmetics never change a fight.'),
+    el('div', { class: 'odds-bars' }, ...RARITIES.map(rarity => {
+      const items = rarity === 'legendary' ? locked.length : COSMETICS.filter(item => item.rarity === rarity).length;
+      return el('div', { class: 'odds-bar rarity-' + rarity },
+        el('b', {}, RARITY_NAME[rarity]),
+        el('span', { class: 'odds-track', 'aria-hidden': 'true' }, el('i', { style: 'width:' + Math.max(2, GATE.odds[rarity] / total * 100) + '%' })),
+        el('span', { role: 'cell' }, Math.round(GATE.odds[rarity] / total * 100) + '%'),
+        el('small', {}, rarity === 'legendary' ? (items ? 'a commander you lack (' + items + ' left)' : 'becomes a mythic: every commander is yours')
+          : items + ' items · duplicate refunds ' + GATE.refund[rarity]));
+    })),
+    el('p', { class: 'note' }, 'Every ' + GATE.pity + 'th pull in a row without a rare or better is a guaranteed rare. Pulls are seeded to your profile, so reloading the page does not change a result.'),
+    el('h3', {}, 'Your cosmetics'),
+    el('div', { class: 'grid cosmetic-grid' }, ...COSMETICS.map(item => {
+      const owned = profile.cosmetics.owned.includes(item.id);
+      const on = cosmeticOn(item);
+      return el('div', { class: 'tile cosmetic rarity-' + item.rarity + (owned ? '' : ' locked') + (on ? ' on' : '') },
+        el('span', { class: 'swatch kind-' + item.kind, style: item.color ? '--swatch:' + item.color : null, 'aria-hidden': 'true' }, item.kind === 'title' ? icon('star') : item.kind === 'arena' ? icon('gate') : null),
+        el('b', {}, item.name.replace('Title: ', '')), el('span', { class: 'note' }, RARITY_NAME[item.rarity] + ' · ' + KIND_NAME[item.kind] + (owned ? ' · owned' : '')),
+        owned ? el('button', { type: 'button', onClick: () => { useCosmetic(item); render(); gateOddsPanel(); } }, on ? 'Unequip' : 'Use') : null);
+    })));
+}
+function renderGate() {
+  const ready = profile.shards >= GATE.cost;
+  const rolling = gateReveal && !gateReveal.shown;
+  fill($('#gate-shards'), icon('shard'), el('b', {}, String(profile.shards)), el('span', { class: 'sr-only' }, ' shards'));
+  $('#gate-wrap').classList.toggle('flat-gate', !arena);
+  fill($('#gate-reveal'), gateReveal?.shown ? rewardCard() : null);
+  const pity = GATE.pity - profile.gate.sinceRare;
+  fill($('#gate-foot'),
+    rolling ? el('button', { type: 'button', class: 'ghost-button gate-skip', onClick: skipReveal }, 'Skip') : null,
+    rolling || gateReveal?.shown ? null : el('button', { type: 'button', class: 'gate-open primary big', disabled: !ready, onClick: doPull },
+      el('span', {}, 'Open the gate'), el('small', {}, ready ? GATE.cost + ' shards' : 'Need ' + (GATE.cost - profile.shards) + ' more shards')),
+    rolling || gateReveal?.shown ? null : el('div', { class: 'gate-meta' },
+      el('span', { class: 'pity', title: 'Guaranteed rare or better' }, el('span', { class: 'pity-pips', 'aria-hidden': 'true' },
+        ...Array.from({ length: GATE.pity }, (_, i) => el('i', { class: i < profile.gate.sinceRare ? 'on' : '' }))),
+        el('small', {}, pity <= 1 ? 'Next pull is rare or better' : 'Rare or better within ' + pity)),
+      el('button', { type: 'button', class: 'ghost-button', onClick: gateOddsPanel }, 'Odds & cosmetics')));
+}
+$('#gate-back').addEventListener('click', () => { if (gateReveal && !gateReveal.shown) return; gateReveal = null; showScreen('home'); });
+// Progression: the player's level road with what each level unlocks, the
+// stats as big numbers, and each commander's mastery as a ring.
+function levelRewards(level) {
+  const out = [];
+  for (const def of ARENAS) if (ARENA_UNLOCKS[def.id] === level && level > 1) out.push({ kind: 'arena', name: def.name, icon: 'gate' });
+  for (const [id, rule] of Object.entries(COMMANDER_UNLOCKS)) if (rule.method === 'level' && rule.level === level) out.push({ kind: 'commander', name: shortName(commanderById(id).name), id });
+  return out;
 }
 function openProgress() {
   const level = playerLevel(profile.xp);
   const leaders = el('ol', { class: 'leader-list' }, el('li', {}, 'Loading…'));
+  const last = Math.max(8, level.level + 3);
+  const road = el('ol', { class: 'level-road', 'aria-label': 'Level road' }, ...Array.from({ length: last }, (_, i) => {
+    const at = i + 1, rewards = levelRewards(at);
+    const state = at < level.level ? 'done' : at === level.level ? 'now' : '';
+    return el('li', { class: state + (rewards.length ? ' prize' : '') },
+      el('span', { class: 'road-node' }, at <= level.level ? icon('check') : el('b', {}, String(at))),
+      el('span', { class: 'road-level' }, 'Lv ' + at),
+      ...rewards.map(reward => el('span', { class: 'road-prize ' + reward.kind },
+        reward.kind === 'commander' ? withFigureFallback(el('img', { src: commanderById(reward.id).art, alt: '', loading: 'lazy', draggable: 'false' }), commanderById(reward.id)) : icon(reward.icon),
+        el('small', {}, reward.name))));
+  }));
+  const stat = (name, value, label) => el('div', { class: 'stat-tile' }, icon(name), el('b', {}, String(value)), el('small', {}, label));
+  const winRate = profile.stats.fights ? Math.round(profile.stats.wins / profile.stats.fights * 100) + '%' : '–';
   openPanel('Progression',
-    el('div', {}, el('h3', {}, 'Player level ' + level.level), el('div', { class: 'bar-line', 'aria-hidden': 'true' }, el('i', { style: 'width:' + pct(level.xp - level.prev, level.next - level.prev) + '%' })),
-      el('p', { class: 'note' }, (level.next - level.xp) + ' XP to level ' + (level.level + 1) + '. Battlefields unlock at levels ' + ARENA_UNLOCKS.innistrad + ' and ' + ARENA_UNLOCKS.zendikar + '.')),
-    el('p', {}, profile.stats.runs + ' expeditions · ' + profile.stats.victories + ' victories · ' + profile.stats.wins + '/' + profile.stats.fights + ' fights won · best record ' + profile.stats.bestRecord + ' wins'),
-    el('h3', {}, 'Commander mastery'),
-    el('p', { class: 'note' }, 'Fights with a commander raise its mastery. ' + Object.entries(MASTERY_REWARDS).map(([at, text]) => 'Level ' + at + ': ' + text.charAt(0).toLowerCase() + text.slice(1) + '.').join(' ')),
-    el('div', { class: 'grid' }, ...COMMANDERS.map(commander => {
+    el('div', { class: 'level-hero' },
+      el('span', { class: 'level-shield big', 'aria-hidden': 'true' }, el('b', {}, String(level.level))),
+      el('div', {},
+        el('h3', {}, 'Player level ' + level.level),
+        el('span', { class: 'gauge', role: 'img', 'aria-label': (level.xp - level.prev) + ' of ' + (level.next - level.prev) + ' XP' }, el('i', { style: 'width:' + pct(level.xp - level.prev, level.next - level.prev) + '%' }),
+          el('em', {}, (level.xp - level.prev) + ' / ' + (level.next - level.prev) + ' XP')),
+        el('p', { class: 'note' }, 'Fights and expeditions give XP. Practice gives none.'))),
+    road,
+    el('div', { class: 'stat-tiles' },
+      stat('swords', profile.stats.wins + '/' + profile.stats.fights, 'fights won'),
+      stat('trophy', profile.stats.victories, 'expeditions won'),
+      stat('ladder', profile.stats.bestRecord, 'best run (wins)'),
+      stat('flame', winRate, 'win rate')),
+    el('h3', {}, 'Commanders'),
+    el('div', { class: 'mastery-grid' }, ...COMMANDERS.map(commander => {
       const mastery = masteryLevel(profile.mastery[commander.id] || 0);
-      return el('div', { class: 'tile' }, el('b', {}, shortName(commander.name)), el('span', {}, 'Mastery ' + mastery.level),
-        el('div', { class: 'bar-line' }, el('i', { style: 'width:' + (mastery.next ? pct(mastery.xp - mastery.prev, mastery.next - mastery.prev) : 100) + '%' })),
-        el('span', { class: 'note' }, Object.keys(MASTERY_REWARDS).map(at => (mastery.level >= Number(at) ? '✓' : '○') + ' Lv ' + at).join('  ')));
+      const open = commanderOwned(profile, commander.id);
+      const goal = unlockProgress(profile, commander.id);
+      const ring = mastery.next ? pct(mastery.xp - mastery.prev, mastery.next - mastery.prev) : 100;
+      return el('div', { class: 'mastery-card' + (open ? '' : ' locked') },
+        el('span', { class: 'mastery-ring', style: '--ring:' + (open ? ring : pct(goal.have, goal.need)), 'aria-hidden': 'true' },
+          withFigureFallback(el('img', { src: commander.art, alt: '', loading: 'lazy', draggable: 'false' }), commander),
+          el('b', {}, open ? String(mastery.level) : icon('lock'))),
+        el('b', { class: 'mastery-name' }, shortName(commander.name)),
+        open ? el('span', { class: 'mastery-steps' }, ...Object.keys(MASTERY_REWARDS).map(at => el('span', { class: mastery.level >= Number(at) ? 'got' : '', title: MASTERY_REWARDS[at] },
+          mastery.level >= Number(at) ? icon('check') : icon(Number(at) === 3 ? 'star' : 'shard'), 'Lv ' + at)))
+          : el('small', { class: 'unlock-how' }, COMMANDER_UNLOCKS[commander.id].label + ' · ' + goal.have + '/' + goal.need),
+        el('span', { class: 'sr-only' }, open ? 'Mastery ' + mastery.level : 'Locked. ' + unlockLabel(commander.id)));
     })),
+    el('p', { class: 'note' }, 'Mastery rewards: ' + Object.entries(MASTERY_REWARDS).map(([at, text]) => 'Lv ' + at + ' ' + text.charAt(0).toLowerCase() + text.slice(1)).join(' · ') + '.'),
     el('h3', {}, 'Title'),
     el('div', { class: 'chips' }, ...[null, ...profile.cosmetics.owned.filter(id => cosmeticById(id).kind === 'title'), ...titlesFromMastery(profile).map(entry => entry.id)].map(id => el('button', {
       type: 'button', class: 'tool' + (profile.cosmetics.title === id ? ' on' : ''), 'aria-pressed': profile.cosmetics.title === id ? 'true' : 'false',
       onClick: () => { saveProfile(equip(profile, { title: id })); openProgress(); },
     }, id === null ? 'No title' : id.startsWith('mastery:') ? titlesFromMastery(profile).find(entry => entry.id === id).name.replace('Title: ', '') : cosmeticById(id).name.replace('Title: ', '')))),
-    el('h3', {}, 'Lab leaderboard (unranked)'),
-    el('p', { class: 'note' }, 'A test board for this Lab only. Results are not verified and are not ranked; it does not connect to the main site.'),
-    leaders);
+    el('details', { class: 'leaders' }, el('summary', {}, el('h3', {}, 'Lab leaderboard (unranked)')),
+      el('p', { class: 'note' }, 'A test board for this Lab only. Results are not verified and are not ranked; it does not connect to the main site.'),
+      leaders));
   void fetchLeaderboard().then(data => {
     if (!data) fill(leaders, el('li', { class: 'note' }, 'Leaderboard unavailable. You can still play offline.'));
     else if (!data.rows?.length) fill(leaders, el('li', { class: 'note' }, 'No runs recorded yet.'));
@@ -1694,21 +1910,29 @@ function openAchievements() {
       return el('div', { class: 'tile' + (at ? ' on' : ' locked') }, el('b', {}, (at ? '🏆 ' : '🔒 ') + entry.name), el('span', {}, entry.text), el('span', { class: 'note' }, '+' + entry.shards + ' shards'));
     })));
 }
+// How to play: six picture cards, then the roles as icons.
 function openHowTo() {
+  const roles = ['tank', 'fighter', 'assassin', 'flier', 'mage', 'support', 'healer', 'disruptor'];
   openPanel('How to play',
-    el('ol', {}, ...HOW_TO.map(step => el('li', {}, el('b', {}, step.title + '. '), step.text))),
+    el('p', { class: 'guide-lede' }, 'Build a team in the shop, then watch it fight.'),
+    el('ol', { class: 'step-cards' }, ...HOW_TO.map((step, i) => el('li', { class: 'step-card' },
+      GUIDE_ART[step.art](),
+      el('span', { class: 'step-num', 'aria-hidden': 'true' }, String(i + 1)),
+      el('b', {}, step.title),
+      el('span', {}, step.text)))),
     el('h3', {}, 'Roles'),
-    el('div', { class: 'grid' }, ...['tank', 'fighter', 'assassin', 'flier', 'mage', 'support', 'healer', 'disruptor'].map(id => {
+    el('div', { class: 'role-grid' }, ...roles.map(id => {
       const card = UNITS.find(unit => roleOf(unit).id === id);
       const role = roleOf(card);
-      return el('div', { class: 'tile' }, el('b', {}, role.icon + ' ' + role.name), el('span', {}, role.text));
+      return el('div', { class: 'role-chip', title: role.text }, el('i', { 'aria-hidden': 'true' }, role.icon), el('b', {}, role.name), el('small', {}, ROLE_SHORT[id] || role.text));
     })),
-    el('h3', {}, 'Color bonuses'),
-    el('p', {}, 'Each star adds one pip to each color on its creature. Two stars activate one bond for the exact colors on your field.'),
-    el('button', { type: 'button', onClick: () => bondGuide() }, 'Explore color bonds'),
-    el('div', { class: 'grid' }, ...Object.entries(TRAIT_TABLE).map(([color, table]) => el('div', { class: 'tile' }, el('b', {}, el('i', { class: 'pip pip-' + color }, color), ' ' + table.name),
-      el('span', {}, table.thresholds.map(row => row.count + ': ' + row.label).join(' · '))))),
-    el('div', { class: 'actions' }, el('button', { type: 'button', onClick: () => { panelDialog.close(); restartTutorial(); } }, 'Replay the tutorial')));
+    el('h3', {}, 'Colors'),
+    el('div', { class: 'color-row' }, ...Object.entries(TRAIT_TABLE).map(([color, table]) => el('div', { class: 'color-chip' },
+      el('span', { class: 'tier-orb pip-' + color, 'aria-hidden': 'true' }, color),
+      el('b', {}, table.name), el('small', {}, COLOR_SHORT[color])))),
+    el('div', { class: 'actions' },
+      el('button', { type: 'button', onClick: () => bondGuide() }, 'Explore color bonds'),
+      el('button', { type: 'button', onClick: () => { panelDialog.close(); restartTutorial(); } }, 'Replay the tutorial')));
 }
 
 // ----- tutorial -----

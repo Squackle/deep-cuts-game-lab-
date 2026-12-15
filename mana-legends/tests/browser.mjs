@@ -108,7 +108,7 @@ async function play(viewport, reduced, touch = false) {
     // The lab leaderboard lives under Progression on the home screen, labelled unranked.
     await page.getByRole('button', { name: 'Menu', exact: true }).click();
     await page.getByRole('button', { name: /^Progression/ }).click();
-    await page.getByRole('heading', { name: 'Lab leaderboard (unranked)' }).waitFor();
+    await page.getByRole('heading', { name: 'Lab leaderboard (unranked)' }).click();
     await page.getByText(/No runs recorded yet\.|Leaderboard unavailable\./).waitFor();
     await page.getByRole('button', { name: 'Close', exact: true }).click();
     await page.getByRole('button', { name: /^Continue · Round 2/ }).click();
@@ -297,29 +297,73 @@ test('practice runs are labelled and the Planar Gate shows its odds', { timeout:
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
     const finished = freshRun(8);
-    finished.commander = 'niv-mizzet';
+    finished.commander = 'atraxa';
     finished.phase = 'defeat';
     finished.endReason = 'life';
     await seed(page, finished, { ...preparedProfile(), shards: 130, stats: { runs: 1, victories: 0, fights: 3, wins: 1, bestRecord: 1 } });
     await page.goto(base, { waitUntil: 'domcontentloaded' });
     // A finished run returns to the home screen.
     await page.getByRole('button', { name: 'Play expedition' }).waitFor();
+    // The Planar Gate is its own screen: a 3D gate, odds one tap away.
     await page.getByRole('button', { name: /^Planar Gate/ }).click();
+    await page.getByRole('heading', { name: 'Planar Gate' }).waitFor();
+    await page.getByRole('button', { name: 'Odds & cosmetics' }).click();
     await page.getByText(/Shards are earned only by playing\. There is nothing to buy\./).waitFor();
-    for (const odds of ['70%', '25%', '5%']) await page.getByRole('cell', { name: odds, exact: true }).waitFor();
+    for (const odds of ['64%', '26%', '7%', '3%']) await page.getByRole('cell', { name: odds, exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Close', exact: true }).click();
     await page.getByRole('button', { name: /^Open the gate/ }).click();
+    // Reduced motion: the reward shows at once, with what to do next.
     await page.getByText(/Added to your collection\.|You already own this/).waitFor();
-    await page.getByText(/^30 shards$/).first().waitFor();
+    await page.locator('.reward-card').getByRole('button', { name: 'Done' }).waitFor();
+    assert.equal(await page.locator('#gate-shards b').innerText(), '30');
     // A reload cannot redo or change the pull.
     await page.reload({ waitUntil: 'domcontentloaded' });
     await page.getByRole('button', { name: /^Planar Gate ?30/ }).waitFor();
     await page.getByRole('button', { name: /^Planar Gate/ }).click();
     assert.equal(await page.getByRole('button', { name: /^Open the gate/ }).isDisabled(), true);
-    await page.getByRole('button', { name: 'Close', exact: true }).click();
+    await page.getByRole('button', { name: '‹ Back' }).click();
+    // Three commanders start unlocked; a locked one can only lead practice.
+    await page.getByRole('navigation', { name: 'Menu' }).getByRole('button', { name: /^Commanders/ }).click();
+    await page.getByText('Commanders · 3 of 6 unlocked').waitFor();
+    await page.getByRole('radio', { name: /Korvold/ }).check({ force: true });
+    await page.getByText(/Boss bounty: defeat a round 8 boss/).waitFor();
+    assert.match(await page.locator('#start-run').innerText(), /Try in practice/);
+    await page.getByRole('button', { name: '‹ Back' }).click();
     await page.getByRole('button', { name: /^Practice/ }).click();
     await page.getByRole('button', { name: /^Start the run as/ }).click();
     await page.getByText('Practice', { exact: true }).first().waitFor();
     assert.equal(await page.locator('#hud-mode').textContent(), 'Practice');
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+  }
+});
+
+test('a commander earned in play is revealed through the Planar Gate', { timeout: 60000 }, async () => {
+  const browser = await chromium.launch({
+    executablePath: process.env.CHROMIUM_PATH || undefined,
+    headless: true,
+    args: ['--no-sandbox', '--disable-dev-shm-usage'],
+  });
+  try {
+    const page = await newPage(browser, { viewport: { width: 1280, height: 800 }, reducedMotion: 'reduce' });
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    // A 2.7 profile (version 1) at level 4 who has played Rafiq: Rafiq stays
+    // open, and Niv-Mizzet's level 4 unlock is revealed on the home screen.
+    const old = { ...preparedProfile(), version: 1, xp: 900, mastery: { ...freshProfile(5).mastery, rafiq: 30 }, stats: { runs: 1, victories: 0, fights: 4, wins: 2, bestRecord: 2 } };
+    delete old.heroes;
+    await seed(page, null, old);
+    await page.goto(base, { waitUntil: 'domcontentloaded' });
+    await page.locator('.reward-card').getByText('New commander').waitFor();
+    await page.locator('.reward-card').getByRole('heading', { name: 'Niv-Mizzet, Parun' }).waitFor();
+    await page.getByText(/Legend road: reach player level 4 complete\./).waitFor();
+    const stored = await page.evaluate(() => window.__manaLegends.profile.heroes);
+    assert.deepEqual(stored.fresh, []);
+    assert.ok(stored.owned.includes('niv-mizzet') && stored.owned.includes('rafiq') && !stored.owned.includes('korvold'));
+    await page.locator('.reward-card').getByRole('button', { name: 'Lead with Niv-Mizzet' }).click();
+    await page.getByRole('heading', { name: 'Choose your commander' }).waitFor();
+    assert.match(await page.locator('#start-run').innerText(), /Start the run/);
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();

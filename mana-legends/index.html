@@ -13,6 +13,8 @@
   <link rel="stylesheet" href="./styles.css">
   <link rel="stylesheet" href="./observatory.css">
   <link rel="stylesheet" href="./lobby.css">
+  <link rel="stylesheet" href="./gate.css">
+  <link rel="stylesheet" href="./guides.css">
   <link rel="preload" as="font" type="font/woff2" href="./assets/fonts/lilita-one-latin.woff2" crossorigin>
 </head>
 <body class="screen-game">
@@ -96,6 +98,19 @@
       <button type="button" class="ghost-button book-link" id="pick-guide">Color guide</button>
       <button type="button" id="start-run" class="primary big">Start the run</button>
     </div>
+  </section>
+
+  <section id="gate" class="screen gate-screen" aria-labelledby="gate-title" hidden>
+    <div class="gate-head">
+      <button type="button" class="ghost-button" id="gate-back">‹ Back</button>
+      <div class="brand"><span>Mana Legends</span><h2 id="gate-title">Planar Gate</h2></div>
+      <span class="pill shards" id="gate-shards" title="Shards, earned by playing"></span>
+    </div>
+    <div class="gate-wrap" id="gate-wrap">
+      <div class="gate-stage" data-gate aria-hidden="true"><span class="css-gate"><i></i><i></i></span></div>
+      <div class="gate-reveal" id="gate-reveal" aria-live="polite"></div>
+    </div>
+    <div class="gate-foot" id="gate-foot"></div>
   </section>
 
   <div id="tutorial" class="tutorial" role="dialog" aria-modal="false" aria-labelledby="tutorial-title" hidden>

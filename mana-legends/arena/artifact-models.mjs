@@ -28,7 +28,7 @@ function tipOf(yaw, tilt, along, base) {
 
 // A flat outline given thickness: blades, petals, lightning bolts and runes.
 // Points are [x, y] in the xy plane; the slab is `depth` thick along z.
-function slab(points, depth) {
+export function slab(points, depth) {
   let area = 0;
   for (let i = 0; i < points.length; i++) { const [x0, y0] = points[i], [x1, y1] = points[(i + 1) % points.length]; area += x0 * y1 - x1 * y0; }
   const ring = area < 0 ? [...points].reverse() : points;

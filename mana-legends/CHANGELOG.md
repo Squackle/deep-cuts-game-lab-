@@ -1,5 +1,17 @@
 # Mana Legends changelog
 
+## 2.8.0 · [Planar Gate, commander unlocks and picture guides](docs/RELEASE-2.8.md)
+
+No fight, shop or economy rule changed, so the rules version stays `mana-legends-2.7.0-artifacts` and runs load as they are. The profile moves to version 2.
+
+- **The Planar Gate is a place.** It has its own screen with a low-poly stone gate around a swirling portal, rune lights and orbiting shards. Opening it rolls the portal through the rarities: silver, blue, orange, gold. Each flash is a little later than the last until it settles on the rarity you hit. The portal swells, shards whirl in, it bursts, and beams of that rarity's color shine out. The reward rises out of the light as a model: a figure rim as a glowing base, a title as a banner, a battlefield as a floating island of it, a commander as its figure. Legendary pulls rain gold. Skip jumps straight to the reward, and reduced motion shows it at once. The home screen's gate card carries a small living gate that glows, more when it's ready. The odds, the pity count and every cosmetic sit under **Odds & cosmetics**.
+- **Commanders unlock.** The Ur-Dragon, Edgar Markov and Atraxa are open from the start. The others each have their own way in: Niv-Mizzet on the **Legend road** at player level 4, Rafiq from a **Quest** to win 10 fights in expeditions, and Korvold as a **Boss bounty** for beating a round 8 boss. A **legendary** Planar Gate pull (3%) unlocks any commander you don't have yet. A locked commander shows its lock, its unlock and a progress bar on the home screen and commander select, and can still lead practice runs, which give no rewards. A commander you earn in play is revealed through the gate the next time you reach the home screen.
+- **Gate odds** are now common 64%, rare 26%, mythic 7%, legendary 3%. With every commander unlocked, a legendary becomes a mythic. Every 10th pull without a rare or better is still a guaranteed rare.
+- A 2.7 profile keeps every commander it has played (any mastery or a win). If a commander's unlock is already earned, it opens with a reveal.
+- **How to play** is six picture cards (Recruit, Place, Merge, Fight, Artifacts, Win), each one line long. Below them, roles appear as icons with a few words each, and colors as orbs.
+- **Color guide** is a wheel of the five colors. Tap colors and lines join them while the bond's name shows in the middle. The bond's effects appear as icon chips, with the full sentence under *In words*. Each color's tiers are a pip meter with the 2, 4 and 6 steps marked. Three small steps at the top explain stars, pips and bonds.
+- **Progression** has a level road showing what each level unlocks (arenas and Niv-Mizzet), big stat numbers, a mastery ring around each commander's portrait (or its unlock progress if locked) and the leaderboard folded away.
+
 ## 2.7.0 · [Low-poly figures, 50 creatures and artifacts](docs/RELEASE-2.7.md)
 
 The rules changed, so the rules version is now `mana-legends-2.7.0-artifacts`. Runs saved by 2.4 to 2.6 (`mana-legends-2.4.0-bonds`) upgrade in place with no artifacts.

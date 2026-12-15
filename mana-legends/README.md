@@ -2,6 +2,10 @@
 
 [Mana Legends](https://deep-cuts-game-lab.pages.dev/mana-legends/) is an eight-fight browser auto battler. Pick a commander, recruit creatures with mana, arrange them on the board and watch the fight. Three identical creatures at the same rank merge into one at the next star. Win the eighth fight to win the run. Running out of life ends the expedition early.
 
+## 2.8 · Planar Gate and commander unlocks
+
+Three commanders are open from the start. Niv-Mizzet unlocks at player level 4, Rafiq after 10 fights won and Korvold for beating a round 8 boss. A legendary Planar Gate pull unlocks any commander you don't have. Locked commanders can still lead practice runs. The Planar Gate has its own 3D screen: the portal rolls through the rarities, bursts with beams of the rarity it lands on and brings the reward out as a model. How to play, the Color guide and Progression are now mostly pictures. [Release notes](docs/RELEASE-2.8.md).
+
 ## 2.7 · Artifacts and 50 creatures
 
 After fights 2, 4 and 6 the **Artifact Cache** opens: pick one of three artifacts for free. You hold three at most, and the shop never sells them. **Equipment** goes on one creature: drag it from the rack under your commander onto a creature, or tap it and then a creature. It follows merges and comes back to the rack when its creature is sold. **Relics** work from the rack for the whole run: Sol Ring adds mana, Mind Stone adds XP, Arcane Signet and Jeweled Lotus speed up your commander's spells. AI opponents open each Cache a round after you, and the boss carries three.
@@ -25,9 +29,11 @@ The opening shop offers a pair. Keep a pair for a chance to complete the first m
 - **HUD.** Mana fills a sloshing glass flask (`autobattler/flask.mjs`), and blue blips fly into it from wherever the mana came from. At the end of a round, the winning commander's spell strikes the loser and shows the life lost.
 - **Fights.** Commander charge meters over each dais, a spell banner, floating numbers, a live combat log (a one-line ticker on phones), speed and skip. Results name an MVP and give insights computed from that fight's events (`autobattler/insights.mjs`).
 - **Progression** (`autobattler/profile.mjs`, key `mana-legends-profile`): player level, per-commander mastery with rewards, titles, achievements, and cosmetics. Nothing in the profile reaches `simulate()`.
-- **Planar Gate.** Spend shards earned by playing on a random cosmetic. The odds and the pity rule are printed on the Gate. There is no real money anywhere, no purchase, and nothing it gives changes a fight.
+- **Planar Gate** (`arena/gate.mjs`, `gate.css`). Spend shards earned by playing to open the gate for a random cosmetic or, on a legendary pull, a commander you don't have yet. The odds and the pity rule are printed under Odds & cosmetics. There is no real money anywhere, no purchase, and nothing it gives changes a fight.
+- **Commander unlocks.** Three starters. The rest unlock on the Legend road (level), by a Quest (fights won), as a Boss bounty or from the gate (`COMMANDER_UNLOCKS` in `autobattler/profile.mjs`). Locked commanders can lead practice runs.
 - **Practice** runs eight rounds against an easier AI curve. It is labelled on screen, never contacts the server, and grants no rewards.
 - **Mobile.** Landscape play with safe-area insets, a rotate prompt in portrait (menus work in portrait), larger touch targets, finger drag with a floating ghost, and a save that survives backgrounding, refresh and rotation.
+- **Guides** (`autobattler/art.mjs`, `guides.css`). How to play is six picture cards. The Color guide is a color wheel with each bond's effects as icons and each color's tiers as pip meters. Progression shows the level road, stat tiles and mastery rings.
 - **Tutorial.** Six short interactive steps (buy, place, fight, watch, results, merge) that reach the first fight in about half a minute. Skip it at any step or replay it from Settings or How to play.
 - **Settings.** Separate music and effects volumes, battle motion, low effects (fewer particles, no flashes), a battery-saver graphics mode, and fight speed. The battlefield arena is picked on commander select once unlocked.
 

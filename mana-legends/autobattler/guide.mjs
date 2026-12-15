@@ -61,11 +61,37 @@ export const COMMANDER_GUIDE = {
 
 export const DIFFICULTY = ['', 'Easy', 'Medium', 'Hard'];
 
+// How to play: six steps, each a picture (art.mjs) and one short line.
 export const HOW_TO = [
-  { title: 'Buy', text: 'Spend mana in the shop. Mana is only for recruiting; your commander casts spells on its own in battle.' },
-  { title: 'Place', text: 'Drag creatures onto the glowing tiles, or tap one and then a tile. Your level sets how many fight.' },
-  { title: 'Merge', text: 'Three copies of a creature merge into a 2★ version. Three 2★ make a 3★.' },
-  { title: 'Fight', text: 'Creatures walk, shoot and cast on their own. Melee fights the nearest enemy; fliers go for the back row.' },
-  { title: 'Artifacts', text: 'After fights 2, 4 and 6 the Artifact Cache opens: pick one of three for free. Drag equipment onto a creature (one each); relics work on their own. You hold three at most, and the shop never sells them.' },
-  { title: 'Win', text: 'An expedition is 8 fights. Round 8 is the boss. Lose all your life and the run ends early.' },
+  { art: 'recruit', title: 'Recruit', text: 'Tap a shop card to buy it with mana.' },
+  { art: 'place', title: 'Place', text: 'Drag it onto a glowing tile. The front row fights first.' },
+  { art: 'merge', title: 'Merge', text: 'Three copies become one stronger 2★. Three 2★ make a 3★.' },
+  { art: 'fight', title: 'Fight', text: 'Your team fights on its own. Your commander casts its spell.' },
+  { art: 'artifacts', title: 'Artifacts', text: 'After fights 2, 4 and 6, pick a free artifact.' },
+  { art: 'win', title: 'Win', text: 'Win 8 fights. Round 8 is the boss.' },
 ];
+// Roles in a few words.
+export const ROLE_SHORT = {
+  tank: 'Holds the front', fighter: 'Brawls up close', assassin: 'Hunts one target', flier: 'Hits the back row',
+  mage: 'Strikes from range', support: 'Boosts allies', healer: 'Restores life', disruptor: 'Stops enemies',
+};
+// Each bond effect as an icon and a few words (the full sentence stays in bonds.mjs).
+export const EFFECT_LOOK = {
+  ward: { icon: '🛡', short: n => '+' + n + ' shield' },
+  delay: { icon: '⏳', short: n => 'Stun top foe ' + n },
+  drain: { icon: '🩸', short: n => n + '% lifesteal' },
+  haste: { icon: '⚡', short: n => 'Faster by ' + n },
+  grow: { icon: '❤', short: n => '+' + n + '% life' },
+  power: { icon: '⚔', short: n => '+' + n + '% attack' },
+  execute: { icon: '☠', short: n => 'Finish below ' + n + '%' },
+  frost: { icon: '❄', short: n => 'First hit stuns ' + n },
+  rally: { icon: '⬆', short: n => '+' + n + ' attack per fallen ally' },
+  mend: { icon: '✚', short: n => 'Heal ' + n + ' per fallen ally' },
+  echo: { icon: '✦', short: n => '3 bolts of ' + n },
+  thorn: { icon: '✴', short: n => 'First hit +' + n },
+  study: { icon: '⟳', short: n => n + '% faster abilities' },
+  shelter: { icon: '⛨', short: n => 'Front row +' + n + ' shield' },
+  hunt: { icon: '🎯', short: n => '+' + n + ' attack after first hit' },
+};
+// What each color's tiers give, in a word or two.
+export const COLOR_SHORT = { W: 'Shields', U: 'Faster abilities', B: 'Lifesteal', R: 'Attack speed', G: 'More life' };

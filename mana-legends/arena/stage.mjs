@@ -4,6 +4,7 @@
 import * as THREE from '../vendor/three.mjs';
 import { Kit, prim, blueprintFor, instantiate, disposeRig, flashRig, pose, setRigOpacity, toonRamp, muzzle } from './figures.mjs';
 import { arenaById, buildArena, makeAnimated } from './environments.mjs';
+import { makeGate } from './gate.mjs';
 import { ARTIFACT_LOOK, artifactBlueprint } from './artifact-models.mjs';
 
 // Figure portraits outlive one stage (a new stage is built when settings change).
@@ -306,7 +307,7 @@ export function makeArena(canvas, options = {}) {
   const actors = new Map();
   const fx = [];
   const later = [];
-  let frame = 0, stopped = false, clock = 0, lastFrame = performance.now(), relicsBusy = false;
+  let frame = 0, stopped = false, clock = 0, lastFrame = performance.now(), relicsBusy = false, gateBusy = false;
   let view = { shop: true, selected: null, hover: null, targets: false, enemyCells: [] };
   let fight = null;
   let shake = 0, timeScale = 1, slowUntil = 0, focus = null, focusUntil = 0;
@@ -1243,7 +1244,7 @@ export function makeArena(canvas, options = {}) {
     // The menus re-sync often: keep the figure that is already posing.
     if (card && showcase && showcase.id === card.id) return;
     // Menu figures stand on their own dais against a painted panorama.
-    if (env) {
+    if (env && !gateOn) {
       env.group.visible = !card;
       for (const item of env.live) item.mesh.visible = !card;
       lightFor(card ? 'studio' : env.def);
@@ -1271,6 +1272,40 @@ export function makeArena(canvas, options = {}) {
     showcase = { group, rig, at: clock, height: reach * s, id: card.id, card };
   }
 
+  // ----- the Planar Gate (its own menu scene) -----
+  let gateView = null, gateOn = false;
+  function gateLight(color, amount) {
+    kick.color.set(color);
+    kick.intensity = 1 + amount * 2.2;
+    rim.color.set(color).lerp(new THREE.Color('#8fc8ff'), 1 - amount);
+  }
+  function setGate(on) {
+    if (on === gateOn) return gateView;
+    if (on) setShowcase(null);
+    gateOn = on;
+    dirty = true;
+    sizeKey = '';
+    if (env) {
+      env.group.visible = !on;
+      for (const item of env.live) item.mesh.visible = !on;
+      env.ambient.points.visible = !on;
+    }
+    for (const actor of actors.values()) actor.holder.visible = !on;
+    relicGroup.visible = !on;
+    if (on) {
+      gateView ||= makeGate({ scene, sparks, dot, star, high, motion, lowFx, light: gateLight });
+      gateView.group.visible = true;
+      lightFor('studio');
+      return gateView;
+    }
+    gateView?.reset();
+    if (gateView) gateView.group.visible = false;
+    sparks.clear();
+    kick.color.set('#ffb36b');
+    if (env) lightFor(env.def);
+    return null;
+  }
+
   // ----- camera -----
   // The diorama view looks across the field from the front and above, your side
   // on the left. Only a narrow portrait canvas looks down the field from behind
@@ -1279,6 +1314,7 @@ export function makeArena(canvas, options = {}) {
   const camBase = new THREE.Vector3();
   let layout = 'diorama';
   function framePoints() {
+    if (gateOn) return [[-2.1, 0, 0], [2.1, 0, 0], [-2, 3.75, 0], [2, 3.75, 0], [0, 0, 1.7], [0, 3.8, 0]].map(([x, y, z]) => new THREE.Vector3(x, y, z));
     if (showcase) {
       const h = showcase.height;
       // The figure, and the pedestal's front edge, which reaches toward the camera.
@@ -1303,19 +1339,21 @@ export function makeArena(canvas, options = {}) {
   }
   function fitCamera(aspect) {
     camera.aspect = aspect;
-    layout = showcase ? 'showcase' : aspect < 1.05 ? 'behind' : 'diorama';
+    layout = gateOn ? 'gate' : showcase ? 'showcase' : aspect < 1.05 ? 'behind' : 'diorama';
     // The app may reserve screen bands for its HUD and tray: frame the field in
     // the rest, then shift the view so the field sits in that window.
     // A menu may mark where its figure stands (options.showcase: a box in
     // normalized device coordinates); otherwise it stands in the middle.
-    const band = showcase ? { top: .52, bottom: -.59, left: -1, right: 1, ...(options.showcase?.() || {}) }
+    const band = gateOn ? { top: .8, bottom: -.7, left: -1, right: 1, ...(options.gate?.() || {}) }
+      : showcase ? { top: .52, bottom: -.59, left: -1, right: 1, ...(options.showcase?.() || {}) }
       : { top: .92, bottom: -.96, left: -1, right: 1, ...(options.frame?.() || {}) };
     const center = (band.top + band.bottom) / 2, span = (band.top - band.bottom) / 2;
     const middle = (band.left + band.right) / 2, spanX = (band.right - band.left) / 2;
     let elevation = canvas.getBoundingClientRect().height < 520 ? .97 : .84, yaw = 0;
     camera.fov = 30;
     camera.clearViewOffset();
-    if (layout === 'showcase') { look.set(0, showcase.height * .5, .4); elevation = .18; camera.fov = 26; }
+    if (layout === 'gate') { look.set(0, 1.75, .3); elevation = .12; camera.fov = 30; }
+    else if (layout === 'showcase') { look.set(0, showcase.height * .5, .4); elevation = .18; camera.fov = 26; }
     else if (layout === 'behind') { look.set(.6, .2, 0); elevation = .85; yaw = -Math.PI / 2; camera.fov = 40; }
     else look.set(0, .3, .2);
     const pts = framePoints();
@@ -1339,12 +1377,12 @@ export function makeArena(canvas, options = {}) {
     const w = Math.max(1, Math.round(rect.width)), h = Math.max(1, Math.round(rect.height));
     // A menu showcase draws one figure, so it can afford to supersample: the
     // lighter detail level has no MSAA, and this smooths its edges.
-    const [cap, budget, want] = showcase
+    const [cap, budget, want] = showcase || gateOn
       ? [high ? 2 : 1.6, high ? 3200000 : 1800000, Math.max(devicePixelRatio || 1, 1.5)]
       : [high ? 2 : 1.25, high ? 2600000 : 900000, devicePixelRatio || 1];
     const dpr = Math.min(cap, want, Math.sqrt(budget / (w * h)));
-    const box = showcase ? options.showcase?.() : null;
-    const next = w + 'x' + h + 'x' + dpr + (showcase ? 's' + (box ? [box.top, box.bottom, box.left, box.right].map(v => v.toFixed(3)).join() : '') : '');
+    const box = gateOn ? options.gate?.() : showcase ? options.showcase?.() : null;
+    const next = w + 'x' + h + 'x' + dpr + (gateOn ? 'g' : '') + (showcase || gateOn ? 's' + (box ? [box.top, box.bottom, box.left, box.right].map(v => v.toFixed(3)).join() : '') : '');
     if (next === sizeKey) return false;
     dirty = true;
     sizeKey = next;
@@ -1444,7 +1482,7 @@ export function makeArena(canvas, options = {}) {
     if (stopped || document.hidden || (options.paused?.() && !portraitQueue.length && !fight)) { lastFrame = stamp; return; }
     // Reduced motion needs a new frame only after interaction, a resize or
     // a queued portrait. Avoid rendering an idle island at display refresh.
-    if (!dirty && !fight && !portraitQueue.length && !relicsBusy) {
+    if (!dirty && !fight && !portraitQueue.length && !relicsBusy && !gateBusy) {
       if (!motion()) { lastFrame = stamp; return; }
       if (stamp - lastFrame < (high ? 1000 / 35 : 1000 / 24)) return;
     }
@@ -1461,6 +1499,7 @@ export function makeArena(canvas, options = {}) {
     for (let i = later.length - 1; i >= 0; i--) if (later[i].at <= clock) { const job = later[i]; later.splice(i, 1); job.fn(); }
     for (const actor of actors.values()) if (actor.holder.visible) animateActor(actor, t, dt);
     relicsBusy = relicGroup.visible && relics.size ? animateRelics(t, dt) : false;
+    gateBusy = gateOn ? gateView.update(t, dt) : false;
     if (showcase) {
       showcase.group.rotation.y = motion() ? .5 + Math.sin(t * .4) * .45 : .46;
       const cycle = motion() ? (t - showcase.at) % 4.5 : 1.8;
@@ -1481,7 +1520,7 @@ export function makeArena(canvas, options = {}) {
       const y = Number(cell.split(':')[1]);
       const hover = view.hover === cell;
       let opacity = 0, color = '#8ff0d8';
-      if (view.shop && !showcase && !fight) {
+      if (view.shop && !showcase && !gateOn && !fight) {
         if (y < 4) { opacity = hover ? .62 : view.targets ? .3 + Math.sin(t * 4) * .08 : .08; if (hover) color = '#ffd98a'; }
         else if (enemyCells.has(cell)) { opacity = .16; color = '#ff8a7a'; }
       }
@@ -1496,7 +1535,7 @@ export function makeArena(canvas, options = {}) {
       if (p >= 1) { dropFx(item); fx.splice(i, 1); }
     }
     sparks.update(dt); puffs.update(dt);
-    if (!showcase) ambientUpdate(t);
+    if (!showcase && !gateOn) ambientUpdate(t);
     for (const item of env?.live || []) item.update(t);
     // Camera: a short, gentle push toward big moments, and small shakes on heavy hits.
     camera.position.copy(camBase);
@@ -1572,6 +1611,18 @@ export function makeArena(canvas, options = {}) {
     setScene,
     setArena,
     setShowcase,
+    setGate(on) { setGate(!!on); },
+    // Open the gate: { rarity, item } where item is the reward to model
+    // ({ kind: 'rim' | 'title' | 'arena' | 'commander', ... }). hooks: onTick,
+    // onBurst and onReveal. Returns the seconds until the reveal.
+    openGate(pull, hooks = {}) {
+      if (!gateOn) setGate(true);
+      dirty = true;
+      return gateView.open({ ...pull, clock }, hooks);
+    },
+    resetGate() { gateView?.reset(); dirty = true; },
+    skipGate() { gateView?.skip(clock); dirty = true; },
+    get gatePhase() { return gateOn ? gateView.phase : null; },
     cheerShowcase() {
       if (!showcase) return false;
       showcase.cheer = clock;
@@ -1613,6 +1664,7 @@ export function makeArena(canvas, options = {}) {
       relics.clear();
       for (const parts of Object.values(plinths)) { for (const geo of [parts.solid, parts.outline, parts.glow]) geo?.dispose(); parts.stone.dispose(); parts.ink.dispose(); parts.lit.dispose(); }
       if (showcase) setShowcase(null);
+      gateView?.dispose();
       disposeEnv();
       for (const item of fx) dropFx(item);
       sparks.dispose(); puffs.dispose(); dot.dispose(); star.dispose();
