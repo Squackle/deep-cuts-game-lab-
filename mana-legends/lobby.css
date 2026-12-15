@@ -565,31 +565,33 @@ dialog button.cache-card:hover, dialog button.cache-card:focus-visible { transfo
 .rack-chip.cache .rack-text b { font-size: var(--type-sm); color: #3d1c00; max-width: none; }
 .rack-chip.cache .rack-text small { display: none; }
 
-/* Shop cards: a bright art crop, the full name, a cost badge, one ability line. */
+/* Shop cards: art fills only the space above the text, so a wrapped name
+   lengthens the dark panel instead of sitting on the picture. */
 .offer {
-  display: flex; flex-direction: column; justify-content: flex-end;
-  background: linear-gradient(#1c2c44, #101a2a);
+  display: flex; flex-direction: column; justify-content: flex-start;
+  background: #121c2e;
 }
 .offer img, .offer img.figure-art {
-  position: absolute; inset: 0 0 52px 0; left: 0; top: 0; width: 100%; height: auto; max-height: none;
+  position: relative; inset: auto; flex: 1 1 auto; min-height: 28px; width: 100%; height: 0;
   object-fit: cover; object-position: center 16%;
   filter: brightness(1.32) saturate(1.18) contrast(1.06);
 }
 .offer img.figure-art { object-fit: contain; object-position: center 30%; filter: none; }
-.offer::after { inset: 0 0 52px 0; background: linear-gradient(180deg, #0000 62%, #101a2acc 100%); }
+.offer::after { display: none; }
 .offer .cell-name, .offer .offer-text {
   position: relative; z-index: 2; inset: auto; left: auto; right: auto; top: auto; bottom: auto;
-  display: block; margin: 0 8px; padding: 0 16px 0 0; max-width: none;
+  flex: none; display: block; margin: 0; padding: 2px 8px 0; max-width: none;
+  background: #121c2e;
   font-family: system-ui, sans-serif; font-weight: 750; letter-spacing: 0;
   white-space: normal; overflow: hidden; text-overflow: unset; text-shadow: none;
 }
 .offer .cell-name {
-  margin-top: auto; font-size: var(--type-md); line-height: 1.15; color: #fff;
+  font-size: var(--type-md); line-height: 1.15; color: #fff;
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; max-height: none;
 }
 .offer .offer-text {
-  font-size: var(--type-min); font-weight: 650; line-height: 1.2; color: #ffe7b0;
-  margin-top: 2px; margin-bottom: 6px; white-space: nowrap; text-overflow: ellipsis;
+  font-size: var(--type-min); font-weight: 650; line-height: 17px; min-height: 17px; color: #ffe7b0;
+  padding-bottom: 6px; white-space: nowrap; text-overflow: ellipsis;
 }
 .offer .offer-meta { display: none !important; }
 .offer .cost-pip {
@@ -619,6 +621,7 @@ dialog button.cache-card:hover, dialog button.cache-card:focus-visible { transfo
   clip: rect(0, 0, 0, 0); white-space: nowrap;
 }
 .result-log.is-open { position: static; width: 100%; height: auto; max-height: 140px; margin-top: 6px; overflow: auto; clip: auto; white-space: normal; }
+.results-body { display: grid; gap: 8px; min-height: 0; align-content: start; }
 .unranked, .insights, .dmg-row, .dmg-col h3, .damage-summary h2, .bench-count, .fight-hint, .mana-line,
 .board-label, .commander-chip small, .bond-open, .shop-tools .tool { font-size: var(--type-min); }
 .commander-chip b, .board-label { font-size: var(--type-sm); }
@@ -649,26 +652,44 @@ dialog button.cache-card:hover, dialog button.cache-card:focus-visible { transfo
     width: 34px; height: 34px; min-height: 0; padding: 2px;
   }
   body:not(:has(#sides-open:checked)) .commander-chip .art { width: 28px; height: 28px; display: block; }
-  .shop { display: flex; overflow-x: auto; gap: 6px; }
-  .offer-slot { flex: 0 0 136px; height: 100%; }
+  .shop { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); overflow: hidden; }
+  .offer-slot { width: auto; height: 100%; min-width: 0; }
   .offer { display: flex; flex-direction: column; justify-content: flex-start; }
   .offer img, .offer img.figure-art {
-    position: relative; inset: auto; width: 100%; height: 32px; min-height: 32px; flex: none;
+    position: relative; inset: auto; width: 100%; height: 22px; min-height: 22px; flex: none;
     object-fit: cover; object-position: center 22%;
   }
   .offer::after { display: none; }
-  .offer .cell-name, .offer .offer-text, .offer:has(.hint) .cell-name { margin: 0 6px; padding: 2px 0 0; }
+  .offer .cell-name, .offer .offer-text, .offer:has(.hint) .cell-name { margin: 0; padding: 1px 4px 0; }
   .offer .cell-name {
     display: block; -webkit-line-clamp: unset; overflow: visible; max-height: none;
-    font-size: var(--type-min); line-height: 1.2;
+    font-size: var(--type-min); line-height: 1.15;
   }
-  .offer .offer-text { display: block; white-space: nowrap; margin-bottom: 3px; }
-  .offer .hint { position: absolute; top: 4px; left: 26px; right: 22px; max-width: none; font-size: var(--type-min); padding: 0 3px; }
-  .offer .cost-pip { width: 22px; height: 22px; font-size: var(--type-min); top: 3px; bottom: auto; left: 3px; }
-  .offer-about { top: 2px; bottom: auto; right: 2px; width: 18px; height: 18px; }
+  .offer .offer-text {
+    display: block; white-space: nowrap; overflow: hidden; text-overflow: clip;
+    line-height: 17px; min-height: 17px; height: auto; padding: 0 1px 2px; margin: 0;
+    letter-spacing: -0.02em;
+  }
+  .offer .hint { position: absolute; top: 2px; left: 24px; right: 2px; max-width: none; font-size: var(--type-min); padding: 0 3px; }
+  .offer .cost-pip { width: 20px; height: 20px; font-size: var(--type-min); top: 1px; bottom: auto; left: 2px; }
+  .offer-about { top: 1px; bottom: auto; right: 1px; width: 20px; height: 20px; font-size: var(--type-min); }
+  .deploy, #deploy { font-size: var(--type-min); }
+  .bench-slot .cell-star, .unit-stars, .merge-badge { font-size: var(--type-min); }
+  .tier-pips .pip, .traits li .pip, .offer-colors .pip, .bond-open .pip {
+    width: 16px; height: 16px; font-size: var(--type-min);
+  }
   .fight-hint, .mana-line, .shop-tools .tool, .board-label, .bond-open, .bench-count { font-size: var(--type-min); }
-  .results-title { font-size: 36px; }
-  .result-log.is-open { max-height: 88px; }
+  /* The Boards button hangs under the HUD. Keep the results card clear of it. */
+  .results { top: calc(var(--hud-h) + 40px); }
+  .results-card {
+    height: 100%; max-height: 100%; overflow: hidden; display: flex; flex-direction: column;
+    padding: 8px 10px; gap: 6px;
+  }
+  .results-hero { flex: none; background: #0e1821; }
+  .results-body { flex: 1 1 auto; overflow: auto; gap: 6px; }
+  .results-actions { flex: none; position: static; bottom: auto; background: transparent; }
+  .results-title { font-size: 32px; }
+  .result-log.is-open { max-height: 72px; }
 }
 /* A narrow portrait width can't fit five full names in a row, so the shop scrolls. */
 @media (max-width: 480px) {
