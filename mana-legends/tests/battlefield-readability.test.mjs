@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { BOARD_MERGE_BADGE_CSS, pairedUnitIds } from '../arena/board-badge.mjs';
-import { STAR_METAL, abilityCue } from '../arena/cues.mjs';
+import { STAR_METAL, abilityCue, placeCastLabel } from '../arena/cues.mjs';
 import { ARENAS } from '../arena/environments.mjs';
 import { simulate } from '../autobattler/simulate.mjs';
 
@@ -19,7 +19,38 @@ test('the 3D board hides its floating merge badge and leaves the bench alone', (
 });
 
 test('star gems use bronze, silver and gold', () => {
-  assert.deepEqual(STAR_METAL, { 1: '#c4844a', 2: '#d5dde8', 3: '#f0c95a' });
+  assert.deepEqual(STAR_METAL, { 1: '#e07028', 2: '#6e86a8', 3: '#ffcf3a' });
+  const rgb = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
+  const [bronze, silver, gold] = [1, 2, 3].map(star => rgb(STAR_METAL[star]));
+  assert.ok(bronze[0] > bronze[2] + 80);
+  assert.ok(silver[2] > silver[0] + 20);
+  assert.ok(gold[0] > 200 && gold[1] > 160 && gold[2] < 120);
+});
+
+test('simultaneous cast names take separate lanes and drop when the field is full', () => {
+  const at = (key, text, x) => ({ x, y: 2, z: 0, key, text });
+  const first = placeCastLabel([], at('a', 'Stun', 0), 0);
+  assert.ok(first);
+  assert.equal(first.x, 0);
+  assert.equal(first.y, 2);
+  const second = placeCastLabel([first], at('b', 'Ward', 0.1), 0.1);
+  assert.ok(second);
+  assert.notEqual(second.x, first.x);
+  assert.ok(Math.hypot(second.x - first.x, second.z - first.z) >= 0.66);
+  const third = placeCastLabel([first, second], at('c', 'Haste', 0), 0.2);
+  assert.ok(third);
+  assert.ok(Math.abs(third.y - first.y) > 0.2 || Math.abs(third.x - first.x) > 0.5);
+  const live = [first, second, third];
+  let next = live;
+  while (next.length < 4) {
+    const placed = placeCastLabel(next, at('u' + next.length, 'Heal', 3), 0.3);
+    assert.ok(placed, 'a distant label still fits under the cap');
+    next = [...next, placed];
+  }
+  assert.equal(placeCastLabel(next, at('overflow', 'Bolt', 6), 0.4), null);
+  assert.equal(placeCastLabel([first], at('a', 'Stun', 0), 0.2), null);
+  const later = placeCastLabel([first], at('a', 'Stun', 0), first.until + 0.01);
+  assert.ok(later, 'an expired label frees its lane');
 });
 
 test('arena tiles follow the painted lobby palette instead of the flat beige grid', () => {

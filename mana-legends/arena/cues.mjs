@@ -1,6 +1,25 @@
 // Readability cues for fight playback. Pure: it only names an event from
 // simulate()'s log. It does not change a result, a tick, or a rule.
-export const STAR_METAL = { 1: '#c4844a', 2: '#d5dde8', 3: '#f0c95a' };
+export const STAR_METAL = { 1: '#e07028', 2: '#6e86a8', 3: '#ffcf3a' };
+
+// How a cast name finds a free spot. Lanes step sideways and up so a label
+// clears the health bar and the damage numbers, which sit lower. A full field
+// or a blocked lane drops the label instead of drawing it on top of another.
+export const CAST_LABEL = { max: 4, life: 0.9, lanes: 3, gap: 0.78, reach: 0.66, rise: 0.32 };
+
+export function placeCastLabel(existing, at, now, options = CAST_LABEL) {
+  const { max, life, lanes, gap, reach, rise } = { ...CAST_LABEL, ...options };
+  const live = existing.filter(item => now < item.until);
+  if (live.length >= max) return null;
+  if (at.key && live.some(item => item.key === at.key && item.text === at.text)) return null;
+  for (let lane = 0; lane < lanes; lane++) {
+    const side = lane === 0 ? 0 : (lane % 2 === 1 ? 1 : -1) * Math.ceil(lane / 2);
+    const spot = { x: at.x + side * gap, y: at.y + lane * rise, z: at.z };
+    const blocked = live.some(item => Math.hypot(item.x - spot.x, item.z - spot.z) < reach && Math.abs(item.y - spot.y) < rise * 0.9);
+    if (!blocked) return { x: spot.x, y: spot.y, z: spot.z, until: now + life, life, key: at.key || '', text: at.text || '' };
+  }
+  return null;
+}
 
 const SPELL_NAME = {
   breath: 'Fire', thirst: 'Thirst', proliferate: 'Grow', spark: 'Spark',

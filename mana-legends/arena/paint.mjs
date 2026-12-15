@@ -45,7 +45,7 @@ export function brushTexture() {
 }
 
 // One toon material, brush-multiplied, with gold grout on the board cells.
-export function paintMaterial(material, { cellL = 1.25, cellW = 1.18, halfX = 5, halfZ = 2.36 } = {}) {
+export function paintMaterial(material, { cellL = 1.25, cellW = 1.18, halfX = 5, halfZ = 2.36, key = 'arena-paint-2' } = {}) {
   const map = brushTexture();
   material.onBeforeCompile = shader => {
     shader.uniforms.uBrush = { value: map };
@@ -82,6 +82,6 @@ export function paintMaterial(material, { cellL = 1.25, cellW = 1.18, halfX = 5,
         outgoingLight = mix(outgoingLight, outgoingLight * vec3(1.1, 0.96, 0.84), ground * 0.4);
         #include <opaque_fragment>`);
   };
-  material.customProgramCacheKey = () => 'arena-paint-2';
+  material.customProgramCacheKey = () => key;
   return material;
 }

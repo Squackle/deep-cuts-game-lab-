@@ -5,7 +5,7 @@ import * as THREE from '../vendor/three.mjs';
 import { Kit, prim, blueprintFor, instantiate, disposeRig, flashRig, pose, setRigOpacity, toonRamp, muzzle } from './figures.mjs';
 import { arenaById, buildArena, makeAnimated } from './environments.mjs';
 import { ARTIFACT_LOOK, artifactBlueprint } from './artifact-models.mjs';
-import { STAR_METAL, abilityCue } from './cues.mjs';
+import { STAR_METAL, abilityCue, placeCastLabel } from './cues.mjs';
 import { paintMaterial } from './paint.mjs';
 import { installBoardMergeBadgeHider, pairedUnitIds } from './board-badge.mjs';
 
@@ -281,7 +281,11 @@ export function makeArena(canvas, options = {}) {
     if (env?.def.id === def.id) return def;
     disposeEnv();
     const built = buildArena(def, { halfX: HALF.x, halfZ: HALF.z, clear: relicClearings() });
-    const mat = paintMaterial(new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: toon }), { cellL: CELL.L, cellW: CELL.W, halfX: HALF.x, halfZ: HALF.z });
+    const paintOpts = { cellL: CELL.L, cellW: CELL.W, halfX: HALF.x, halfZ: HALF.z };
+    // Smooth lighting on the island, hedges and ruins. The tiles stay toon so the
+    // grid and the two halves stay easy to read.
+    const sceneryMat = paintMaterial(new THREE.MeshLambertMaterial({ vertexColors: true }), { ...paintOpts, key: 'arena-paint-lambert-1' });
+    const mat = paintMaterial(new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: toon }), paintOpts);
     const ink = new THREE.MeshBasicMaterial({ color: '#1a1420', side: THREE.BackSide });
     const glowMat = new THREE.MeshBasicMaterial({ vertexColors: true });
     const geometries = [];
@@ -293,7 +297,7 @@ export function makeArena(canvas, options = {}) {
       m.castShadow = cast && high; m.receiveShadow = receive;
       return m;
     };
-    group.add(mesh(built.scenery.solid, mat, { cast: true }));
+    group.add(mesh(built.scenery.solid, sceneryMat, { cast: true }));
     if (high && built.scenery.outline) group.add(mesh(built.scenery.outline, ink, { receive: false }));
     if (built.scenery.glow) group.add(mesh(built.scenery.glow, glowMat, { receive: false }));
     // The 32 tiles in two tones with a soft team tint per half, and a rune seam down the middle.
@@ -329,7 +333,7 @@ export function makeArena(canvas, options = {}) {
       for (let i = 0; i < 6; i++) { const a = i / 6 * Math.PI * 2; dk.add('d', prim.cyl(.09, .11, .5, 8), '#a89a80', { p: [Math.cos(a) * 1.12, .1, Math.sin(a) * 1.12] }); }
       const d = dk.blueprint(.02)[0];
       const dais = new THREE.Group();
-      dais.add(mesh(d.solid, mat, { cast: true }));
+      dais.add(mesh(d.solid, sceneryMat, { cast: true }));
       if (high) dais.add(mesh(d.outline, ink, { receive: false })); else geometries.push(d.outline);
       dais.add(mesh(d.glow, glowMat, { receive: false }));
       dais.position.set(side === 'A' ? -DAIS_X : DAIS_X, 0, 0);
@@ -352,7 +356,7 @@ export function makeArena(canvas, options = {}) {
       for (const item of live) { scene.remove(item.mesh); item.dispose(); }
       ambient.dispose();
       for (const geo of geometries) geo?.dispose();
-      mat.dispose(); ink.dispose(); glowMat.dispose();
+      mat.dispose(); sceneryMat.dispose(); ink.dispose(); glowMat.dispose();
     } };
     return def;
   }
@@ -380,20 +384,39 @@ export function makeArena(canvas, options = {}) {
   const ringGeo = new THREE.RingGeometry(.5, .62, 40); ringGeo.rotateX(-Math.PI / 2);
   const swooshGeo = new THREE.RingGeometry(.35, .62, 24, 1, -.9, 1.8);
   const shadowGeo = new THREE.CircleGeometry(.52, 20); shadowGeo.rotateX(-Math.PI / 2);
-  const pipGeo = new THREE.OctahedronGeometry(.07, 0);
   const pairGeo = new THREE.TorusGeometry(.5, .02, 6, 28); pairGeo.rotateX(Math.PI / 2);
   const markGeo = new THREE.RingGeometry(.42, .56, 28); markGeo.rotateX(-Math.PI / 2);
   const discMat = new THREE.MeshToonMaterial({ color: '#243044', gradientMap: toon });
   const shadowMat = new THREE.MeshBasicMaterial({ color: '#140e0c', transparent: true, depthWrite: false, opacity: .38 });
-  const pipMats = {
-    1: new THREE.MeshLambertMaterial({ color: STAR_METAL[1], emissive: new THREE.Color('#6a3814') }),
-    2: new THREE.MeshLambertMaterial({ color: STAR_METAL[2], emissive: new THREE.Color('#6a7384') }),
-    3: new THREE.MeshLambertMaterial({ color: STAR_METAL[3], emissive: new THREE.Color('#8a6418') }),
-  };
+  const gemMaps = new Map();
+  function gemSprite(color) {
+    let map = gemMaps.get(color);
+    if (!map) {
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = 64;
+      const g = canvas.getContext('2d');
+      g.translate(32, 32);
+      const diamond = size => { g.beginPath(); g.moveTo(0, -size); g.lineTo(size * .75, 0); g.lineTo(0, size); g.lineTo(-size * .75, 0); g.closePath(); };
+      g.fillStyle = '#140c08';
+      diamond(30); g.fill();
+      g.fillStyle = color;
+      diamond(21); g.fill();
+      g.fillStyle = color === STAR_METAL[2] ? '#d5e4f6' : color === STAR_METAL[1] ? '#ffc48a' : '#fff3c0';
+      diamond(8); g.fill();
+      map = new THREE.CanvasTexture(canvas);
+      map.colorSpace = THREE.SRGBColorSpace;
+      gemMaps.set(color, map);
+    }
+    const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map, transparent: true, depthTest: false, depthWrite: false }));
+    sprite.scale.set(.5, .5, 1);
+    sprite.renderOrder = 30;
+    return sprite;
+  }
   // Every live attack line shares one LineSegments, so a crowded fight stays one draw.
   const attackLines = new AttackLines(scene, 28);
   const actors = new Map();
   const fx = [];
+  const castLabels = [];
   const later = [];
   let frame = 0, stopped = false, clock = 0, lastFrame = performance.now(), relicsBusy = false;
   let view = { shop: true, selected: null, hover: null, targets: false, enemyCells: [] };
@@ -486,12 +509,10 @@ export function makeArena(canvas, options = {}) {
       const team = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: teamTint, transparent: true, opacity: .85, depthWrite: false }));
       team.position.y = .095; team.scale.setScalar(.82);
       pips = new THREE.Group();
-      const metal = pipMats[rank] || pipMats[1];
-      const span = .16;
+      const span = .4;
       for (let i = 0; i < rank; i++) {
-        const gem = new THREE.Mesh(pipGeo, metal);
-        gem.position.set((i - (rank - 1) / 2) * span, .12, .4);
-        gem.rotation.set(.4, .5, 0);
+        const gem = gemSprite(STAR_METAL[rank] || STAR_METAL[1]);
+        gem.position.set((i - (rank - 1) / 2) * span, .28, .5);
         pips.add(gem);
       }
       base.add(disc, rimMesh, team, pips);
@@ -558,6 +579,7 @@ export function makeArena(canvas, options = {}) {
       if (!child.material || child.material === discMat || child === actor.pips) continue;
       child.material.dispose();
     }
+    if (actor.pips) for (const gem of actor.pips.children) gem.material.dispose();
     for (const sprite of actor.bar.children) sprite.material.dispose();
     actor.bubble.material.dispose();
     for (const s of actor.stunRing.children) s.material.dispose();
@@ -813,15 +835,21 @@ export function makeArena(canvas, options = {}) {
     sprite.position.copy(at);
     addFx(sprite, .9, p => { sprite.position.y = at.y + (motion() ? ease(p) * .35 : 0); sprite.material.opacity = p < .7 ? 1 : 1 - (p - .7) / .3; }, () => sprite.material.map.dispose());
   }
-  // A short ability name above the caster. Stays put when motion is reduced.
+  // A short ability name above the caster. Concurrent names take separate lanes
+  // and a name that cannot land clear of the others is dropped.
   function nameplate(actor, text, color) {
     if (!actor) return;
-    const sprite = textSprite(text, color, { size: 52, scale: .58, outline: '#12080e' });
-    const at = headOf(actor).add(new THREE.Vector3(0, .55, 0));
+    const t = now();
+    for (let i = castLabels.length - 1; i >= 0; i--) if (castLabels[i].until <= t) castLabels.splice(i, 1);
+    const head = headOf(actor);
+    const placed = placeCastLabel(castLabels, { x: head.x, y: head.y + 1.02, z: head.z, key: actor.key, text }, t);
+    if (!placed) return;
+    castLabels.push(placed);
+    const sprite = textSprite(text, color, { size: 48, scale: .5, outline: '#12080e' });
+    const at = new THREE.Vector3(placed.x, placed.y, placed.z);
     sprite.position.copy(at);
-    addFx(sprite, motion() ? 1.8 : 1.4, p => {
-      if (motion()) sprite.position.y = at.y + ease(Math.min(1, p * 3)) * .18;
-      sprite.material.opacity = p < .78 ? 1 : 1 - (p - .78) / .22;
+    addFx(sprite, placed.life, p => {
+      sprite.material.opacity = p < .72 ? 1 : 1 - (p - .72) / .28;
     }, () => sprite.material.map.dispose());
   }
   function linkStrike(from, to, color) {
@@ -1831,9 +1859,9 @@ export function makeArena(canvas, options = {}) {
       for (const item of fx) dropFx(item);
       sparks.dispose(); puffs.dispose(); attackLines.dispose(); dot.dispose(); star.dispose();
       for (const texture of labels.values()) texture.dispose();
-      for (const geo of [tileGeo, discGeo, rimGeo, bubbleGeo, ringGeo, swooshGeo, shadowGeo, pipGeo, pairGeo, markGeo]) geo.dispose();
+      for (const geo of [tileGeo, discGeo, rimGeo, bubbleGeo, ringGeo, swooshGeo, shadowGeo, pairGeo, markGeo]) geo.dispose();
       discMat.dispose(); shadowMat.dispose();
-      for (const material of Object.values(pipMats)) material.dispose();
+      for (const map of gemMaps.values()) map.dispose();
       for (const tile of tiles.values()) tile.material.dispose();
       renderer.dispose();
     },
