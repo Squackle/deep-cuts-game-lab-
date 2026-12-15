@@ -1,6 +1,7 @@
-import { COLORS, UNITS, cardById } from './roster.mjs';
-import { teamTraits } from './traits.mjs';
-import { MAX_ARTIFACTS, isEquipment, isRelic } from './artifacts.mjs';
+import { ECONOMY, COLORS, UNITS, capFor, cardById } from './roster.mjs';
+import { countColors, teamTraits } from './traits.mjs';
+import { MAX_ARTIFACTS, artifactAllowance, isEquipment, isRelic } from './artifacts.mjs';
+import { manaBudgetFor, maxLevelFor, maxRound, rosterProblem } from './plausible.mjs';
 
 export const BOARD_COUNT = 8;
 export const BALANCE_MAX_AGE_MS = 90 * 24 * 60 * 60 * 1000;
@@ -103,40 +104,58 @@ export function validateBalance(input) {
   if (input.phase !== 'victory' && input.phase !== 'defeat' && input.phase !== 'abandon') {
     return { ok: false, error: 'Invalid run ending.' };
   }
-  if (!Number.isInteger(input.round) || input.round < 1 || input.round > 16) return { ok: false, error: 'That round is not playable.' };
+  if (!Number.isInteger(input.round) || input.round < 1 || input.round > maxRound()) return { ok: false, error: 'That round is not playable.' };
+  // A win only counts from the last round on, so an earlier victory was never played.
+  if (input.phase === 'victory' && input.round < ECONOMY.roundsToWin) return { ok: false, error: 'Invalid run ending.' };
   const place = placementFor(input.round, input.phase);
   const board = input.board;
   if (!board || !Array.isArray(board.units) || !Array.isArray(board.items)) return { ok: false, error: 'A board summary is required.' };
   if (board.items.length > MAX_ARTIFACTS || !board.items.every(isRelic) || new Set(board.items).size !== board.items.length) return { ok: false, error: 'Those relics are not playable.' };
-  if (board.units.length > 16) return { ok: false, error: 'That board has too many creatures.' };
+  if (board.units.length > Math.min(16, capFor(maxLevelFor(input.round)))) return { ok: false, error: 'That board has too many creatures.' };
   const units = [];
+  const worn = new Set();
   for (const unit of board.units) {
     if (!unit || typeof unit !== 'object') return { ok: false, error: 'A creature on the board is invalid.' };
     let card;
     try { card = cardById(unit.cardId); } catch { return { ok: false, error: 'Unknown creature.' }; }
     if (![1, 2, 3].includes(unit.star)) return { ok: false, error: card.name + ' has an illegal star level.' };
     if (!Array.isArray(unit.items) || unit.items.length > 1 || !unit.items.every(isEquipment)) return { ok: false, error: 'That equipment is not playable.' };
+    if (unit.items.some(id => worn.has(id))) return { ok: false, error: 'That equipment is not playable.' };
+    for (const id of unit.items) worn.add(id);
     units.push({ cardId: card.id, star: unit.star, items: [...unit.items] });
   }
+  // A board carries no more artifacts than the Caches opened by its round.
+  if (worn.size + board.items.length > artifactAllowance(input.round)) return { ok: false, error: 'Those relics are not playable.' };
+  const problem = rosterProblem(units, input.round);
+  if (problem) return { ok: false, error: problem };
   if (!Array.isArray(input.traits) || input.traits.length > 5) return { ok: false, error: 'Traits are invalid.' };
+  const pips = countColors(units);
   const seenColors = new Set();
   const traits = [];
   for (const trait of input.traits) {
     if (!trait || !COLORS.includes(trait.color) || seenColors.has(trait.color)) return { ok: false, error: 'Traits are invalid.' };
     if (!Number.isInteger(trait.count) || trait.count < 2 || trait.count > 25) return { ok: false, error: 'Traits are invalid.' };
+    // A commander can add virtual pips (at most one per color), so a trait cannot sit far above what the creatures make.
+    if (trait.count > pips[trait.color] + COLORS.length) return { ok: false, error: 'Traits are invalid.' };
     seenColors.add(trait.color);
     traits.push({ color: trait.color, count: trait.count, breakpoint: breakpointFor(trait.count) });
   }
   if (!Array.isArray(input.shop) || input.shop.length > UNITS.length) return { ok: false, error: 'Shop stats are invalid.' };
   const seenCards = new Set();
   const shop = [];
+  // Every shop roll shows shopSize offers and each reroll after the free one costs mana, so a run
+  // has a hard ceiling on how many purchases it can make (selling refunds in full, so mana alone is no limit).
+  const slots = ECONOMY.shopSize * (input.round + Math.floor(manaBudgetFor(input.round) / ECONOMY.rerollCost));
+  let totalBuys = 0;
   for (const row of input.shop) {
     let card;
     try { card = cardById(row?.cardId); } catch { return { ok: false, error: 'Unknown creature.' }; }
     if (seenCards.has(card.id)) return { ok: false, error: 'Shop stats repeat a creature.' };
-    if (![row.buys, row.sells].every(value => Number.isInteger(value) && value >= 0 && value <= 400)) {
+    if (![row.buys, row.sells].every(value => Number.isInteger(value) && value >= 0 && value <= 400) || row.sells > row.buys) {
       return { ok: false, error: 'Shop counts are invalid.' };
     }
+    totalBuys += row.buys;
+    if (totalBuys > slots) return { ok: false, error: 'Shop counts are invalid.' };
     seenCards.add(card.id);
     const onBoard = units.some(unit => unit.cardId === card.id);
     const star = Math.max(row.star3 ? 3 : row.star2 ? 2 : 1, ...units.filter(unit => unit.cardId === card.id).map(unit => unit.star));

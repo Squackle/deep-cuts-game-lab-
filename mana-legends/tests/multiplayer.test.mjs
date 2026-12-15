@@ -128,7 +128,8 @@ test('the server re-simulates the same seed the client used', async () => {
   const offer = await offered.json();
   assert.equal(offer.opponent.units[0].cardId, 'typhoid-rats');
   assert.notEqual(offer.name, '');
-  const mine = board('baneslayer-angel', 3);
+  // A round 1 board has 8 mana behind it, so a 3-star five-drop could never exist.
+  const mine = board('baneslayer-angel');
   await postSnapshot(store, request('/api/mana-legends/snapshot', { playerId: A, runId: RUN_A, board: mine }), now + 1);
   const rejected = await postResult(store, request('/api/mana-legends/result', { playerId: A, matchId: offer.matchId, winner: 'A' }), now + 2);
   assert.equal(rejected.status, 400);
@@ -141,7 +142,7 @@ test('the server re-simulates the same seed the client used', async () => {
   assert.equal(verifyFight(validateBoard(mine).board, offer.opponent, offer.seed).winner, local.winner);
   const run = freshRun(8);
   const faced = applyOpponent(run, offer);
-  faced.board = [{ instanceId: 'p', cardId: 'baneslayer-angel', star: 3, col: 0, row: 0 }];
+  faced.board = [{ instanceId: 'p', cardId: 'baneslayer-angel', star: 1, col: 0, row: 0 }];
   assert.equal(fight(faced).state.lastResult.winner, local.winner);
 });
 
