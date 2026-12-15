@@ -113,3 +113,25 @@ test('the mana flask tracks mana, tolerates a hidden canvas, and stays still wit
   flask.set(500);
   assert.ok(flask.level <= 20 * 1.08 + 1e-9);
 });
+
+test('a 2.7 run carries into 2.8 with its artifacts, and Ornithopter becomes Walking Ballista', async () => {
+  const { SAVE_KEY, openSave } = await import('../autobattler/save.mjs');
+  const { freshRun } = await import('../autobattler/economy.mjs');
+  const { RULES_VERSION } = await import('../autobattler/roster.mjs');
+  const run = freshRun(12);
+  run.coachSeen = true;
+  run.commander = 'atraxa';
+  run.artifacts = ['sol-ring'];
+  run.bench = [{ instanceId: 'o1', cardId: 'walking-ballista', star: 1 }];
+  const old = JSON.parse(JSON.stringify(run).split('"walking-ballista"').join('"ornithopter"'));
+  old.version = 'mana-legends-2.7.0-artifacts';
+  if (old.pool) { old.pool.ornithopter = old.pool['walking-ballista'] ?? old.pool.ornithopter; delete old.pool['walking-ballista']; }
+  const store = new Map([[SAVE_KEY, JSON.stringify(old)]]);
+  const storage = { getItem: key => store.get(key) ?? null, setItem: (key, value) => store.set(key, String(value)), removeItem: key => store.delete(key) };
+  const opened = openSave(storage, () => 5);
+  assert.equal(opened.version, RULES_VERSION);
+  assert.deepEqual(opened.artifacts, ['sol-ring']);
+  assert.equal(opened.bench[0].cardId, 'walking-ballista');
+  assert.equal(opened.commander, 'atraxa');
+  assert.equal(JSON.stringify(opened).includes('"ornithopter"'), false);
+});

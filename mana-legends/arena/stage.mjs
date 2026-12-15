@@ -19,7 +19,7 @@ const HALF = { x: 4 * CELL.L, z: 2 * CELL.W };
 const DAIS_X = HALF.x + 1.55;
 const ease = t => t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t);
 const pulse = (t, a, b) => t <= a || t >= b ? 0 : Math.sin((t - a) / (b - a) * Math.PI);
-export const MAGIC_COLOR = { fire: '#ff7a2a', frost: '#9fe8ff', arcane: '#8a7aff', holy: '#ffe58a', shadow: '#b05aff', nature: '#8ae05a', lightning: '#fff27a', prism: '#ffffff' };
+export const MAGIC_COLOR = { bolt: '#ffe2a0', fire: '#ff7a2a', frost: '#9fe8ff', arcane: '#8a7aff', holy: '#ffe58a', shadow: '#b05aff', nature: '#8ae05a', lightning: '#fff27a', prism: '#ffffff' };
 const COLOR_MAGIC = { W: 'holy', U: 'arcane', B: 'shadow', R: 'fire', G: 'nature' };
 const SPELL = {
   breath: { color: '#ff8a3a', slow: true }, thirst: { color: '#ff3d5e', slow: true }, proliferate: { color: '#7cf2c8', slow: true },
@@ -220,22 +220,14 @@ export function makeArena(canvas, options = {}) {
     group.add(mesh(built.scenery.solid, mat, { cast: true }));
     if (high && built.scenery.outline) group.add(mesh(built.scenery.outline, ink, { receive: false }));
     if (built.scenery.glow) group.add(mesh(built.scenery.glow, glowMat, { receive: false }));
-    // The 32 tiles in two tones with a soft team tint per half, and a rune seam down the middle.
+    // The 32 tiles are built per half (sideTiles), so each side can wear a
+    // board color. Between them, a rune seam down the middle.
     const kit = new Kit();
     kit.bone('tiles', null);
-    for (let y = 0; y < 8; y++) for (let x = 0; x < 4; x++) {
-      const w = cellToWorld(x, y);
-      const tone = new THREE.Color(def.tiles[(x + y) % 2]).lerp(new THREE.Color(y < 4 ? TEAM.A : TEAM.B), .07);
-      // Raised face on a darker lip, with a small recessed lozenge.
-      const lip = tone.clone().multiplyScalar(.71);
-      kit.add('tiles', prim.box(CELL.L - .043, .085, CELL.W - .043), '#' + lip.getHexString(), { p: [w.x, .014, w.z] });
-      kit.add('tiles', prim.box(.075, .015, .075), '#' + lip.getHexString(), { p: [w.x, .058, w.z], r: [0, Math.PI / 4, 0] });
-      kit.add('tiles', prim.box(CELL.L - .085, .12, CELL.W - .085), '#' + tone.getHexString(), { p: [w.x, 0, w.z], grade: .25 });
-    }
     for (let i = 0; i < 7; i++) kit.add('tiles', prim.box(.06, .02, .34), def.seam, { p: [0, .07, (i - 3) * .62], glow: true });
-    const tileBlue = kit.blueprint(0)[0];
-    group.add(mesh(tileBlue.solid, mat));
-    group.add(mesh(tileBlue.glow, glowMat, { receive: false }));
+    const seam = kit.blueprint(0)[0];
+    group.add(mesh(seam.glow, glowMat, { receive: false }));
+    seam.solid?.dispose(); seam.outline?.dispose();
     // Commander daises at either end of the field.
     for (const side of ['A', 'B']) {
       const dk = new Kit();
@@ -259,6 +251,8 @@ export function makeArena(canvas, options = {}) {
       dais.position.set(side === 'A' ? -DAIS_X : DAIS_X, 0, 0);
       group.add(dais);
     }
+    const halves = { A: sideTiles(def, 'A', boardSkins.A, mat, glowMat), B: sideTiles(def, 'B', boardSkins.B, mat, glowMat) };
+    group.add(halves.A.group, halves.B.group);
     scene.add(group);
     const live = makeAnimated(scene, built.animated, toon, high);
     // Ambient life: pollen, wisps or rising motes.
@@ -271,8 +265,9 @@ export function makeArena(canvas, options = {}) {
     host?.style.setProperty('--sky-mid', def.sky[1]);
     host?.style.setProperty('--sky-low', def.sky[2]);
     canvas.dataset.arena = def.id;
-    env = { def, group, live, ambient, seeds, dispose() {
+    env = { def, group, live, ambient, seeds, halves, mat, glowMat, dispose() {
       scene.remove(group);
+      for (const half of Object.values(env?.halves || halves)) half.dispose();
       for (const item of live) { scene.remove(item.mesh); item.dispose(); }
       ambient.dispose();
       for (const geo of geometries) geo?.dispose();
@@ -281,6 +276,49 @@ export function makeArena(canvas, options = {}) {
     return def;
   }
   function disposeEnv() { env?.dispose(); env = null; }
+  // One half of the field: 16 tiles in two tones with a soft team tint, a
+  // raised face on a darker lip and a small lozenge. A board color repaints
+  // the tones and lights the lozenges in its accent.
+  let boardSkins = { A: null, B: null };
+  function sideTiles(def, side, skin, mat, glowMat) {
+    const kit = new Kit();
+    kit.bone('tiles', null);
+    const rows = side === 'A' ? [0, 1, 2, 3] : [4, 5, 6, 7];
+    for (const y of rows) for (let x = 0; x < 4; x++) {
+      const w = cellToWorld(x, y);
+      const tone = new THREE.Color((skin?.tiles || def.tiles)[(x + y) % 2]).lerp(new THREE.Color(TEAM[side]), skin ? .03 : .07);
+      const lip = tone.clone().multiplyScalar(.71);
+      kit.add('tiles', prim.box(CELL.L - .043, .085, CELL.W - .043), '#' + lip.getHexString(), { p: [w.x, .014, w.z] });
+      if (skin) kit.add('tiles', prim.box(.1, .018, .1), skin.accent, { p: [w.x, .062, w.z], r: [0, Math.PI / 4, 0], glow: true });
+      else kit.add('tiles', prim.box(.075, .015, .075), '#' + lip.getHexString(), { p: [w.x, .058, w.z], r: [0, Math.PI / 4, 0] });
+      kit.add('tiles', prim.box(CELL.L - .085, .12, CELL.W - .085), '#' + tone.getHexString(), { p: [w.x, 0, w.z], grade: .25 });
+    }
+    const blue = kit.blueprint(0)[0];
+    const group = new THREE.Group();
+    const geos = [];
+    for (const [geo, material] of [[blue.solid, mat], [blue.glow, glowMat]]) {
+      if (!geo) continue;
+      geos.push(geo);
+      const m = new THREE.Mesh(geo, material);
+      m.receiveShadow = material === mat;
+      group.add(m);
+    }
+    if (blue.outline) blue.outline.dispose();
+    return { key: skin?.id || '', group, dispose() { group.removeFromParent(); for (const geo of geos) geo.dispose(); } };
+  }
+  // Paints each half: { A, B } are board skins ({ id, tiles, accent }) or null.
+  function setBoardSkins(next = {}) {
+    boardSkins = { A: next.A || null, B: next.B || null };
+    if (!env) return;
+    for (const side of ['A', 'B']) {
+      const skin = boardSkins[side];
+      if ((skin?.id || '') === env.halves[side].key) continue;
+      env.halves[side].dispose();
+      env.halves[side] = sideTiles(env.def, side, skin, env.mat, env.glowMat);
+      env.group.add(env.halves[side].group);
+      dirty = true;
+    }
+  }
   const AMBIENT_COLOR = { pollen: '#fff4c0', wisps: '#b8ffb0', motes: '#ffd88a' };
   function ambientUpdate(t) {
     if (!env) return;
@@ -597,6 +635,7 @@ export function makeArena(canvas, options = {}) {
     const color = tint || MAGIC_COLOR[magic] || '#ffffff';
     if (magic === 'lightning') { lightning(from, to, color); after(.05, () => onHit?.()); return; }
     if (magic === 'holy') { beam(from, to, color); after(.12, () => onHit?.()); return; }
+    if (magic === 'bolt') { bolt(from, to, size, dur, onHit); return; }
     const geo = magic === 'frost' ? new THREE.OctahedronGeometry(.12 * size, 0) : new THREE.SphereGeometry(.11 * size, 10, 8);
     if (magic === 'frost') geo.scale(1, 1, 2.2);
     const mesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color }));
@@ -610,6 +649,32 @@ export function makeArena(canvas, options = {}) {
       sparks.burst(mesh.position, color, magic === 'fire' ? 2 : 1, { speed: .25, life: .35, gravity: magic === 'fire' ? .6 : 0, spread: .3 });
     }, () => { geo.dispose(); glow.material.dispose(); });
     after(dur, () => { impact(to, magic, size); onHit?.(); });
+  }
+  // A ballista bolt: a wooden shaft with a glowing head, flying almost flat.
+  function bolt(from, to, size, dur, onHit) {
+    const shaft = new THREE.CylinderGeometry(.016 * size, .016 * size, .42 * size, 6);
+    shaft.rotateX(Math.PI / 2);
+    const tip = new THREE.ConeGeometry(.04 * size, .1 * size, 4);
+    tip.rotateX(Math.PI / 2);
+    tip.translate(0, 0, .24 * size);
+    const mesh = new THREE.Mesh(shaft, new THREE.MeshBasicMaterial({ color: '#8a6440' }));
+    const head = new THREE.Mesh(tip, new THREE.MeshBasicMaterial({ color: '#9feaff' }));
+    const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: dot, color: '#6fd8ff', transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+    glow.scale.setScalar(.32 * size);
+    glow.position.z = .26 * size;
+    mesh.add(head, glow);
+    const aim = to.clone();
+    addFx(mesh, dur * .8, p => {
+      mesh.position.lerpVectors(from, aim, p);
+      mesh.position.y += Math.sin(p * Math.PI) * .12;
+      mesh.lookAt(aim);
+    }, () => { shaft.dispose(); tip.dispose(); head.material.dispose(); glow.material.dispose(); });
+    after(dur * .8, () => {
+      flashStar(aim, '#9feaff', .6 * size);
+      sparks.burst(aim, '#ffe2a0', 8 * size, { speed: 1.4, life: .4, spread: .8 });
+      sparks.burst(aim, '#6fd8ff', 5 * size, { speed: 1, life: .35, spread: .5 });
+      onHit?.();
+    });
   }
   function impact(at, magic, size = 1) {
     const color = MAGIC_COLOR[magic] || '#ffd0a0';
@@ -1611,9 +1676,10 @@ export function makeArena(canvas, options = {}) {
     setScene,
     setArena,
     setShowcase,
+    setBoardSkins,
     setGate(on) { setGate(!!on); },
     // Open the gate: { rarity, item } where item is the reward to model
-    // ({ kind: 'rim' | 'title' | 'arena' | 'commander', ... }). hooks: onTick,
+    // ({ kind: 'rim' | 'title' | 'arena' | 'board' | 'commander', ... }). hooks: onTick,
     // onBurst and onReveal. Returns the seconds until the reveal.
     openGate(pull, hooks = {}) {
       if (!gateOn) setGate(true);

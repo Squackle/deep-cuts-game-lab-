@@ -532,3 +532,44 @@ dialog button.cache-card:hover, dialog button.cache-card:focus-visible { transfo
 /* Inspector buttons wrap to a new row rather than squeeze their labels. */
 .info-actions .tool { flex: 1 1 auto; }
 @media (max-height: 520px) { .cache-offer + .note { display: none; } }
+
+/* ----- run rewards flying home (autobattler/tally.mjs) ----- */
+.tally-layer { position: fixed; inset: 0; z-index: 60; pointer-events: none; overflow: hidden; }
+.tally-banner {
+  position: absolute; transform: translate(-50%, -50%); display: grid; justify-items: center; gap: 8px;
+  padding: 14px 22px 16px; border-radius: 18px; border: 3px solid #1b1236;
+  background: linear-gradient(#3b2a7a, #1c1446); box-shadow: 0 6px 0 #0c0820, 0 0 40px #8a6bff80;
+  animation: tally-in .42s cubic-bezier(.2, 1.6, .4, 1) both;
+}
+.tally-banner.leaving { animation: tally-out .38s ease-in both; }
+.tally-banner > b { font: 400 22px/1 var(--display); color: #ffe7a0; text-shadow: 0 2px 0 #000; letter-spacing: .02em; }
+.tally-chip { display: flex; align-items: center; gap: 8px; padding: 6px 14px 6px 8px; border-radius: 999px; background: #0d0a24c0; border: 2px solid #ffffff30; }
+.tally-chip em { font: 400 20px/1 var(--display); font-style: normal; color: #fff; text-shadow: 0 2px 0 #000; }
+.tally-chip i, .tally-orb { display: block; width: 20px; height: 20px; }
+.tally-chip.xp i, .tally-orb.xp { border-radius: 50%; background: radial-gradient(circle at 35% 30%, #fff 0 14%, #9ff0ff 26%, #2aa6f0 62%, #0d5aa8); box-shadow: 0 0 12px #59d2ff, 0 0 24px #2aa6f080; }
+.tally-chip.shard i, .tally-orb.shard { clip-path: polygon(50% 0, 100% 42%, 50% 100%, 0 42%); background: linear-gradient(135deg, #f4e6ff, #b88cff 40%, #6a35d8); filter: drop-shadow(0 0 6px #c79cff); }
+.tally-orb { position: absolute; left: 0; top: 0; width: 18px; height: 18px; will-change: transform; }
+.tally-orb.shard { width: 16px; height: 20px; }
+.tally-hit { animation: tally-hit .26s ease-out; }
+.lobby-xp.tally-hit { box-shadow: 0 0 0 2px #9ff0ff, 0 0 18px #59d2ff; }
+.gate-card.tally-hit { box-shadow: 0 0 0 3px #c79cff, 0 0 26px #a070ff; }
+.level-shield.level-pop { animation: level-pop .7s cubic-bezier(.2, 1.8, .4, 1); }
+.gate-card.tally-ready { animation: tally-ready .9s ease-out, gate-ready 1.8s ease-in-out .9s infinite alternate; }
+@keyframes tally-in { from { opacity: 0; transform: translate(-50%, -50%) scale(.4); } to { opacity: 1; transform: translate(-50%, -50%) scale(1); } }
+@keyframes tally-out { to { opacity: 0; transform: translate(-50%, -62%) scale(.9); } }
+@keyframes tally-hit { 0% { transform: scale(1); } 40% { transform: scale(1.07); } 100% { transform: scale(1); } }
+@keyframes level-pop { 0% { transform: scale(1); filter: none; } 35% { transform: scale(1.45) rotate(-6deg); filter: brightness(1.8) drop-shadow(0 0 12px #ffe07a); } 100% { transform: scale(1); filter: none; } }
+@keyframes tally-ready { 0% { box-shadow: 0 0 0 0 #d7b6ff; } 50% { box-shadow: 0 0 0 10px #d7b6ff60, 0 0 50px #a070ff; } 100% { box-shadow: 0 0 0 0 transparent; } }
+@media (prefers-reduced-motion: reduce) { .tally-layer { display: none; } }
+@media (max-height: 500px) {
+  .tally-banner { padding: 8px 14px 10px; gap: 5px; border-radius: 14px; }
+  .tally-banner > b { font-size: 16px; }
+  .tally-chip { padding: 4px 10px 4px 6px; }
+  .tally-chip em { font-size: 15px; }
+  .tally-chip i { width: 15px; height: 15px; }
+}
+
+/* The link to your Deep Cuts EDH profile on the main site. */
+.round-button.profile-link { background: linear-gradient(#b48cff, #6a3fd0); text-decoration: none; }
+#settings .site-profile { display: inline-block; margin-top: 8px; padding: 8px 14px; border-radius: 10px; background: linear-gradient(#b48cff, #6a3fd0); color: #fff; font-weight: 700; text-decoration: none; }
+#settings .site-profile + .note { margin: 6px 0 0; font-size: 12px; opacity: .8; }

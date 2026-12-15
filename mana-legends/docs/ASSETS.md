@@ -35,3 +35,5 @@ The look (chunky stylized figurines on a raised diorama, a bottom shop tray, upg
 
 The gate, its orbiting shards and the reward models (figure rims, title banners and floating arena islands) are original low-poly models built at runtime in `arena/gate.mjs`, with the figures' kit. The portal's swirl and the light beams are textures drawn by code at runtime. The guide pictures in `autobattler/art.mjs` are original SVG drawn by code. None of them uses card art or any asset from another game or source.
 
+Board colors (2.8) are tile colors and accent shapes chosen in `autobattler/boards.mjs` and built by the stage. Walking Ballista's figure, its crossbow and the `bolt` projectile are original low-poly models from the same kit. Its card art is shown via Scryfall like every other creature's.
+

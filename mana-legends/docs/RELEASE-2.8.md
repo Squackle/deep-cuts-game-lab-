@@ -1,6 +1,6 @@
-# Planar Gate, commander unlocks and picture guides · Game Lab release notes
+# Planar Gate, commander unlocks, Walking Ballista and a leaderboard · Game Lab release notes
 
-2.8 changes no fight, shop or economy rule. The rules version stays `mana-legends-2.7.0-artifacts`, so runs and recorded boards are unchanged. The profile on this device moves to version 2 to record which commanders are unlocked.
+2.8's one rules change is Walking Ballista replacing Ornithopter, so the rules version moves to `mana-legends-2.8.0-ballista`. Saved 2.7 runs carry forward (see *Walking Ballista* below). Recorded boards from 2.7 stop being matched, because the server only pairs boards of the current version. The profile on this device moves to version 2 to record which commanders are unlocked.
 
 ## What changed
 
@@ -25,7 +25,21 @@
 - **Guides:**
   - **How to play.** Six SVG pictures (`autobattler/art.mjs`, built with `createElementNS`, no markup strings), each with one line (`HOW_TO` in `autobattler/guide.mjs`). Roles appear as icon chips with a few words (`ROLE_SHORT`), and colors as orbs (`COLOR_SHORT`).
   - **Color guide.** A wheel of the five colors on a pentagon (`WHEEL`, `wheelLines`). The bond's effects are icon chips (`EFFECT_LOOK`); the full sentence from `bonds.mjs` is under *In words*. The tiers are six-pip meters with the steps marked.
-  - **Progression.** A level road showing the arenas and Niv-Mizzet at their levels, four stat tiles, mastery rings (unlock progress for locked commanders), titles, and the leaderboard folded into a details element.
+  - **Progression.** A level road showing the arenas and Niv-Mizzet at their levels, four stat tiles, mastery rings (unlock progress for locked commanders), and titles. The leaderboard moved to its own tab (below).
+
+- **Reward flight** (`autobattler/tally.mjs`, `flyRewards` in `app.mjs`). The menu remembers the XP and shards it last showed. When the profile holds more, the next home render plays the flight: a banner with an XP chip and a shard chip, orbs arcing (`element.animate`) into the level bar and then the gate card, and the numbers tweening between landings. A level crossed on the way pops the level shield with a toast and a sound. A tap or key skips (capture-phase listener; the layer takes no pointer events, so the tap still lands). Leaving the home screen finishes it. Reduced motion shows the totals at once. An unlock reveal waits until the flight ends.
+- **Board colors** (`autobattler/boards.mjs`; `setBoardSkins` in `arena/stage.mjs`). Five skins are gate cosmetics of the new `board` kind. The stage builds each half of the field separately, so a skin repaints only rows 0–3 (yours), with accent lozenges set into the tiles. When you post a recording the equipped skin rides along as `board.skin`. The server's `validateBoard` keeps a known skin id and silently drops anything else, and the simulator never reads it. A player whose recording you meet shows their skin on their half. The gate's reward model for a board is a tilted 3×3 slab of its tiles.
+- **Collection locker** (`openCollection`). Three tabs: *Cosmetics* (board colors, figure rims, titles, battlefields, each with *Use*, *Equipped* or a lock), *Commanders* (*Lead*, or the unlock with a progress gauge and *Try in practice*) and *Creatures* (the card list). The gate screen's odds sheet now links here instead of listing cosmetics itself. Clash Royale's Merge Tactics has a collection of the same shape, which is why it stayed.
+- **Walking Ballista** (`game-data.mjs`, `roster.mjs`, `simulate.mjs`, `save.mjs`). It takes Ornithopter's slot: colorless, cost 1, printed 0/0 with `counters: 1`, which `baseStats` adds to power and toughness. `range: 3` overrides the reach the simulator would give it, and its `enter_ping` deals 6 to the weakest enemy at the start of the fight and every 12 beats. It is the first **Shooter** (a new role). The figure is a slim plated construct with a crossbow, and it fires a new `bolt` projectile. Its art and printing come from Double Masters #306 (Daniel Ljunggren). `carryForward` lifts a `mana-legends-2.7.0-artifacts` save: Ornithopter becomes Walking Ballista everywhere in it, and a run caught waiting on a recorded opponent goes back to the AI, since 2.7 recordings are no longer served.
+- **Balance.** The first tuning (two counters, every 10 beats) lifted planner win rates by 2 to 7 points. The shipped tuning keeps every commander within 4.5 points of 2.7 (`tools/balance-sim.mjs 200`, planner victory %):
+
+  | | Ur-Dragon | Edgar | Atraxa | Niv-Mizzet | Rafiq | Korvold |
+  | --- | --- | --- | --- | --- | --- | --- |
+  | 2.7 | 34.5 | 33 | 41 | 32.5 | 30.5 | 44 |
+  | 2.8 | 35.5 | 37 | 45.5 | 34.5 | 32 | 44 |
+- **Bond names** (`bonds.mjs`). Bonds take Magic's names: mono-color, the ten guilds, the five shards and five wedges, the four-color Nephilim names and Five-Color. Effects and tiers are unchanged.
+- **Leaderboard tab** (`openLeaderboard`; `getLeaderboard` in `functions/api/mana-legends/service.mjs`). *Lab players* draws a podium for the top three, a list below, and a pinned row with your own place. `GET /api/mana-legends/leaderboard?playerId=` now also returns `me` (name, best round, wins, position) and marks your row `you: true`. No player id is ever sent back, and there is no schema change: the position is a count of players ahead on best round, then wins, then who got there first. Results are cached for 30 seconds. *My records* shows stat tiles and commanders by mastery from this device. It is unranked and never writes to the main site.
+- **Profile link.** A profile button in the home top bar and a link in Settings open `https://deep-cuts-edh.pages.dev/profile` in a new tab (`noopener noreferrer`). Nothing about the player is sent there. The matching *Mana Legends* panel on the main site's My Profile is a separate deep-cuts-edh change.
 
 ## Verification
 
@@ -39,11 +53,17 @@
 - Browser tests (`tests/browser.mjs`) cover:
   - the gate screen: the odds sheet, an opened pull that a reload can't redo, a disabled button without shards;
   - a locked commander offering practice only;
-  - a version 1 profile revealing Niv-Mizzet through the gate, keeping Rafiq and leaving Korvold locked.
+  - a version 1 profile revealing Niv-Mizzet through the gate, keeping Rafiq and leaving Korvold locked;
+  - the Collection locker's groups and tabs;
+  - the reward flight after a fight, the Leaderboard tab offline and *My records*, and the profile link.
+- Unit tests also cover board colors (gate kind, equip, profile validation, the server keeping a known skin and dropping others), the leaderboard's rank and `you` row with no ids, Walking Ballista's stats and range, the 2.7 carry-forward, and the new bond names.
 - Screenshots were checked at 1280×800 and 844×390 for:
   - the gate at rest, rolling and bursting;
   - commander, battlefield, title and rim rewards;
   - the three guides;
   - commander select with a locked commander;
-  - the home screen.
+  - the home screen, with the reward flight and a level-up;
+  - a Starfield board against a recorded Ember board;
+  - the Ballista in the shop and in a fight;
+  - the Collection, the Leaderboard and My records.
 - The card art cannot be fetched from this sandbox. Portraits fall back to the figures there, as they would for a player whose network blocks the art.

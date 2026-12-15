@@ -126,7 +126,7 @@ test('Craterhoof, Chupacabra and Steel Overseer do what their text says', () => 
   assert.equal(hit.kind, 'damage');
   assert.equal(hit.targetName, 'Rumbling Baloth');
   assert.equal(hit.amount, Math.round(opening(chupa, 'B', 'rumbling-baloth').hp * .3));
-  const overseer = simulate(board([['steel-overseer', 1, 1], ['ornithopter', 1, 0], ['goblin-guide', 2, 0, 1, 'bonesplitter'], ['runeclaw-bear', 0, 0]]), board([['thragtusk', 1, 0]]), 2);
+  const overseer = simulate(board([['steel-overseer', 1, 1], ['walking-ballista', 1, 0], ['goblin-guide', 2, 0, 1, 'bonesplitter'], ['runeclaw-bear', 0, 0]]), board([['thragtusk', 1, 0]]), 2);
   const grow = overseer.events.find(event => event.kind === 'heal' && event.sourceName === 'Steel Overseer');
   assert.deepEqual(Object.keys(grow.hps).length, 3, 'two artifact creatures and one equipped creature');
 });

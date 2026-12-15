@@ -323,7 +323,7 @@ test('the Planar Gate and every reward it can show are low-poly models', async (
   assert.ok(gate.dims.height > 3 && gate.dims.height < 4.2, 'gate height ' + gate.dims.height);
   assert.ok(triangleCount(shardBlueprint()) <= 60);
   for (const item of COSMETICS) {
-    const blueprint = rewardBlueprint({ kind: item.kind, color: item.color, rarity: item.rarity, arena: item.arena });
+    const blueprint = rewardBlueprint({ kind: item.kind, color: item.color, rarity: item.rarity, arena: item.arena, colors: item.colors, accent: item.accent });
     assert.ok(blueprint, item.id);
     const tris = triangleCount(blueprint);
     assert.ok(tris >= 40 && tris <= 500, item.id + ' ' + tris + ' triangles');

@@ -90,6 +90,7 @@ export function describeCard(card, star = 1) {
   const lines = [];
   const ability = abilityLine(card, star);
   if (ability) lines.push({ name: 'Ability', text: ability.text });
+  if (card.counters) lines.push({ name: 'Counters', text: 'Printed 0/0: enters with ' + card.counters + ' +1/+1 counter' + (card.counters === 1 ? '' : 's') + ', so it fights as a ' + (card.power + card.counters) + '/' + (card.toughness + card.counters) + '.' });
   for (const word of ORDER) {
     if (!card.keywords.includes(word)) continue;
     const info = KEYWORDS[word];

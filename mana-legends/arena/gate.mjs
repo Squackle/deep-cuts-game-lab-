@@ -90,6 +90,25 @@ function rimBuild(color) {
     k.add('root', P.box(.14, .02, .14), color, { p: [0, .17, 0], r: [0, Math.PI / 4, 0], glow: true });
   };
 }
+// A board color: a 3x3 corner of the field in its two tones with lit
+// lozenges, on a stone frame, tipped back so it reads from the front.
+function boardBuild(colors, accent) {
+  const tilt = .95, cos = Math.cos(tilt), sin = Math.sin(tilt), lift = .62;
+  const at = (x, y, z) => [x, lift + y * cos - z * sin, y * sin + z * cos];
+  const dark = hex => '#' + new THREE.Color(hex).multiplyScalar(.71).getHexString();
+  return (k, P) => {
+    k.add('root', P.box(1.12, .1, 1.12), '#3a3248', { p: at(0, -.02, 0), r: [tilt, 0, 0], grade: .3 });
+    k.add('root', P.box(1.02, .06, 1.02), '#5a4e6e', { p: at(0, .04, 0), r: [tilt, 0, 0] });
+    for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) {
+      const tone = colors[(i + j) % 2], x = (i - 1) * .32, z = (j - 1) * .32;
+      k.add('root', P.box(.3, .05, .3), dark(tone), { p: at(x, .08, z), r: [tilt, 0, 0] });
+      k.add('root', P.box(.27, .07, .27), tone, { p: at(x, .1, z), r: [tilt, 0, 0], grade: .25 });
+      k.add('root', P.box(.07, .014, .07), accent, { p: at(x, .14, z), r: [tilt, Math.PI / 4, 0], glow: true });
+    }
+    for (const [x, z] of [[-.56, -.56], [.56, -.56], [-.56, .56], [.56, .56]]) k.add('root', P.gem(.06), accent, { p: at(x, .04, z), glow: true });
+    k.add('root', P.cyl(.05, .07, .36, 8), '#3a3248', { p: [0, .18, -.05] });
+  };
+}
 const CLOTH = { common: '#8a2f43', rare: '#2b4f98', mythic: '#9a3c16' };
 function titleBuild(rarity) {
   return (k, P) => {
@@ -142,6 +161,7 @@ export function rewardBlueprint(reward) {
   if (reward.kind === 'rim') return propBlueprint('reward:rim:' + reward.color, rimBuild(reward.color));
   if (reward.kind === 'title') return propBlueprint('reward:title:' + reward.rarity, titleBuild(reward.rarity));
   if (reward.kind === 'arena') return propBlueprint('reward:arena:' + reward.arena, islandBuild(reward.arena));
+  if (reward.kind === 'board') return propBlueprint('reward:board:' + reward.colors.join() + reward.accent, boardBuild(reward.colors, reward.accent));
   if (reward.kind === 'commander' && reward.card) return blueprintFor(reward.card, 1);
   return null;
 }

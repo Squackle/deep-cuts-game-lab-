@@ -28,6 +28,8 @@ export function fieldCell(side, col, row) {
 
 // Attack reach in cells (Chebyshev distance) and beats per step.
 export function reachOf(card) {
+  // A shooter without a ranged creature type (Walking Ballista) names its reach.
+  if (Number.isInteger(card.range)) return card.range;
   const types = subtypes(card.typeLine);
   if (types.some(type => RANGED_TYPES.has(type))) return 3;
   if (types.includes('Dragon')) return 2;

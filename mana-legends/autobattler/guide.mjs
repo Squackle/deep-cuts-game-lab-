@@ -73,7 +73,7 @@ export const HOW_TO = [
 // Roles in a few words.
 export const ROLE_SHORT = {
   tank: 'Holds the front', fighter: 'Brawls up close', assassin: 'Hunts one target', flier: 'Hits the back row',
-  mage: 'Strikes from range', support: 'Boosts allies', healer: 'Restores life', disruptor: 'Stops enemies',
+  mage: 'Strikes from range', shooter: 'Picks off from afar', support: 'Boosts allies', healer: 'Restores life', disruptor: 'Stops enemies',
 };
 // Each bond effect as an icon and a few words (the full sentence stays in bonds.mjs).
 export const EFFECT_LOOK = {

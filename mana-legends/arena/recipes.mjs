@@ -180,10 +180,13 @@ const R = {
     tusks: true, plates: true,
   },
   // ----- added in 2.7 -----
-  'ornithopter': {
-    plan: 'bird', size: .72, flying: true, attack: 'peck', gait: 'glide', projectile: null,
-    colors: { main: '#b58a4a', second: '#7a5a3a', trim: '#e0b85a', glow: '#ffe7a8', eye: '#2a2018' },
-    crest: true,
+  // Walking Ballista: a little wooden construct with brass joints and aether
+  // eyes, carrying the ballista it is named for. It shoots bolts from range.
+  'walking-ballista': {
+    plan: 'biped', size: .72, attack: 'thrust', gait: 'march', projectile: 'bolt', build: 'slim', head: 'helm', eyes: 'glow',
+    helm: 'greathelm', outfit: 'plate',
+    colors: { skin: '#a07a4e', main: '#8a6440', second: '#4a3626', trim: '#d0a44e', glow: '#6fd8ff' },
+    weapon: 'crossbow', offhand: 'none',
   },
   'stromkirk-noble': {
     plan: 'biped', size: .82, attack: 'stab', gait: 'prowl', build: 'slim', head: 'vampire', eyes: 'fierce', fangs: true,

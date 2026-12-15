@@ -36,8 +36,8 @@ export async function submitResult(matchId, id = playerId()) {
   } catch { return null; }
 }
 
-export async function fetchLeaderboard() {
-  try { return await send('/api/mana-legends/leaderboard'); }
+export async function fetchLeaderboard(id = playerId()) {
+  try { return await send('/api/mana-legends/leaderboard?playerId=' + encodeURIComponent(id)); }
   catch { return null; }
 }
 

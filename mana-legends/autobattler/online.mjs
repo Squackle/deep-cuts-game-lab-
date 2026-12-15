@@ -1,3 +1,4 @@
+import { boardSkin } from './boards.mjs';
 import { isCommander } from './commanders.mjs';
 import { ECONOMY, RULES_VERSION, capFor, cardById } from './roster.mjs';
 import { simulate } from './simulate.mjs';
@@ -79,6 +80,8 @@ export function validateBoard(input) {
   const board = { round, level, rulesVersion: RULES_VERSION, units, traits: teamTraits(units, input.commander) };
   if (isCommander(input.commander)) board.commander = input.commander;
   if (relics.length) board.relics = [...relics];
+  // A board color is cosmetic: a known one rides along, anything else is dropped.
+  if (boardSkin(input.skin)) board.skin = input.skin;
   return { ok: true, board };
 }
 

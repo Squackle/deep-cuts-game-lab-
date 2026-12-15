@@ -295,6 +295,22 @@ function held(k, bone, kind, c, at, side = 1) {
       else { k.add(bone, torus(.07, .016, 6, 14), c.trim, { p: top, r: [Math.PI / 2, 0, 0] }); k.add(bone, sphere(.05, 10, 8), c.glow, { p: top, glow: true }); }
       break;
     }
+    case 'crossbow': {
+      // A small ballista held level: stock forward, bow arms across the front,
+      // a string, and a loaded bolt whose head glows.
+      const wood = '#7a5232';
+      k.add(bone, box(.07, .07, .5), wood, { p: [hx, hy, hz + .18] });
+      k.add(bone, box(.03, .03, .46), metal, { p: [hx, hy + .045, hz + .2] });
+      for (const sx of [-1, 1]) {
+        k.add(bone, box(.26, .04, .045), metal, { p: [hx + sx * .14, hy + .02, hz + .38], r: [0, sx * .32, 0] });
+        k.add(bone, sphere(.025, 6, 5), c.glow, { p: [hx + sx * .26, hy + .02, hz + .32], glow: true });
+      }
+      k.add(bone, box(.5, .008, .008), '#e8e0c8', { p: [hx, hy + .02, hz + .3], thin: true });
+      k.add(bone, box(.018, .018, .4), '#c9a35a', { p: [hx, hy + .07, hz + .3] });
+      k.add(bone, cone(.03, .08, 4), c.glow, { p: [hx, hy + .07, hz + .53], r: [Math.PI / 2, 0, Math.PI / 4], glow: true });
+      k.add(bone, box(.05, .12, .05), wood, { p: [hx, hy - .07, hz + .02] });
+      break;
+    }
     case 'claws':
       for (const x of [-.035, 0, .035]) k.add(bone, cone(.018, .13, 5), '#efe6d2', { p: [hx + x, hy - .02, hz + .07], r: [Math.PI / 2 + .3, 0, 0] });
       break;
@@ -1456,5 +1472,6 @@ export function muzzle(rig) {
   const S = rig.spec, d = rig.dims;
   if (S.plan === 'drake' || S.plan === 'serpent' || S.plan === 'bird' || S.plan === 'fish' || S.plan === 'jelly') return V3(0, d.headY, .45);
   if (S.weapon === 'staff') return V3(.25, d.headY + .15, .1);
+  if (S.weapon === 'crossbow') return V3(.22, d.headY * .5, .6);
   return V3(.2, d.headY * .75, .25);
 }

@@ -364,3 +364,25 @@ test('mastery levels rise with fights', () => {
   assert.equal(masteryLevel(0).level, 1);
   assert.ok(masteryLevel(5000).level >= 5);
 });
+
+test('board colors come from the gate, equip only when owned, and survive a reload', () => {
+  const boards = COSMETICS.filter(item => item.kind === 'board');
+  assert.ok(boards.length >= 5);
+  for (const rarity of ['common', 'rare', 'mythic']) assert.ok(boards.some(item => item.rarity === rarity), rarity + ' board');
+  for (const item of boards) assert.ok(item.colors.length === 2 && /^#[0-9a-f]{6}$/i.test(item.accent));
+  const fresh = freshProfile(4);
+  assert.equal(fresh.cosmetics.board, null);
+  assert.equal(equip(fresh, { board: 'board-ember' }).cosmetics.board, null, 'not owned yet');
+  const owned = { ...fresh, cosmetics: { ...fresh.cosmetics, owned: ['board-ember'] } };
+  const worn = equip(owned, { board: 'board-ember' });
+  assert.equal(worn.cosmetics.board, 'board-ember');
+  assert.equal(validProfile(worn), true);
+  assert.equal(equip(worn, { board: null }).cosmetics.board, null);
+  assert.equal(validProfile({ ...worn, cosmetics: { ...worn.cosmetics, owned: [] } }), false, 'wearing a board you do not own');
+  assert.equal(validProfile({ ...worn, cosmetics: { ...worn.cosmetics, board: 'board-nope' } }), false);
+  // A 2.8 profile saved before board colors existed is still valid.
+  const older = structuredClone(fresh);
+  delete older.cosmetics.board;
+  assert.equal(validProfile(older), true);
+});
+

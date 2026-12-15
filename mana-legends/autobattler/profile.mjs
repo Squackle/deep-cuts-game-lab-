@@ -2,6 +2,7 @@
 // which commanders are unlocked, Planar Gate shards and cosmetics. It lives only in this browser's storage,
 // separate from the run save, and nothing in it changes a fight: cosmetics are
 // looks only. Rewards are earned by playing; nothing is for sale.
+import { BOARD_SKINS, boardSkin } from './boards.mjs';
 import { COMMANDERS, isCommander } from './commanders.mjs';
 import { ECONOMY, cardById } from './roster.mjs';
 import { mixSeed, mulberry32 } from './rng.mjs';
@@ -30,6 +31,8 @@ export const COSMETICS = [
   { id: 'title-dragonlord', kind: 'title', name: 'Title: Dragonlord', rarity: 'rare' },
   { id: 'rim-prismatic', kind: 'rim', name: 'Prismatic rim', rarity: 'mythic', color: '#ff7ae0' },
   { id: 'title-legend', kind: 'title', name: 'Title: Legend of the Multiverse', rarity: 'mythic' },
+  // Board colors for your half of the field (autobattler/boards.mjs).
+  ...BOARD_SKINS.map(skin => ({ id: skin.id, kind: 'board', name: skin.name, rarity: skin.rarity, colors: [...skin.tiles], accent: skin.accent })),
 ];
 const byCosmetic = new Map(COSMETICS.map(item => [item.id, item]));
 export function cosmeticById(id) { return byCosmetic.get(id) || null; }
@@ -111,7 +114,7 @@ export function freshProfile(seed = 1) {
     wonWith: [],
     achievements: {},
     stats: { runs: 0, victories: 0, fights: 0, wins: 0, bestRecord: 0 },
-    cosmetics: { owned: [], rim: null, title: null, arena: 'dominaria' },
+    cosmetics: { owned: [], rim: null, title: null, arena: 'dominaria', board: null },
     gate: { seed: (seed >>> 0) || 1, pulls: 0, sinceRare: 0, history: [] },
     heroes: { owned: [...STARTERS], fresh: [] },
     tutorial: 'new',
@@ -133,6 +136,7 @@ export function validProfile(profile) {
   const cos = profile.cosmetics;
   if (!plain(cos) || !Array.isArray(cos.owned) || cos.owned.some(id => !byCosmetic.has(id))) return false;
   if (cos.rim !== null && !cos.owned.includes(cos.rim)) return false;
+  if (cos.board !== undefined && cos.board !== null && (!boardSkin(cos.board) || !cos.owned.includes(cos.board))) return false;
   if (cos.title !== null && typeof cos.title !== 'string') return false;
   if (!Object.hasOwn(ARENA_UNLOCKS, cos.arena)) return false;
   const gate = profile.gate;
@@ -365,6 +369,7 @@ export function equip(previous, patch) {
   const profile = structuredClone(previous);
   if ('arena' in patch && Object.hasOwn(ARENA_UNLOCKS, patch.arena) && arenaOpen(profile, patch.arena)) profile.cosmetics.arena = patch.arena;
   if ('rim' in patch && (patch.rim === null || profile.cosmetics.owned.includes(patch.rim))) profile.cosmetics.rim = patch.rim;
+  if ('board' in patch && (patch.board === null || (boardSkin(patch.board) && profile.cosmetics.owned.includes(patch.board)))) profile.cosmetics.board = patch.board;
   if ('title' in patch && (patch.title === null || profile.cosmetics.owned.includes(patch.title) || titlesFromMastery(profile).some(entry => entry.id === patch.title))) profile.cosmetics.title = patch.title;
   return profile;
 }

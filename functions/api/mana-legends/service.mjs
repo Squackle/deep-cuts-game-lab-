@@ -136,13 +136,23 @@ export async function postResult(store, request, now = Date.now()) {
   return json({ ok: true, verified: true, winner: verified.winner, healthLoss: verified.healthLoss });
 }
 
-export async function getLeaderboard(store) {
+// The top 20, and, when the caller names its own anonymous player id, where
+// that player stands. Ids never leave the server: a row is marked `you` instead.
+export async function getLeaderboard(store, request = null) {
+  const playerId = request ? new URL(request.url).searchParams.get('playerId') || '' : '';
+  const asking = PLAYER_ID.test(playerId) ? playerId : null;
   const rows = rankLeaderboard(await store.leaderboard(20)).slice(0, 20).map(row => ({
     name: row.displayName || anonName(row.id),
     bestRound: row.bestRound,
     wins: row.wins,
+    ...(asking && row.id === asking ? { you: true } : {}),
   }));
-  return json({ rows });
+  let me = null;
+  if (asking && store.standing) {
+    const mine = await store.standing(asking);
+    if (mine) me = { name: mine.displayName || anonName(asking), bestRound: mine.bestRound, wins: mine.wins, position: mine.bestRound > 0 ? mine.position : null };
+  }
+  return json({ rows, me });
 }
 
 export async function postBalance(store, request, now = Date.now()) {
@@ -326,6 +336,14 @@ export function createD1Store(db) {
         items: JSON.parse(row.items_json),
         shop: byRun.get(row.run_id) || [],
       }));
+    },
+    async standing(id) {
+      await ensureSchema(db);
+      const row = await db.prepare('SELECT display_name, best_round, wins, updated_at FROM mana_players WHERE id = ?').bind(id).first();
+      if (!row) return null;
+      const ahead = row.best_round > 0 ? await db.prepare(`SELECT COUNT(*) AS ahead FROM mana_players WHERE best_round > 0 AND (best_round > ?1
+        OR (best_round = ?1 AND (wins > ?2 OR (wins = ?2 AND updated_at < ?3))))`).bind(row.best_round, row.wins, row.updated_at).first() : null;
+      return { displayName: row.display_name, bestRound: row.best_round, wins: row.wins, position: (ahead?.ahead || 0) + 1 };
     },
     async leaderboard() {
       await ensureSchema(db);
