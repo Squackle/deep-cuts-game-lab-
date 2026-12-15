@@ -292,6 +292,37 @@ test('the three arenas are cosmetic scenery with their own music', async () => {
   assert.equal(arenaById('nowhere').id, 'dominaria');
 });
 
+test('every artifact has a low-poly model in the figures\' style, with its own glow', async () => {
+  const { ARTIFACT_LOOK, ARTIFACT_MODEL_IDS, artifactBlueprint } = await import('../arena/artifact-models.mjs');
+  const { instantiate, disposeRig, triangleCount } = await import('../arena/figures.mjs');
+  assert.deepEqual([...ARTIFACT_MODEL_IDS].sort(), ARTIFACTS.map(artifact => artifact.id).sort());
+  for (const artifact of ARTIFACTS) {
+    const blueprint = artifactBlueprint(artifact.id);
+    assert.equal(artifactBlueprint(artifact.id), blueprint, 'built once and cached');
+    const tris = triangleCount(blueprint);
+    assert.ok(tris >= 100 && tris <= 400, artifact.id + ' ' + tris + ' triangles');
+    assert.ok(blueprint.dims.size > .4 && blueprint.dims.size < 1.4, artifact.id + ' size ' + blueprint.dims.size);
+    assert.match(ARTIFACT_LOOK[artifact.id].glow, /^#[0-9a-f]{6}$/);
+    const rig = instantiate(blueprint, { shadows: false });
+    assert.ok(rig.root.children.length >= 1);
+    disposeRig(rig);
+  }
+  assert.equal(artifactBlueprint('nothing'), null);
+});
+
+test('arena scenery leaves the artifact plinths beside each dais clear', async () => {
+  const { ARENAS, buildArena } = await import('../arena/environments.mjs');
+  // The plinths' spots, as the stage places them: in front of each dais at x = ±6.55.
+  const spots = [[.95, 1.5], [.17, 1.8], [-.6, 1.65]].flatMap(([dx, z]) => [[-6.55 + dx, z, .36], [6.55 - dx, z, .36]]);
+  for (const arena of ARENAS) {
+    const pos = buildArena(arena, { halfX: 5, halfZ: 2.36, clear: spots }).scenery.solid.attributes.position.array;
+    for (let i = 0; i < pos.length; i += 3) {
+      if (pos[i + 1] < .03) continue;
+      for (const [x, z, r] of spots) assert.ok(Math.hypot(pos[i] - x, pos[i + 2] - z) > r - .05, arena.id + ' has scenery on a plinth at ' + [pos[i], pos[i + 1], pos[i + 2]].map(v => v.toFixed(2)));
+    }
+  }
+});
+
 test('the asset manifest lists every image and figure, with Scryfall printings', async () => {
   const { spawnSync } = await import('node:child_process');
   const { fileURLToPath } = await import('node:url');

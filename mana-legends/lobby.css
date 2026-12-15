@@ -486,6 +486,11 @@ dialog h3 { font-family: var(--display); font-weight: 400; letter-spacing: .01em
 .primary.cache-ready { animation: cache-glow 1.4s ease-in-out infinite; }
 @keyframes cache-glow { 0%, 100% { filter: none; } 50% { filter: brightness(1.15) drop-shadow(0 0 10px #ffd27a); } }
 
+/* The artifacts on their plinths beside each dais take a tap, like their rack chips. */
+.relic-spot { position: absolute; pointer-events: auto; cursor: pointer; border-radius: 45% 45% 14px 14px; }
+.relic-spot:hover { background: radial-gradient(closest-side, #ffe7a830, transparent); }
+.relic-spot.selected { box-shadow: inset 0 0 0 2px var(--gold); background: radial-gradient(closest-side, #ffe7a838, transparent); }
+
 /* The Cache dialog: three cards side by side, stacked on a narrow phone. */
 .cache-lead { font-size: 15px; }
 .cache-offer { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin: 10px 0; }

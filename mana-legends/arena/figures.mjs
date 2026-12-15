@@ -1131,6 +1131,26 @@ export function blueprintFor(card, star = 1) {
   cache.set(key, blueprint);
   return blueprint;
 }
+// A low-poly prop in the same style (the artifacts, arena/artifact-models.mjs):
+// build(kit, prim) adds parts to a 'root' bone. Its dims are measured from the
+// built mesh: height, the widest extent (size) and the middle (center). Cached by key.
+export function propBlueprint(key, build) {
+  if (cache.has(key)) return cache.get(key);
+  const kit = new Kit({ figure: true });
+  kit.bone('root', null);
+  lowPoly = true;
+  try { build(kit, prim); } finally { lowPoly = false; }
+  const bones = kit.blueprint();
+  const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+  for (const bone of bones) for (const geo of [bone.solid, bone.glow]) {
+    const pos = geo?.attributes.position.array || [];
+    for (let i = 0; i < pos.length; i++) { const axis = i % 3; if (pos[i] < lo[axis]) lo[axis] = pos[i]; if (pos[i] > hi[axis]) hi[axis] = pos[i]; }
+  }
+  const dims = { height: hi[1], size: Math.max(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]), center: lo.map((v, axis) => (v + hi[axis]) / 2) };
+  const blueprint = { spec: { ghost: false, prop: true }, dims, bones, decals: [] };
+  cache.set(key, blueprint);
+  return blueprint;
+}
 // Triangles in a blueprint, glow included (for tests and the performance notes).
 export function triangleCount(blueprint) {
   let total = 0;

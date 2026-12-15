@@ -581,6 +581,11 @@ test('the Artifact Cache opens after fight 2, and equipment goes on by tap and b
     await cache.getByRole('button', { name: /^Take Loxodon Warhammer\. Equipment\./ }).click();
     await cache.waitFor({ state: 'hidden' });
     assert.deepEqual(await page.evaluate(() => window.__manaLegends.state.artifacts), ['loxodon-warhammer']);
+    // It also stands on a plinth beside your dais, and lights up as it arrives.
+    assert.match(await page.locator('#arena').getAttribute('data-artifacts'), /(^|,)A:loxodon-warhammer(,|$)/);
+    assert.equal(await page.locator('.relic-spot[data-relic="A:loxodon-warhammer"]').count(), 1);
+    const glows = async () => Number(await page.locator('#arena').getAttribute('data-artifact-glows') || 0);
+    assert.equal(await glows(), 1);
     // A new piece is handed straight over: the next creature tapped wears it.
     const target = page.locator('#cells button[aria-label^="Equip Loxodon Warhammer to "]').first();
     const wearer = await target.getAttribute('data-unit');
@@ -595,6 +600,13 @@ test('the Artifact Cache opens after fight 2, and equipment goes on by tap and b
     await page.getByRole('button', { name: /^Loxodon Warhammer, not equipped/ }).dragTo(page.locator('#bench [data-unit="' + benched + '"]'));
     await page.getByRole('button', { name: /^Loxodon Warhammer, on / }).waitFor();
     assert.equal(await page.evaluate(() => window.__manaLegends.state.bench[0].gear), 'loxodon-warhammer');
+    // Or tap it on its plinth, then tap a creature on the field: it lights up as it goes on.
+    await page.locator('.relic-spot[data-relic="A:loxodon-warhammer"]').click();
+    const next = page.locator('#cells button[aria-label^="Equip Loxodon Warhammer to "]').first();
+    const holder = await next.getAttribute('data-unit');
+    await next.click();
+    await page.waitForFunction(id => window.__manaLegends.state.board.find(unit => unit.instanceId === id)?.gear === 'loxodon-warhammer', holder);
+    assert.ok(await glows() >= 3, 'glows ' + await glows());
     // The Cache stays shut once it is used, and the fight goes ahead.
     await page.getByRole('button', { name: 'Fight', exact: true }).click();
     await page.waitForFunction(() => window.__manaLegends.state.phase !== 'shop');

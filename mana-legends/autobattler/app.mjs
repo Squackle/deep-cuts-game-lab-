@@ -6,10 +6,10 @@ import { cardSentence, describeCard } from './cardtext.mjs';
 import { COMMANDERS, commanderById, planStatus } from './commanders.mjs';
 import { tokenCard } from './tokens.mjs';
 import { installDrag } from './drag.mjs';
-import { ARTIFACTS, MAX_ARTIFACTS, artifactById, isEquipment } from './artifacts.mjs';
+import { ARTIFACTS, MAX_ARTIFACTS, artifactById, isEquipment, relicIncome } from './artifacts.mjs';
 import {
   BOSS_ROUND, applyOpponent, buy, buyXp, chooseCommander, equip as equipGear, fight, fillBoard, incomePreview, nextRound, pickArtifact, place, recall, reroll,
-  restart, sell, runBoard, toggleLock, unequip,
+  relicsOf, restart, sell, runBoard, toggleLock, unequip,
 } from './economy.mjs';
 import { COMMANDER_GUIDE, DIFFICULTY, HOW_TO } from './guide.mjs';
 import { fightInsights } from './insights.mjs';
@@ -123,24 +123,37 @@ function manaSource(before, after) {
   }
   return rectCenter($('#shop')) || { x: innerWidth / 2, y: innerHeight * .6 };
 }
+// A new round's mana from Sol Ring flies out of the ring on its plinth.
+function solRingShare(before, after, gained) {
+  if (!arena || screen !== 'game' || before.phase !== 'resolve' || after.phase !== 'shop') return null;
+  const amount = Math.min(gained, relicIncome(relicsOf(after)));
+  const point = amount > 0 ? arena.artifactPoint?.('A', 'sol-ring') : null;
+  return point ? { from: screenPoint(point), amount } : null;
+}
 function settleMana() {
   manaFlight += 1;
   for (const node of manaBlips) node.remove();
   manaBlips.clear();
   if (manaShown !== null) { manaShown = null; $('#hud-mana').textContent = state.mana + ' mana'; flask.set(state.mana); }
 }
-function flyMana(from, amount, start) {
+// sources: [{ from, amount }], or one screen point with `amount`.
+function flyMana(sources, amount, start) {
   settleMana();
   const target = rectCenter($('#mana-flask'));
-  if (!target || !motionOn() || amount <= 0) return;
+  const list = (Array.isArray(sources) ? sources : [{ from: sources, amount }]).filter(source => source.from && source.amount > 0);
+  if (!target || !motionOn() || !list.length) return;
   const flight = manaFlight;
-  const count = Math.min(amount, 10);
+  // Split each source's amount over its blips so their sum is exact.
+  const plan = list.flatMap(source => {
+    const n = Math.min(source.amount, 10);
+    return Array.from({ length: n }, (_, i) => ({ from: source.from, worth: Math.floor(source.amount * (i + 1) / n) - Math.floor(source.amount * i / n) }));
+  });
+  const count = plan.length;
   manaShown = start;
   $('#hud-mana').textContent = manaShown + ' mana';
   let landed = 0, lastSound = 0;
   for (let i = 0; i < count; i++) {
-    // Split the amount over the blips so their sum is exact.
-    const worth = Math.floor(amount * (i + 1) / count) - Math.floor(amount * i / count);
+    const { from, worth } = plan[i];
     const blip = el('i', { class: 'mana-blip', 'aria-hidden': 'true' });
     document.body.append(blip);
     manaBlips.add(blip);
@@ -397,6 +410,13 @@ function resultScene(result) {
 
 let sceneKey = '';
 let celebrateKey = null;
+// The artifacts on display beside each dais: yours, and the enemy's relics and worn equipment.
+function artifactScene() {
+  const opponent = state.opponent;
+  const foe = opponent ? [...(opponent.relics || []), ...(opponent.units || []).map(unit => unit.gear)] : [];
+  return { A: (state.artifacts || []).filter(id => artifactById(id)), B: [...new Set(foe.filter(id => artifactById(id)))] };
+}
+let shownArtifacts = { arena: null, key: '' };
 function syncArena() {
   if (!arena || playing) return;
   arena.setArena(currentArena());
@@ -407,6 +427,8 @@ function syncArena() {
     return;
   }
   arena.setShowcase(null);
+  const relicScene = artifactScene(), relicKey = JSON.stringify(relicScene);
+  if (shownArtifacts.arena !== arena || shownArtifacts.key !== relicKey) { shownArtifacts = { arena, key: relicKey }; arena.setArtifacts?.(relicScene); placeCells(); }
   const shop = state.phase === 'shop';
   const units = shop ? shopScene() : state.lastResult ? resultScene(state.lastResult) : shopScene();
   const enemyCells = shop ? (state.opponent?.units || []).map(unit => { const cell = fieldCell('B', unit.col, unit.row); return cell.x + ':' + cell.y; }) : [];
@@ -474,6 +496,22 @@ function renderCells() {
       }, arena ? null : portrait(card, true), el('span', { class: 'cell-name' }, card.name), el('span', { class: 'cell-star', 'aria-hidden': 'true' }, stars(unit.star))));
     }
   }
+  // The artifacts on their plinths: a tap shows one's card, like its rack chip
+  // (the rack chips are the keyboard and screen reader route, so these stay out of it).
+  if (shop && arena) {
+    const shown = artifactScene();
+    for (const side of ['A', 'B']) for (const id of shown[side].slice(0, MAX_ARTIFACTS)) {
+      const key = side === 'A' ? 'artifact:' + id : 'foe-artifact:' + id;
+      nodes.push(el('i', { class: 'relic-spot' + (inspected === key ? ' selected' : ''), 'data-relic': side + ':' + id, 'aria-hidden': 'true', title: artifactById(id).name,
+        onClick: () => {
+          if (side === 'A' && isEquipment(id)) gearPicked = gearPicked === id ? null : id;
+          else gearPicked = null;
+          selected = null;
+          inspected = inspected === key && !gearPicked ? null : key;
+          render();
+        } }));
+    }
+  }
   fill(cellsLayer, ...nodes);
   cellsLayer.hidden = !shop;
   placeCells();
@@ -493,7 +531,17 @@ function placeCells() {
     cellsLayer.style.gridTemplateRows = 'repeat(4, 1fr)';
     return;
   }
+  const cell = arena.cellRect(0, 0);
   for (const node of cellsLayer.children) {
+    if (node.dataset.relic) {
+      // Sized to a plinth and the artifact floating over it.
+      const [side, id] = node.dataset.relic.split(':');
+      const point = arena.artifactPoint?.(side, id);
+      const size = Math.max(40, Math.min(72, cell.width * .5));
+      node.hidden = !point;
+      if (point) Object.assign(node.style, { left: point.x - size / 2 + 'px', top: point.y - size * .55 + 'px', width: size + 'px', height: size * 1.25 + 'px' });
+      continue;
+    }
     const [x, y] = node.dataset.field.split(':').map(Number);
     const rect = arena.cellRect(x, y);
     Object.assign(node.style, { left: rect.left + 'px', top: rect.top + 'px', width: rect.width + 'px', height: rect.height + 'px' });
@@ -683,7 +731,11 @@ function enemyRack() {
 function equipTo(instanceId) {
   const id = gearPicked;
   gearPicked = null;
-  if (act(() => equipGear(state, id, instanceId))) sound.play('upgrade');
+  if (act(() => equipGear(state, id, instanceId))) equipped(id, instanceId);
+}
+function equipped(id, instanceId) {
+  sound.play('upgrade');
+  arena?.pulseArtifact?.('A', id, { unit: 'A:' + instanceId });
 }
 function artifactArt(artifact) {
   const image = el('img', { src: artifact.art, alt: '', decoding: 'async', draggable: 'false' });
@@ -1147,8 +1199,9 @@ function commit(result) {
   const manaBefore = state.mana, manaAfter = next.mana;
   const manaFrom = manaAfter > manaBefore ? manaSource(state, next) : null;
   if (manaFrom === null) settleMana();
+  const ringShare = manaFrom ? solRingShare(state, next, manaAfter - manaBefore) : null;
   persist(result.state);
-  if (manaFrom) flyMana(manaFrom, manaAfter - manaBefore, manaBefore);
+  if (manaFrom) flyMana(ringShare ? [{ from: manaFrom, amount: manaAfter - manaBefore - ringShare.amount }, ringShare] : manaFrom, manaAfter - manaBefore, manaBefore);
   noteProfile();
   const message = gained ? '✦ ' + after.bond.name + ' active' : '';
   say([result.notice, message].filter(Boolean).join(' · '), merged || gained ? 'good' : 'info');
@@ -1302,7 +1355,8 @@ function fightEndCue(saved) {
 function goNext() {
   if (state.phase !== 'resolve') return;
   sceneKey = '';
-  act(() => nextRound(state));
+  if (!act(() => nextRound(state))) return;
+  for (const id of ['sol-ring', 'mind-stone']) if (relicsOf(state).includes(id)) arena?.pulseArtifact?.('A', id);
   if (state.round >= BOSS_ROUND) say('Round 8: the boss. Win this fight to finish the expedition.', 'good');
 }
 
@@ -1874,7 +1928,7 @@ installDrag(main, {
   drop({ action, source, zone }) {
     document.body.classList.remove('placing', 'equipping');
     if (action === 'equip') {
-      if (commit(equipGear(state, source.id, zone.unitId))) sound.play('upgrade');
+      if (commit(equipGear(state, source.id, zone.unitId))) equipped(source.id, zone.unitId);
       return;
     }
     if (action === 'buy' || action === 'buy-place') {
