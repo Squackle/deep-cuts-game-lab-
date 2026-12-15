@@ -66,5 +66,6 @@ export const HOW_TO = [
   { title: 'Place', text: 'Drag creatures onto the glowing tiles, or tap one and then a tile. Your level sets how many fight.' },
   { title: 'Merge', text: 'Three copies of a creature merge into a 2★ version. Three 2★ make a 3★.' },
   { title: 'Fight', text: 'Creatures walk, shoot and cast on their own. Melee fights the nearest enemy; fliers go for the back row.' },
+  { title: 'Artifacts', text: 'After fights 2, 4 and 6 the Artifact Cache opens: pick one of three for free. Drag equipment onto a creature (one each); relics work on their own. You hold three at most, and the shop never sells them.' },
   { title: 'Win', text: 'An expedition is 8 fights. Round 8 is the boss. Lose all your life and the run ends early.' },
 ];

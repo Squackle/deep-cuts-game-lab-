@@ -1,5 +1,5 @@
 {
-  "checked": "2026-12-13",
+  "checked": "2026-12-15",
   "source": "https://api.scryfall.com/cards/collection",
   "printings": {
     "069cfaa5-bba4-4503-b54e-b98fa9f0a0fc": {
@@ -337,6 +337,238 @@
       "collectorNumber": "553",
       "artist": "Lucas Graciano",
       "scryfallUri": "https://scryfall.com/card/j25/553/fling"
+    },
+    "305078a5-ac18-4721-bba2-3434eba5b1cf": {
+      "name": "Ornithopter",
+      "set": "dmr",
+      "setName": "Dominaria Remastered",
+      "collectorNumber": "233",
+      "artist": "Franz Vohwinkel",
+      "scryfallUri": "https://scryfall.com/card/dmr/233/ornithopter"
+    },
+    "0f306c7e-cacc-4c26-a3f1-fad4f3ff7cf3": {
+      "name": "Stromkirk Noble",
+      "set": "fdn",
+      "setName": "Foundations",
+      "collectorNumber": "632",
+      "artist": "James Ryman",
+      "scryfallUri": "https://scryfall.com/card/fdn/632/stromkirk-noble"
+    },
+    "d96266b3-a7cb-40ce-a328-ac13719fe5f0": {
+      "name": "Soul Warden",
+      "set": "mm3",
+      "setName": "Modern Masters 2017",
+      "collectorNumber": "24",
+      "artist": "Randy Gallegos",
+      "scryfallUri": "https://scryfall.com/card/mm3/24/soul-warden"
+    },
+    "c0d74ecd-a595-4012-81b4-083264b40c94": {
+      "name": "Young Pyromancer",
+      "set": "tdc",
+      "setName": "Tarkir: Dragonstorm Commander",
+      "collectorNumber": "95",
+      "artist": "Alessandra Pisano",
+      "scryfallUri": "https://scryfall.com/card/tdc/95/young-pyromancer"
+    },
+    "c9f8b8fb-1cd8-450e-a1fe-892e7a323479": {
+      "name": "Thalia, Guardian of Thraben",
+      "set": "vow",
+      "setName": "Innistrad: Crimson Vow",
+      "collectorNumber": "38",
+      "artist": "Magali Villeneuve",
+      "scryfallUri": "https://scryfall.com/card/vow/38/thalia-guardian-of-thraben"
+    },
+    "7601fbf2-916f-44b2-837a-201fd8304613": {
+      "name": "Steel Overseer",
+      "set": "eoc",
+      "setName": "Edge of Eternities Commander",
+      "collectorNumber": "144",
+      "artist": "Chris Rahn",
+      "scryfallUri": "https://scryfall.com/card/eoc/144/steel-overseer"
+    },
+    "cee85485-598f-4dfc-aa0b-7b1de86c7788": {
+      "name": "Bloodghast",
+      "set": "soc",
+      "setName": "Secrets of Strixhaven Commander",
+      "collectorNumber": "210",
+      "artist": "Lixin Yin",
+      "scryfallUri": "https://scryfall.com/card/soc/210/bloodghast"
+    },
+    "4d3473d0-b46f-41f5-ac1e-ba217f7747d4": {
+      "name": "Stoneforge Mystic",
+      "set": "2xm",
+      "setName": "Double Masters",
+      "collectorNumber": "31",
+      "artist": "Mike Bierek",
+      "scryfallUri": "https://scryfall.com/card/2xm/31/stoneforge-mystic"
+    },
+    "3899605d-2203-4ab6-9ff5-69490382eea4": {
+      "name": "Spellstutter Sprite",
+      "set": "mma",
+      "setName": "Modern Masters",
+      "collectorNumber": "65",
+      "artist": "Rebecca Guay",
+      "scryfallUri": "https://scryfall.com/card/mma/65/spellstutter-sprite"
+    },
+    "7a8b1c49-8594-426d-b585-41140235bb0e": {
+      "name": "Sakura-Tribe Elder",
+      "set": "soc",
+      "setName": "Secrets of Strixhaven Commander",
+      "collectorNumber": "285",
+      "artist": "Anastasia Ovchinnikova",
+      "scryfallUri": "https://scryfall.com/card/soc/285/sakura-tribe-elder"
+    },
+    "a1ef40d5-c287-4229-8059-3505d9f251ca": {
+      "name": "Man-o'-War",
+      "set": "dmr",
+      "setName": "Dominaria Remastered",
+      "collectorNumber": "58",
+      "artist": "Jon J Muth",
+      "scryfallUri": "https://scryfall.com/card/dmr/58/man-o-war"
+    },
+    "a844d537-df73-422d-a154-f1c6b92d0469": {
+      "name": "Kitchen Finks",
+      "set": "uma",
+      "setName": "Ultimate Masters",
+      "collectorNumber": "216",
+      "artist": "Kev Walker",
+      "scryfallUri": "https://scryfall.com/card/uma/216/kitchen-finks"
+    },
+    "39704000-65d3-4d39-849e-a3b617376bbc": {
+      "name": "Eternal Witness",
+      "set": "cmm",
+      "setName": "Commander Masters",
+      "collectorNumber": "286",
+      "artist": "Chris Rahn",
+      "scryfallUri": "https://scryfall.com/card/cmm/286/eternal-witness"
+    },
+    "daafd816-f7c1-4630-9e5c-a1e5db570a35": {
+      "name": "Solemn Simulacrum",
+      "set": "msc",
+      "setName": "Marvel Super Heroes Commander",
+      "collectorNumber": "215",
+      "artist": "Flavio Greco Paglia",
+      "scryfallUri": "https://scryfall.com/card/msc/215/solemn-simulacrum"
+    },
+    "a4dfbac0-1849-41c5-853a-1fee108d0b01": {
+      "name": "Ravenous Chupacabra",
+      "set": "mkc",
+      "setName": "Murders at Karlov Manor Commander",
+      "collectorNumber": "136",
+      "artist": "Daarken",
+      "scryfallUri": "https://scryfall.com/card/mkc/136/ravenous-chupacabra"
+    },
+    "f17f85d3-58e5-4128-90c5-98b524256af8": {
+      "name": "Restoration Angel",
+      "set": "inr",
+      "setName": "Innistrad Remastered",
+      "collectorNumber": "38",
+      "artist": "Johannes Voss",
+      "scryfallUri": "https://scryfall.com/card/inr/38/restoration-angel"
+    },
+    "acadf575-2076-4f0c-b66e-994898adf375": {
+      "name": "Murderous Redcap",
+      "set": "uma",
+      "setName": "Ultimate Masters",
+      "collectorNumber": "217",
+      "artist": "Dave Allsop",
+      "scryfallUri": "https://scryfall.com/card/uma/217/murderous-redcap"
+    },
+    "17a278d0-f601-4d57-bc3d-2972f8602a69": {
+      "name": "Kalitas, Traitor of Ghet",
+      "set": "ogw",
+      "setName": "Oath of the Gatewatch",
+      "collectorNumber": "86",
+      "artist": "Todd Lockwood",
+      "scryfallUri": "https://scryfall.com/card/ogw/86/kalitas-traitor-of-ghet"
+    },
+    "5d275f04-cc60-4e3f-95cc-3d02bc916b82": {
+      "name": "Wurmcoil Engine",
+      "set": "2xm",
+      "setName": "Double Masters",
+      "collectorNumber": "308",
+      "artist": "Raymond Swanland",
+      "scryfallUri": "https://scryfall.com/card/2xm/308/wurmcoil-engine"
+    },
+    "276f5cee-a501-4658-bd4d-7a044bf1ccbc": {
+      "name": "Craterhoof Behemoth",
+      "set": "tdm",
+      "setName": "Tarkir: Dragonstorm",
+      "collectorNumber": "138",
+      "artist": "Magali Villeneuve",
+      "scryfallUri": "https://scryfall.com/card/tdm/138/craterhoof-behemoth"
+    },
+    "fc817e07-c1f3-469f-9cf7-0945dea7400f": {
+      "name": "Sol Ring",
+      "set": "trc",
+      "setName": "Star Trek Commander",
+      "collectorNumber": "499",
+      "artist": "Hector Ortiz",
+      "scryfallUri": "https://scryfall.com/card/trc/499/sol-ring"
+    },
+    "795df2ee-fbfc-4961-852c-e3ec50cc52da": {
+      "name": "Arcane Signet",
+      "set": "trc",
+      "setName": "Star Trek Commander",
+      "collectorNumber": "485",
+      "artist": "Tomáš Honz",
+      "scryfallUri": "https://scryfall.com/card/trc/485/arcane-signet"
+    },
+    "091600ae-6578-4353-8e0f-d170f555bcd0": {
+      "name": "Mind Stone",
+      "set": "trc",
+      "setName": "Star Trek Commander",
+      "collectorNumber": "497",
+      "artist": "Racrufi",
+      "scryfallUri": "https://scryfall.com/card/trc/497/mind-stone"
+    },
+    "d7183700-6941-4a3d-a581-4f33bea795e9": {
+      "name": "Jeweled Lotus",
+      "set": "cmm",
+      "setName": "Commander Masters",
+      "collectorNumber": "396",
+      "artist": "Alayna Danner",
+      "scryfallUri": "https://scryfall.com/card/cmm/396/jeweled-lotus"
+    },
+    "690972a8-72df-4050-a353-16e45589167c": {
+      "name": "Bonesplitter",
+      "set": "cmr",
+      "setName": "Commander Legends",
+      "collectorNumber": "458",
+      "artist": "Darrell Riche",
+      "scryfallUri": "https://scryfall.com/card/cmr/458/bonesplitter"
+    },
+    "659ef698-96ea-4fa9-b63c-0da93a2d1e78": {
+      "name": "Lightning Greaves",
+      "set": "trc",
+      "setName": "Star Trek Commander",
+      "collectorNumber": "496",
+      "artist": "Borja Pindado",
+      "scryfallUri": "https://scryfall.com/card/trc/496/lightning-greaves"
+    },
+    "13eeff85-9e4a-46c9-841f-f3b1c556ef18": {
+      "name": "Loxodon Warhammer",
+      "set": "c21",
+      "setName": "Commander 2021",
+      "collectorNumber": "249",
+      "artist": "Jeremy Jarvis",
+      "scryfallUri": "https://scryfall.com/card/c21/249/loxodon-warhammer"
+    },
+    "2626d4c9-fcef-4057-a154-7d987a4a4b84": {
+      "name": "Sword of Fire and Ice",
+      "set": "2xm",
+      "setName": "Double Masters",
+      "collectorNumber": "297",
+      "artist": "Chris Rahn",
+      "scryfallUri": "https://scryfall.com/card/2xm/297/sword-of-fire-and-ice"
+    },
+    "e1da8b79-249b-439a-a0ad-c8784bd716df": {
+      "name": "Skullclamp",
+      "set": "trc",
+      "setName": "Star Trek Commander",
+      "collectorNumber": "498",
+      "artist": "Anna Pavleeva",
+      "scryfallUri": "https://scryfall.com/card/trc/498/skullclamp"
     }
   }
 }

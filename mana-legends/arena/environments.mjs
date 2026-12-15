@@ -63,7 +63,7 @@ function spots(rand, count, { minX, maxX, zFar, zNear }) {
 // plus the animated pieces (banners, hedrons, lanterns) the stage updates.
 export function buildArena(def, layout) {
   const rand = seeded(def.id.length * .137 + .21);
-  const kit = new Kit({ sculpted: false });
+  const kit = new Kit();
   kit.bone('env', null);
   const add = (geo, color, opts = {}) => kit.add('env', geo, color, opts);
   const { halfX, halfZ } = layout;

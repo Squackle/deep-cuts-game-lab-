@@ -1,6 +1,7 @@
 // What happened in a fight, read from simulate()'s event log: damage, healing,
 // shields and kills per creature, the MVP, and a few short lines a player can
 // act on. Every number comes from the events. Pure: no DOM.
+import { TREASURE_CAP } from './simulate.mjs';
 
 const other = side => (side === 'A' ? 'B' : 'A');
 
@@ -16,7 +17,14 @@ export function fightStats(result) {
   const commander = { A: { damage: 0, casts: 0, healing: 0 }, B: { damage: 0, casts: 0, healing: 0 } };
   const lastHit = new Map();
   for (const event of result?.events || []) {
-    if (event.kind === 'damage') {
+    if (event.kind === 'spawn' && event.unit) {
+      // Made during the fight: counted like a token, never as a creature you fielded.
+      const unit = event.unit;
+      units.set(key(event.side, unit.instanceId), {
+        key: key(event.side, unit.instanceId), side: event.side, id: unit.instanceId, cardId: unit.cardId, name: unit.name, star: unit.star || 1,
+        token: true, damage: 0, healing: 0, shielding: 0, taken: 0, prevented: 0, kills: 0, died: false,
+      });
+    } else if (event.kind === 'damage') {
       const source = units.get(key(other(event.side), event.sourceId));
       const target = units.get(key(event.side, event.targetId));
       if (event.via === 'commander') commander[other(event.side)].damage += event.amount || 0;
@@ -73,6 +81,9 @@ export function fightInsights(result, side = 'A') {
   const threat = mvpOf(stats, foe);
   const won = result?.winner === side;
   if (mvp) lines.push({ tone: 'good', text: 'MVP: ' + mvp.name + ' (' + why(mvp) + ').' });
+  // Treasure from creatures and Skullclamp pays out next round, up to the cap.
+  const treasure = result?.treasure?.[side] | 0;
+  if (treasure > 0) lines.push({ tone: 'good', text: (side === 'A' ? 'Your' : 'Their') + ' creatures left ' + treasure + ' Treasure: +' + Math.min(TREASURE_CAP, treasure) + ' mana next round.' });
   const spell = stats.commander[side];
   if (spell.casts) lines.push({ tone: 'good', text: 'Your commander cast ' + spell.casts + (spell.casts === 1 ? ' spell' : ' spells') + (spell.damage ? ' for ' + spell.damage + ' damage' : '') + (spell.healing ? ' and ' + spell.healing + ' healing' : '') + '.' });
   if (threat && threat.damage > 0 && !won) {

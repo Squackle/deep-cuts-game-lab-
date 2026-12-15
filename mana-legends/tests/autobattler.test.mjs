@@ -17,8 +17,8 @@ function memory(initial = {}) {
 }
 
 test('roster is a swappable file of real creature cards', () => {
-  assert.equal(RULES_VERSION, 'mana-legends-2.4.0-bonds');
-  assert.ok(UNITS.length >= 20 && UNITS.length <= 30);
+  assert.equal(RULES_VERSION, 'mana-legends-2.7.0-artifacts');
+  assert.ok(UNITS.length >= 45 && UNITS.length <= 55);
   const names = new Set();
   const colors = new Set();
   let multicolor = 0;
@@ -27,9 +27,11 @@ test('roster is a swappable file of real creature cards', () => {
     names.add(card.name);
     assert.match(card.typeLine, /Creature/);
     assert.match(card.scryfallId, /^[0-9a-f-]{36}$/);
-    assert.ok(card.colors.length >= 1 && card.colors.every(color => 'WUBRG'.includes(color)));
+    // Colorless artifact creatures have no colors; every other card has one or more.
+    assert.ok(card.colors.every(color => 'WUBRG'.includes(color)));
+    assert.equal(card.colors.length === 0, /Artifact/.test(card.typeLine), card.name);
     assert.equal(card.cost, Math.min(5, Math.max(1, Math.round(card.manaValue))));
-    assert.ok(card.power >= 1 && card.toughness >= 1);
+    assert.ok(card.power >= 0 && card.toughness >= 1);
     card.colors.forEach(color => colors.add(color));
     if (card.colors.length > 1) multicolor += 1;
   }

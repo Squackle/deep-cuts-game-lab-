@@ -5,6 +5,8 @@
 
 export function dropAction(source, zone) {
   if (!source || !zone) return null;
+  // Equipment goes onto a creature, on the field or the bench.
+  if (source.kind === 'gear') return zone.unitId && zone.kind !== 'shop' ? 'equip' : null;
   if (source.kind === 'shop') {
     if (zone.kind === 'cell') return 'buy-place';
     if (zone.kind === 'bench') return 'buy';
@@ -89,7 +91,7 @@ export function installDrag(root, api) {
       event.preventDefault();
       const x = event.clientX;
       const y = event.clientY - lift;
-      zone = zoneAt(x, y);
+      zone = zoneAt(x, y, source);
       const action = dropAction(source, zone);
       clear();
       if (zone?.node) zone.node.classList.add(action ? 'drop-yes' : 'drop-no');
@@ -112,13 +114,16 @@ export function installDrag(root, api) {
       if (!offer?.cardId || offer.sold) return null;
       return { kind, index, cardId: offer.cardId };
     }
+    if (kind === 'gear') return (state.artifacts || []).includes(id) ? { kind, id } : null;
     if (kind !== 'unit') return null;
     const unit = state.board.find(entry => entry.instanceId === id) || state.bench.find(entry => entry.instanceId === id);
     if (!unit) return null;
     return { kind, id, cardId: unit.cardId, onBoard: state.board.some(entry => entry.instanceId === id) };
   }
 
-  function zoneAt(x, y) {
+  // Cells and bench slots that hold a creature carry data-unit, so equipment
+  // can name the creature it lands on.
+  function zoneAt(x, y, source) {
     const ghost = document.querySelector('.drag-ghost');
     if (ghost) ghost.hidden = true;
     const node = document.elementFromPoint(x, y);
@@ -126,15 +131,18 @@ export function installDrag(root, api) {
     const cell = node?.closest?.('[data-cell]');
     if (cell) {
       const [col, row] = cell.dataset.cell.split(':').map(Number);
-      return { kind: 'cell', col, row, node: cell };
+      return { kind: 'cell', col, row, node: cell, unitId: cell.dataset.unit || null };
     }
     const shop = node?.closest?.('[data-drop="shop"]');
     if (shop) return { kind: 'shop', node: shop };
     const bench = node?.closest?.('[data-drop="bench"]');
-    if (bench) return { kind: 'bench', node: bench };
+    if (bench) {
+      const slot = source?.kind === 'gear' ? node.closest('[data-unit]') : null;
+      return { kind: 'bench', node: slot || bench, unitId: slot?.dataset.unit || null };
+    }
     // Near your half of the field but between tiles: snap to the closest tile.
     const near = api.nearestCell?.(x, y);
-    if (near) return { kind: 'cell', col: near.col, row: near.row, node: near.node };
+    if (near) return { kind: 'cell', col: near.col, row: near.row, node: near.node, unitId: near.node?.dataset?.unit || null };
     return null;
   }
 }

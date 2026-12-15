@@ -10,7 +10,7 @@
 //    levels on a schedule, rerolls when rich, and stands melee in front.
 // Both face the game's own AI opponent (buildOpponent), as an offline run does.
 import { COMMANDERS, commanderFit } from '../autobattler/commanders.mjs';
-import { buy, buyXp, chooseCommander, fight, freshRun, nextRound, place, recall, reroll, sell } from '../autobattler/economy.mjs';
+import { equip, buy, buyXp, chooseCommander, fight, freshRun, looseGear, nextRound, pickArtifact, place, recall, reroll, sell } from '../autobattler/economy.mjs';
 import { mixSeed, mulberry32 } from '../autobattler/rng.mjs';
 import { ECONOMY, UNITS, capFor, cardById, shopOdds } from '../autobattler/roster.mjs';
 import { reachOf } from '../autobattler/simulate.mjs';
@@ -21,6 +21,28 @@ const asJson = process.argv.includes('--json');
 // --ai=legacy replays the 2.1 opponent builder, for comparison.
 const legacy = process.argv.includes('--ai=legacy');
 const trace = process.argv.includes('--trace');
+// --no-artifacts skips every Artifact Cache, for comparison with 2.6.
+const noArtifacts = process.argv.includes('--no-artifacts');
+
+// The Artifact Cache: the novice takes the first card, the planner takes its
+// favourite. Loose equipment goes on the strongest creature on the field.
+const PLANNER_PICKS = ['sword-of-fire-and-ice', 'loxodon-warhammer', 'bonesplitter', 'arcane-signet', 'jeweled-lotus', 'sol-ring', 'skullclamp', 'lightning-greaves', 'mind-stone'];
+function takeCache(state, smart) {
+  if (!state.cache) return state;
+  if (noArtifacts) return { ...state, cache: null };
+  const offer = state.cache.offer;
+  const id = smart ? [...offer].sort((a, b) => PLANNER_PICKS.indexOf(a) - PLANNER_PICKS.indexOf(b))[0] : offer[0];
+  return ok(pickArtifact(state, id), state);
+}
+function wearGear(state) {
+  let next = state;
+  for (const id of looseGear(next)) {
+    const wearer = [...next.board].filter(unit => !unit.gear).sort((a, b) => b.star - a.star || cardById(b.cardId).cost - cardById(a.cardId).cost)[0];
+    if (!wearer) break;
+    next = ok(equip(next, id, wearer.instanceId), next);
+  }
+  return next;
+}
 
 // The 2.1 opponent, copied unchanged except for its exports.
 function legacyOpponent(seed, round) {
@@ -152,6 +174,7 @@ function playRun(commander, seed, smart) {
   if (process.argv.includes('--practice')) state.mode = 'practice';
   const rounds = [];
   for (let guard = 0; guard < 12; guard++) {
+    state = takeCache(state, smart);
     state = smart ? shopPlanner(state) : shopNovice(state);
     if (!state.board.length) {
       // Nothing affordable on the field: the run still has to fight.
@@ -159,6 +182,7 @@ function playRun(commander, seed, smart) {
       if (index >= 0) state = ok(buy(state, index), state);
       state = arrange(state, smart);
     }
+    state = wearGear(state);
     if (legacy) state = { ...state, opponent: legacyOpponent(state.seed, state.round) };
     const result = fight(state);
     if (!result.ok) break;

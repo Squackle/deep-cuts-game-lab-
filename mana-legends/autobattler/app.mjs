@@ -3,9 +3,14 @@ import { BONDS, formation } from './bonds.mjs';
 import { ARTISTS } from './artists.mjs';
 import { payloadFromRun, runHasProgress } from './balance.mjs';
 import { cardSentence, describeCard } from './cardtext.mjs';
-import { COMMANDERS, VAMPIRE_TOKEN, commanderById, planStatus } from './commanders.mjs';
+import { COMMANDERS, commanderById, planStatus } from './commanders.mjs';
+import { tokenCard } from './tokens.mjs';
 import { installDrag } from './drag.mjs';
-import { BOSS_ROUND, applyOpponent, buy, buyXp, chooseCommander, fight, fillBoard, incomePreview, nextRound, place, recall, reroll, restart, sell, toBoard, toggleLock } from './economy.mjs';
+import { ARTIFACTS, MAX_ARTIFACTS, artifactById, isEquipment } from './artifacts.mjs';
+import {
+  BOSS_ROUND, applyOpponent, buy, buyXp, chooseCommander, equip as equipGear, fight, fillBoard, incomePreview, nextRound, pickArtifact, place, recall, reroll,
+  restart, sell, runBoard, toggleLock, unequip,
+} from './economy.mjs';
 import { COMMANDER_GUIDE, DIFFICULTY, HOW_TO } from './guide.mjs';
 import { fightInsights } from './insights.mjs';
 import {
@@ -23,7 +28,6 @@ import { makeSound } from './sound.mjs';
 import { teamTraits } from './traits.mjs';
 import { SHORTCUTS, boardCount, damageReport, needsTurn, shortcutFor, traitGoal } from './view.mjs';
 import { arenaById, ARENAS } from '../arena/environments.mjs';
-import { prewarmFigures } from '../arena/figures.mjs';
 import { icon } from './icons.mjs';
 
 const sound = makeSound();
@@ -57,6 +61,10 @@ let liveLog = [];
 let lastRewards = null;
 let lastInsights = null;
 let tutorialAck = new Set();
+// Equipment lifted from the rack by a tap: the next creature tapped wears it.
+let gearPicked = null;
+// The Cache opens by itself once per round that has one.
+let cacheSeen = '';
 const meters = { A: null, B: null };
 applyAudioSettings();
 
@@ -350,7 +358,7 @@ function commanderScene() {
   return list;
 }
 function cardFor(unit) {
-  return unit.cardId === VAMPIRE_TOKEN.id ? VAMPIRE_TOKEN : cardById(unit.cardId);
+  return tokenCard(unit.cardId) || cardById(unit.cardId);
 }
 // Your figures' base rim: an equipped cosmetic, or pearl at mastery 5.
 function rimColor() {
@@ -367,7 +375,8 @@ function shopScene() {
       const card = cardById(unit.cardId);
       const stats = shownStats(unit, list);
       const cell = fieldCell(side, unit.col, unit.row);
-      units.push({ key: side + ':' + unit.instanceId, instanceId: unit.instanceId, card, star: unit.star, side, x: cell.x, y: cell.y, hp: stats.hp, maxHp: stats.hp, shield: stats.shield, rim: side === 'A' ? rim : null });
+      units.push({ key: side + ':' + unit.instanceId, instanceId: unit.instanceId, card, star: unit.star, side, x: cell.x, y: cell.y, hp: stats.hp, maxHp: stats.hp, shield: stats.shield, rim: side === 'A' ? rim : null,
+        gearIcon: artifactById(unit.gear)?.icon || null });
     }
   }
   return units;
@@ -388,25 +397,13 @@ function resultScene(result) {
 
 let sceneKey = '';
 let celebrateKey = null;
-// Sculpt the figures this run is about to show first, then everyone else, in a
-// background worker (cheap to call: finished and queued cards are skipped).
-function warmFigures() {
-  const ids = [state.commander, state.opponent?.commander, pickId,
-    ...state.board.map(unit => unit.cardId), ...state.bench.map(unit => unit.cardId),
-    ...state.shop.map(offer => offer?.cardId), ...(state.opponent?.units || []).map(unit => unit.cardId)];
-  prewarmFigures([...ids, ...COMMANDERS.map(commander => commander.id), VAMPIRE_TOKEN?.id, ...UNITS.map(card => card.id)].filter(Boolean), graphics());
-}
 function syncArena() {
   if (!arena || playing) return;
-  if (screen !== 'home') warmFigures();
   arena.setArena(currentArena());
   // Menus show one commander posing on a dais: the featured one on the home
   // screen, the highlighted one on commander select.
   if (screen === 'pick' || screen === 'home') {
     arena.setShowcase(commanderCard(pickId));
-    // The posing figure is sculpted finer than the battle ones: carve the other
-    // commanders too, so flipping through them stays sharp.
-    prewarmFigures(COMMANDERS.map(commander => commander.id), graphics() === 'high' ? 'hero' : 'high');
     return;
   }
   arena.setShowcase(null);
@@ -415,7 +412,7 @@ function syncArena() {
   const enemyCells = shop ? (state.opponent?.units || []).map(unit => { const cell = fieldCell('B', unit.col, unit.row); return cell.x + ':' + cell.y; }) : [];
   const selectedKey = selected && state.board.some(unit => unit.instanceId === selected) ? 'A:' + selected : inspected?.startsWith('B:') ? inspected : null;
   arena.setView({ shop: shop && screen === 'game', selected: selectedKey, targets: shop && !!selected, hover: null, enemyCells });
-  const key = JSON.stringify([shop, units.map(unit => [unit.key, unit.card.id, unit.star, unit.x, unit.y, unit.hp, unit.maxHp, unit.shield, unit.rim]), state.commander, state.opponent?.commander]);
+  const key = JSON.stringify([shop, units.map(unit => [unit.key, unit.card.id, unit.star, unit.x, unit.y, unit.hp, unit.maxHp, unit.shield, unit.rim, unit.gearIcon]), state.commander, state.opponent?.commander]);
   if (key === sceneKey) return;
   sceneKey = key;
   arena.setScene({ units, commanders: commanderScene(), shop, pop: true, celebrate: celebrateKey });
@@ -450,9 +447,10 @@ function renderCells() {
           const card = cardById(unit.cardId);
           const hint = pairHint(unit);
           nodes.push(el('button', {
-            type: 'button', class: 'cell filled' + (selected === unit.instanceId ? ' selected' : ''), 'data-cell': col + ':' + row,
-            'data-field': cell.x + ':' + cell.y, 'data-drag': 'unit:' + unit.instanceId, 'data-color': card.colors[0] || 'C',
-            'aria-label': unitLabel(unit, 'A'), 'aria-pressed': selected === unit.instanceId ? 'true' : 'false',
+            type: 'button', class: 'cell filled' + (selected === unit.instanceId ? ' selected' : '') + (gearPicked ? ' gear-target' : ''), 'data-cell': col + ':' + row,
+            'data-field': cell.x + ':' + cell.y, 'data-drag': 'unit:' + unit.instanceId, 'data-unit': unit.instanceId, 'data-color': card.colors[0] || 'C',
+            'aria-label': gearPicked ? 'Equip ' + artifactById(gearPicked).name + ' to ' + unitLabel(unit, 'A') : unitLabel(unit, 'A') + gearText(unit),
+            'aria-pressed': selected === unit.instanceId ? 'true' : 'false',
             onClick: () => tapBoardUnit(unit, col, row),
           }, arena ? null : portrait(card, true), el('span', { class: 'cell-name' }, card.name), el('span', { class: 'cell-star', 'aria-hidden': 'true' }, stars(unit.star)),
           hint ? el('span', { class: 'merge-badge pair', 'aria-hidden': 'true' }, hint.text) : null));
@@ -460,7 +458,7 @@ function renderCells() {
           nodes.push(el('button', {
             type: 'button', class: 'cell empty' + (selected ? ' target' : ''), 'data-cell': col + ':' + row, 'data-field': cell.x + ':' + cell.y,
             'aria-label': selected ? 'Place on ' + where : 'Empty ' + where,
-            onClick: () => { if (selected) placeSelected(col, row); },
+            onClick: () => { if (gearPicked) { gearPicked = null; inspected = null; render(); } else if (selected) placeSelected(col, row); },
           }));
         }
       }
@@ -509,6 +507,7 @@ function placeSelected(col, row) {
 }
 
 function tapBoardUnit(unit, col, row) {
+  if (gearPicked) { equipTo(unit.instanceId); return; }
   if (selected && selected !== unit.instanceId) {
     placeSelected(col, row);
     return;
@@ -617,10 +616,139 @@ function commanderChip(id, side) {
 function renderSides() {
   const { used, cap } = boardCount(state);
   const count = el('span', { class: 'board-count' + (used >= cap ? ' full' : ''), 'aria-label': used + ' of ' + cap + ' creatures fielded' }, used + '/' + cap);
-  fill($('#side-a'), el('span', { class: 'board-label' }, 'Your board', count), commanderChip(state.commander, 'A'), traitChips(state.board, 'Your colors', state.commander));
+  fill($('#side-a'), el('span', { class: 'board-label' }, 'Your board', count), commanderChip(state.commander, 'A'), artifactRack(), traitChips(state.board, 'Your colors', state.commander));
   const label = state.opponent?.boss ? 'Boss board' : state.match?.source === 'player' ? state.opponentLabel + ' · recorded' : 'AI board';
   fill($('#side-b'), el('span', { class: 'board-label', title: state.match?.source === 'player' ? 'A board another player recorded earlier. Not live, unranked.' : null }, label),
-    commanderChip(state.opponent?.commander, 'B'), traitChips(state.opponent?.units || [], 'Enemy colors', state.opponent?.commander));
+    commanderChip(state.opponent?.commander, 'B'), enemyRack(), traitChips(state.opponent?.units || [], 'Enemy colors', state.opponent?.commander));
+}
+
+// ----- artifacts -----
+function gearText(unit) {
+  const gear = artifactById(unit.gear);
+  return gear ? ' Equipped: ' + gear.name + '.' : '';
+}
+function wearerOf(id) {
+  return [...state.board, ...state.bench].find(unit => unit.gear === id) || null;
+}
+// Your rack: every artifact you hold, plus the Cache while it waits for a pick.
+// Equipment chips drag onto a creature, or tap one and then a creature.
+function artifactRack() {
+  const held = state.artifacts || [];
+  if (!held.length && !state.cache) return null;
+  const shop = state.phase === 'shop' && !playing;
+  const chips = held.map(id => {
+    const artifact = artifactById(id);
+    if (!artifact) return null;
+    const equipment = isEquipment(id);
+    const wearer = equipment ? wearerOf(id) : null;
+    const status = equipment ? (wearer ? 'on ' + shortName(cardById(wearer.cardId).name) : 'not equipped') : 'relic';
+    const picked = gearPicked === id;
+    return el('button', {
+      type: 'button', class: 'rack-chip ' + artifact.type + (equipment && !wearer ? ' loose' : '') + (picked ? ' picked' : ''),
+      'data-drag': shop && equipment ? 'gear:' + id : null, 'aria-pressed': equipment ? String(picked) : null,
+      'aria-label': artifact.name + ', ' + status + '. ' + artifact.text + (equipment && shop ? ' Tap, then tap a creature to equip it, or drag it onto one.' : ''),
+      title: artifact.name + ' · ' + artifact.short,
+      onClick: () => {
+        if (!shop) return;
+        gearPicked = equipment && !picked ? id : null;
+        inspected = picked ? null : 'artifact:' + id;
+        selected = null;
+        render();
+      },
+    }, el('span', { class: 'rack-icon', 'aria-hidden': 'true' }, artifact.icon),
+    el('span', { class: 'rack-text' }, el('b', {}, artifact.name), el('small', {}, status)));
+  });
+  const cache = state.cache && shop ? el('button', {
+    type: 'button', class: 'rack-chip cache', 'aria-label': 'Open the Artifact Cache: pick one artifact for free', onClick: openCache,
+  }, el('span', { class: 'rack-icon', 'aria-hidden': 'true' }, '✧'), el('span', { class: 'rack-text' }, el('b', {}, 'Artifact Cache'), el('small', {}, 'Pick 1 free'))) : null;
+  return el('div', { class: 'rack', role: 'group', 'aria-label': 'Your artifacts, ' + held.length + ' of ' + MAX_ARTIFACTS }, ...chips, cache);
+}
+// The enemy's relics and the equipment its creatures wear. Look, don't touch.
+function enemyRack() {
+  const opponent = state.opponent;
+  if (!opponent) return null;
+  const ids = [...(opponent.relics || []), ...(opponent.units || []).map(unit => unit.gear).filter(Boolean)].filter(id => artifactById(id));
+  if (!ids.length) return null;
+  const shop = state.phase === 'shop' && !playing;
+  return el('div', { class: 'rack enemy', role: 'group', 'aria-label': 'Enemy artifacts' }, ...ids.map(id => {
+    const artifact = artifactById(id);
+    const wearer = (opponent.units || []).find(unit => unit.gear === id);
+    const status = wearer ? 'on ' + shortName(cardById(wearer.cardId).name) : 'relic';
+    return el('button', {
+      type: 'button', class: 'rack-chip ' + artifact.type, 'aria-label': 'Enemy ' + artifact.name + ', ' + status + '. ' + artifact.text, title: artifact.name + ' · ' + artifact.short,
+      onClick: () => { if (!shop) return; gearPicked = null; selected = null; inspected = inspected === 'foe-artifact:' + id ? null : 'foe-artifact:' + id; render(); },
+    }, el('span', { class: 'rack-icon', 'aria-hidden': 'true' }, artifact.icon), el('span', { class: 'rack-text' }, el('b', {}, artifact.name), el('small', {}, status)));
+  }));
+}
+function equipTo(instanceId) {
+  const id = gearPicked;
+  gearPicked = null;
+  if (act(() => equipGear(state, id, instanceId))) sound.play('upgrade');
+}
+function artifactArt(artifact) {
+  const image = el('img', { src: artifact.art, alt: '', decoding: 'async', draggable: 'false' });
+  image.addEventListener('error', () => {
+    const holder = image.parentElement;
+    if (holder) { holder.classList.add('no-art'); holder.dataset.monogram = artifact.icon; }
+    image.remove();
+  });
+  return image;
+}
+function artifactHead(artifact, sub) {
+  return el('div', { class: 'info-head' }, el('span', { class: 'portrait artifact-art' }, artifactArt(artifact)),
+    el('div', {}, el('p', { class: 'info-name' }, artifact.icon + ' ' + artifact.name), el('p', { class: 'info-role' }, sub)));
+}
+function artifactInfo(id, foe) {
+  const artifact = artifactById(id);
+  if (!artifact) return null;
+  const equipment = isEquipment(id);
+  const wearer = foe ? (state.opponent?.units || []).find(unit => unit.gear === id) : equipment ? wearerOf(id) : null;
+  const kind = equipment ? 'Equipment' : 'Relic';
+  const lines = [
+    artifactHead(artifact, (foe ? 'Enemy ' : '') + kind + (wearer ? ' · on ' + cardById(wearer.cardId).name : equipment && !foe ? ' · in your rack' : '')),
+    el('p', { class: 'artifact-text' }, artifact.text),
+    !foe && equipment ? el('p', { class: 'fit-line' }, '✦ ' + (gearPicked === id ? 'Tap one of your creatures to equip it.' : 'Tap it in the rack, then a creature. Or drag it onto one.') + ' A creature wears one piece; merging keeps it.') : null,
+    !foe && !equipment ? el('p', { class: 'note' }, 'Relics work for the whole run from the rack.') : null,
+    el('p', { class: 'credit' }, 'Art: ' + artifact.artist + ' via Scryfall'),
+  ];
+  return [...lines, el('div', { class: 'info-actions' },
+    !foe && wearer ? el('button', { type: 'button', class: 'tool', onClick: () => { gearPicked = null; act(() => unequip(state, wearer.instanceId)); } }, 'Unequip') : null,
+    doneButton())];
+}
+
+// The Artifact Cache: a free pick of one from three, after fights 2, 4 and 6.
+function openCache() {
+  if (!state.cache || state.phase !== 'shop' || playing || screen !== 'game') return;
+  cacheSeen = state.runId + ':' + state.cache.round;
+  const held = (state.artifacts || []).length;
+  openPanel('Artifact Cache',
+    el('p', { class: 'cache-lead' }, 'Pick one artifact to keep for the rest of this run. It’s free. You hold ' + held + ' of ' + MAX_ARTIFACTS + '.'),
+    el('div', { class: 'cache-offer' }, ...state.cache.offer.map(id => {
+      const artifact = artifactById(id);
+      const equipment = isEquipment(id);
+      return el('button', {
+        type: 'button', class: 'cache-card ' + artifact.type, 'aria-label': 'Take ' + artifact.name + '. ' + (equipment ? 'Equipment' : 'Relic') + '. ' + artifact.text,
+        onClick: () => takeArtifact(id),
+      }, el('span', { class: 'cache-art', 'aria-hidden': 'true' }, artifactArt(artifact)),
+      el('span', { class: 'cache-kind', 'aria-hidden': 'true' }, artifact.icon + ' ' + (equipment ? 'Equipment' : 'Relic')),
+      el('b', { class: 'cache-name' }, artifact.name),
+      el('span', { class: 'cache-short' }, artifact.short),
+      el('span', { class: 'cache-text' }, artifact.text),
+      el('span', { class: 'credit' }, 'Art: ' + artifact.artist));
+    })),
+    el('p', { class: 'note' }, 'Equipment goes on one creature: drag it from your rack, or tap it and then a creature. It follows merges and returns to the rack when its creature is sold. Relics just work. The shop never sells artifacts.'));
+}
+function takeArtifact(id) {
+  if (!commit(pickArtifact(state, id))) return;
+  panelDialog.close();
+  sound.play('reward');
+  // Hand new equipment straight to the player: the next creature tapped wears it.
+  if (isEquipment(id) && state.board.length + state.bench.length) { gearPicked = id; inspected = 'artifact:' + id; render(); }
+}
+function maybeOpenCache() {
+  if (!state.cache || screen !== 'game' || state.phase !== 'shop' || playing || panelDialog.open || !rotateGate.hidden) return;
+  if (cacheSeen === state.runId + ':' + state.cache.round) return;
+  openCache();
 }
 
 // ----- bench -----
@@ -649,13 +777,18 @@ function renderBench() {
     const card = cardById(unit.cardId);
     const hint = pairHint(unit);
     const pressed = selected === unit.instanceId;
+    const gear = artifactById(unit.gear);
     slots.push(el('button', {
-      type: 'button', class: 'bench-slot unit' + (pressed ? ' selected' : ''), 'data-drag': state.phase === 'shop' ? 'unit:' + unit.instanceId : null,
-      'data-color': card.colors[0] || 'C', 'aria-pressed': pressed ? 'true' : 'false',
-      'aria-label': 'Bench ' + (index + 1) + ': ' + card.name + ', ' + plural(unit.star) + '. ' + roleOf(card).name + '.',
+      type: 'button', class: 'bench-slot unit' + (pressed ? ' selected' : '') + (gearPicked ? ' gear-target' : ''), 'data-drag': state.phase === 'shop' ? 'unit:' + unit.instanceId : null,
+      'data-unit': unit.instanceId, 'data-color': card.colors[0] || 'C', 'aria-pressed': pressed ? 'true' : 'false',
+      'aria-label': (gearPicked ? 'Equip ' + artifactById(gearPicked).name + ' to bench ' : 'Bench ') + (index + 1) + ': ' + card.name + ', ' + plural(unit.star) + '. ' + roleOf(card).name + '.' + gearText(unit),
       disabled: state.phase !== 'shop' || playing,
-      onClick: () => { selected = pressed ? null : unit.instanceId; inspected = null; render(); },
+      onClick: () => {
+        if (gearPicked) { equipTo(unit.instanceId); return; }
+        selected = pressed ? null : unit.instanceId; inspected = null; render();
+      },
     }, portrait(card, true), roleIcon(card), el('span', { class: 'cell-name' }, card.name), el('span', { class: 'cell-star', 'aria-hidden': 'true' }, stars(unit.star)),
+    gear ? el('span', { class: 'gear-badge', 'aria-hidden': 'true', title: gear.name }, gear.icon) : null,
     hint ? el('span', { class: 'merge-badge pair', 'aria-hidden': 'true' }, hint.text) : null));
   }
   fill(benchNode, el('p', { class: 'bench-count', 'aria-label': state.bench.length + ' of ' + ECONOMY.benchSize + ' bench slots used' }, 'Bench ', el('b', {}, state.bench.length + '/' + ECONOMY.benchSize)), ...slots);
@@ -727,7 +860,9 @@ function renderShop() {
   const pay = incomePreview(state, false);
   const short = ECONOMY.interestStep - (state.mana % ECONOMY.interestStep);
   fill($('#fight-box'),
-    el('button', { type: 'button', class: 'primary big', disabled: empty, 'aria-keyshortcuts': 'Space', onClick: onFight }, 'Fight'),
+    state.cache
+      ? el('button', { type: 'button', class: 'primary big cache-ready', 'aria-label': 'Open the Artifact Cache before you fight', onClick: openCache }, 'Cache ✧')
+      : el('button', { type: 'button', class: 'primary big', disabled: empty, 'aria-keyshortcuts': 'Space', onClick: onFight }, 'Fight'),
     el('p', { class: 'mana-line' }, pay.interest ? el('span', { class: 'interest on', title: '+1 mana next round for every ' + ECONOMY.interestStep + ' you hold, up to ' + ECONOMY.interestMax }, '+' + pay.interest + ' interest') : el('span', { class: 'interest', title: 'Bank ' + ECONOMY.interestStep + ' mana for +1 next round' }, short + ' to interest')),
     empty ? el('p', { class: 'fight-hint' }, state.bench.length ? 'Place or fill board' : 'Recruit a creature') : null);
 }
@@ -756,7 +891,7 @@ function infoHead(card, title, sub) {
   return el('div', { class: 'info-head' }, el('span', { class: 'portrait' }, portrait(card, false)),
     el('div', {}, el('p', { class: 'info-name' }, title), el('p', { class: 'info-role' }, sub)));
 }
-const doneButton = () => el('button', { type: 'button', class: 'tool', onClick: () => { inspected = null; selected = null; render(); } }, 'Done');
+const doneButton = () => el('button', { type: 'button', class: 'tool', onClick: () => { inspected = null; selected = null; gearPicked = null; render(); } }, 'Done');
 
 function infoCard() {
   if (state.phase !== 'shop' || playing || screen !== 'game') return null;
@@ -766,6 +901,8 @@ function infoCard() {
     return [infoHead(commander, commander.name, 'Commander · ' + commander.plan.name), ...commanderInfo(commander),
       el('p', { class: 'credit' }, 'Art: ' + commander.artist + ' via Scryfall'), el('div', { class: 'info-actions' }, doneButton())];
   }
+  if (inspected?.startsWith('artifact:')) return artifactInfo(inspected.slice(9), false);
+  if (inspected?.startsWith('foe-artifact:')) return artifactInfo(inspected.slice(13), true);
   if (inspected?.startsWith('shop:')) {
     const index = Number(inspected.split(':')[1]);
     const offer = state.shop[index];
@@ -787,21 +924,29 @@ function infoCard() {
     if (!unit) return null;
     const card = cardById(unit.cardId);
     return [infoHead(card, 'Enemy ' + card.name + ' ' + stars(unit.star), roleOf(card).icon + ' ' + roleOf(card).name),
-      statLine(shownStats(unit, state.opponent.units)), rulesBlock(card, unit.star), el('div', { class: 'info-actions' }, doneButton())];
+      statLine(shownStats(unit, state.opponent.units)), gearLine(unit), rulesBlock(card, unit.star), el('div', { class: 'info-actions' }, doneButton())];
   }
   const unit = selected && findUnit(selected);
   if (!unit) return null;
   const card = cardById(unit.cardId);
   const onBoard = state.board.some(entry => entry.instanceId === unit.instanceId);
   return [infoHead(card, card.name + ' ' + stars(unit.star), roleOf(card).icon + ' ' + roleOf(card).name + (onBoard ? ' · on the field' : ' · on the bench')),
-    statLine(onBoard ? shownStats(unit, state.board) : baseStats(card, unit.star)), rulesBlock(card, unit.star),
+    statLine(onBoard ? shownStats(unit, state.board) : baseStats(card, unit.star)), gearLine(unit), rulesBlock(card, unit.star),
     ...(!onBoard && state.board.length < capFor(state.level) ? fieldChanges(state, [...state.board, unit]).map(change => el('p', { class: 'fit-line' }, '✦ ' + change.text)) : []),
     unit.star < 3 ? el('p', { class: 'note' }, (unit.star === 1 ? 'Three copies merge into 2★: +80% life and attack.' : 'Three 2★ copies merge into 3★: the strongest form.')) : null,
     el('p', { class: 'credit' }, 'Art: ' + (ARTISTS[card.id] || 'Scryfall') + ' via Scryfall · 3D figure: original'),
     el('div', { class: 'info-actions' },
       el('button', { type: 'button', class: 'tool', 'aria-keyshortcuts': 'E', onClick: () => { if (act(() => sell(state, unit.instanceId))) sound.play('sell'); } }, 'Sell ' + card.name + ' for ' + sellValue(card, unit.star) + ' mana'),
       onBoard ? el('button', { type: 'button', class: 'tool', onClick: () => act(() => recall(state, unit.instanceId)) }, 'Move to bench') : null,
+      unit.gear ? el('button', { type: 'button', class: 'tool', onClick: () => act(() => unequip(state, unit.instanceId)) }, 'Unequip') : null,
+      ...(unit.gear ? [] : (state.artifacts || []).filter(id => isEquipment(id) && !wearerOf(id)).map(id => el('button', {
+        type: 'button', class: 'tool equip', onClick: () => { gearPicked = id; equipTo(unit.instanceId); },
+      }, 'Equip ' + artifactById(id).icon + ' ' + artifactById(id).name))),
       doneButton())];
+}
+function gearLine(unit) {
+  const gear = artifactById(unit.gear);
+  return gear ? el('p', { class: 'gear-line' }, el('b', {}, gear.icon + ' ' + gear.name + '. '), gear.text) : null;
 }
 function renderInfo() {
   const kids = infoCard()?.filter(Boolean);
@@ -861,7 +1006,7 @@ function renderResults() {
   const insights = result ? (lastInsights?.result === result ? lastInsights.value : fightInsights(result, 'A')) : null;
   lastInsights = { result, value: insights };
   const mvp = insights?.mvp;
-  const mvpCard = mvp ? (mvp.cardId === VAMPIRE_TOKEN.id ? null : cardById(mvp.cardId)) : null;
+  const mvpCard = mvp ? (tokenCard(mvp.cardId) ? null : cardById(mvp.cardId)) : null;
   const bond = BONDS.find(item => item.key === result?.bonds?.A);
   const ended = state.phase === 'victory' || state.phase === 'defeat';
   const next = state.phase === 'resolve'
@@ -978,6 +1123,7 @@ function render() {
   renderTutorial();
   updateMusic();
   seekOpponent();
+  maybeOpenCache();
 }
 
 function commit(result) {
@@ -989,7 +1135,7 @@ function commit(result) {
   const before = formation(state.board);
   const after = formation(next.board);
   const placement = state.phase === 'shop' && next.phase === 'shop' && state.mana === next.mana &&
-    state.nextId === next.nextId && state.shopLocked === next.shopLocked;
+    state.nextId === next.nextId && state.shopLocked === next.shopLocked && String(state.artifacts) === String(next.artifacts);
   lastPlacement = placement ? { board: state.board, bench: state.bench } : null;
   const gained = after.active && (!before.active || after.key !== before.key);
   const merged = /merges into/.test(result.notice || '');
@@ -1017,6 +1163,7 @@ function commit(result) {
 }
 function act(change) {
   inspected = null;
+  gearPicked = null;
   return commit(change());
 }
 function noteProfile() {
@@ -1046,11 +1193,13 @@ function flashRound(text, boss) {
 // ----- fights -----
 function onFight() {
   if (playing || state.phase !== 'shop' || screen !== 'game') return;
+  if (state.cache) { openCache(); return; }
   const result = fight(state);
   if (!result.ok) { say(result.error, 'error'); return; }
   selected = null;
   inspected = null;
   lastPlacement = null;
+  lifeBefore = state.health;
   const outcome = result.state;
   persist(outcome);
   afterFightProfile();
@@ -1060,6 +1209,9 @@ function onFight() {
 // While a fresh fight plays, the HUD keeps the life you had going in; the round's
 // loss lands with the enemy commander's strike at the end (see stage commanderStrike).
 let lifeShown = null;
+// Life going into the fight being played: life can't drop below 0, so the
+// loss added back to what is left can overshoot it.
+let lifeBefore = null;
 function lifeStruck(amount) {
   lifeShown = null;
   const pill = $('#hud-life');
@@ -1081,7 +1233,8 @@ function play(result, fresh) {
   playing = true;
   liveLog = [];
   sceneKey = '';
-  lifeShown = fresh && result === state.lastResult && result.healthLoss?.A ? state.health + result.healthLoss.A : null;
+  lifeShown = fresh && result === state.lastResult && result.healthLoss?.A ? (lifeBefore ?? state.health + result.healthLoss.A) : null;
+  lifeBefore = null;
   render();
   makeMeters();
   flashRound(state.round >= BOSS_ROUND ? 'BOSS ROUND' : 'ROUND ' + state.round, state.round >= BOSS_ROUND);
@@ -1180,7 +1333,7 @@ function seekOpponent() {
   }).catch(() => {});
 }
 async function reportFight(saved) {
-  const board = toBoard(saved.board, saved.round, saved.level, saved.commander);
+  const board = runBoard(saved);
   if (!await postSnapshot(board, saved.runId)) await postSnapshot(board, saved.runId);
   if (saved.match?.source === 'player' && saved.match.id) {
     if (!await submitResult(saved.match.id)) await submitResult(saved.match.id);
@@ -1413,7 +1566,13 @@ function openCollection() {
         el('span', { class: 'portrait' }, portrait(card, true)),
         el('b', {}, card.name), el('span', {}, ...pips(card.colors), ' ' + card.cost + ' mana · ' + role.icon + ' ' + role.name),
         el('span', { class: 'note' }, describeCard(card, 1).short), el('span', { class: 'credit' }, 'Art: ' + (ARTISTS[card.id] || 'see Scryfall')));
-    })));
+    })),
+    el('h3', {}, 'Artifacts'),
+    el('p', { class: 'note' }, 'Found only in the Artifact Cache after fights 2, 4 and 6, never in the shop. Hold up to ' + MAX_ARTIFACTS + ' per run.'),
+    el('div', { class: 'grid' }, ...ARTIFACTS.map(artifact => el('div', { class: 'tile artifact-tile' },
+      el('span', { class: 'portrait artifact-art' }, artifactArt(artifact)),
+      el('b', {}, artifact.icon + ' ' + artifact.name), el('span', {}, isEquipment(artifact.id) ? 'Equipment' : 'Relic'),
+      el('span', { class: 'note' }, artifact.text), el('span', { class: 'credit' }, 'Art: ' + artifact.artist)))));
 }
 function gateBody(result) {
   const total = Object.values(GATE.odds).reduce((sum, value) => sum + value, 0);
@@ -1618,9 +1777,11 @@ function applyRotateGate() {
   document.body.classList.toggle('rotate-needed', upright);
   for (const node of document.querySelectorAll('body > .skip-link, body > main, body > .screen')) node.inert = upright;
 }
-for (const query of [coarseQuery, portraitQuery]) query.addEventListener('change', applyRotateGate);
-window.screen.orientation?.addEventListener?.('change', applyRotateGate);
-window.addEventListener('resize', () => { applyRotateGate(); bandKey = ''; refreshBand(); if (!arena) placeCells(); });
+// A Cache that waited for the phone to turn opens once it has.
+function onTurn() { applyRotateGate(); maybeOpenCache(); }
+for (const query of [coarseQuery, portraitQuery]) query.addEventListener('change', onTurn);
+window.screen.orientation?.addEventListener?.('change', onTurn);
+window.addEventListener('resize', () => { onTurn(); bandKey = ''; refreshBand(); if (!arena) placeCells(); });
 applyRotateGate();
 window.addEventListener('pointerdown', () => sound.unlock(), { once: true });
 // A phone that sleeps or switches apps keeps the run: it is saved after every
@@ -1656,7 +1817,7 @@ window.addEventListener('keydown', event => {
   if (action === 'reroll') doReroll();
   else if (action === 'level') doLevel();
   else if (action === 'lock') doLock();
-  else if (action === 'clear') { if (selected || inspected) { selected = null; inspected = null; render(); } }
+  else if (action === 'clear') { if (selected || inspected || gearPicked) { selected = null; inspected = null; gearPicked = null; render(); } }
   else if (action === 'sell') {
     if (state.phase === 'shop' && selected && !playing) { if (act(() => sell(state, selected))) sound.play('sell'); }
     else say('Select one of your creatures to sell it.');
@@ -1677,19 +1838,24 @@ installDrag(main, {
   state: () => (playing || screen !== 'game' ? { ...state, phase: 'fight' } : state),
   sound(key) { sound.play(key); },
   ghostFor(source) {
+    if (source.kind === 'gear') {
+      const artifact = artifactById(source.id);
+      return el('div', { class: 'ghost-gear' }, el('span', { class: 'rack-icon' }, artifact.icon), el('b', {}, artifact.name));
+    }
     const card = cardById(source.cardId);
     const unit = source.kind === 'unit' ? findUnit(source.id) : null;
     return el('div', { class: 'ghost-card', 'data-color': card.colors[0] || 'C' }, portrait(card, false), el('span', { class: 'cell-name' }, card.name),
       el('span', { class: 'cell-star' }, stars(unit?.star || 1)));
   },
   picked(source) {
+    if (source.kind === 'gear') { gearPicked = null; document.body.classList.add('equipping'); return; }
     if (source.kind === 'unit') selected = null;
     arena?.setView({ targets: true });
     document.body.classList.add('placing');
   },
   hover(zone) {
     arena?.setView({ hover: zone ? fieldCell('A', zone.col, zone.row).x + ':' + fieldCell('A', zone.col, zone.row).y : null, targets: !!zone || document.body.classList.contains('dragging') });
-    if (!zone && !document.body.classList.contains('dragging')) { document.body.classList.remove('placing'); arena?.setView({ targets: !!selected }); }
+    if (!zone && !document.body.classList.contains('dragging')) { document.body.classList.remove('placing', 'equipping'); arena?.setView({ targets: !!selected }); }
   },
   nearestCell(x, y) {
     let best = null;
@@ -1706,7 +1872,11 @@ installDrag(main, {
     return best;
   },
   drop({ action, source, zone }) {
-    document.body.classList.remove('placing');
+    document.body.classList.remove('placing', 'equipping');
+    if (action === 'equip') {
+      if (commit(equipGear(state, source.id, zone.unitId))) sound.play('upgrade');
+      return;
+    }
     if (action === 'buy' || action === 'buy-place') {
       let result = buy(state, source.index);
       if (!result.ok) { say(result.error, 'error'); return; }

@@ -84,6 +84,11 @@ export function makeLifeTracker(opening) {
       else if (event.kind === 'shield' && Number.isFinite(event.shield)) touch(target, { shield: event.shield });
       else if (event.kind === 'ability' && Number.isFinite(event.shield)) touch(target, { shield: event.shield });
       else if (event.kind === 'death') touch(target, { hp: 0, shield: 0 });
+      else if (event.kind === 'spawn' && event.unit) {
+        const key = unitKey(event.side, event.unit.instanceId);
+        units.set(key, { hp: event.unit.hp, max: event.unit.maxHp || event.unit.hp, shield: event.unit.shield || 0 });
+        changed.push(key);
+      }
       return changed;
     },
   };

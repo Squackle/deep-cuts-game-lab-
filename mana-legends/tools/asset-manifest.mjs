@@ -12,13 +12,15 @@ import { ARTISTS } from '../autobattler/artists.mjs';
 import { COMMANDERS } from '../autobattler/commanders.mjs';
 import { UNITS } from '../autobattler/roster.mjs';
 import { RECIPE_IDS } from '../arena/recipes.mjs';
+import { ARTIFACTS } from '../autobattler/artifacts.mjs';
+import { SPAWN_TOKENS } from '../autobattler/tokens.mjs';
 
 const here = path => fileURLToPath(new URL(path, import.meta.url));
 const snapshot = JSON.parse(readFileSync(here('../docs/scryfall-printings.json'), 'utf8'));
 const idOf = url => url.match(/front\/.\/.\/([0-9a-f-]{36})/)?.[1] || null;
 
 const ART_RIGHTS = 'Card art is © Wizards of the Coast and its artist. The game hotlinks Scryfall\'s image CDN and does not copy the image into this repository. Shown as unofficial fan content; this is not a licence. Distribution beyond the Game Lab needs owner review.';
-const MODEL = 'Original procedural figure built at runtime from arena/recipes.mjs, arena/figures.mjs and arena/sculpt.mjs for this project. No meshes, textures or rigs from any other game or source.';
+const MODEL = 'Original low-poly procedural figure built at runtime from arena/recipes.mjs and arena/figures.mjs (shape fields in arena/sculpt.mjs), with its face painted in code, for this project. No meshes, textures or rigs from any other game or source.';
 
 function printing(scryfallId) {
   const entry = snapshot.printings[scryfallId];
@@ -48,6 +50,15 @@ for (const commander of COMMANDERS) {
     model: 'none', rights: ART_RIGHTS,
   });
 }
+for (const artifact of ARTIFACTS) {
+  entries.push({
+    id: artifact.id, kind: 'artifact', name: artifact.name, image: artifact.art, printing: printing(artifact.scryfallId),
+    artist: artifact.artist, artistPerScryfall: snapshot.printings[artifact.scryfallId]?.artist || null,
+    model: 'none', rights: ART_RIGHTS,
+  });
+}
+// Tokens have figures but no card art.
+const tokens = Object.values(SPAWN_TOKENS).map(token => ({ id: token.id, name: token.name, model: RECIPE_IDS.includes(token.id) ? MODEL : 'none' }));
 const manifest = {
   generatedFrom: 'mana-legends/tools/asset-manifest.mjs',
   printingsChecked: snapshot.checked,
@@ -60,6 +71,7 @@ const manifest = {
     { path: 'autobattler/icons.mjs, procedural', use: 'Menu icons', rights: 'Original inline SVG drawn for this project.' },
   ],
   entries,
+  tokens,
 };
 const text = JSON.stringify(manifest, null, 2) + '\n';
 const target = here('../docs/asset-manifest.json');

@@ -82,6 +82,10 @@ export function intent(card) {
   const kind = card.ability?.kind;
   if (card.keywords.includes('flying') || card.keywords.includes('unblockable')) return { icon: '✈', label: 'Hits the backline' };
   if (kind === 'enter_stun' || kind === 'stun_fliers') return { icon: '⌛', label: 'Removes a creature for a moment' };
+  if (kind === 'counter' || kind === 'tax') return { icon: '⌛', label: 'Holds back enemy spells' };
+  if (kind === 'enter_slay') return { icon: '☠', label: 'Hunts the biggest threat' };
+  if (kind === 'spawn_on_cast' || kind === 'foe_death_token' || kind === 'death_split' || kind === 'regrowth') return { icon: '✦', label: 'Adds creatures mid-fight' };
+  if (kind === 'treasure_death') return { icon: '◆', label: 'Pays mana when it dies' };
   if (card.keywords.includes('deathtouch')) return { icon: '☠', label: 'Deathtouch executes' };
   if (card.keywords.includes('lifelink') || kind === 'enter_heal' || kind === 'enter_drain') return { icon: '♥', label: 'Restores life' };
   if (card.keywords.includes('first_strike')) return { icon: '⚡', label: 'Strikes first' };

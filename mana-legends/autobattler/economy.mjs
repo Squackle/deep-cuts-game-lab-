@@ -1,8 +1,9 @@
 import { ECONOMY, MAX_LEVEL, RULES_VERSION, UNITS, capFor, cardById, copiesForStar, incomeFor, interestFor, levelRow, poolMax, sellValue, shopOdds } from './roster.mjs';
 import { mixSeed, mulberry32 } from './rng.mjs';
 import { COMMANDERS, commanderById, commanderFit, isCommander, treasureFor } from './commanders.mjs';
-import { reachOf, simulate } from './simulate.mjs';
+import { TREASURE_CAP, reachOf, simulate } from './simulate.mjs';
 import { teamTraits } from './traits.mjs';
+import { CACHE_ROUNDS, MAX_ARTIFACTS, artifactById, cacheOffer, isEquipment, isRelic, opponentArtifacts, relicIncome, relicXp } from './artifacts.mjs';
 
 function ok(state, notice = '') {
   return { ok: true, state, notice, error: '' };
@@ -26,13 +27,26 @@ function pickTier(rng, level) {
   return 1;
 }
 
-function offerFrom(rng, pool, level) {
+// A creature you hold below 3 stars is this many times as likely as any other
+// of its cost to fill a shop slot. With fifty creatures a copy is harder to
+// find than with thirty; this keeps merges about as common as in 2.6
+// (measured with tools/balance-sim.mjs). Copies still come from the pool.
+export const FAMILIAR_WEIGHT = 3;
+
+function offerFrom(rng, pool, level, held = new Set()) {
   const first = pickTier(rng, level);
   for (let step = 0; step < 5; step++) {
     const tier = ((first - 1 + step) % 5) + 1;
     const choices = UNITS.filter(card => card.cost === tier && pool[card.id] > 0);
     if (!choices.length) continue;
-    const card = choices[Math.floor(rng() * choices.length)];
+    // One draw either way: with nothing held this is a plain uniform pick.
+    const weights = choices.map(card => (held.has(card.id) ? FAMILIAR_WEIGHT : 1));
+    let roll = rng() * weights.reduce((sum, weight) => sum + weight, 0);
+    let card = choices[choices.length - 1];
+    for (let index = 0; index < choices.length; index++) {
+      roll -= weights[index];
+      if (roll < 0) { card = choices[index]; break; }
+    }
     pool[card.id] -= 1;
     return { cardId: card.id, sold: false };
   }
@@ -48,7 +62,8 @@ function restoreOffer(state, offer) {
 export function rollShop(state) {
   for (const offer of state.shop || []) restoreOffer(state, offer);
   const rng = mulberry32(mixSeed(state.seed, state.round * 10000 + state.shopRolls));
-  state.shop = Array.from({ length: ECONOMY.shopSize }, () => offerFrom(rng, state.pool, state.level));
+  const held = new Set([...(state.board || []), ...(state.bench || [])].filter(unit => unit.star < 3).map(unit => unit.cardId));
+  state.shop = Array.from({ length: ECONOMY.shopSize }, () => offerFrom(rng, state.pool, state.level, held));
   // Give the opening shop a visible pair, then let one early natural roll
   // complete a pair the player actually kept. Never print extra pool copies.
   const seen = new Set(state.shop.map(offer => offer.cardId));
@@ -67,17 +82,74 @@ export function rollShop(state) {
   return state;
 }
 
-export function toBoard(units, round, level, commander = null) {
-  const placed = units.map(unit => ({
-    instanceId: unit.instanceId,
-    cardId: unit.cardId,
-    star: unit.star,
-    col: unit.col,
-    row: unit.row,
-  }));
+export function toBoard(units, round, level, commander = null, relics = []) {
+  const placed = units.map(unit => {
+    const entry = { instanceId: unit.instanceId, cardId: unit.cardId, star: unit.star, col: unit.col, row: unit.row };
+    if (isEquipment(unit.gear)) entry.gear = unit.gear;
+    return entry;
+  });
   const board = { round, level, rulesVersion: RULES_VERSION, units: placed, traits: teamTraits(placed, commander) };
   if (isCommander(commander)) board.commander = commander;
+  const held = relics.filter(isRelic);
+  if (held.length) board.relics = held;
   return board;
+}
+
+// ----- artifacts -----
+// The run's relics (they sit in the rack) and its equipment that no creature
+// wears (it waits in the rack too). Equipment on a creature is unit.gear.
+export function relicsOf(state) {
+  return (state.artifacts || []).filter(isRelic);
+}
+export function looseGear(state) {
+  const worn = new Set([...state.board, ...state.bench].map(unit => unit.gear).filter(Boolean));
+  return (state.artifacts || []).filter(id => isEquipment(id) && !worn.has(id));
+}
+// The board this run fights with.
+export function runBoard(state) {
+  return toBoard(state.board, state.round, state.level, state.commander, relicsOf(state));
+}
+// Opens the Artifact Cache when a round that has one begins.
+function openCache(state) {
+  const owned = state.artifacts || [];
+  state.cache = CACHE_ROUNDS.includes(state.round) && owned.length < MAX_ARTIFACTS
+    ? { round: state.round, offer: cacheOffer(state.seed, state.round, owned) }
+    : null;
+}
+
+export function pickArtifact(previous, id) {
+  if (!previous.cache?.offer?.includes(id)) return fail(previous, 'That artifact is not in the Cache.');
+  if ((previous.artifacts || []).length >= MAX_ARTIFACTS) return fail(previous, 'You hold ' + MAX_ARTIFACTS + ' artifacts already.');
+  const state = structuredClone(previous);
+  state.artifacts = [...(state.artifacts || []), id];
+  state.cache = null;
+  const artifact = artifactById(id);
+  return ok(state, isEquipment(id) ? artifact.name + ' is yours. Drag it onto a creature to equip it.' : artifact.name + ' is yours. ' + artifact.text);
+}
+
+// Equip one piece of equipment onto a board or bench creature. It moves off
+// whatever wore it before; a creature wears one piece at a time.
+export function equip(previous, artifactId, instanceId) {
+  if (!isEquipment(artifactId) || !(previous.artifacts || []).includes(artifactId)) return fail(previous, 'You do not hold that equipment.');
+  const state = structuredClone(previous);
+  const all = [...state.board, ...state.bench];
+  const target = all.find(unit => unit.instanceId === instanceId);
+  if (!target) return fail(previous, 'Choose a creature to equip.');
+  if (target.gear === artifactId) return ok(state);
+  for (const unit of all) if (unit.gear === artifactId) delete unit.gear;
+  const swapped = target.gear;
+  target.gear = artifactId;
+  const name = artifactById(artifactId).name;
+  return ok(state, name + ' equipped to ' + cardById(target.cardId).name + '.' + (swapped ? ' ' + artifactById(swapped).name + ' goes back to the rack.' : ''));
+}
+
+export function unequip(previous, instanceId) {
+  const state = structuredClone(previous);
+  const unit = [...state.board, ...state.bench].find(entry => entry.instanceId === instanceId);
+  if (!unit?.gear) return fail(previous, 'That creature has no equipment.');
+  const name = artifactById(unit.gear).name;
+  delete unit.gear;
+  return ok(state, name + ' goes back to the rack.');
 }
 
 // The AI's board for a round. It picks its commander first and then shops for
@@ -171,7 +243,15 @@ export function buildOpponent(seed, round, mode = 'expedition') {
     col: entry.cell.col,
     row: entry.cell.row,
   }));
+  // Artifacts on the same schedule as a player's Cache: equipment on its
+  // strongest creatures, relics on the board.
+  const artifacts = opponentArtifacts(seed, round);
+  const wearers = units.map((unit, index) => ({ unit, index, card: cardById(unit.cardId) }))
+    .sort((a, b) => b.unit.star - a.unit.star || b.card.cost - a.card.cost || a.index - b.index);
+  artifacts.filter(isEquipment).forEach((id, index) => { if (wearers[index]) wearers[index].unit.gear = id; });
   const board = { round, level, units, traits: teamTraits(units, commander), commander };
+  const relics = artifacts.filter(isRelic);
+  if (relics.length) board.relics = relics;
   if (boss) board.boss = true;
   return board;
 }
@@ -211,6 +291,9 @@ export function freshRun(seed) {
     settings: { sound: false, motion: true },
     coachSeen: false,
     ledger: { reported: false, buys: {}, sells: {}, stars: {} },
+    // Artifact ids held (at most three) and the Cache's open offer, if any.
+    artifacts: [],
+    cache: null,
   };
   rollShop(state);
   state.opponent = buildOpponent(state.seed, state.round, state.mode);
@@ -254,6 +337,9 @@ export function mergeAll(state) {
     state.bench = state.bench.filter(unit => !remove.has(unit.instanceId));
     state.board = state.board.filter(unit => !remove.has(unit.instanceId));
     const merged = { instanceId: 'u' + state.nextId++, cardId: chosen[0].cardId, star: chosen[0].star + 1 };
+    // Equipment moves to the merged creature; any second piece goes back to the rack.
+    const gear = chosen.find(unit => unit.zone === 'board' && unit.gear)?.gear || chosen.find(unit => unit.gear)?.gear;
+    if (gear) merged.gear = gear;
     if (spot) state.board.push({ ...merged, col: spot.col, row: spot.row });
     else state.bench.push(merged);
     merges.push(merged);
@@ -331,7 +417,10 @@ export function incomePreview(state, won) {
   const interest = interestFor(state.mana);
   // Korvold: mana for your creatures that died in the last fight.
   const treasure = treasureFor(state.commander, state.lastResult);
-  return { base, win, interest, treasure, total: base + win + interest + treasure };
+  // Treasure left by creatures and Skullclamp in the last fight, and Sol Ring.
+  const loot = Math.max(0, Math.min(TREASURE_CAP, state.lastResult?.treasure?.A | 0));
+  const relics = relicIncome(relicsOf(state));
+  return { base, win, interest, treasure, loot, relics, total: base + win + interest + treasure + loot + relics };
 }
 
 export function sell(previous, instanceId) {
@@ -346,7 +435,8 @@ export function sell(previous, instanceId) {
   state.bench = state.bench.filter(entry => entry.instanceId !== instanceId);
   const ledger = ensureLedger(state);
   ledger.sells[card.id] = (ledger.sells[card.id] || 0) + 1;
-  return ok(state, 'Sold ' + card.name + ' for ' + value + ' mana.');
+  const back = unit.gear ? ' ' + artifactById(unit.gear).name + ' goes back to the rack.' : '';
+  return ok(state, 'Sold ' + card.name + ' for ' + value + ' mana.' + back);
 }
 
 export function place(previous, instanceId, col, row) {
@@ -362,8 +452,8 @@ export function place(previous, instanceId, col, row) {
     const moving = state.bench[fromBench];
     if (occupant >= 0) {
       const swapped = state.board[occupant];
-      state.bench[fromBench] = { instanceId: swapped.instanceId, cardId: swapped.cardId, star: swapped.star };
-      state.board[occupant] = { instanceId: moving.instanceId, cardId: moving.cardId, star: moving.star, col, row };
+      state.bench[fromBench] = benchEntry(swapped);
+      state.board[occupant] = { ...benchEntry(moving), col, row };
       return ok(state);
     }
     if (state.board.length >= capFor(state.level)) return fail(state, 'Your level fields ' + capFor(state.level) + ' creatures. Sell, bench, or merge one.');
@@ -408,13 +498,20 @@ export function fillBoard(previous) {
   return ok(state);
 }
 
+// A creature as the bench holds it: no cell, but it keeps its equipment.
+function benchEntry(unit) {
+  const entry = { instanceId: unit.instanceId, cardId: unit.cardId, star: unit.star };
+  if (unit.gear) entry.gear = unit.gear;
+  return entry;
+}
+
 export function recall(previous, instanceId) {
   const index = previous.board.findIndex(unit => unit.instanceId === instanceId);
   if (index < 0) return fail(previous, 'That creature is not on the board.');
   if (previous.bench.length >= ECONOMY.benchSize) return fail(previous, 'The bench is full.');
   const state = structuredClone(previous);
   const [unit] = state.board.splice(index, 1);
-  state.bench.push({ instanceId: unit.instanceId, cardId: unit.cardId, star: unit.star });
+  state.bench.push(benchEntry(unit));
   return ok(state);
 }
 
@@ -429,8 +526,9 @@ export function chooseCommander(previous, id) {
 
 export function fight(previous) {
   if (!previous.board.length) return fail(previous, 'Place at least one creature.');
+  if (previous.cache) return fail(previous, 'Choose an artifact from the Cache first.');
   const state = structuredClone(previous);
-  const boardA = toBoard(state.board, state.round, state.level, state.commander);
+  const boardA = runBoard(state);
   const boardB = state.opponent?.units?.length ? { ...state.opponent, round: state.round } : buildOpponent(state.seed, state.round, state.mode);
   const combatSeed = state.match?.source === 'player' && Number.isInteger(state.match.seed)
     ? (state.match.seed >>> 0) || 1
@@ -466,7 +564,7 @@ export function nextRound(previous) {
   state.lastLog = (state.lastResult?.log || state.lastLog || []).slice(-80);
   const pay = incomePreview(state, won);
   state.round += 1;
-  state.xp += ECONOMY.xpPerRound;
+  state.xp += ECONOMY.xpPerRound + relicXp(relicsOf(state));
   state.level = levelRow(state.xp).level;
   state.mana += pay.total;
   state.phase = 'shop';
@@ -478,10 +576,13 @@ export function nextRound(previous) {
   state.opponent = buildOpponent(state.seed, state.round, state.mode);
   state.opponentLabel = state.opponent.boss ? 'Boss' : 'AI board';
   state.match = { source: 'ai', id: null, seed: null };
+  openCache(state);
   const parts = [pay.base + ' income'];
   if (pay.win) parts.push(pay.win + ' for the win');
   if (pay.interest) parts.push(pay.interest + ' interest');
   if (pay.treasure) parts.push(pay.treasure + ' from Korvold');
+  if (pay.loot) parts.push(pay.loot + ' from Treasure');
+  if (pay.relics) parts.push(pay.relics + ' from Sol Ring');
   const notice = (won ? 'You won the fight. ' : 'You lost ' + lifeLoss + ' life. ') + '+' + pay.total + ' mana (' + parts.join(', ') + ')' + (keep ? '. Shop kept.' : '.');
   return ok(state, notice);
 }

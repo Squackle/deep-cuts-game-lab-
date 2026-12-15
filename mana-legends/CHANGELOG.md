@@ -1,5 +1,19 @@
 # Mana Legends changelog
 
+## 2.7.0 · [Low-poly figures, 50 creatures and artifacts](docs/RELEASE-2.7.md)
+
+The rules changed, so the rules version is now `mana-legends-2.7.0-artifacts`. Runs saved by 2.4 to 2.6 (`mana-legends-2.4.0-bonds`) upgrade in place with no artifacts.
+
+- **Low-poly figures.** Every creature and commander is rebuilt in the style of a late-1990s console game: straight-edged silhouettes, flat-shaded clothes and armor, soft color gradients and faces painted on as a small texture. A creature is 266 to 1,181 triangles (about 710 on average) and a commander 867 to 1,225, with no hidden geometry. The menus use the same models, so the background sculpting worker and the finer menu sculpt are gone.
+- **50 creatures, up from 30.** New: Ornithopter, Stromkirk Noble, Soul Warden, Young Pyromancer, Thalia, Steel Overseer, Bloodghast, Stoneforge Mystic, Spellstutter Sprite, Sakura-Tribe Elder, Man-o'-War, Kitchen Finks, Eternal Witness, Solemn Simulacrum, Ravenous Chupacabra, Restoration Angel, Murderous Redcap, Kalitas, Wurmcoil Engine and Craterhoof Behemoth. Ornithopter, Steel Overseer, Solemn Simulacrum and Wurmcoil Engine are colorless artifact creatures: they add no color pips.
+- **New things creatures do.** Persist (Kitchen Finks and Murderous Redcap come back once with half their life and use their ability again). Tokens made during a fight: Young Pyromancer makes an Elemental when your commander casts, Kalitas makes a Zombie when an enemy dies, and Wurmcoil Engine splits into a deathtouch wurm and a lifelink wurm. Treasure: Sakura-Tribe Elder, Solemn Simulacrum and Skullclamp leave mana for next round when they die, up to 4 a round. Spellstutter Sprite counters the enemy commander's next spell, Thalia delays it, Eternal Witness returns the first ally to fall, Ravenous Chupacabra takes a share of the strongest enemy's life, Craterhoof gives every ally attack for each ally, Stromkirk Noble grows as it hits, Steel Overseer grows your artifacts and equipped creatures, and Stoneforge Mystic shields them.
+- **Artifacts.** After fights 2, 4 and 6 the **Artifact Cache** opens: pick one of three for free. You hold three at most, and the shop never sells them. **Equipment** (Bonesplitter, Lightning Greaves, Loxodon Warhammer, Sword of Fire and Ice, Skullclamp) goes on one creature: drag it from the rack under your commander, or tap it and then a creature. It moves to the merged creature on a merge and goes back to the rack when its creature is sold. **Relics** (Sol Ring, Arcane Signet, Mind Stone, Jeweled Lotus) sit in the rack and work for the whole run. Equipped creatures show the equipment's icon on their base and in their info card, where Unequip and Equip buttons also live. The enemy's relics and equipment show under its commander.
+- **AI opponents** open each Cache a round after you do, so the fight right after your pick is yours to enjoy. The boss carries three.
+- **The shop leans toward creatures you hold.** A creature you have below 3★ is three times as likely as any other of its cost to fill a shop slot. With 50 creatures a copy is harder to find, and this keeps merges about as common as in 2.6. Copies still come out of the shared pool.
+- Recorded boards may carry equipment and relics. The server checks them against the round (one artifact per Cache opened) and replays fights with them. Balance reports send equipment and relics in the existing items field.
+- Fixed: when a fight took your life below 0, the life pill showed the wrong starting life during the replay.
+- Fixed: buttons in a creature's info card squeezed their labels instead of wrapping.
+
 ## 2.6.0 · [Lobby, chunky UI and finer figures](docs/RELEASE-2.6.md)
 
 Presentation only. No fight, shop or economy rule changed, so the rules version stays `mana-legends-2.4.0-bonds` and saves load as they are.

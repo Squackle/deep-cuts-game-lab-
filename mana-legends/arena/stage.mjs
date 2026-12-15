@@ -2,7 +2,7 @@
 // commanders and fight playback from simulate()'s event log. Rendering only: it
 // reads boards and events and never changes a result.
 import * as THREE from '../vendor/three.mjs';
-import { Kit, prim, blueprintFor, instantiate, disposeRig, pose, setRigOpacity, toonRamp, muzzle, isSculpted, prewarmFigures } from './figures.mjs';
+import { Kit, prim, blueprintFor, instantiate, disposeRig, flashRig, pose, setRigOpacity, toonRamp, muzzle } from './figures.mjs';
 import { arenaById, buildArena, makeAnimated } from './environments.mjs';
 
 // Figure portraits outlive one stage (a new stage is built when settings change).
@@ -125,7 +125,6 @@ function textSprite(text, color, { size = 46, outline = '#1b0f12', scale = .8 } 
 // ----- the arena -----
 export function makeArena(canvas, options = {}) {
   const high = (options.quality?.() || 'high') === 'high';
-  const showcaseDetail = high ? 'hero' : 'high';
   let dirty = true;
   let renderer;
   try {
@@ -220,7 +219,7 @@ export function makeArena(canvas, options = {}) {
     if (high && built.scenery.outline) group.add(mesh(built.scenery.outline, ink, { receive: false }));
     if (built.scenery.glow) group.add(mesh(built.scenery.glow, glowMat, { receive: false }));
     // The 32 tiles in two tones with a soft team tint per half, and a rune seam down the middle.
-    const kit = new Kit({ sculpted: false });
+    const kit = new Kit();
     kit.bone('tiles', null);
     for (let y = 0; y < 8; y++) for (let x = 0; x < 4; x++) {
       const w = cellToWorld(x, y);
@@ -237,7 +236,7 @@ export function makeArena(canvas, options = {}) {
     group.add(mesh(tileBlue.glow, glowMat, { receive: false }));
     // Commander daises at either end of the field.
     for (const side of ['A', 'B']) {
-      const dk = new Kit({ sculpted: false });
+      const dk = new Kit();
       dk.bone('d', null);
       dk.add('d', prim.cyl(1.31, 1.36, .04, 32), def.grass2, { p: [0, -.035, 0] });
       dk.add('d', prim.cyl(1.05, 1.25, .42, 32), '#796550', { grade: .45 });
@@ -335,9 +334,41 @@ export function makeArena(canvas, options = {}) {
     return texture;
   }
 
+  // The plate under a creature while you plan: its stars, and a chip with the
+  // icon of the equipment it wears.
+  function rankLabel(star, gear) {
+    const key = 'rank:' + star + ':' + (gear || '');
+    if (labels.has(key)) return labels.get(key);
+    const c = document.createElement('canvas');
+    c.width = 200; c.height = 64;
+    const g = c.getContext('2d');
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    const text = star > 1 ? '★'.repeat(star) : '';
+    g.font = '900 34px system-ui, sans-serif';
+    const textWidth = text ? g.measureText(text).width : 0;
+    const chip = gear ? 58 : 0;
+    const gap = text && gear ? 6 : 0;
+    let x = 100 - (textWidth + gap + chip) / 2;
+    if (text) {
+      g.lineWidth = 8; g.strokeStyle = '#120c08'; g.strokeText(text, x + textWidth / 2, 34);
+      g.fillStyle = '#ffd98a'; g.fillText(text, x + textWidth / 2, 34);
+      x += textWidth + gap;
+    }
+    if (gear) {
+      g.beginPath(); g.arc(x + 29, 32, 26, 0, Math.PI * 2);
+      g.fillStyle = '#16283a'; g.fill();
+      g.lineWidth = 5; g.strokeStyle = '#9fd8ff'; g.stroke();
+      g.font = '900 32px system-ui, sans-serif'; g.fillStyle = '#eaf6ff'; g.fillText(gear, x + 29, 34);
+    }
+    const texture = new THREE.CanvasTexture(c);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    labels.set(key, texture);
+    return texture;
+  }
+
   function createActor(unit) {
-    const blueprint = blueprintFor(unit.card, unit.star || 1, high ? 'high' : 'low');
-    const rig = instantiate(blueprint, { shadows: high, outline: high });
+    const blueprint = blueprintFor(unit.card, unit.star || 1);
+    const rig = instantiate(blueprint, { shadows: high });
     const holder = new THREE.Group();
     const commander = !!unit.commander;
     const starScale = [1, 1.08, 1.14][(unit.star || 1) - 1] || 1;
@@ -367,10 +398,10 @@ export function makeArena(canvas, options = {}) {
     const lag = barSprite('#ffe2b0'); lag.scale.set(width, .095, 1); lag.renderOrder = 9;
     const fill = barSprite(BAR[unit.side]); fill.scale.set(width, .095, 1); fill.renderOrder = 11;
     const shield = barSprite('#f4f6ff'); shield.position.y = .075; shield.scale.set(0, .05, 1); shield.renderOrder = 11;
-    const stars = new THREE.Sprite(new THREE.SpriteMaterial({ map: label('★'.repeat(unit.star || 1), '#ffd98a'), transparent: true, depthTest: false }));
+    const stars = new THREE.Sprite(new THREE.SpriteMaterial({ map: rankLabel(unit.star || 1, unit.gearIcon || null), transparent: true, depthTest: false }));
     // Pin the rank to its own base. A tall figure's overhead rank can look
     // like it belongs to a different creature in the next row.
-    stars.scale.set(.82, .246, 1);
+    stars.scale.set(1.025, .328, 1);
     stars.renderOrder = 11;
     if (!commander) bar.add(bg, lag, fill, shield, stars);
     const height = rig.dims.height * scale + .18;
@@ -395,7 +426,7 @@ export function makeArena(canvas, options = {}) {
       from: holder.position.clone(), to: holder.position.clone(), moveAt: -9, moveDur: 0,
       attack: 1, attackAt: -9, attackDur: .5, hit: 0, hitAt: -9, castAt: -9, walking: 0, phase: Math.random() * 6,
       yaw, yawTarget: yaw, knock: new THREE.Vector3(), knockAt: -9, dead: false, deadAt: -9, cheerUntil: -9, popAt: -9, stunUntil: -9, flashAt: -9, bubbleAt: -9,
-      cardId: unit.card.id, star: unit.star || 1, rim: unit.rim || null, colors: unit.card.colors || [],
+      cardId: unit.card.id, star: unit.star || 1, rim: unit.rim || null, colors: unit.card.colors || [], gear: unit.gearIcon || null,
     };
   }
 
@@ -440,6 +471,30 @@ export function makeArena(canvas, options = {}) {
     return unit.commander ? { x: unit.side === 'A' ? -DAIS_X : DAIS_X, z: 0 } : cellToWorld(unit.x, unit.y);
   }
 
+  // A creature made during a fight (a token, or one that returns): its actor
+  // joins the field where the event puts it, with a puff when shown live.
+  function spawnActor(event, live) {
+    const unit = event.unit;
+    if (!fight || !unit) return null;
+    const key = event.side + ':' + unit.instanceId;
+    if (actors.has(key)) return actors.get(key);
+    const actor = createActor({ ...unit, key, side: event.side, card: fight.cardFor(unit), rim: fight.rimFor?.(event.side) || null });
+    actors.set(key, actor);
+    const w = homeOf(unit);
+    actor.holder.position.set(w.x, 0, w.z);
+    actor.from.copy(actor.holder.position); actor.to.copy(actor.holder.position);
+    actor.hp = unit.hp; actor.maxHp = unit.maxHp || unit.hp || 1; actor.shieldValue = unit.shield || 0;
+    paintBar(actor);
+    actor.shown = actor.ratio;
+    setBar(actor.lag, actor.width || 1, actor.ratio);
+    if (live && motion()) {
+      actor.popAt = now();
+      ring(actor.holder.position, unit.token ? '#ffe7a8' : '#9dffb8', 1.1, .6);
+      puffs.burst(actor.holder.position.clone().setY(.2), '#fff4d8', 8, { up: .8, speed: .9, life: .6, spread: .6 });
+    }
+    return actor;
+  }
+
   // Shop view: place every creature on its cell. Keeps actors that still exist.
   function setScene(next) {
     dirty = true;
@@ -450,6 +505,13 @@ export function makeArena(canvas, options = {}) {
       seen.add(unit.key);
       let actor = actors.get(unit.key);
       if (actor && (actor.cardId !== unit.card.id || actor.star !== (unit.star || 1) || actor.rim !== (unit.rim || null))) { disposeActor(actor); actor = null; }
+      // Equipping only changes the plate under the figure.
+      if (actor && actor.gear !== (unit.gearIcon || null) && actor.width) {
+        actor.gear = unit.gearIcon || null;
+        const plate = actor.bar.children[4].material;
+        plate.map = rankLabel(actor.star, actor.gear);
+        plate.needsUpdate = true;
+      }
       const fresh = !actor;
       if (!actor) { actor = createActor(unit); actors.set(unit.key, actor); }
       const w = homeOf(unit);
@@ -743,6 +805,8 @@ export function makeArena(canvas, options = {}) {
           }
         } else if (event.icon === '⚡' && source) {
           for (const ally of actors.values()) if (ally.side === event.side && !ally.dead && !ally.commander) sparks.burst(chestOf(ally), '#c9f27a', 6, { up: 1.2, gravity: .2, life: .6, spread: .3 });
+        } else if (event.icon === '⚔' && event.team) {
+          for (const ally of actors.values()) if (ally.side === event.side && !ally.dead && !ally.commander) ring(ally.holder.position, '#ff9a5a', .9, .5);
         } else if (event.icon === '⚔' && event.targetId) {
           const ally = actorFor(event.side, event.targetId);
           if (ally) { ring(ally.holder.position, '#ff9a5a', .9, .5); sparks.burst(chestOf(ally), '#ff9a5a', 10, { up: 1.5, gravity: .3, life: .7, spread: .35 }); }
@@ -794,6 +858,17 @@ export function makeArena(canvas, options = {}) {
         }
         break;
       }
+      case 'spawn': {
+        const source = actorFor(event.side, event.sourceId);
+        if (source && !source.dead && !source.dying) source.castAt = now();
+        spawnActor(event, true);
+        break;
+      }
+      case 'treasure': {
+        const source = actorFor(event.side, event.sourceId);
+        if (source) { icon(source, '◆', '#ffd36a'); sparks.burst(chestOf(source), '#ffd36a', 12, { up: 1.6, gravity: .3, life: .8, spread: .4 }); }
+        break;
+      }
       case 'death': {
         const actor = actorFor(event.side, event.targetId);
         if (!actor || actor.dead) break;
@@ -833,6 +908,7 @@ export function makeArena(canvas, options = {}) {
     fight = {
       result, events: result.events, index: 0, t: -4, end: (result.events.at(-1)?.tick || 0) + 8,
       speed: hooks.speed, onEvent: hooks.onEvent, onDone: hooks.onDone, onTick: hooks.onTick, onSpell: hooks.onSpell, onStrike: hooks.onStrike, lastTick: -1,
+      cardFor: hooks.cardFor, rimFor: hooks.rimFor,
     };
     if (!motion()) skip();
   }
@@ -855,7 +931,7 @@ export function makeArena(canvas, options = {}) {
         if (actor) { const w = cellToWorld(event.x, event.y); actor.to.set(w.x, 0, w.z); actor.holder.position.copy(actor.to); actor.moveAt = -9; }
       } else if (event.kind === 'heal') {
         for (const [id, hp] of Object.entries(event.hps || {})) { const ally = actorFor(event.side, id); if (ally) { ally.hp = hp; if (hp > ally.maxHp) ally.maxHp = hp; paintBar(ally); } }
-      }
+      } else if (event.kind === 'spawn') spawnActor(event, false);
     }
     later.length = 0;
     numberLane.clear(); numbersLive = 0;
@@ -944,7 +1020,7 @@ export function makeArena(canvas, options = {}) {
   const SHOWCASE_LIFT = .3;
   const MOTE = { W: '#fff1b8', U: '#8fd0ff', B: '#c69bff', R: '#ffa060', G: '#9be37f' };
   function buildPlinth() {
-    const pk = new Kit({ sculpted: false });
+    const pk = new Kit();
     pk.bone('p', null);
     pk.add('p', prim.cyl(1.3, 1.42, .2, 48), '#2f2a44', { p: [0, -.42, 0], grade: .5 });
     pk.add('p', prim.cyl(1.16, 1.26, .16, 48), '#4a4266', { p: [0, -.25, 0], grade: .4 });
@@ -984,12 +1060,7 @@ export function makeArena(canvas, options = {}) {
   }
   function setShowcase(card) {
     // The menus re-sync often: keep the figure that is already posing.
-    // The posing figure is sculpted finer than the battle figures. That takes a
-    // moment, so a worker carves it while the battle sculpt stands in.
-    // Low-power devices step up one level only.
-    const detail = !card ? null : isSculpted(card.id, showcaseDetail) ? showcaseDetail : high ? 'high' : 'low';
-    if (card && detail !== showcaseDetail) prewarmFigures([card.id], showcaseDetail);
-    if (card && showcase && showcase.id === card.id && showcase.detail === detail) return;
+    if (card && showcase && showcase.id === card.id) return;
     // Menu figures stand on their own dais against a painted panorama.
     if (env) {
       env.group.visible = !card;
@@ -1005,7 +1076,7 @@ export function makeArena(canvas, options = {}) {
     plinth ||= buildPlinth();
     plinth.group.visible = true;
     plinth.colors = (card.colors?.length ? card.colors : ['W']).map(c => MOTE[c] || MOTE.W);
-    const rig = instantiate(blueprintFor(card, 1, detail), { shadows: high, outline: true });
+    const rig = instantiate(blueprintFor(card, 1), { shadows: high });
     const group = new THREE.Group();
     const s = 2.4 / Math.max(.9, rig.dims.height);
     // pose() sets the root scale every frame. Size the parent instead.
@@ -1015,7 +1086,7 @@ export function makeArena(canvas, options = {}) {
     scene.add(group);
     // Fliers hover above the pedestal, and held weapons can rise past the head.
     const reach = rig.dims.height + (rig.spec.flying ? .36 * SHOWCASE_LIFT : 0) + .1;
-    showcase = { group, rig, at: clock, height: reach * s, id: card.id, detail, card };
+    showcase = { group, rig, at: clock, height: reach * s, id: card.id, card };
   }
 
   // ----- camera -----
@@ -1161,11 +1232,11 @@ export function makeArena(canvas, options = {}) {
     const pop = Math.max(0, 1 - (t - actor.popAt) / .45);
     actor.lift.scale.setScalar(1 + Math.sin(pop * Math.PI) * .25);
     const flash = Math.max(0, 1 - (t - actor.flashAt) / .18);
-    actor.rig.material.emissive.setRGB(flash * .9, flash * .8, flash * .7);
+    flashRig(actor.rig, flash);
     if (actor.width) {
       const planning = view.shop && !fight;
       for (let i = 0; i < 4; i++) actor.bar.children[i].visible = !planning;
-      actor.bar.children[4].visible = planning && actor.star > 1;
+      actor.bar.children[4].visible = planning && (actor.star > 1 || !!actor.gear);
       actor.shown = actor.shown > actor.ratio ? Math.max(actor.ratio, actor.shown - dt * .9) : actor.ratio;
       setBar(actor.lag, actor.width, actor.shown);
     }
@@ -1207,11 +1278,6 @@ export function makeArena(canvas, options = {}) {
     stepFight(dt);
     for (let i = later.length - 1; i >= 0; i--) if (later[i].at <= clock) { const job = later[i]; later.splice(i, 1); job.fn(); }
     for (const actor of actors.values()) if (actor.holder.visible) animateActor(actor, t, dt);
-    if (showcase && showcase.detail !== showcaseDetail && isSculpted(showcase.id, showcaseDetail)) {
-      const { at, card } = showcase;
-      setShowcase(card);
-      showcase.at = at;
-    }
     if (showcase) {
       showcase.group.rotation.y = motion() ? .5 + Math.sin(t * .4) * .45 : .46;
       const cycle = motion() ? (t - showcase.at) % 4.5 : 1.8;
@@ -1281,7 +1347,7 @@ export function makeArena(canvas, options = {}) {
     if (canvas.width < size || canvas.height < size) { job.resolve(null); return; }
     let rig = null;
     try {
-      rig = instantiate(blueprintFor(job.card, 1, high ? 'high' : 'low'), { shadows: false, outline: true });
+      rig = instantiate(blueprintFor(job.card, 1), { shadows: false });
       pose(rig, { attack: 1, hit: 0, cast: 0, walking: 0, phase: 0, cheer: 0, look: 0 }, .5);
       rig.root.rotation.y = .45;
       portraitScene.add(rig.root);
