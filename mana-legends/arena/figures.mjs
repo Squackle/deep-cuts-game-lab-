@@ -1262,12 +1262,14 @@ export function paintFace(decals) {
 // Lambert lighting. Clothes, armor and hide are flat-shaded so every facet
 // reads; the head stays smooth so its painted face does. Metal parts (the
 // per-vertex 'shine' attribute) get a broad sheen.
-export function figureMaterial({ ghost = false, face = null } = {}) {
+export function figureMaterial({ ghost = false, face = null, team = '#fff4e0' } = {}) {
+  const teamColor = new THREE.Color(team);
   const material = new THREE.MeshLambertMaterial({ vertexColors: true, transparent: true, opacity: ghost ? .72 : 1, side: THREE.DoubleSide, flatShading: !face });
   material.onBeforeCompile = shader => {
+    shader.uniforms.uTeam = { value: teamColor };
     if (face) Object.assign(shader.uniforms, { faceMap: { value: face.map }, faceLit: { value: face.lit }, faceW: { value: face.faceW }, faceY: { value: face.faceY }, faceSkin: { value: face.skin } });
     shader.vertexShader = 'attribute float shine;\nvarying float vShine;\nvarying vec3 vLocal;\n' + shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  vShine = shine;\n  vLocal = position;');
-    shader.fragmentShader = 'varying float vShine;\nvarying vec3 vLocal;\n'
+    shader.fragmentShader = 'varying float vShine;\nvarying vec3 vLocal;\nuniform vec3 uTeam;\n'
       + (face ? 'uniform sampler2D faceMap; uniform sampler2D faceLit; uniform float faceW; uniform float faceY; uniform vec3 faceSkin;\n' : '')
       + shader.fragmentShader
         .replace('#include <color_fragment>', `#include <color_fragment>
@@ -1289,18 +1291,23 @@ export function figureMaterial({ ghost = false, face = null } = {}) {
     // A painted face reads flat-lit; catchlights and glowing eyes are full bright.
     outgoingLight = mix( outgoingLight, diffuseColor.rgb * 1.05, faceA * 0.45 );
     outgoingLight = mix( outgoingLight, diffuseColor.rgb * 1.6, faceE );
+    // Inverted-hull style rim: a dark edge, then a thin team-colored fresnel so
+    // your side and the enemy side separate without a second mesh.
+    float fres = pow( 1.0 - clamp( abs( dot( normalize( normal ), viewDir ) ), 0.0, 1.0 ), 1.7 );
+    outgoingLight = mix( outgoingLight, vec3( 0.03, 0.018, 0.04 ), smoothstep( 0.12, 0.7, fres ) * 0.88 );
+    outgoingLight += uTeam * smoothstep( 0.42, 0.95, fres ) * 0.7;
   }
   #include <opaque_fragment>`);
   };
   material.forceSinglePass = true;
-  material.customProgramCacheKey = () => 'figure-lowpoly-1' + (face ? '-face' : '');
+  material.customProgramCacheKey = () => 'figure-rim-1' + (face ? '-face' : '');
   return material;
 }
 
 // A live rig: a tree of groups whose meshes share the cached geometry.
-export function instantiate(blueprint, { shadows = true } = {}) {
+export function instantiate(blueprint, { shadows = true, team = '#fff4e0' } = {}) {
   const ghost = !!blueprint.spec.ghost;
-  const material = figureMaterial({ ghost });
+  const material = figureMaterial({ ghost, team });
   const glowMaterial = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true });
   const materials = [material];
   const faces = {};
@@ -1315,7 +1322,7 @@ export function instantiate(blueprint, { shadows = true } = {}) {
     if (bone.solid) {
       const face = faces[bone.name] ? paintFace(faces[bone.name]) : null;
       let skin = material;
-      if (face) { skin = figureMaterial({ ghost, face }); materials.push(skin); }
+      if (face) { skin = figureMaterial({ ghost, face, team }); materials.push(skin); }
       const mesh = new THREE.Mesh(bone.solid, skin);
       mesh.castShadow = shadows;
       group.add(mesh);

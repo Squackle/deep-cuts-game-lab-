@@ -10,28 +10,28 @@ export const ARENAS = [
   {
     id: 'dominaria', name: 'Dominaria', place: 'Sunlit Ruins',
     blurb: 'Warm stone ruins and old banners on a green hill.',
-    sky: ['#7fc0ec', '#cfe8f4', '#f6e6be'], fog: '#d8e8ee', fogNear: 30, fogFar: 70,
-    hemi: ['#dff0ff', '#6a8a4a', 1.25], sun: ['#fff0d0', 2.5, [-6, 14, 9]], rim: ['#bfe6ff', .5],
-    grass: '#346952', grass2: '#21493e', soil: '#8a6a48', rockColor: '#7a7264',
-    tiles: ['#c7b888', '#ae9e77'], tileEdge: '#6e5741', seam: '#ffe7a8', ambient: 'pollen',
+    sky: ['#1a3f86', '#ff8a48', '#ffd7a6'], fog: '#d8c4b8', fogNear: 24, fogFar: 58,
+    hemi: ['#ffe6c8', '#3a4558', 1.05], sun: ['#ffd2a4', 2.35, [-7, 13, 8]], rim: ['#ffb070', .75],
+    grass: '#2f6e48', grass2: '#1d4c36', soil: '#7a5340', rockColor: '#6d7c94',
+    tiles: ['#6e82a0', '#627694'], tileEdge: '#3d5270', seam: '#e8c56a', ambient: 'pollen',
     music: 'dominaria',
   },
   {
     id: 'innistrad', name: 'Innistrad', place: 'Moonlit Graveyard',
     blurb: 'Gravestones, a ruined chapel and mist under a cold moon.',
-    sky: ['#0f1530', '#2a2a52', '#5a3f62'], fog: '#2a3050', fogNear: 22, fogFar: 52,
-    hemi: ['#7080c0', '#2a2a3a', 1.1], sun: ['#c8d4ff', 2.0, [7, 13, -4]], rim: ['#b48cff', .9],
-    grass: '#3f5040', grass2: '#334234', soil: '#3e3434', rockColor: '#4a4a55',
-    tiles: ['#7a7e88', '#6c707a'], tileEdge: '#4c4c58', seam: '#b8c8ff', ambient: 'wisps',
+    sky: ['#14182e', '#6a4a78', '#e7b0c4'], fog: '#3a3058', fogNear: 22, fogFar: 52,
+    hemi: ['#c0b0e8', '#2a2438', 1.15], sun: ['#e4d4ff', 2.15, [7, 13, -4]], rim: ['#ffb0c8', .85],
+    grass: '#3a5244', grass2: '#2c4034', soil: '#4a3a40', rockColor: '#6a6880',
+    tiles: ['#3c4060', '#323654'], tileEdge: '#241c36', seam: '#d4c4f4', ambient: 'wisps',
     music: 'innistrad',
   },
   {
     id: 'zendikar', name: 'Zendikar', place: 'Hedron Fields',
     blurb: 'Floating hedrons and wild cliffs in a red-gold dusk.',
-    sky: ['#4f9ec4', '#a8d0d8', '#ffcf9a'], fog: '#f0d2b0', fogNear: 30, fogFar: 72,
-    hemi: ['#bfe4f0', '#7a5a3a', 1.2], sun: ['#ffd2a0', 2.4, [-10, 10, 5]], rim: ['#ffb070', .7],
-    grass: '#8aa85a', grass2: '#6e8f44', soil: '#b8774a', rockColor: '#a8704a',
-    tiles: ['#dcb284', '#cfa274'], tileEdge: '#9a6a4a', seam: '#9ff0ff', ambient: 'motes',
+    sky: ['#2a5a88', '#ff9a58', '#ffd0a0'], fog: '#f0c4a4', fogNear: 24, fogFar: 58,
+    hemi: ['#ffe0c0', '#6a4030', 1.2], sun: ['#ffc898', 2.55, [-10, 11, 5]], rim: ['#ffb070', .85],
+    grass: '#6e9a48', grass2: '#4e7a34', soil: '#b86a3c', rockColor: '#a86848',
+    tiles: ['#a86840', '#8e5634'], tileEdge: '#6a3c28', seam: '#f0d48a', ambient: 'motes',
     music: 'zendikar',
   },
 ];
@@ -92,8 +92,8 @@ export function buildArena(def, layout) {
   add(box(halfX * 2 + .9, .12, halfZ * 2 + .9), def.rockColor, { p: [0, -.2, 0], grade: .3 });
   // Brass inlay and corner studs stay outside the hit regions.
   for (const sign of [-1, 1]) {
-    add(box(halfX * 2 + .42, .05, .05), '#efc375', { p: [0, .06, sign * (halfZ + .21)] });
-    add(box(.05, .05, halfZ * 2 + .42), '#efc375', { p: [sign * (halfX + .21), .06, 0] });
+    add(box(halfX * 2 + .42, .05, .05), '#f0d48a', { p: [0, .06, sign * (halfZ + .21)] });
+    add(box(.05, .05, halfZ * 2 + .42), '#f0d48a', { p: [sign * (halfX + .21), .06, 0] });
     for (const end of [-1, 1]) {
       const x = sign * (halfX + .21), z = end * (halfZ + .21);
       add(cyl(.15, .22, .12, 8), '#ae834b', { p: [x, .09, z] });
@@ -119,9 +119,9 @@ function dominaria(add, rand, L, animated) {
   // A crumbling watchtower behind each army and broken columns along the back.
   for (const side of [-1, 1]) {
     const x = side * (halfX - 1.2), z = far - 1.6;
-    add(cyl(.95, 1.1, 3.2, 16), '#cbbd9e', { p: [x, 1.5, z], grade: .4 });
-    add(cyl(1.15, 1.15, .3, 16), '#b4a586', { p: [x, 3.15, z] });
-    for (let i = 0; i < 8; i++) { const a = i / 8 * Math.PI * 2; if (i % 3 === 2) continue; add(box(.42, .5, .3), '#cbbd9e', { p: [x + Math.cos(a) * .95, 3.5, z + Math.sin(a) * .95], r: [0, -a, 0] }); }
+    add(cyl(.95, 1.1, 3.2, 16), '#b7c4d0', { p: [x, 1.5, z], grade: .4 });
+    add(cyl(1.15, 1.15, .3, 16), '#8e9aab', { p: [x, 3.15, z] });
+    for (let i = 0; i < 8; i++) { const a = i / 8 * Math.PI * 2; if (i % 3 === 2) continue; add(box(.42, .5, .3), '#b7c4d0', { p: [x + Math.cos(a) * .95, 3.5, z + Math.sin(a) * .95], r: [0, -a, 0] }); }
     for (const y of [1.2, 2.2]) add(box(.22, .42, .1), '#3a3040', { p: [x, y, z + 1.0] });
     add(cyl(.04, .04, 2.0, 6), '#6a4a2e', { p: [x + side * .9, 4.0, z + .3] });
     animated.push({ kind: 'banner', at: [x + side * .9, 4.6, z + .3], color: side < 0 ? '#3fb8a8' : '#d8503f', trim: '#f0c95a', size: [1.0, .7] });
@@ -130,16 +130,16 @@ function dominaria(add, rand, L, animated) {
     const x = -halfX + 1.8 + i * (halfX * 2 - 3.6) / 4, z = far - .6 - (i % 2) * .7;
     if (i === 2) {
       // A half-fallen arch in the middle.
-      add(box(.5, 2.4, .5), '#d4c6a6', { p: [x - 1.0, 1.2, z - 1.4] });
-      add(box(.5, 1.6, .5), '#d4c6a6', { p: [x + 1.0, .8, z - 1.4] });
-      add(torus(1.0, .25, 8, 18, Math.PI * .65), '#cbbd9e', { p: [x, 2.4, z - 1.4], r: [0, 0, .2] });
+      add(box(.5, 2.4, .5), '#c5d0da', { p: [x - 1.0, 1.2, z - 1.4] });
+      add(box(.5, 1.6, .5), '#c5d0da', { p: [x + 1.0, .8, z - 1.4] });
+      add(torus(1.0, .25, 8, 18, Math.PI * .65), '#b7c4d0', { p: [x, 2.4, z - 1.4], r: [0, 0, .2] });
       continue;
     }
     const h = .7 + rand() * 1.6;
-    add(cyl(.26, .3, h, 12), '#d8cbae', { p: [x, h / 2, z] });
-    add(box(.7, .18, .7), '#c4b596', { p: [x, .09, z] });
-    if (h > 1.4) add(box(.62, .16, .62), '#c4b596', { p: [x, h + .08, z] });
-    else add(rock(.3, 0), '#d8cbae', { p: [x + .5, .15, z + .3] });
+    add(cyl(.26, .3, h, 12), '#d2dae2', { p: [x, h / 2, z] });
+    add(box(.7, .18, .7), '#aeb8c4', { p: [x, .09, z] });
+    if (h > 1.4) add(box(.62, .16, .62), '#aeb8c4', { p: [x, h + .08, z] });
+    else add(rock(.3, 0), '#d2dae2', { p: [x + .5, .15, z + .3] });
   }
   for (const [x, z, s] of [[-L.R + 2, far - 1.4, 1.1], [L.R - 2.2, far - 1.2, 1.2], [-L.R + 1.0, far - .2, .9], [L.R - 1.0, far - .4, 1.0], [-3.2, far - 3, 1.25], [3.4, far - 3.2, 1.15]]) tree(add, x, z, s, '#6ab04a', '#4f9a3a');
   // Low flowering bushes frame the stone. Keep the footprints on the
