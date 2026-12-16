@@ -10,7 +10,7 @@ export const TRAIT_TABLE = game.traits;
 export const UNITS = game.units;
 export const COLORS = ['W', 'U', 'B', 'R', 'G'];
 const byId = new Map(UNITS.map(card => [card.id, card]));
-const ROW_NAMES = ['front', 'second', 'third', 'back'];
+const ROW_NAMES = ['front', 'middle', 'back'];
 
 export function cardById(id) {
   const card = byId.get(id);

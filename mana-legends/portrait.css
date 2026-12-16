@@ -282,11 +282,23 @@
 .brief-tier { display: flex; justify-content: space-between; gap: 8px; padding: 6px; background: #ffffff0b; border-radius: 8px; }
 .offer img.shop-print:not(.figure-art) { object-fit: cover; object-position: center 30%; filter: none; }
 
-/* Leave all 32 placement targets free, even at the corners of the board. */
+/* Leave all 18 placement targets free, even at the corners of the board. */
 @media (orientation: portrait) and (max-width: 600px) {
   .hud-stat.level { top: calc(var(--hud-h) + 9px); bottom: auto; left: 50%; transform: translateX(-50%); pointer-events: none; }
   .side-a .bond-open { position: fixed; left: 4px; bottom: calc(var(--shop-row-h) + var(--bench-h) + var(--safe-b) + 2px); }
   .side-b .bond-open { position: fixed; right: 5px; top: calc(var(--hud-h) + 59px); }
   .bench-row .bench { grid-template-rows: minmax(0, 1fr); align-items: center; }
   .bench-row .bench-slot { height: min(54px, 100%); width: 100%; min-width: 0; }
+}
+
+/* Short, wide screens have space beside the field for the reserve tray. */
+@media (orientation: landscape) and (min-width: 780px) and (min-aspect-ratio: 2/1) and (max-height: 519px) {
+  .shop-phase .bench-row {
+    position: fixed; left: max(8px, var(--safe-l)); top: calc(var(--hud-h) + 44px);
+    display: grid; grid-template-columns: 1fr 34px; padding: 6px; height: auto; width: 130px;
+  }
+  .bench-row .bench { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(3, 1fr); }
+  .bench-row .bench-count { grid-column: 1 / -1; text-align: center; }
+  .bench-row .bench-slot { width: 34px; height: 34px; }
+  .bench-row .deploy { height: 30px; }
 }

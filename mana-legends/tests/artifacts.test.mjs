@@ -46,7 +46,7 @@ test('every new creature has its own rules text and a card the shop can sell', (
 test('persist brings Murderous Redcap back at half life, and it pings again', () => {
   const result = simulate(
     board([['murderous-redcap', 1, 0]]),
-    board([['baneslayer-angel', 1, 0, 2], ['typhoid-rats', 0, 3], ['goblin-guide', 3, 3]]),
+    board([['baneslayer-angel', 1, 0, 2], ['typhoid-rats', 0, 2], ['goblin-guide', 3, 2]]),
     21,
   );
   const persisted = result.events.find(event => event.kind === 'ability' && event.icon === '↺');
@@ -69,7 +69,7 @@ test('Wurmcoil Engine splits into two Wurms and Kalitas makes Zombies from enemy
 
 test('Eternal Witness returns the first of your other creatures to die, once', () => {
   const result = simulate(
-    board([['eternal-witness', 1, 3], ['goblin-guide', 1, 0], ['runeclaw-bear', 2, 0]]),
+    board([['eternal-witness', 1, 2], ['goblin-guide', 1, 0], ['runeclaw-bear', 2, 0]]),
     board([['rumbling-baloth', 1, 0, 3], ['thragtusk', 2, 0, 3]]),
     8,
   );
@@ -94,7 +94,7 @@ test('Young Pyromancer makes Elementals when your commander casts, and Spellstut
 
   const mine = board([['thragtusk', 1, 0, 3]], { commander: 'the-ur-dragon' });
   const plain = simulate(mine, board([['rumbling-baloth', 1, 0, 3]], { commander: 'atraxa' }), 5);
-  const countered = simulate(mine, board([['rumbling-baloth', 1, 0, 3], ['spellstutter-sprite', 0, 3]], { commander: 'atraxa' }), 5);
+  const countered = simulate(mine, board([['rumbling-baloth', 1, 0, 3], ['spellstutter-sprite', 0, 2]], { commander: 'atraxa' }), 5);
   const firstA = result => ofKind(result, 'commander').filter(event => event.side === 'A')[0];
   const counter = countered.events.find(event => event.icon === '✋');
   assert.ok(counter, 'the Sprite counters');
@@ -113,7 +113,7 @@ test('Thalia delays the enemy commander and Arcane Signet and Jeweled Lotus spee
   const mine = (extra = {}) => board(tanks, { commander: 'the-ur-dragon', ...extra });
   const foe = (units = tanks) => board(units, { commander: 'atraxa' });
   const base = spellTick(mine(), foe());
-  assert.equal(spellTick(mine(), foe([...tanks, ['thalia-guardian-of-thraben', 2, 3]])), base + 8);
+  assert.equal(spellTick(mine(), foe([...tanks, ['thalia-guardian-of-thraben', 2, 2]])), base + 8);
   assert.equal(spellTick(mine({ relics: ['arcane-signet'] }), foe()), base - 6);
   assert.equal(spellTick(mine({ relics: ['jeweled-lotus'] }), foe()), 1);
   // Unknown or repeated relics do nothing.

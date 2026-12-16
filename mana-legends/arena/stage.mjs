@@ -1,6 +1,7 @@
 // The 3D arena for Mana Legends 2.2: a miniature diorama with both boards, both
 // commanders and fight playback from simulate()'s event log. Rendering only: it
 // reads boards and events and never changes a result.
+import { ECONOMY } from '../autobattler/roster.mjs';
 import * as THREE from '../vendor/three.mjs';
 import { Kit, prim, blueprintFor, instantiate, disposeRig, flashRig, pose, setRigOpacity, toonRamp, muzzle } from './figures.mjs';
 import { arenaById, buildArena, makeAnimated } from './environments.mjs';
@@ -18,7 +19,7 @@ const TEAM = { A: '#3fd6c2', B: '#ff5c4a' };
 const BAR = { A: '#5fe3a0', B: '#ff6a55' };
 export const CELL = { L: 1.25, W: 1.18 };
 export const TICK_MS = 230;
-const HALF = { x: 4 * CELL.L, z: 4 * CELL.W };
+const HALF = { x: ECONOMY.rows * CELL.L, z: ECONOMY.cols / 2 * CELL.W };
 const DAIS_X = HALF.x + 1.55;
 // Held upright, each commander's dais stands off a corner of the board, like
 // a tower: yours below the bottom right (the bench sits beside it), the
@@ -37,7 +38,7 @@ const SPELL = {
 // World position of a field cell. Column x runs back-to-front on screen, field
 // row y runs left (your back row) to right (the enemy's back row).
 export function cellToWorld(x, y) {
-  return { x: (y - 3.5) * CELL.L, z: (x - 3.5) * CELL.W };
+  return { x: (y + .5) * CELL.L - HALF.x, z: (x + .5) * CELL.W - HALF.z };
 }
 
 // ----- small effect helpers -----
@@ -279,7 +280,7 @@ export function makeArena(canvas, options = {}) {
   let env = null;
   const tileGeo = new THREE.BoxGeometry(CELL.L - .1, .04, CELL.W - .1);
   const tiles = new Map();
-  for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) {
+  for (let y = 0; y < ECONOMY.rows * 2; y++) for (let x = 0; x < ECONOMY.cols; x++) {
     const mat = new THREE.MeshBasicMaterial({ color: '#8fe0c8', transparent: true, opacity: 0, depthWrite: false });
     const tile = new THREE.Mesh(tileGeo, mat);
     const w = cellToWorld(x, y);
@@ -315,11 +316,11 @@ export function makeArena(canvas, options = {}) {
     group.add(mesh(built.scenery.solid, sceneryMat, { cast: false }));
     if (high && built.scenery.outline) group.add(mesh(built.scenery.outline, ink, { receive: false }));
     if (built.scenery.glow) group.add(mesh(built.scenery.glow, glowMat, { receive: false }));
-    // The 64 tiles are built per half (sideTiles), so each side can wear a
+    // The 36 tiles are built per half (sideTiles), so each side can wear a
     // board color. Between them, a rune seam down the middle.
     const kit = new Kit();
     kit.bone('tiles', null);
-    for (let i = 0; i < 15; i++) kit.add('tiles', prim.box(.06, .02, .34), def.seam, { p: [0, .07, (i - 7) * .62], glow: true });
+    for (let i = 0; i < 11; i++) kit.add('tiles', prim.box(.06, .02, .34), def.seam, { p: [0, .07, (i - 5) * .62], glow: true });
     const seam = kit.blueprint(0)[0];
     group.add(mesh(seam.glow, glowMat, { receive: false }));
     seam.solid?.dispose(); seam.outline?.dispose();
@@ -374,15 +375,15 @@ export function makeArena(canvas, options = {}) {
     return def;
   }
   function disposeEnv() { env?.dispose(); env = null; }
-  // One half of the field: 32 tiles in two tones with a soft team tint, a
+  // One half of the field: 18 tiles in two tones with a soft team tint, a
   // raised face on a darker lip and a small lozenge. A board color repaints
   // the tones and lights the lozenges in its accent.
   let boardSkins = { A: null, B: null };
   function sideTiles(def, side, skin, mat, glowMat) {
     const kit = new Kit();
     kit.bone('tiles', null);
-    const rows = side === 'A' ? [0, 1, 2, 3] : [4, 5, 6, 7];
-    for (const y of rows) for (let x = 0; x < 8; x++) {
+    const rows = Array.from({ length: ECONOMY.rows }, (_, i) => i + (side === 'A' ? 0 : ECONOMY.rows));
+    for (const y of rows) for (let x = 0; x < ECONOMY.cols; x++) {
       const w = cellToWorld(x, y);
       const tone = new THREE.Color((skin?.tiles || def.tiles)[(x + y) % 2]).lerp(new THREE.Color(TEAM[side]), skin ? .03 : .07);
       const lip = tone.clone().multiplyScalar(.71);
@@ -1809,7 +1810,7 @@ export function makeArena(canvas, options = {}) {
     const edge = tight ? DAIS_X + .04 : DAIS_X + .28;
     // Phone landscape keeps the tiles tall enough to drag onto. Heads may
     // reach the HUD; the desktop frame includes the full figure.
-    const [near, far, tall] = tight ? [-HALF.z + .04, HALF.z + .02, .72] : [-HALF.z - .06, HALF.z + .18, 1.5];
+    const [near, far, tall] = tight ? [-HALF.z + .24, HALF.z - .24, .3] : [-HALF.z - .06, HALF.z + .18, 1.5];
     for (const x of [-edge, edge]) for (const z of [near, far]) { out.push(new THREE.Vector3(x, 0, z)); out.push(new THREE.Vector3(x * .9, tall, z)); }
     return out;
   }
@@ -1834,12 +1835,14 @@ export function makeArena(canvas, options = {}) {
       : { top: .92, bottom: -.96, left: -1, right: 1, ...(options.frame?.() || {}) };
     const center = (band.top + band.bottom) / 2, span = (band.top - band.bottom) / 2;
     const middle = (band.left + band.right) / 2, spanX = (band.right - band.left) / 2;
-    let elevation = canvas.getBoundingClientRect().height < 520 ? .96 : .72, yaw = 0;
-    camera.fov = 30;
+    const compact = canvas.getBoundingClientRect().height < 520;
+    let elevation = compact ? .98 : .72, yaw = 0;
+    camera.fov = compact ? 16 : 30;
     camera.clearViewOffset();
     if (layout === 'gate') { look.set(0, 1.75, .3); elevation = .12; camera.fov = 30; }
     else if (layout === 'showcase') { look.set(0, showcase.height * .5, .4); elevation = .18; camera.fov = 26; }
     else if (layout === 'behind') { look.set(0, .2, 0); elevation = .9; yaw = -Math.PI / 2; camera.fov = 34; }
+    else if (compact) look.set(0, .1, .19);
     else look.set(0, .3, .2);
     const pts = framePoints();
     let lo = 2, hi = 80;
@@ -2029,7 +2032,7 @@ export function makeArena(canvas, options = {}) {
       const hover = view.hover === cell;
       let opacity = 0, color = '#8ff0d8';
       if (view.shop && !showcase && !gateOn && !fight) {
-        if (y < 4) { opacity = hover ? .62 : view.targets ? .3 + Math.sin(t * 4) * .08 : .08; if (hover) color = '#ffd98a'; }
+        if (y < ECONOMY.rows) { opacity = hover ? .62 : view.targets ? .3 + Math.sin(t * 4) * .08 : .08; if (hover) color = '#ffd98a'; }
         else if (enemyCells.has(cell)) { opacity = .16; color = '#ff8a7a'; }
       }
       tile.visible = opacity > 0;

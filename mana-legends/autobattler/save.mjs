@@ -56,7 +56,7 @@ export function validSave(save) {
     if (offer.cardId !== null && !ids.has(offer.cardId)) return false;
   }
   if (!validArtifacts(save)) return false;
-  if (save.waiting !== undefined && (!Array.isArray(save.waiting) || save.waiting.length > 4)) return false;
+  if (save.waiting !== undefined && (!Array.isArray(save.waiting) || save.waiting.length > 6)) return false;
   const worn = new Set();
   for (const unit of [...save.bench, ...save.board, ...(save.waiting || [])]) {
     if (!plain(unit) || typeof unit.instanceId !== 'string' || seen.has(unit.instanceId)) return false;
@@ -155,17 +155,24 @@ function fitLegacyTeam(run) {
     run.board = ranked.slice(0, cap);
     run.bench = [...run.bench, ...ranked.slice(cap).map(({ col, row, ...unit }) => unit)];
   }
-  // Older columns 0..3 occupy the center of the new eight-column field.
-  run.board = run.board.map(unit => ({ ...unit, col: unit?.col + 2 }));
+  // Center the old four columns. Keep front and middle positions, then
+  // move overlapping rear ranks to the closest free tile on the back row.
+  const occupied = new Set();
+  run.board = run.board.map(unit => {
+    const row = Math.min(unit?.row, ECONOMY.rows - 1);
+    const preferred = unit?.col + 1;
+    const col = Array.from({ length: ECONOMY.cols }, (_, i) => i)
+      .filter(i => !occupied.has(row + ':' + i))
+      .sort((a, b) => Math.abs(a - preferred) - Math.abs(b - preferred))[0];
+    occupied.add(row + ':' + col);
+    return { ...unit, col, row };
+  });
   if (run.bench.length > ECONOMY.benchSize) {
     run.bench.sort((a, b) => Number(!!b?.gear) - Number(!!a?.gear));
     run.waiting = run.bench.splice(ECONOMY.benchSize);
   }
-  if (run.opponent.units.length > capFor(run.opponent.level)) {
-    run.opponent = buildOpponent(run.seed, run.round, run.mode);
-  } else {
-    run.opponent = { ...run.opponent, units: run.opponent.units.map(unit => ({ ...unit, col: unit?.col + 2 })) };
-  }
+  // Rebuild the rival on the smaller grid without replaying a settled fight.
+  run.opponent = buildOpponent(run.seed, run.round, run.mode);
 }
 
 function upgradeAutobattler(parsed) {

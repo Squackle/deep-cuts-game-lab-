@@ -244,8 +244,8 @@ export function buildOpponent(seed, round, mode = 'expedition') {
   for (let row = 0; row < ECONOMY.rows; row++) for (const col of CENTER_OUT) slots.push({ col, row });
   const take = rows => { const slot = slots.find(entry => rows.includes(entry.row) && !cells.includes(entry)); if (slot) cells.push(slot); return slot; };
   const placed = [];
-  for (const entry of front) placed.push({ ...entry, cell: take([0, 1]) || take([0, 1, 2, 3]) });
-  for (const entry of back) placed.push({ ...entry, cell: take([2, 1]) || take([0, 1, 2, 3]) });
+  for (const entry of front) placed.push({ ...entry, cell: take([0, 1]) || take([0, 1, 2]) });
+  for (const entry of back) placed.push({ ...entry, cell: take([2, 1]) || take([0, 1, 2]) });
   const units = placed.map((entry, order) => ({
     instanceId: 'opp-' + round + '-' + order,
     cardId: entry.card.id,
@@ -497,7 +497,7 @@ export function fillBoard(previous) {
   for (const unit of candidates) {
     if (state.board.length >= cap) break;
     const ranged = reachOf(cardById(unit.cardId)) > 1;
-    const rows = ranged ? [2, 1, 3, 0] : [0, 1, 2, 3];
+    const rows = ranged ? [2, 1, 0] : [0, 1, 2];
     const spot = rows.flatMap(row => CENTER_OUT.map(col => ({ row, col })))
       .find(cell => !state.board.some(held => held.row === cell.row && held.col === cell.col));
     if (!spot) break;

@@ -1,8 +1,8 @@
 # Mana Legends changelog
 
-## 2.9.1 · Seven recruits and five reserves
+## 2.9.1 · Six by six
 
-Field up to seven recruits on an 8×8 battlefield. Each team deploys on four rows and has five reserve slots. Older saves return excess reserves as slots open. Temporary summons remain separate. Both teams show bond colors around their commander. Tap the gray star for the active bonus. The shop prioritizes each recruit’s existing Scryfall art crop.
+Field up to five recruits on a 6×6 battlefield. Each team deploys on three rows and has five reserve slots. Older saves return excess reserves as slots open. Temporary summons remain separate. Both teams show bond colors around their commander. Tap the gray star for the active bonus. The shop prioritizes each recruit’s existing Scryfall art crop.
 
 ## 2.9.0 · Rank guide and battle timing
 

@@ -61,7 +61,7 @@ test('the AI builds coherent boards: melee in front, ranged behind, legal cells'
         const key = unit.col + ':' + unit.row;
         assert.ok(!cells.has(key), 'one creature per cell');
         cells.add(key);
-        assert.ok(unit.col >= 0 && unit.col < 8 && unit.row >= 0 && unit.row < 4);
+        assert.ok(unit.col >= 0 && unit.col < 6 && unit.row >= 0 && unit.row < 3);
       }
       const ranged = board.units.filter(unit => reachOf(cardById(unit.cardId)) > 1);
       const melee = board.units.filter(unit => reachOf(cardById(unit.cardId)) <= 1);

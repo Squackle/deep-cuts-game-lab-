@@ -221,9 +221,9 @@ test('round four can complete an unmerged pair without changing a locked shop', 
   }
 });
 
-test('players and AI cap at seven recruits and old packed benches keep their units', () => {
+test('players and AI cap at five recruits and old packed benches keep their units', () => {
   for (let seed = 1; seed <= 40; seed++) for (let round = 1; round <= 8; round++) {
-    assert.ok(buildOpponent(seed, round).units.length <= 7);
+    assert.ok(buildOpponent(seed, round).units.length <= 5);
   }
   const old = freshRun(7);
   old.version = 'mana-legends-2.9.0-mastery';
@@ -239,7 +239,7 @@ test('players and AI cap at seven recruits and old packed benches keep their uni
   const storage = vault();
   storage.setItem(SAVE_KEY, JSON.stringify(old));
   const after = openSave(storage);
-  assert.equal(after.board.length, 7);
+  assert.equal(after.board.length, 5);
   assert.equal(after.bench.length, 5);
   assert.equal(after.board[0].gear, 'bonesplitter');
   assert.deepEqual(new Set([...after.bench, ...after.board, ...after.waiting].map(x => x.instanceId)), new Set([...old.bench, ...old.board].map(x => x.instanceId)));
@@ -247,12 +247,12 @@ test('players and AI cap at seven recruits and old packed benches keep their uni
   const freed = sell(after, after.bench[0].instanceId).state;
   assert.equal(freed.bench.length, 5);
   assert.equal(freed.bench.at(-1).instanceId, after.waiting[0].instanceId);
-  assert.equal(freed.waiting.length, 3);
-  assert.equal(place(after, after.bench[0].instanceId, 7, 3).ok, false);
-  const seven = { ...after, board: after.board.slice(0, 6) };
-  const corner = place(seven, seven.bench[0].instanceId, 7, 3);
+  assert.equal(freed.waiting.length, 5);
+  assert.equal(place(after, after.bench[0].instanceId, 5, 2).ok, false);
+  const four = { ...after, board: after.board.slice(0, 4) };
+  const corner = place(four, four.bench[0].instanceId, 5, 2);
   assert.equal(corner.ok, true);
-  assert.equal(corner.state.board.length, 7);
+  assert.equal(corner.state.board.length, 5);
   const oversized = toBoard(old.board.slice(0, 8), 8, 7, old.commander);
   assert.equal(validateBoard(oversized).ok, false);
 });

@@ -18,11 +18,11 @@ function positions(result) {
   return { at, moves: result.events.filter(event => event.kind === 'move') };
 }
 
-test('board cells map onto one shared 8 by 8 field', () => {
-  assert.deepEqual(fieldCell('A', 0, 0), { x: 0, y: 3 });
-  assert.deepEqual(fieldCell('A', 7, 3), { x: 7, y: 0 });
-  assert.deepEqual(fieldCell('B', 0, 0), { x: 0, y: 4 });
-  assert.deepEqual(fieldCell('B', 2, 3), { x: 2, y: 7 });
+test('board cells map onto one shared 6 by 6 field', () => {
+  assert.deepEqual(fieldCell('A', 0, 0), { x: 0, y: 2 });
+  assert.deepEqual(fieldCell('A', 5, 2), { x: 5, y: 0 });
+  assert.deepEqual(fieldCell('B', 0, 0), { x: 0, y: 3 });
+  assert.deepEqual(fieldCell('B', 2, 2), { x: 2, y: 5 });
   assert.equal(reachOf(cardById('llanowar-elves')), 3);
   assert.equal(reachOf(cardById('thundermaw-hellkite')), 2);
   assert.equal(reachOf(cardById('runeclaw-bear')), 1);
@@ -100,7 +100,7 @@ test('Edgar Markov opens with a lifelink Vampire token', () => {
 
 test('fights with commanders replay exactly and last long enough to watch', () => {
   const mine = board([unit('serra-angel', 1, 0, 1), unit('goblin-guide', 2, 1, 0), unit('llanowar-elves', 1, 2, 2)], 'the-ur-dragon', 4);
-  const theirs = board([unit('thragtusk', 1, 1, 0), unit('vampire-nighthawk', 1, 2, 1), unit('reflector-mage', 1, 3, 3)], 'atraxa', 4);
+  const theirs = board([unit('thragtusk', 1, 1, 0), unit('vampire-nighthawk', 1, 2, 1), unit('reflector-mage', 1, 3, 2)], 'atraxa', 4);
   const one = simulate(mine, theirs, 99);
   assert.deepEqual(simulate(mine, theirs, 99), one);
   assert.deepEqual(verifyFight(mine, theirs, 99), { winner: one.winner, healthLoss: one.healthLoss, survivors: one.survivors, round: one.round, ticks: one.ticks });
