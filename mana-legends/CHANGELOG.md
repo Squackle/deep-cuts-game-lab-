@@ -1,5 +1,25 @@
 # Mana Legends changelog
 
+## 2.9.3 · Card-art creatures
+
+Every creature figure is now checked against the card art the game shows, and 45 of the 51 creatures were repainted or restyled to match it. Some examples:
+
+- Healer's Hawk is a brown hawk with a blue glow.
+- Siren Stormtamer is dark and storm-gray.
+- Goblin Guide has gray skin and an orange crest.
+- Llanowar Elves is a long-haired elf in leather with a scimitar.
+- Thalia has platinum hair and dark armor.
+- Steel Overseer is rust-dark with a red eye.
+- Spellstutter Sprite is green with amber wings.
+- Rumbling Baloth is blue.
+- Thragtusk is red-brown.
+- Thundermaw Hellkite is black with a fiery glow.
+- Wurmcoil Engine is dark bronze with a yellow-green glow.
+- Craterhoof Behemoth is mossy green.
+- Young Pyromancer has dark hair and no goggles.
+
+Gameplay is unchanged.
+
 ## 2.9.2 · Card-art commanders, Fight, corners and rank gems
 
 - **Fight works with only reserves.** If your field is empty but reserves hold creatures, Fight places them and starts the fight. Before, the button stayed grey, and upright phones hid the hint explaining why.
