@@ -32,6 +32,11 @@ Rules are now `mana-legends-2.9.4-planes`. A run saved on 2.9.1 to 2.9.3 keeps i
 - **Level button.** Once a level adds no field slot, the button reads "Odds" so it's clear the mana buys better shop odds.
 - Shop text on upright phones is a little larger.
 
+### Fixes
+
+- **Rivals no longer stand off the board, and Fight no longer does nothing.** Some recorded player boards came from before the 6×6 field, when each side had a fourth row. Those rivals stood beside the board, and fighting one crashed before the battle started. The server no longer offers those boards, the game keeps its AI rival if it is offered one anyway, and a run that already saved such a rival gets this round's AI board when it loads.
+- If a fight still can't start for any other reason, the game now says so instead of staying silent.
+
 ### Planes, streaks and the Daily expedition
 
 - **Planes.** Every expedition visits one plane, rolled from its seed and shown at the start of the run, in the HUD beside the round, and on the home screen's Continue button. Tap the plane for the list of planes.

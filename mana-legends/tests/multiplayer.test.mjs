@@ -3,11 +3,11 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { getOpponent, getLeaderboard, postName, postResult, postSnapshot } from '../../functions/api/mana-legends/service.mjs';
 import { SCHEMA } from '../../functions/api/mana-legends/schema.mjs';
-import { applyOpponent, freshRun, fight } from '../autobattler/economy.mjs';
+import { applyOpponent, freshRun, fight, useAiOpponent } from '../autobattler/economy.mjs';
 import { anonName, pickOpponent, pruneSnapshots, rankLeaderboard, sanitizeName, validateBoard, verifyFight } from '../autobattler/online.mjs';
 import { SAVE_KEY, openSave } from '../autobattler/save.mjs';
 import { RULES_VERSION } from '../autobattler/roster.mjs';
-import { simulate } from '../autobattler/simulate.mjs';
+import { fitsField, simulate } from '../autobattler/simulate.mjs';
 
 const A = '11111111-1111-4111-8111-111111111111';
 const B = '22222222-2222-4222-8222-222222222222';
@@ -97,7 +97,7 @@ test('board validation rejects unknown cards, illegal stars, and crowded levels'
 });
 
 test('opponent matching prefers another player at the same level and falls back by one', () => {
-  const led = { commander: 'rafiq' };
+  const led = { commander: 'rafiq', units: [] };
   const rows = [
     { playerId: A, round: 1, level: 2, createdAt: 5, board: led },
     { playerId: B, round: 1, level: 3, createdAt: 9, board: led },
@@ -124,6 +124,32 @@ test('boards recorded without a commander are never served or applied', () => {
   const led = applyOpponent(run, { ...bare, opponent: { ...bare.opponent, commander: 'korvold' } });
   assert.equal(led.opponent.commander, 'korvold');
   assert.equal(led.match.source, 'player');
+});
+
+test('boards recorded on the older four-row field are never served or applied', () => {
+  // Before the 6x6 field each side had a fourth row. Fighting such a board threw
+  // in simulate(), so Fight did nothing. The server skips them, the client keeps
+  // its AI, and a saved run already holding one can still fight the AI board.
+  const old = { round: 1, level: 2, commander: 'korvold', units: [{ instanceId: 'x', cardId: 'mayhem-devil', star: 1, col: 3, row: 3 }] };
+  const fits = { ...old, units: [{ ...old.units[0], row: 2 }] };
+  assert.equal(fitsField(old), false);
+  assert.equal(fitsField(fits), true);
+  assert.equal(fitsField({ ...old, units: [{ ...old.units[0], cardId: 'no-such-card' }] }), false);
+  assert.equal(fitsField({ ...old, units: [fits.units[0], { ...fits.units[0], instanceId: 'y' }] }), false);
+  const rows = [
+    { playerId: B, round: 1, level: 2, createdAt: 9, board: old },
+    { playerId: B, round: 1, level: 2, createdAt: 4, board: fits },
+  ];
+  assert.equal(pickOpponent(rows, A, 1, 2, () => 0).createdAt, 4);
+  assert.equal(pickOpponent(rows.slice(0, 1), A, 1, 2, () => 0), null);
+  let run = freshRun(8);
+  assert.equal(applyOpponent(run, { opponent: old, matchId: 'm1', seed: 5 }), run);
+  // A save from before this fix can already hold the old board.
+  run = { ...run, board: [{ instanceId: 'p1', cardId: 'typhoid-rats', star: 1, col: 0, row: 0 }], opponent: old, match: { source: 'player', id: 'm1', seed: 5 } };
+  assert.throws(() => fight(run), /off the 6 by 3 board/);
+  const ai = useAiOpponent(run);
+  assert.equal(ai.match.source, 'ai');
+  assert.ok(fight(ai).ok);
 });
 
 test('the server re-simulates the same seed the client used', async () => {

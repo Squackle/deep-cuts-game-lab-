@@ -283,3 +283,14 @@ test('2.9.1 saves carry forward to the planes rules without moving the team', ()
   assert.deepEqual(loaded.board, old.board);
   assert.equal(loaded.lastResult, null);
 });
+
+test('a saved rival standing off the field is swapped for the AI board on load', () => {
+  const run = freshRun(5);
+  run.opponent = { ...run.opponent, units: run.opponent.units.map((unit, i) => i === 0 ? { ...unit, row: ECONOMY.rows } : unit) };
+  run.match = { source: 'player', id: 'old-board', seed: 3 };
+  const storage = memory({ [SAVE_KEY]: JSON.stringify(run) });
+  const loaded = openSave(storage, () => 7);
+  assert.ok(loaded.opponent.units.every(unit => unit.row < ECONOMY.rows), 'every rival on the field');
+  assert.equal(loaded.match.source, 'ai');
+  assert.equal(JSON.parse(storage.getItem(SAVE_KEY)).match.source, 'ai');
+});

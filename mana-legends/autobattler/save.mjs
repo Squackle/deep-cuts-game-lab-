@@ -1,6 +1,6 @@
 import { freshRun, restart, nextRound, buildOpponent, runBoard, emptyPool, isDailyKey } from './economy.mjs';
 import { ARTIFACTS, CACHE_SIZE, MAX_ARTIFACTS, isEquipment } from './artifacts.mjs';
-import { simulate } from './simulate.mjs';
+import { fitsField, simulate } from './simulate.mjs';
 import { PLAYER_ID } from './online.mjs';
 import { isCommander } from './commanders.mjs';
 import { isPlane } from './planes.mjs';
@@ -262,12 +262,21 @@ function restoreReplay(save) {
   return save;
 }
 
+// A recorded rival saved before the field shrank can stand on rows that no longer
+// exist: it shows off the board and can't be fought. Swap in this round's AI board.
+function fitOpponent(storage, save) {
+  if (save.phase === 'resolve' || !Array.isArray(save.opponent?.units) || fitsField(save.opponent)) return save;
+  const next = { ...save, opponent: buildOpponent(save.seed, save.round, save.mode, save.plane), match: { source: 'ai', id: null, seed: null } };
+  next.opponentLabel = next.opponent.boss ? 'Boss' : 'AI board';
+  return validSave(next) ? commit(storage, next) : save;
+}
+
 export function openSave(storage, seedSource = randomSeed) {
   const make = () => freshRun(seedSource() || 1);
   const raw = storage.getItem(SAVE_KEY);
   if (raw == null) return commit(storage, make());
   const parsed = tryParse(raw);
-  if (restoreReplay(parsed)) return parsed;
+  if (restoreReplay(parsed)) return fitOpponent(storage, parsed);
   const upgraded = upgradeAutobattler(parsed);
   if (upgraded) return commit(storage, upgraded);
   archiveOnce(storage, raw);

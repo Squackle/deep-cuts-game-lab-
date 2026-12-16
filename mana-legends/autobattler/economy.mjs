@@ -1,7 +1,7 @@
 import { CENTER_OUT, ECONOMY, MAX_LEVEL, RULES_VERSION, UNITS, capFor, cardById, copiesForStar, incomeFor, interestFor, levelRow, poolMax, sellValue, shopOdds } from './roster.mjs';
 import { mixSeed, mulberry32 } from './rng.mjs';
 import { COMMANDERS, commanderById, commanderFit, isCommander, treasureFor } from './commanders.mjs';
-import { TREASURE_CAP, reachOf, simulate } from './simulate.mjs';
+import { TREASURE_CAP, fitsField, reachOf, simulate } from './simulate.mjs';
 import { teamTraits } from './traits.mjs';
 import { isPlane, planeById, planeFor, planeIncome, planeLevelCost, planeRerollCost, planeRivalStars } from './planes.mjs';
 import { CACHE_ROUNDS, MAX_ARTIFACTS, artifactById, cacheOffer, isEquipment, isRelic, opponentArtifacts, relicIncome, relicXp } from './artifacts.mjs';
@@ -670,10 +670,21 @@ export function applyOpponent(previous, offer) {
   if (!offer?.opponent?.units?.length || typeof offer.matchId !== 'string' || !Number.isInteger(offer.seed)) return previous;
   // A recorded board without a commander would leave the enemy dais empty: keep the AI opponent.
   if (!isCommander(offer.opponent.commander)) return previous;
+  // A board recorded on an older, larger field would crash the fight: keep the AI opponent.
+  if (!fitsField(offer.opponent)) return previous;
   const state = structuredClone(previous);
   state.opponent = { ...offer.opponent, round: state.round };
   state.opponentLabel = String(offer.name || 'Planeswalker').slice(0, 32);
   state.match = { source: 'player', id: offer.matchId, seed: offer.seed >>> 0 };
+  return state;
+}
+
+// Swap a recorded opponent for this round's AI board (used when a recorded board cannot be fought).
+export function useAiOpponent(previous) {
+  const state = structuredClone(previous);
+  state.opponent = buildOpponent(state.seed, state.round, state.mode, state.plane);
+  state.opponentLabel = state.opponent.boss ? 'Boss' : 'AI board';
+  state.match = { source: 'ai', id: null, seed: null };
   return state;
 }
 

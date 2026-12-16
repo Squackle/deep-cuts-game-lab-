@@ -763,6 +763,24 @@ export function simulate(boardA, boardB, seed) {
   };
 }
 
+// True when every creature on a recorded board stands on the current field (each
+// side is FIELD.cols wide and ECONOMY.rows deep) with a known card and star.
+// Boards recorded before the field changed size can hold creatures on rows that
+// no longer exist; draft() throws on those, so callers check first.
+export function fitsField(board) {
+  if (!board || !Array.isArray(board.units)) return false;
+  const cells = new Set();
+  return board.units.every(unit => {
+    if (!unit || typeof unit !== 'object' || ![1, 2, 3].includes(unit.star)) return false;
+    try { cardById(unit.cardId); } catch { return false; }
+    if (!Number.isInteger(unit.col) || unit.col < 0 || unit.col >= FIELD.cols || !Number.isInteger(unit.row) || unit.row < 0 || unit.row >= ECONOMY.rows) return false;
+    const cell = unit.col + ':' + unit.row;
+    if (cells.has(cell)) return false;
+    cells.add(cell);
+    return true;
+  });
+}
+
 function draft(board, side) {
   if (!board || !Array.isArray(board.units)) throw new Error('Board ' + side + ' needs a units array.');
   // Each piece of equipment fights on one creature only.
