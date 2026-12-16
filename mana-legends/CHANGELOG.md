@@ -1,5 +1,13 @@
 # Mana Legends changelog
 
+## 2.9.4 · Fight works against every recorded board
+
+- **Fixed: Fight sometimes did nothing.** Some recorded player boards came from before the 6×6 field, when each side had a fourth row. Fighting one crashed before the battle started, so the Fight button seemed dead.
+  - The server no longer offers those boards.
+  - The game keeps its AI opponent if it is offered one anyway.
+  - A run that already saved such a board fights this round's AI board instead.
+- If a fight still cannot start for any other reason, the game now says so instead of staying silent.
+
 ## 2.9.3 · Card-art creatures
 
 Every creature figure is now checked against the card art the game shows, and 45 of the 51 creatures were repainted or restyled to match it. Some examples:

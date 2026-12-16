@@ -10,6 +10,7 @@ import { ARTIFACTS, MAX_ARTIFACTS, artifactById, isEquipment, relicIncome } from
 import {
   BOSS_ROUND, FAMILIAR_WEIGHT, applyOpponent, buy, buyXp, chooseCommander, equip as equipGear, fight, fillBoard, incomePreview, nextRound, pickArtifact, place, recall, reroll,
   relicsOf, restart, sell, runBoard, toggleLock, unequip,
+  useAiOpponent,
 } from './economy.mjs';
 import { COLOR_SHORT, COMMANDER_GUIDE, DIFFICULTY, EFFECT_LOOK, HOW_TO, ROLE_SHORT } from './guide.mjs';
 import { GUIDE_ART, WHEEL, wheelLines } from './art.mjs';
@@ -1349,7 +1350,18 @@ function onFight() {
   // An empty field with creatures in reserve: place them, then fight.
   if (!state.board.length && state.bench.length && !act(() => fillBoard(state))) return;
   if (!state.board.length) { say('Recruit a creature first.', 'error'); return; }
-  const result = fight(state);
+  let result;
+  try {
+    result = fight(state);
+  } catch (error) {
+    // A recorded opponent that cannot be fought (say, from an older field) must
+    // never leave Fight dead: face this round's AI board instead.
+    console.error('Mana Legends: fight failed', error);
+    if (state.match?.source === 'player') {
+      try { result = fight(useAiOpponent(state)); } catch (again) { console.error('Mana Legends: AI fight failed', again); }
+    }
+    if (!result) { say('That fight could not start. Try again.', 'error'); return; }
+  }
   if (!result.ok) { say(result.error, 'error'); return; }
   selected = null;
   inspected = null;
