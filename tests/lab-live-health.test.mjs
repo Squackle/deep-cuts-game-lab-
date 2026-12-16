@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {checkRoute,run,routes,summarize} from "../scripts/lab-live-health.mjs";
+import {accessHeaders,checkRoute,run,routes,summarize} from "../scripts/lab-live-health.mjs";
 const html=(title,links="")=>new Response("<title>"+title+"</title>"+links,{headers:{"content-type":"text/html; charset=utf-8"}});
 test("200 fallback with incorrect page title fails",async()=>{
  for(const title of ["Game Lab | Deep Cuts EDH","Unavailable — Game Lab | Hive Run"]){
@@ -14,6 +14,17 @@ test("redirect, outage, and incorrect content type fail",async()=>{
  for(const f of [async()=>new Response(null,{status:302,headers:{location:"https://other.example"}}),async()=>new Response(null,{status:503}),async()=>new Response("Game Lab | Hive Run"),async()=>{throw Error("offline");}]){
   assert.equal((await checkRoute("/hive-run/","Game Lab | Hive Run",f)).ok,false);
  }
+});
+test("Cloudflare Access service token headers are sent only when both secrets exist",()=>{
+ assert.deepEqual(accessHeaders({}),{});
+ assert.deepEqual(accessHeaders({CF_ACCESS_CLIENT_ID:"id"}),{});
+ assert.deepEqual(accessHeaders({CF_ACCESS_CLIENT_ID:"id",CF_ACCESS_CLIENT_SECRET:"s"}),{"CF-Access-Client-Id":"id","CF-Access-Client-Secret":"s"});
+});
+test("Cloudflare Access login redirect fails clearly without retry",async()=>{
+ const r=await checkRoute("/","Game Lab | Deep Cuts EDH",async()=>new Response(null,{status:302,headers:{location:"https://muddy-field-8281.cloudflareaccess.com/cdn-cgi/access/login/deep-cuts-game-lab.pages.dev"}}));
+ assert.equal(r.ok,false);
+ assert.match(r.reason,/Cloudflare Access/);
+ assert.equal(r.retryable,undefined);
 });
 test("catalog missing a game link fails",async()=>{
  assert.equal((await checkRoute("/","Game Lab | Deep Cuts EDH",async()=>html("Game Lab | Deep Cuts EDH"))).ok,false);
