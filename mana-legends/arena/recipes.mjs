@@ -170,7 +170,7 @@ const R = {
     wings: 'feather', wingColor: '#e8dcc0',
   },
   'thundermaw-hellkite': {
-    plan: 'drake', size: 1.14, flying: true, attack: 'breath', gait: 'glide', projectile: 'lightning',
+    plan: 'drake', size: .7, flying: true, attack: 'breath', gait: 'glide', projectile: 'lightning',
     colors: { skin: '#a82a22', main: '#a82a22', second: '#2a1a1a', trim: '#f0c95a', glow: '#ffe066', belly: '#e0a24a' },
     horns: 'swept', wingColor: '#5a1a1a', spikes: true,
   },
