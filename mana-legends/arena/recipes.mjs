@@ -199,9 +199,9 @@ const R = {
   },
   'young-pyromancer': {
     plan: 'biped', size: .8, attack: 'cast', gait: 'quick', projectile: 'fire', build: 'slim', head: 'human', eyes: 'fierce',
-    hair: 'messy', hairColor: '#e0461e', outfit: 'robe',
-    colors: { skin: '#e2b086', main: '#b8452f', second: '#4a2620', trim: '#e0a24a', glow: '#ffb03a' },
-    weapon: 'flame', offhand: 'flame',
+    model: 'pyromancer', hair: 'ponytail', hairColor: '#e21e32', outfit: 'tunic', cape: '#794026',
+    colors: { skin: '#ffc38c', main: '#c71d34', second: '#841528', trim: '#ffb52c', glow: '#ffb03a', eye: '#ee7517' },
+    weapon: 'none', offhand: 'flame',
   },
   'thalia-guardian-of-thraben': {
     plan: 'biped', size: .88, attack: 'thrust', gait: 'march', build: 'slim', head: 'human', eyes: 'calm',
@@ -296,7 +296,7 @@ const R = {
   },
   // The commanders (they stand on a raised dais behind each board).
   'the-ur-dragon': {
-    plan: 'drake', size: 1.0, flying: true, attack: 'breath', gait: 'glide', projectile: 'prism',
+    plan: 'drake', size: .82, flying: true, attack: 'breath', gait: 'glide', projectile: 'prism',
     colors: { skin: '#b8442a', main: '#b8442a', second: '#3a2a52', trim: '#f0d27a', glow: '#ffd98a', belly: '#e8c07a' },
     horns: 'crown', wingColor: '#6a2a3a', prism: true, spikes: true, big: true,
   },
@@ -313,7 +313,7 @@ const R = {
     wings: 'four', wingColor: '#f6f3ea', weapon: 'spear', offhand: 'none',
   },
   'niv-mizzet': {
-    plan: 'drake', size: .96, flying: true, attack: 'breath', gait: 'glide', projectile: 'lightning',
+    plan: 'drake', size: .8, flying: true, attack: 'breath', gait: 'glide', projectile: 'lightning',
     colors: { skin: '#c8322a', main: '#c8322a', second: '#2a5c9c', trim: '#e8c66a', glow: '#7fd4ff', belly: '#e8a05a' },
     horns: 'long', wingColor: '#2a5c9c', frill: true, slender: true,
   },
@@ -324,7 +324,7 @@ const R = {
     weapon: 'greatsword', offhand: 'shield', shield: 'kite', crest: '#3f7a3a',
   },
   'korvold': {
-    plan: 'drake', size: 1.04, flying: true, attack: 'bite', gait: 'stomp', projectile: null,
+    plan: 'drake', size: .86, flying: true, attack: 'bite', gait: 'stomp', projectile: null,
     colors: { skin: '#6a3a2a', main: '#6a3a2a', second: '#3a4a2a', trim: '#e0b84a', glow: '#ff9a5c', belly: '#b8a06a' },
     horns: 'antler', wingColor: '#4a2a2a', crown: true, fat: true, spikes: true,
   },
