@@ -47,7 +47,7 @@ export function validSave(save) {
   if (typeof save.shopLocked !== 'boolean') return false;
   if (save.commander !== null && !isCommander(save.commander)) return false;
   if (!plain(save.pool) || !Array.isArray(save.shop) || !Array.isArray(save.bench) || !Array.isArray(save.board)) return false;
-  if (save.shop.length !== ECONOMY.shopSize || save.bench.length > ECONOMY.benchSize + 3 || save.bench.length + save.board.length > ECONOMY.benchSize + 8 || save.board.length > ECONOMY.cols * ECONOMY.rows) return false;
+  if (save.shop.length !== ECONOMY.shopSize || save.bench.length > ECONOMY.benchSize || save.board.length > ECONOMY.cols * ECONOMY.rows) return false;
   if (save.board.length > capFor(save.level)) return false;
   for (const card of UNITS) if (!integer(save.pool[card.id], 0, poolMax(card))) return false;
   const seen = new Set();
@@ -56,8 +56,9 @@ export function validSave(save) {
     if (offer.cardId !== null && !ids.has(offer.cardId)) return false;
   }
   if (!validArtifacts(save)) return false;
+  if (save.waiting !== undefined && (!Array.isArray(save.waiting) || save.waiting.length > 4)) return false;
   const worn = new Set();
-  for (const unit of [...save.bench, ...save.board]) {
+  for (const unit of [...save.bench, ...save.board, ...(save.waiting || [])]) {
     if (!plain(unit) || typeof unit.instanceId !== 'string' || seen.has(unit.instanceId)) return false;
     if (!ids.has(unit.cardId) || ![1, 2, 3].includes(unit.star)) return false;
     // Equipment a creature wears must be held, and worn by one creature only.
@@ -154,8 +155,16 @@ function fitLegacyTeam(run) {
     run.board = ranked.slice(0, cap);
     run.bench = [...run.bench, ...ranked.slice(cap).map(({ col, row, ...unit }) => unit)];
   }
+  // Older columns 0..3 occupy the center of the new eight-column field.
+  run.board = run.board.map(unit => ({ ...unit, col: unit?.col + 2 }));
+  if (run.bench.length > ECONOMY.benchSize) {
+    run.bench.sort((a, b) => Number(!!b?.gear) - Number(!!a?.gear));
+    run.waiting = run.bench.splice(ECONOMY.benchSize);
+  }
   if (run.opponent.units.length > capFor(run.opponent.level)) {
     run.opponent = buildOpponent(run.seed, run.round, run.mode);
+  } else {
+    run.opponent = { ...run.opponent, units: run.opponent.units.map(unit => ({ ...unit, col: unit?.col + 2 })) };
   }
 }
 

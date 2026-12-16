@@ -16,12 +16,12 @@ const RELICS = ARTIFACTS.filter(artifact => artifact.type === 'relic').map(artif
 // A random board that may wear equipment (once each), carry relics and name a commander.
 function randomBoard(rng, prefix, round, level, { maxStar = 3, artifacts = true } = {}) {
   const pick = n => Math.floor(rng() * n);
-  const cells = [...Array(16).keys()];
-  for (let i = 15; i > 0; i -= 1) { const j = pick(i + 1); [cells[i], cells[j]] = [cells[j], cells[i]]; }
+  const cells = [...Array(32).keys()];
+  for (let i = cells.length - 1; i > 0; i -= 1) { const j = pick(i + 1); [cells[i], cells[j]] = [cells[j], cells[i]]; }
   const count = 1 + pick(capFor(level));
   const gear = [...EQUIPMENT].sort(() => rng() - 0.5);
   const units = Array.from({ length: count }, (_, i) => {
-    const entry = { instanceId: prefix + i, cardId: UNITS[pick(UNITS.length)].id, star: 1 + pick(maxStar), col: cells[i] % 4, row: Math.floor(cells[i] / 4) };
+    const entry = { instanceId: prefix + i, cardId: UNITS[pick(UNITS.length)].id, star: 1 + pick(maxStar), col: cells[i] % 8, row: Math.floor(cells[i] / 8) };
     if (artifacts && rng() < 0.5 && gear.length) entry.gear = gear.pop();
     return entry;
   });
@@ -94,7 +94,7 @@ test('empty and one-sided boards resolve without errors', () => {
   assert.equal(simulate({ round: 2, units: [] }, { round: 2, units: [unit] }, 1).winner, 'B');
   assert.throws(() => simulate(null, { units: [] }, 1), /units array/);
   assert.throws(() => simulate({ units: [{ ...unit, cardId: 'nope' }] }, { units: [] }, 1), /Unknown creature/);
-  assert.throws(() => simulate({ units: [{ ...unit, col: 4 }] }, { units: [] }, 1), /off the 4 by 4 board/);
+  assert.throws(() => simulate({ units: [{ ...unit, col: 8 }] }, { units: [] }, 1), /off the 8 by 4 board/);
   assert.throws(() => simulate({ units: [{ ...unit, star: 4 }] }, { units: [] }, 1), /star level/);
 });
 

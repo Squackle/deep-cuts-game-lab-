@@ -1,8 +1,8 @@
 # Mana Legends changelog
 
-## 2.9.1 · Five recruits
+## 2.9.1 · Seven recruits and five reserves
 
-Field three recruits initially, four at level 3 and five from level 4. Higher levels improve the shop. Temporary summons remain separate. Both teams show bond colors around their commander. Tap the gray star for the active bonus. The shop prioritizes each recruit’s existing Scryfall art crop.
+Field up to seven recruits on an 8×8 battlefield. Each team deploys on four rows and has five reserve slots. Older saves return excess reserves as slots open. Temporary summons remain separate. Both teams show bond colors around their commander. Tap the gray star for the active bonus. The shop prioritizes each recruit’s existing Scryfall art crop.
 
 ## 2.9.0 · Rank guide and battle timing
 

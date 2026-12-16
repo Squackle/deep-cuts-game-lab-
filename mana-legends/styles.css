@@ -82,7 +82,7 @@ main { position: fixed; inset: 0; outline: none; }
 .cell.target:hover, .cell.drop-yes { background: #ffd98a40; outline: 2px dashed var(--gold); outline-offset: -4px; }
 .cell.drop-no { background: #ff5c4a40; }
 .cell .merge-badge { position: absolute; right: 2px; top: 2px; }
-.flat .cells { display: grid; grid-template-columns: repeat(4, 1fr); grid-template-rows: repeat(8, 1fr); gap: 4px; inset: calc(var(--hud-h) + 52px) 22% calc(var(--bench-h) + var(--shop-h) + 16px); }
+.flat .cells { display: grid; grid-template-columns: repeat(8, 1fr); grid-template-rows: repeat(8, 1fr); gap: 4px; inset: calc(var(--hud-h) + 52px) 22% calc(var(--bench-h) + var(--shop-h) + 16px); }
 .flat .cell { position: relative; background: #ffffff14; border: 1px solid #fff2; overflow: hidden; }
 .flat .cell img { width: 100%; height: 100%; object-fit: cover; }
 .flat .cell .cell-name { position: absolute; inset: auto 0 0 0; width: auto; height: auto; clip: auto; font-size: 10px; background: #000a; }

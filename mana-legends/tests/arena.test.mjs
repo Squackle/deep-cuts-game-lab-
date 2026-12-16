@@ -18,9 +18,9 @@ function positions(result) {
   return { at, moves: result.events.filter(event => event.kind === 'move') };
 }
 
-test('board cells map onto one shared 4 by 8 field', () => {
+test('board cells map onto one shared 8 by 8 field', () => {
   assert.deepEqual(fieldCell('A', 0, 0), { x: 0, y: 3 });
-  assert.deepEqual(fieldCell('A', 3, 3), { x: 3, y: 0 });
+  assert.deepEqual(fieldCell('A', 7, 3), { x: 7, y: 0 });
   assert.deepEqual(fieldCell('B', 0, 0), { x: 0, y: 4 });
   assert.deepEqual(fieldCell('B', 2, 3), { x: 2, y: 7 });
   assert.equal(reachOf(cardById('llanowar-elves')), 3);

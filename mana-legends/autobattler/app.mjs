@@ -496,7 +496,7 @@ function renderCells() {
   const shop = state.phase === 'shop' && !playing && screen === 'game';
   if (shop) {
     for (let row = 3; row >= 0; row--) {
-      for (let col = 0; col < 4; col++) {
+      for (let col = 0; col < ECONOMY.cols; col++) {
         const unit = state.board.find(entry => entry.col === col && entry.row === row);
         const cell = fieldCell('A', col, row);
         const where = rowName(row) + ', column ' + (col + 1);
@@ -562,10 +562,10 @@ function placeCells() {
       // place. Only occupied ones have buttons, so CSS order alone would
       // collapse the opposing half.
       node.style.gridColumn = String(upright ? x + 1 : y + 1);
-      node.style.gridRow = String(upright ? 8 - y : 4 - x);
+      node.style.gridRow = String(upright ? 8 - y : ECONOMY.cols - x);
     }
-    cellsLayer.style.gridTemplateColumns = upright ? 'repeat(4, 1fr)' : 'repeat(8, 1fr)';
-    cellsLayer.style.gridTemplateRows = upright ? 'repeat(8, 1fr)' : 'repeat(4, 1fr)';
+    cellsLayer.style.gridTemplateColumns = 'repeat(8, 1fr)';
+    cellsLayer.style.gridTemplateRows = 'repeat(8, 1fr)';
     return;
   }
   const cell = arena.cellRect(0, 0);
@@ -895,8 +895,7 @@ function renderBench() {
   $('#deploy').disabled = !state.bench.length || state.board.length >= capFor(state.level);
   $('#undo').disabled = !lastPlacement;
   const slots = [];
-  benchNode.classList.toggle('legacy-extra', state.bench.length > ECONOMY.benchSize);
-  for (let index = 0; index < Math.max(ECONOMY.benchSize, state.bench.length); index++) {
+  for (let index = 0; index < ECONOMY.benchSize; index++) {
     const unit = state.bench[index];
     if (!unit) {
       slots.push(el('div', { class: 'bench-slot empty', 'aria-hidden': 'true' }));
@@ -929,7 +928,7 @@ function levelButton() {
   const space = capFor(state.level + 1) > capFor(state.level) && progress.have + ECONOMY.xpBuyAmount >= progress.need && state.board.length === capFor(state.level) && state.bench.length && state.mana >= ECONOMY.xpBuyCost;
   const label = 'Level up for ' + ECONOMY.xpBuyCost + ' mana, ' + progress.have + ' of ' + progress.need + ' XP to level ' + (state.level + 1);
   return el('button', {
-    type: 'button', class: 'tool level-up' + (space ? ' opens-slot' : ''), 'aria-label': label + (space ? ', opens a field slot now' : ''), 'aria-keyshortcuts': 'F', title: 'Buy ' + ECONOMY.xpBuyAmount + ' XP (F). Field up to five recruits. Higher levels improve shop odds.',
+    type: 'button', class: 'tool level-up' + (space ? ' opens-slot' : ''), 'aria-label': label + (space ? ', opens a field slot now' : ''), 'aria-keyshortcuts': 'F', title: 'Buy ' + ECONOMY.xpBuyAmount + ' XP (F). Field up to seven recruits. Higher levels improve shop odds.',
     disabled: state.mana < ECONOMY.xpBuyCost, onClick: doLevel,
   }, el('span', {}, space ? '+1 slot ' : 'Level ', el('b', {}, '◆' + ECONOMY.xpBuyCost)), el('span', { class: 'xp-bar', 'aria-hidden': 'true' }, el('span', { style: 'width:' + pct(progress.have, progress.need) + '%' })));
 }
@@ -1276,7 +1275,7 @@ function commit(result) {
   const after = formation(next.board);
   const placement = state.phase === 'shop' && next.phase === 'shop' && state.mana === next.mana &&
     state.nextId === next.nextId && state.shopLocked === next.shopLocked && String(state.artifacts) === String(next.artifacts);
-  lastPlacement = placement ? { board: state.board, bench: state.bench } : null;
+  lastPlacement = placement ? { board: state.board, bench: state.bench, waiting: state.waiting } : null;
   const gained = after.active && (!before.active || after.key !== before.key);
   const merged = /merges into/.test(result.notice || '');
   let upgrade;
@@ -2169,7 +2168,7 @@ function openHowTo() {
     el('h3', {}, 'Reading the field'),
     el('div', { class: 'rank-key' }, ...['Recruit', 'Merged', 'Max rank'].map((label, i) =>
       el('span', {}, el('b', { 'aria-hidden': 'true' }, '◆'.repeat(i + 1)), label + ' · ' + (i + 1) + '★'))),
-    el('p', { class: 'note' }, 'The diamonds beside a creature show its rank. Three matching creatures of the same rank merge. A glowing blue ring means you have a pair.'),
+    el('p', { class: 'note' }, 'Field up to seven recruits on your half of the 8×8 board. The bench holds five reserves. The diamonds beside a creature show its rank. Three matching creatures of the same rank merge. A glowing blue ring means you have a pair.'),
     el('details', { class: 'shop-rates' }, el('summary', {}, 'Shop odds by level'),
       el('table', {}, el('thead', {}, el('tr', {}, ...['Level', '1 mana', '2 mana', '3 mana', '4 mana', '5 mana'].map(label => el('th', { scope: 'col' }, label)))),
         el('tbody', {}, ...ECONOMY.levelUps.map(({ level }) => el('tr', { class: level === state.level ? 'current' : '' },

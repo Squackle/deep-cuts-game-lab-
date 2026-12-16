@@ -12,7 +12,7 @@
 import { COMMANDERS, commanderFit } from '../autobattler/commanders.mjs';
 import { equip, buy, buyXp, chooseCommander, fight, freshRun, looseGear, nextRound, pickArtifact, place, recall, reroll, sell } from '../autobattler/economy.mjs';
 import { mixSeed, mulberry32 } from '../autobattler/rng.mjs';
-import { ECONOMY, UNITS, capFor, cardById, shopOdds } from '../autobattler/roster.mjs';
+import { CENTER_OUT, ECONOMY, UNITS, capFor, cardById, shopOdds } from '../autobattler/roster.mjs';
 import { reachOf } from '../autobattler/simulate.mjs';
 import { activeTraits } from '../autobattler/traits.mjs';
 
@@ -95,7 +95,7 @@ function arrange(state, smart) {
     next = next.bench.length < ECONOMY.benchSize ? ok(recall(next, unit.instanceId), next) : ok(sell(next, unit.instanceId), next);
   }
   const cells = [];
-  for (let row = 0; row < ECONOMY.rows; row++) for (const col of [1, 2, 0, 3]) cells.push({ col, row });
+  for (let row = 0; row < ECONOMY.rows; row++) for (const col of CENTER_OUT) cells.push({ col, row });
   const free = () => cells.find(cell => !next.board.some(unit => unit.col === cell.col && unit.row === cell.row));
   // 2. Field the chosen bench creatures in empty places.
   for (const unit of desired) {

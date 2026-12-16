@@ -18,7 +18,7 @@ const TEAM = { A: '#3fd6c2', B: '#ff5c4a' };
 const BAR = { A: '#5fe3a0', B: '#ff6a55' };
 export const CELL = { L: 1.25, W: 1.18 };
 export const TICK_MS = 230;
-const HALF = { x: 4 * CELL.L, z: 2 * CELL.W };
+const HALF = { x: 4 * CELL.L, z: 4 * CELL.W };
 const DAIS_X = HALF.x + 1.55;
 // Held upright, each commander's dais stands off a corner of the board, like
 // a tower: yours below the bottom right (the bench sits beside it), the
@@ -37,7 +37,7 @@ const SPELL = {
 // World position of a field cell. Column x runs back-to-front on screen, field
 // row y runs left (your back row) to right (the enemy's back row).
 export function cellToWorld(x, y) {
-  return { x: (y - 3.5) * CELL.L, z: (x - 1.5) * CELL.W };
+  return { x: (y - 3.5) * CELL.L, z: (x - 3.5) * CELL.W };
 }
 
 // ----- small effect helpers -----
@@ -279,7 +279,7 @@ export function makeArena(canvas, options = {}) {
   let env = null;
   const tileGeo = new THREE.BoxGeometry(CELL.L - .1, .04, CELL.W - .1);
   const tiles = new Map();
-  for (let y = 0; y < 8; y++) for (let x = 0; x < 4; x++) {
+  for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) {
     const mat = new THREE.MeshBasicMaterial({ color: '#8fe0c8', transparent: true, opacity: 0, depthWrite: false });
     const tile = new THREE.Mesh(tileGeo, mat);
     const w = cellToWorld(x, y);
@@ -315,11 +315,11 @@ export function makeArena(canvas, options = {}) {
     group.add(mesh(built.scenery.solid, sceneryMat, { cast: false }));
     if (high && built.scenery.outline) group.add(mesh(built.scenery.outline, ink, { receive: false }));
     if (built.scenery.glow) group.add(mesh(built.scenery.glow, glowMat, { receive: false }));
-    // The 32 tiles are built per half (sideTiles), so each side can wear a
+    // The 64 tiles are built per half (sideTiles), so each side can wear a
     // board color. Between them, a rune seam down the middle.
     const kit = new Kit();
     kit.bone('tiles', null);
-    for (let i = 0; i < 7; i++) kit.add('tiles', prim.box(.06, .02, .34), def.seam, { p: [0, .07, (i - 3) * .62], glow: true });
+    for (let i = 0; i < 15; i++) kit.add('tiles', prim.box(.06, .02, .34), def.seam, { p: [0, .07, (i - 7) * .62], glow: true });
     const seam = kit.blueprint(0)[0];
     group.add(mesh(seam.glow, glowMat, { receive: false }));
     seam.solid?.dispose(); seam.outline?.dispose();
@@ -357,7 +357,7 @@ export function makeArena(canvas, options = {}) {
     const ambient = new Particles(scene, 60, def.ambient === 'pollen' ? .12 : .2, dot);
     const seeds = Array.from({ length: def.ambient === 'pollen' ? 40 : 28 }, (_, i) => ({ x: (Math.random() * 2 - 1) * (HALF.x + 3), y: .3 + Math.random() * 3, z: (Math.random() * 2 - 1) * (HALF.z + 2.5), p: i * 1.7 }));
     lightFor(showcase ? 'studio' : def);
-    scene.fog = new THREE.Fog(def.fog, def.fogNear, def.fogFar);
+    scene.fog = new THREE.Fog(def.fog, def.fogNear + 14, def.fogFar + 14);
     const host = canvas.parentElement;
     host?.style.setProperty('--sky-top', def.sky[0]);
     host?.style.setProperty('--sky-mid', def.sky[1]);
@@ -374,7 +374,7 @@ export function makeArena(canvas, options = {}) {
     return def;
   }
   function disposeEnv() { env?.dispose(); env = null; }
-  // One half of the field: 16 tiles in two tones with a soft team tint, a
+  // One half of the field: 32 tiles in two tones with a soft team tint, a
   // raised face on a darker lip and a small lozenge. A board color repaints
   // the tones and lights the lozenges in its accent.
   let boardSkins = { A: null, B: null };
@@ -382,7 +382,7 @@ export function makeArena(canvas, options = {}) {
     const kit = new Kit();
     kit.bone('tiles', null);
     const rows = side === 'A' ? [0, 1, 2, 3] : [4, 5, 6, 7];
-    for (const y of rows) for (let x = 0; x < 4; x++) {
+    for (const y of rows) for (let x = 0; x < 8; x++) {
       const w = cellToWorld(x, y);
       const tone = new THREE.Color((skin?.tiles || def.tiles)[(x + y) % 2]).lerp(new THREE.Color(TEAM[side]), skin ? .03 : .07);
       const lip = tone.clone().multiplyScalar(.71);

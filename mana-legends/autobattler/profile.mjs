@@ -70,7 +70,7 @@ export const ACHIEVEMENTS = [
   { id: 'first-win', name: 'First blood', text: 'Win a fight.', shards: 20 },
   { id: 'two-star', name: 'Better together', text: 'Merge three copies into a 2★ creature.', shards: 20 },
   { id: 'three-star', name: 'Legendary form', text: 'Merge a 3★ creature.', shards: 60 },
-  { id: 'full-board', name: 'Full table', text: 'Field 5 creatures at once.', shards: 40 },
+  { id: 'full-board', name: 'Full table', text: 'Field 7 creatures at once.', shards: 40 },
   { id: 'banker', name: 'Mana banker', text: 'Hold 30 mana in the shop.', shards: 30 },
   { id: 'color-max', name: 'True colors', text: 'Reach a color bonus\'s top tier (6 of one color).', shards: 50 },
   { id: 'boss', name: 'Boss slayer', text: 'Win the round 8 boss fight.', shards: 80 },
@@ -254,7 +254,7 @@ export function noteRun(previous, run, at = 0) {
   const owned = [...run.bench, ...run.board];
   if (owned.some(unit => unit.star >= 2)) unlock(profile, 'two-star', gained, at);
   if (owned.some(unit => unit.star >= 3)) unlock(profile, 'three-star', gained, at);
-  if (run.board.length >= 5) unlock(profile, 'full-board', gained, at);
+  if (run.board.length >= 7) unlock(profile, 'full-board', gained, at);
   if (run.phase === 'shop' && run.mana >= 30) unlock(profile, 'banker', gained, at);
   const counts = {};
   for (const unit of run.board) for (const color of cardById(unit.cardId).colors) counts[color] = (counts[color] || 0) + 1;

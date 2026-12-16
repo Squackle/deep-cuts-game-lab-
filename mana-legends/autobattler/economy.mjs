@@ -1,4 +1,4 @@
-import { ECONOMY, MAX_LEVEL, RULES_VERSION, UNITS, capFor, cardById, copiesForStar, incomeFor, interestFor, levelRow, poolMax, sellValue, shopOdds } from './roster.mjs';
+import { CENTER_OUT, ECONOMY, MAX_LEVEL, RULES_VERSION, UNITS, capFor, cardById, copiesForStar, incomeFor, interestFor, levelRow, poolMax, sellValue, shopOdds } from './roster.mjs';
 import { mixSeed, mulberry32 } from './rng.mjs';
 import { COMMANDERS, commanderById, commanderFit, isCommander, treasureFor } from './commanders.mjs';
 import { TREASURE_CAP, reachOf, simulate } from './simulate.mjs';
@@ -6,6 +6,13 @@ import { teamTraits } from './traits.mjs';
 import { CACHE_ROUNDS, MAX_ARTIFACTS, artifactById, cacheOffer, isEquipment, isRelic, opponentArtifacts, relicIncome, relicXp } from './artifacts.mjs';
 
 function ok(state, notice = '') {
+  // A legacy save may have more recruits than fit the new reserve. Bring
+  // them back in order as soon as a place opens, without minting new copies.
+  while (state.waiting?.length && state.bench.length < ECONOMY.benchSize) {
+    const unit = state.waiting.shift();
+    state.bench.push(unit);
+    notice += ' ' + cardById(unit.cardId).name + ' returned to the bench.';
+  }
   return { ok: true, state, notice, error: '' };
 }
 function fail(previous, error) {
@@ -234,7 +241,7 @@ export function buildOpponent(seed, round, mode = 'expedition') {
   back.sort((a, b) => b.card.toughness - a.card.toughness || (a.card.id < b.card.id ? -1 : 1));
   const cells = [];
   const slots = [];
-  for (let row = 0; row < ECONOMY.rows; row++) for (const col of [1, 2, 0, 3]) slots.push({ col, row });
+  for (let row = 0; row < ECONOMY.rows; row++) for (const col of CENTER_OUT) slots.push({ col, row });
   const take = rows => { const slot = slots.find(entry => rows.includes(entry.row) && !cells.includes(entry)); if (slot) cells.push(slot); return slot; };
   const placed = [];
   for (const entry of front) placed.push({ ...entry, cell: take([0, 1]) || take([0, 1, 2, 3]) });
@@ -491,7 +498,7 @@ export function fillBoard(previous) {
     if (state.board.length >= cap) break;
     const ranged = reachOf(cardById(unit.cardId)) > 1;
     const rows = ranged ? [2, 1, 3, 0] : [0, 1, 2, 3];
-    const spot = rows.flatMap(row => [1, 2, 0, 3].map(col => ({ row, col })))
+    const spot = rows.flatMap(row => CENTER_OUT.map(col => ({ row, col })))
       .find(cell => !state.board.some(held => held.row === cell.row && held.col === cell.col));
     if (!spot) break;
     state.bench.splice(state.bench.indexOf(unit), 1);

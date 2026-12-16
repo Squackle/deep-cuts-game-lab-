@@ -107,7 +107,7 @@
     align-self: flex-start; width: calc(100% - var(--dais-room)); height: var(--bench-h); padding: 4px 5px; border-radius: 12px; position: relative;
     background: linear-gradient(#a8744a, #7d5133 55%, #5f3c25); border: 2px solid #e7b75d; box-shadow: inset 0 2px 0 #ffffff33, 0 4px 10px #0007;
   }
-  .bench { flex: 1; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-auto-rows: minmax(0, 1fr); gap: 3px; height: 100%; }
+  .bench { flex: 1; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); grid-auto-rows: minmax(0, 1fr); gap: 3px; height: 100%; }
   .bench-slot { background: #3b2414aa; border: 1px solid #00000055; box-shadow: inset 0 2px 4px #0007; }
   .bench-row { display: grid; grid-template-columns: minmax(0, 1fr) 46px; grid-template-rows: 1fr 1fr; gap: 3px; }
   .bench-row .bench { grid-row: 1 / 3; }
@@ -280,9 +280,13 @@
 .bond-brief { display: grid; gap: 10px; line-height: 1.45; }
 .brief-colors { display: flex; gap: 6px; }
 .brief-tier { display: flex; justify-content: space-between; gap: 8px; padding: 6px; background: #ffffff0b; border-radius: 8px; }
-.bench.legacy-extra { overflow: auto; min-width: 0; }
-.bench.legacy-extra .bench-slot { flex-shrink: 0; }
-@media (orientation: portrait) and (max-width: 600px) {
-  .bench.legacy-extra { grid-auto-rows: calc(50% - 2px); }
-}
 .offer img.shop-print:not(.figure-art) { object-fit: cover; object-position: center 30%; filter: none; }
+
+/* Leave all 32 placement targets free, even at the corners of the board. */
+@media (orientation: portrait) and (max-width: 600px) {
+  .hud-stat.level { top: calc(var(--hud-h) + 9px); bottom: auto; left: 50%; transform: translateX(-50%); pointer-events: none; }
+  .side-a .bond-open { position: fixed; left: 4px; bottom: calc(var(--shop-row-h) + var(--bench-h) + var(--safe-b) + 2px); }
+  .side-b .bond-open { position: fixed; right: 5px; top: calc(var(--hud-h) + 59px); }
+  .bench-row .bench { grid-template-rows: minmax(0, 1fr); align-items: center; }
+  .bench-row .bench-slot { height: min(54px, 100%); width: 100%; min-width: 0; }
+}

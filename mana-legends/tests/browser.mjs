@@ -174,13 +174,15 @@ test('a phone held upright plays the field top to bottom, and turning it re-fram
     // Tapping a recruit opens its card over the shop; the field stays free to place it.
     await page.getByRole('button', { name: /^Bench 1: Llanowar Elves/ }).click();
     await page.getByRole('button', { name: /^Sell Llanowar Elves/ }).waitFor();
-    // Your half is at the bottom, the enemy's at the top, four tiles across.
-    const front = await box('Place on front, column 1'), back = await box('Place on back, column 1'), right = await box('Place on front, column 4');
+    // Your half is at the bottom, the enemy's at the top, eight tiles across.
+    const front = await box('Place on front, column 1'), back = await box('Place on back, column 1'), right = await box('Place on front, column 8');
     // Your back row is nearest your commander at the bottom; the front row faces the enemy above it.
     assert.ok(front.y < back.y, 'front row above the back row');
     assert.ok(back.y + back.height < 844 - 200, 'the back row clears the tray');
     assert.ok(right.x > front.x + front.width, 'columns run left to right');
-    assert.ok(front.width >= 56, 'front tiles are big enough to tap: ' + front.width);
+    assert.ok(front.width >= 32, 'front tiles are big enough to tap: ' + front.width);
+    assert.ok(front.x >= -1 && right.x + right.width <= 391, 'both outside files fit');
+    assert.equal(await page.locator('#bench .bench-slot').count(), 5);
     // The HUD, bench and all five shop cards fit the width with nothing cut off.
     for (const name of ['Menu', 'Settings']) {
       const b = await box(name);

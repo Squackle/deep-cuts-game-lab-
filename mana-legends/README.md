@@ -2,9 +2,9 @@
 
 [Mana Legends](https://deep-cuts-game-lab.pages.dev/mana-legends/) is an eight-fight browser auto battler. Pick a commander, recruit creatures with mana, arrange them on the board and watch the fight. Three identical creatures at the same rank merge into one at the next star. Win the eighth fight to win the run. Running out of life ends the expedition early.
 
-## 2.9.1 · Five recruits
+## 2.9.1 · Seven recruits and five reserves
 
-The field holds three recruits at level 2, four at level 3, and five at level 4 and above. Summons can join the battle temporarily. Earlier runs keep their extra recruits on the bench. Tap the gray star to inspect the color bonus circling either commander.
+The 8×8 field holds three recruits at level 2 and one more per level up to seven at level 6. The bench holds five. Summons can join the battle temporarily. Extra recruits in older runs return to the bench as slots open. Tap the gray star to inspect the color bonus circling either commander.
 
 ## 2.9 · Reading the field
 
@@ -82,7 +82,7 @@ Sound is off until Settings enables it. Motion follows the reduced-motion settin
 
 Combat is a pure function, `simulate(boardA, boardB, seed)`, in `autobattler/simulate.mjs`. It does not touch the DOM. A board is JSON: `round`, `level`, `units` (`cardId`, `star`, `col`, `row`), `traits`, and an optional `commander` id. The result lists `move`, `damage`, `heal`, `death` and `commander` events by tick, and the arena plays them back. The Pages Function imports that same module and replays a saved pair of boards, so the same movement, bond and commander rules apply to unranked Lab replays.
 
-The save key remains `mana-legends-save`. The rules version is `mana-legends-2.9.1-five`. Runs from 2.7.0 retain their gear and artifact offers. Runs from 2.2 to 2.6 migrate in place, holding no artifacts. A settled fight advances once. Long results can be rebuilt from both boards and their seed. Blocked storage switches to temporary play with a warning. A 2.1 save is upgraded in place; one already past round 8 (which 2.1 allowed) is closed out as a finished run. A pre-autobattler save is copied once to `mana-legends-save-backup` (or `mana-legends-save-legacy` if that backup key is already taken) and the run starts fresh. A `1.0.0` to `2.0.0` autobattler save is upgraded in place; one without a commander asks for one. Wins and the best round persist.
+The save key remains `mana-legends-save`. The rules version is `mana-legends-2.9.1-field`. Runs from 2.7.0 retain their gear and artifact offers. Runs from 2.2 to 2.6 migrate in place, holding no artifacts. A settled fight advances once. Long results can be rebuilt from both boards and their seed. Blocked storage switches to temporary play with a warning. A 2.1 save is upgraded in place; one already past round 8 (which 2.1 allowed) is closed out as a finished run. A pre-autobattler save is copied once to `mana-legends-save-backup` (or `mana-legends-save-legacy` if that backup key is already taken) and the run starts fresh. A `1.0.0` to `2.0.0` autobattler save is upgraded in place; one without a commander asks for one. Wins and the best round persist.
 
 Placement treats the run as an 8-board lobby. Clearing every board is 1st. Clearing none is 8th. Placement is 9 minus the boards cleared, clamped to 1 through 8, and top 4 is placement 1 to 4. At the end of a run the client sends one anonymous summary: the final board, star levels, each creature's equipment and the run's relics as items, active trait breakpoints, and shop buys versus sells. It does not send a player id, a display name, or an IP address. Aggregates are at `/api/mana-legends/balance`. The page `/mana-legends/balance/` is not linked from the game.
 
