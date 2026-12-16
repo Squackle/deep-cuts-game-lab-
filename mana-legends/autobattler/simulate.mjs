@@ -638,7 +638,7 @@ export function simulate(boardA, boardB, seed) {
   }
   const opening = units.map(snapshot);
   const commanderInfo = Object.fromEntries(['A', 'B'].filter(side => casters[side]).map(side => [side, {
-    id: casters[side].commander.id, name: casters[side].commander.name, spell: casters[side].commander.spell.name,
+    attempts: [], id: casters[side].commander.id, name: casters[side].commander.name, spell: casters[side].commander.spell.name,
   }]));
   let tick = 0;
   for (; tick <= BALANCE.maxTicks && living('A').length && living('B').length; tick++) {
@@ -686,6 +686,8 @@ export function simulate(boardA, boardB, seed) {
       for (const side of aFirstThisTick ? ['A', 'B'] : ['B', 'A']) {
         const caster = casters[side];
         if (!caster || caster.nextSpell > tick || !living(side).length || !foesOf(caster).length) continue;
+        // The playback meter follows actual attempts, including interrupted spells.
+        commanderInfo[side].attempts.push(tick);
         castCommander(caster, tick);
         caster.nextSpell = tick + Math.max(10, caster.commander.spell.every - caster.spellHaste);
       }

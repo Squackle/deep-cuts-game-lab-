@@ -70,7 +70,10 @@ export function rollShop(state) {
   let target;
   if (state.round === 1 && state.shopRolls === 0 && seen.size === ECONOMY.shopSize) {
     target = state.shop[0].cardId;
-  } else if (state.round === 2 && state.shopRolls === 0) {
+  } else if (state.shopRolls === 0 && (state.round === 2 ||
+    (state.round === 4 && ![...state.board, ...state.bench].some(unit => unit.star > 1)))) {
+    // A player still waiting for a first upgrade gets a second chance at
+    // a held pair before the midgame. Locked offers and paid rolls stay intact.
     const held = [...state.board, ...state.bench].filter(unit => unit.star === 1);
     target = held.find(unit => !seen.has(unit.cardId) && held.filter(other => other.cardId === unit.cardId).length === 2)?.cardId;
   }

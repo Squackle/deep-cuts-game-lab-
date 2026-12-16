@@ -11,7 +11,7 @@ import { validSave } from '../autobattler/save.mjs';
 import { TREASURE_CAP, simulate } from '../autobattler/simulate.mjs';
 import { tokenCard } from '../autobattler/tokens.mjs';
 import { fightStats } from '../autobattler/insights.mjs';
-import { makeLifeTracker, unitKey } from '../autobattler/view.mjs';
+import { makeLifeTracker, spellCharge, unitKey } from '../autobattler/view.mjs';
 import { dropAction } from '../autobattler/drag.mjs';
 
 let serial = 0;
@@ -100,6 +100,10 @@ test('Young Pyromancer makes Elementals when your commander casts, and Spellstut
   assert.ok(counter, 'the Sprite counters');
   assert.match(counter.text, /Spellstutter Sprite counters The Ur-Dragon's Dragon's Fire/);
   assert.equal(counter.tick, firstA(plain).tick);
+  assert.equal(countered.commanders.A.attempts[0], counter.tick);
+  assert.equal(spellCharge(countered.commanders.A.attempts, counter.tick, 44), 0);
+  assert.equal(spellCharge([38, 82], 19, 44), 0.5);
+  assert.equal(spellCharge([1, 39], 20, 38), 0.5);
   assert.ok(!firstA(countered) || firstA(countered).tick > firstA(plain).tick, 'the first spell never lands');
 });
 

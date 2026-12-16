@@ -24,7 +24,7 @@ export const COMMANDER_GUIDE = {
   atraxa: {
     difficulty: 2,
     style: 'Keyword value',
-    strengths: ['+35% attack on creatures with keywords', 'Proliferate grows every shield', 'Strong late game'],
+    strengths: ['+32% attack on creatures with keywords', 'Proliferate grows every shield', 'Strong late game'],
     weaknesses: ['Shield breakers like Qasali Pridemage', 'Slow start without keyword creatures'],
     recommended: ['serra-angel', 'vampire-nighthawk', 'typhoid-rats', 'healers-hawk'],
     team: ['serra-angel', 'healers-hawk', 'typhoid-rats', 'vampire-nighthawk', 'ice-fang-coatl'],

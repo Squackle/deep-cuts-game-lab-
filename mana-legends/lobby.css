@@ -752,3 +752,4 @@ dialog button.cache-card:hover, dialog button.cache-card:focus-visible { transfo
   .offer .cell-name { font-size: var(--type-sm); -webkit-line-clamp: 3; }
   .hud-stat, #hud-round, .hud-mode { font-size: var(--type-min); }
 }
+.shop-tools .level-up.opens-slot { border-color: #84ffca; box-shadow: inset 0 0 0 1px #84ffca, 0 0 9px #59e8bb55; }

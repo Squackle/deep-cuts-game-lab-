@@ -128,3 +128,14 @@ export function shortcutFor(event) {
   const key = String(event.key || '').toLowerCase();
   return SHORTCUTS.find(entry => entry.key === key)?.action || null;
 }
+
+// Replay can jump over multiple beats. Derive the charge from the timeline
+// instead of relying on the last animation callback to have fired.
+export function spellCharge(attempts, tick, interval) {
+  let start = 0;
+  for (const beat of attempts) {
+    if (beat > tick) return (tick - start) / (beat - start);
+    start = beat;
+  }
+  return Math.min(1, (tick - start) / interval);
+}

@@ -186,3 +186,37 @@ test('a large replay round-trips deterministically even when persistent storage 
   }
   assert.equal(warnings, 1);
 });
+
+test('a full mono-color field offers a specific swap and previews both bonds', () => {
+  const run = freshRun(66);
+  run.board = units([mono.R, 'young-pyromancer', 'viashino-pyromancer']);
+  run.nextId = 4;
+  const swap = shopHints(run, cardById(mono.U)).find(h => h.id === 'swap');
+  assert.match(swap.text, /Swap out Goblin Guide.*Mono-Red → Izzet/);
+  assert.equal(formation(run.board).key, 'R');
+});
+
+test('the six commanders have distinct spell and passive mechanics', () => {
+  for (const key of ['spell', 'passive']) {
+    assert.equal(new Set(COMMANDERS.map(c => c[key].kind)).size, COMMANDERS.length);
+  }
+});
+
+test('round four can complete an unmerged pair without changing a locked shop', () => {
+  for (let seed = 1; seed <= 50; seed++) {
+    const run = freshRun(seed);
+    run.round = 3;
+    run.phase = 'resolve';
+    run.lastResult = { winner: 'A' };
+    run.board = units([mono.G, mono.G]);
+    run.pool[mono.G] -= 2;
+    const locked = nextRound({ ...run, shopLocked: true }).state;
+    assert.deepEqual(locked.shop, run.shop);
+    const next = nextRound(run).state;
+    assert.ok(next.shop.some(offer => offer.cardId === mono.G));
+    for (const card of UNITS) {
+      const copies = [...next.board, ...next.shop].filter(o => o.cardId === card.id).length;
+      assert.equal(copies + next.pool[card.id], poolMax(card));
+    }
+  }
+});

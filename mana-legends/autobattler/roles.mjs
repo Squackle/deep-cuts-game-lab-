@@ -75,7 +75,19 @@ export function shopHints(state, card) {
     const changes = fieldChanges(state, field, onField ? 'On merge' : 'If fielded');
     hints.splice(sameOne || hints[0]?.id === 'match' ? 1 : 0, 0, ...changes);
   } else {
-    hints.push({ id: 'swap', text: 'Field full. Swap with a creature or level up.' });
+    // Full board: show one concrete way to change the bond, with the
+    // weakest rank first. Never imply a purchase by itself changes the field.
+    const current = formation(shadow.board);
+    const replacement = [...shadow.board].sort((a, b) => a.star - b.star).find(unit => {
+      const field = shadow.board.map(ally => ally === unit ? (merged || { cardId: card.id, star: 1 }) : ally);
+      const next = formation(field);
+      return next.active && next.key !== current.key;
+    });
+    if (replacement) {
+      const field = shadow.board.map(ally => ally === replacement ? (merged || { cardId: card.id, star: 1 }) : ally);
+      const change = fieldChanges(state, field, 'Swap out ' + cardById(replacement.cardId).name).find(h => h.id === 'bond');
+      if (change) hints.push({ ...change, id: 'swap' });
+    } else hints.push({ id: 'swap', text: 'Field full. Swap with a creature or level up.' });
   }
   const roles = state.board.map(unit => roleOf(cardById(unit.cardId)).id);
   const role = roleOf(card).id;
