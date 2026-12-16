@@ -1,5 +1,18 @@
 # Mana Legends changelog
 
+## 2.9.2 · Card-art commanders, Fight, corners and rank gems
+
+- **Fight works with only reserves.** If your field is empty but reserves hold creatures, Fight places them and starts the fight. Before, the button stayed grey, and upright phones hid the hint explaining why.
+- **Commanders stand clear of the board.** Held upright, each commander's dais sits a full step off the board, so a creature in a back corner no longer stands inside the enemy commander.
+- **Smaller rank gems.** The rank diamonds are now a small row along the front of each base, under half their old size.
+- **Commanders look like their card art.** Each commander figure now follows its card illustration:
+  - The Ur-Dragon is golden bronze with tan wings and a ruff of spines.
+  - Edgar Markov has long white hair, silver plate with red inlay, a sword and a chalice.
+  - Atraxa is porcelain white with ember-lined wings and a long spined tail.
+  - Niv-Mizzet has crimson wings and a fan of blue spines around his head.
+  - Rafiq is bareheaded and bearded, in dark steel with gold coins and a greatsword.
+  - Korvold is slate green under a crown of pale horns, with a red sash and embers glowing in his chest.
+
 ## 2.9.1 · Six by six
 
 Field up to five recruits on a 6×6 battlefield. Each team deploys on three rows and has five reserve slots. Older saves return excess reserves as slots open. Temporary summons remain separate. Both teams show bond colors around their commander. Tap the gray star for the active bonus. The shop prioritizes each recruit’s existing Scryfall art crop.

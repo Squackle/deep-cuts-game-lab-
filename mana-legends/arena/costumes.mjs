@@ -103,7 +103,7 @@ const thread = {
   'qasali-pridemage': '#a68438',
   'adanto-vanguard': '#a52d37',
   'thalia-guardian-of-thraben': '#40587d',
-  rafiq: '#2a5898',
+  rafiq: '#d8a840',
   'serra-angel': '#deba59',
   'baneslayer-angel': '#915825',
   'restoration-angel': '#375b9d',
@@ -284,8 +284,13 @@ export function insignia(k, spec, B) {
         lock(k, 'torso', c.trim, [s * 0.87, 1.04, -0.39], [s * 1.85, 1.61, -0.88], 0.06, 0.13, chest);
         break;
       case 'rafiq':
-        lock(k, 'head', c.trim, [s * 0.82, 0.63, 0.36], [0, 0.288, 1.081], 0.101, 0.112, opts);
-        lock(k, 'head', c.second, [0, 1, -0.174], [s * 0.29, 1.724, -1.26], 0.26, 0.462, opts);
+        // Gold coins studding the breastplate and pauldrons, as in the card art.
+        lock(k, 'torso', c.trim, [s * 0.3, 0.72, 0.9], [s * 0.42, 0.6, 0.95], 0.12, 0.05, chest);
+        lock(k, 'torso', c.trim, [s * 0.62, 0.42, 0.82], [s * 0.72, 0.3, 0.86], 0.11, 0.05, chest);
+        lock(k, 'torso', c.trim, [s * 0.75, 0.98, 0.2], [s * 0.9, 0.9, 0.3], 0.12, 0.05, chest);
+        // A short dark beard along the jaw.
+        lock(k, 'head', spec.hairColor, [s * 0.84, -0.12, 0.66], [s * 0.36, -0.72, 0.98], 0.17, 0.12, opts);
+        lock(k, 'head', spec.hairColor, [s * 0.2, -0.62, 1.04], [0, -0.92, 0.96], 0.2, 0.12, opts);
         break;
       case 'atraxa':
         lock(k, 'torso', c.plates, [s * 0.68, 0.316, 0.54], [s * 1.53, -0.54, 0.12], 0.394, 0.371, chest);

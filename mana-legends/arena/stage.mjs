@@ -24,7 +24,10 @@ const DAIS_X = HALF.x + 1.55;
 // Held upright, each commander's dais stands off a corner of the board, like
 // a tower: yours below the bottom right (the bench sits beside it), the
 // enemy's above the top left. The daises shrink a little there.
-const UPRIGHT_DAIS = { x: HALF.x + 1.05, z: HALF.z - .55, scale: .8 };
+// Each dais clears the board by a full step, so a creature in a corner tile never
+// stands inside a commander. Yours sits a little further back: from the camera's
+// side the figure leans up the screen toward the board.
+const UPRIGHT_DAIS = { far: HALF.x + 1.45, near: HALF.x + 1.75, z: HALF.z - .55, scale: .8 };
 const ease = t => t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t);
 const pulse = (t, a, b) => t <= a || t >= b ? 0 : Math.sin((t - a) / (b - a) * Math.PI);
 export const MAGIC_COLOR = { bolt: '#ffe2a0', fire: '#ff7a2a', frost: '#9fe8ff', arcane: '#8a7aff', holy: '#ffe58a', shadow: '#b05aff', nature: '#8ae05a', lightning: '#fff27a', prism: '#ffffff' };
@@ -214,7 +217,7 @@ export function makeArena(canvas, options = {}) {
   let upright = false;
   const daisGroups = {};
   const daisAt = (side, tall) => (tall
-    ? (side === 'A' ? { x: -UPRIGHT_DAIS.x, z: UPRIGHT_DAIS.z } : { x: UPRIGHT_DAIS.x, z: -UPRIGHT_DAIS.z })
+    ? (side === 'A' ? { x: -UPRIGHT_DAIS.near, z: UPRIGHT_DAIS.z } : { x: UPRIGHT_DAIS.far, z: -UPRIGHT_DAIS.z })
     : { x: side === 'A' ? -DAIS_X : DAIS_X, z: 0 });
   const daisSpot = side => daisAt(side, upright);
   let renderer;
@@ -567,10 +570,12 @@ export function makeArena(canvas, options = {}) {
       const team = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: teamTint, transparent: true, opacity: .85, depthWrite: false }));
       team.position.y = .095; team.scale.setScalar(.82);
       pips = new THREE.Group();
-      const span = .4;
+      // Rank gems: a small row tucked against the front of the base.
+      const span = .2;
       for (let i = 0; i < rank; i++) {
         const gem = gemSprite(STAR_METAL[rank] || STAR_METAL[1]);
-        gem.position.set((i - (rank - 1) / 2) * span, .28, .5);
+        gem.scale.set(.22, .22, 1);
+        gem.position.set((i - (rank - 1) / 2) * span, .16, .52);
         pips.add(gem);
       }
       base.add(disc, rimMesh, team, pips);

@@ -536,8 +536,8 @@ function biped(k, spec) {
   if (lower === 'legs') {
     for (const side of [-1, 1]) {
       const leg = k.bone(side < 0 ? 'legL' : 'legR', 'body', [side * B.hip, -.01, 0]);
-      const leather = plate ? shade(c.main, .5) : BOOT;
-      boots(k, leg, L - .01, limb, pants, leather, plate ? c.trim : '#995231', plate ? c.main : null);
+      const leather = spec.boots || (plate ? shade(c.main, .5) : BOOT);
+      boots(k, leg, L - .01, limb, pants, leather, plate ? c.trim : spec.boots ? shade(spec.boots, .8) : '#995231', plate ? c.main : null);
     }
   } else if (lower === 'robe') {
     for (const side of [-1, 1]) k.add('body', sphere(limb * 1.5, 10, 8), BOOT, { p: [side * B.hip * .9, -L + .03, rad * .95], s: [1, .6, 1.3] });
@@ -616,6 +616,11 @@ function tailOn(k, parent, spec, at) {
   else if (spec.tail === 'devil') {
     k.add('tail0', taper([[0, 0, 0], [0, -.05, -.25], [.08, .08, -.42]], .022, .012, 10, 6), c.skin, {});
     k.add('tail0', cone(.05, .1, 4), c.skin, { p: [.09, .12, -.44], r: [.6, 0, -.4], s: [1, 1, .4] });
+  } else if (spec.tail === 'phyrexian') {
+    // Atraxa's long segmented tail: pale vertebrae with a spine on each, curling to the ground.
+    const path = [[0, 0, 0], [0, -.12, -.12], [.04, -.3, -.2], [.1, -.5, -.18], [.18, -.62, -.02], [.3, -.66, .1]];
+    k.add('tail0', taper(path, .05, .012, 14, 8), c.plates || c.skin, {});
+    k.details(() => { for (let i = 1; i < path.length - 1; i++) k.add('tail0', cone(.018, .07, 4), c.second, { p: path[i], r: [-.9, 0, 0] }); });
   } else if (spec.tail === 'cat') k.add('tail0', taper([[0, 0, 0], [0, -.15, -.18], [.05, .05, -.36]], .035, .02, 10, 6), spec.hairColor || c.skin, {});
 }
 
@@ -763,7 +768,7 @@ function drake(k, spec) {
       else if (spec.horns === 'antler') {
         k.add('head', taper([[side * H * .4, H * .5, -H * .1], [side * H * 1.0, H * 1.1, -H * .3], [side * H * 1.3, H * 1.8, -H * .2]], H * .14, H * .03, 10, 7), '#c8b080', {});
         k.add('head', taper([[side * H * .9, H * 1.0, -H * .3], [side * H * 1.5, H * 1.2, -H * .6], [side * H * 1.9, H * 1.5, -H * .5]], H * .09, H * .02, 8, 6), '#c8b080', {});
-      } else {
+      } else if (spec.horns !== 'none') {
         k.add('head', taper([[side * H * .42, H * .55, -H * .15], [side * H * .85, H * 1.0, -H * .8], [side * H * .8, H * 1.15, -H * 1.75]], H * .24, H * .02, 12, 10), '#ece0c4', {});
         k.add('head', taper([[side * H * .78, H * .1, -H * .25], [side * H * 1.15, H * .2, -H * .85]], H * .11, H * .01, 6, 8), '#ece0c4', {});
       }
@@ -775,6 +780,24 @@ function drake(k, spec) {
     for (let i = 0; i < 7; i++) { const a = i / 7 * Math.PI * 2; k.add('head', cone(H * .11, H * .35, 5), GOLD, { p: [Math.cos(a) * H * .6, H * 1.15, Math.sin(a) * H * .6 - H * .1] }); }
     for (let i = 0; i < 3; i++) k.add('head', gem(H * .12), ['#ff4a4a', '#4ad0ff', '#7aff6a'][i], { p: [(i - 1) * H * .4, H * .85, H * .45], glow: true });
   });
+  // A ruff of spines around the back of the skull: dark and swept back on the
+  // Ur-Dragon, a wide blue fan with red roots on Niv-Mizzet.
+  if (spec.mane) {
+    const fan = spec.mane === 'fan', n = fan ? 11 : 9, reach = fan ? 2.1 : 1.5, len = H * (fan ? 1.25 : 1.0);
+    for (let i = 0; i < n; i++) {
+      const a = -reach + i * (2 * reach / (n - 1)), lift = Math.cos(a);
+      const at = [Math.sin(a) * H * .78, H * .25 + lift * H * .62, -H * .45];
+      if (fan) k.add('head', cone(H * .13, len * .35, 5), c.main, { p: at, r: [-.75, 0, -a], s: [1, 1, .45] });
+      k.add('head', cone(H * (fan ? .17 : .13), len * (1 - Math.abs(a) * .12), 5), c.second, { p: [at[0] + Math.sin(a) * H * (fan ? .2 : 0), at[1] + lift * H * (fan ? .2 : 0), at[2] - H * .12], r: [fan ? -.75 : -1.05, 0, -a], s: [1, 1, fan ? .55 : .45] });
+    }
+  }
+  // Korvold's red sash over the shoulders and the embers glowing in his chest.
+  if (spec.sash) {
+    k.add('body', torus(br * .98, .045, 6, 22, Math.PI * 1.1), spec.sash, { p: [0, br * .28, bl * .2], r: [-.35, 0, Math.PI * -.05] });
+    for (const side of [-1, 1]) k.add('body', box(.07, .32, .14), spec.sash, { p: [side * br * 1.0, -br * .08, bl * .15], r: [.15, 0, side * .12] });
+  }
+  if (spec.embers) for (const [x, y, z, r] of [[0, .12, 1.02, .05], [-.32, .02, .96, .035], [.28, -.05, .98, .04], [.1, -.14, 1.0, .03], [-.12, .3, .95, .03]])
+    k.add('body', sphere(r, 8, 6), c.glow, { p: [x * br, y, bl * .22 + z * br], s: [1, .7, .5], glow: true });
   // Wings: big membranes on strong wing arms.
   const wing = spec.wingColor || c.second;
   for (const side of [-1, 1]) {

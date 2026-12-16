@@ -73,8 +73,8 @@ export function sail(k, bone, side, color, frame, span, spec) {
 
 export function drakePlates(k, spec, H, br) {
   const c = spec.colors,
-    paint = spec.prism ? '#392f61' : spec.slender ? c.second : spec.fat ? '#56632f' : '#561938';
-  const edge = spec.fat ? '#ffc852' : spec.slender ? '#78daff' : '#ffecbb';
+    paint = spec.plates || (spec.prism ? '#392f61' : spec.slender ? c.second : spec.fat ? '#56632f' : '#561938');
+  const edge = spec.plateEdge || (spec.fat ? '#ffc852' : spec.slender ? '#78daff' : '#ffecbb');
   for (const s of [-1, 1]) {
     const opts = { s: [s * H, H, H], shine: 0.48 };
     lock(k, 'head', paint, [0.14, 0.38, 1.066], [1.28, 0.76, -0.632], 0.236, 0.31, opts);

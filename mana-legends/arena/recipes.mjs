@@ -302,38 +302,45 @@ const R = {
     tusks: true, plates: true,
   },
   // The commanders (they stand on a raised dais behind each board).
+  // Each commander follows its card illustration: palette, silhouette and props.
+  // Ur-Dragon (Jaime Jones): golden-bronze hide, tan membranes, a ruff of dark spines.
   'the-ur-dragon': {
     plan: 'drake', size: .82, flying: true, attack: 'breath', gait: 'glide', projectile: 'prism',
-    colors: { skin: '#b8442a', main: '#b8442a', second: '#3a2a52', trim: '#f0d27a', glow: '#ffd98a', belly: '#e8c07a' },
-    horns: 'crown', wingColor: '#6a2a3a', prism: true, spikes: true, big: true,
+    colors: { skin: '#a8823e', main: '#a8823e', second: '#3e3226', trim: '#e2c26a', glow: '#ffd98a', belly: '#d9bf86', eye: '#ffcf3a' },
+    horns: 'crown', wingColor: '#b8925a', spikes: true, big: true, mane: 'spines', plates: '#5c4a30', plateEdge: '#e8cf8a',
   },
+  // Edgar Markov (Volkan Baǵa): long white hair, silver plate inlaid with red, red robes, a sword and a chalice.
   'edgar-markov': {
     plan: 'biped', size: 1.0, attack: 'swing', gait: 'march', build: 'tall', head: 'vampire', eyes: 'fierce', fangs: true,
-    hair: 'swept', hairColor: '#8d90ad', helm: 'none', outfit: 'plate', cape: '#8a1626', collar: true,
-    colors: { skin: '#e8d2cb', main: '#3b2a45', second: '#8a1626', trim: '#d9a94a', glow: '#ff4d6d', eye: '#c8142e', brow: '#5a5468' },
-    weapon: 'rapier', offhand: 'none',
+    hair: 'long', hairColor: '#ece8df', helm: 'none', outfit: 'plate', cape: '#9c1622', collar: true,
+    colors: { skin: '#e8d6cf', main: '#dcd8d4', second: '#9c1622', trim: '#c01e2a', glow: '#ff4d6d', eye: '#f0a81e', brow: '#cfcac2' },
+    weapon: 'sword', offhand: 'chalice', boots: '#4a2228',
   },
+  // Atraxa (Victor Adame Minguez): porcelain body, bony wings with ember undersides, a long spined tail.
   'atraxa': {
     plan: 'biped', size: 1.0, flying: true, attack: 'thrust', gait: 'glide', build: 'tall', head: 'angel', eyes: 'glow',
-    hair: 'none', helm: 'angel', outfit: 'porcelain', lower: 'legs',
-    colors: { skin: '#ece6dc', main: '#24222c', second: '#1c1a20', trim: '#5fc7a4', glow: '#9ff6ff', plates: '#f6f2ea', brow: '#2a2632' },
-    wings: 'four', wingColor: '#f6f3ea', weapon: 'spear', offhand: 'none',
+    hair: 'none', helm: 'angel', outfit: 'porcelain', lower: 'legs', tail: 'phyrexian',
+    colors: { skin: '#ece6dc', main: '#2c2a32', second: '#1c1a20', trim: '#c8603c', glow: '#ffd2a0', plates: '#f6f2ea', brow: '#2a2632' },
+    wings: 'four', wingColor: '#f2eee4', weapon: 'spear', offhand: 'none', boots: '#e8e2d6',
   },
+  // Niv-Mizzet (Svetlin Velinov): crimson scales and wings, a fan of blue spines around the head.
   'niv-mizzet': {
     plan: 'drake', size: .8, flying: true, attack: 'breath', gait: 'glide', projectile: 'lightning',
-    colors: { skin: '#c8322a', main: '#c8322a', second: '#2a5c9c', trim: '#e8c66a', glow: '#7fd4ff', belly: '#e8a05a' },
-    horns: 'long', wingColor: '#2a5c9c', frill: true, slender: true,
+    colors: { skin: '#b02a26', main: '#b02a26', second: '#3f8fd8', trim: '#d8443a', glow: '#7fd4ff', belly: '#c85a44', eye: '#f4e6a0' },
+    horns: 'none', wingColor: '#9a2422', slender: true, mane: 'fan', plates: '#8a1e1c', plateEdge: '#7fd4ff',
   },
+  // Rafiq (Michael Komarck): bareheaded and bearded, dark steel studded with gold coins, a gold-hilted greatsword.
   'rafiq': {
     plan: 'biped', size: 1.0, attack: 'swing', gait: 'march', build: 'tall', head: 'human', eyes: 'fierce',
-    hair: 'short', hairColor: '#2a2018', helm: 'plumed', outfit: 'plate', cape: '#2f5f9a',
-    colors: { skin: '#c8905e', main: '#c3ccd8', second: '#2f5f9a', trim: '#e0b85a', glow: '#fff2b0', eye: '#3a2a1e' },
-    weapon: 'greatsword', offhand: 'shield', shield: 'kite', crest: '#3f7a3a',
+    hair: 'short', hairColor: '#2a2018', beard: 'full', helm: 'none', outfit: 'plate', cape: '#ece4d0',
+    colors: { skin: '#c8905e', main: '#6c727e', second: '#ece4d0', trim: '#d8a840', glow: '#fff2b0', eye: '#3a2a1e' },
+    weapon: 'greatsword', offhand: 'none',
   },
+  // Korvold (Wisnu Tan): slate-green scales, a crown of pale horns, a red sash and embers glowing in the chest.
   'korvold': {
     plan: 'drake', size: .86, flying: true, attack: 'bite', gait: 'stomp', projectile: null,
-    colors: { skin: '#6a3a2a', main: '#6a3a2a', second: '#3a4a2a', trim: '#e0b84a', glow: '#ff9a5c', belly: '#b8a06a' },
-    horns: 'antler', wingColor: '#4a2a2a', crown: true, fat: true, spikes: true,
+    colors: { skin: '#4e5648', main: '#4e5648', second: '#2e342c', trim: '#e6dcc2', glow: '#ff8a3a', belly: '#6e6c58', eye: '#ff9a3a' },
+    horns: 'crown', wingColor: '#33382f', fat: true, spikes: true, sash: '#b01c22', embers: true, plates: '#3a4036', plateEdge: '#ff9a4a',
   },
   'vampire-token': {
     plan: 'biped', size: .82, attack: 'stab', gait: 'prowl', build: 'slim', head: 'vampire', eyes: 'glow', fangs: true,
