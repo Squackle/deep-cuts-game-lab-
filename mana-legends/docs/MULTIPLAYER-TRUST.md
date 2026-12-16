@@ -7,7 +7,7 @@ Mana Legends' online parts are **asynchronous and unranked**. Nothing in the gam
 1. After each expedition fight the client posts its board (`POST /api/mana-legends/snapshot`): round, level, units, commander, plus a random per-browser player id and run id. There is no account, email or name.
 2. In the shop the client may ask for an opponent (`GET /api/mana-legends/opponent`). The server returns a board another browser recorded earlier at a similar round and level, with a match id and seed. The UI labels it "recorded" and the results screen says it was not live play.
 3. After the fight the client reports the match (`POST /api/mana-legends/result`). The server loads both stored boards and **re-runs the fight itself** with `simulate()` (same module as the client) and the stored seed. The winner the client claims is ignored.
-4. The Lab leaderboard (best round and wins per anonymous id, optional display name) is shown under Progression as "Lab leaderboard (unranked)".
+4. The Lab leaderboard (best round and wins per anonymous id, optional display name) has its own Leaderboard tab, labelled unranked. Since 2.8 the client may pass its own anonymous player id (`GET /api/mana-legends/leaderboard?playerId=`) to learn its own position. The response marks that row `you: true` and returns `me` (name, best round, wins, position), but it never returns any player id. A board may also carry an optional cosmetic `skin` id. The server keeps it only if it names a known board color, and the fight replay ignores it.
 5. Finished runs send an anonymous balance summary (`POST /api/mana-legends/balance`). The server rejects any payload that looks like personal data.
 
 ## What the server verifies

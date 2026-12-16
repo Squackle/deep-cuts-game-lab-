@@ -73,12 +73,12 @@ test('casting, control, first strikes and death bonds resolve through the combat
   const blue = simulate(board([mono.U, mono.U]), foe, 5);
   assert.ok(blue.events.some(event => event.ticks === 10 && event.tick === 0));
   const spell = simulate(board([mono.U, 'viashino-pyromancer'], null, 2), foe, 5);
-  assert.equal(spell.log.filter(line => line.includes('Stormcraft echoes')).length, 3);
+  assert.equal(spell.log.filter(line => line.includes('Izzet echoes')).length, 3);
   const charge = simulate(board([mono.R, mono.R]), foe, 5);
   const hits = charge.events.filter(event => event.kind === 'damage' && event.side === 'B' && event.sourceId === 'u1');
   assert.equal(hits[0].amount, hits[1].amount + 12);
   const redBlack = simulate(board([mono.B, mono.R]), foe, 5);
-  assert.ok(redBlack.log.some(line => line.includes('Blood price grants')));
+  assert.ok(redBlack.log.some(line => line.includes('Rakdos grants')));
 });
 
 test('six distinct passives and signatures have different tactical outcomes', () => {

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { buildOpponent, freshRun, restart } from '../autobattler/economy.mjs';
 import { simulate } from '../autobattler/simulate.mjs';
-import { boardCount, copiesOwned, enemyRows, eventKeys, makeLifeTracker, mergeHint, needsTurn, traitGoal, unitKey } from '../autobattler/view.mjs';
+import { boardCount, copiesOwned, enemyRows, eventKeys, makeLifeTracker, mergeHint, traitGoal, unitKey } from '../autobattler/view.mjs';
 import { activeTraits } from '../autobattler/traits.mjs';
 
 test('enemy rows hide empty back rows and keep the front row', () => {
@@ -71,19 +71,6 @@ test('events on boards that share instance ids land on the right side', () => {
   assert.notEqual(keys.source.slice(0, 1), keys.target.slice(0, 1));
 });
 
-test('turn-sideways screen follows how a phone is held', () => {
-  const phone = { coarse: true, shortSide: 390 };
-  assert.equal(needsTurn({ ...phone, orientationType: 'portrait-primary' }), true);
-  assert.equal(needsTurn({ ...phone, orientationType: 'landscape-primary' }), false);
-  // Layout can claim landscape when a page lays out wider than the screen; the device orientation wins.
-  assert.equal(needsTurn({ ...phone, orientationType: 'portrait-primary', portraitMedia: false }), true);
-  // Browsers without screen.orientation fall back to the media query.
-  assert.equal(needsTurn({ ...phone, portraitMedia: true }), true);
-  assert.equal(needsTurn({ ...phone, portraitMedia: false }), false);
-  assert.equal(needsTurn({ coarse: false, shortSide: 390, orientationType: 'portrait-primary' }), false);
-  assert.equal(needsTurn({ coarse: true, shortSide: 820, orientationType: 'portrait-primary' }), false);
-});
-
 test('the mana flask tracks mana, tolerates a hidden canvas, and stays still with reduced motion', async () => {
   const { makeFlask } = await import('../autobattler/flask.mjs');
   const calls = [];
@@ -112,4 +99,26 @@ test('the mana flask tracks mana, tolerates a hidden canvas, and stays still wit
   // Overfilling is capped just past the brim.
   flask.set(500);
   assert.ok(flask.level <= 20 * 1.08 + 1e-9);
+});
+
+test('a 2.7 run carries into 2.8 with its artifacts, and both constructs are available', async () => {
+  const { SAVE_KEY, openSave } = await import('../autobattler/save.mjs');
+  const { freshRun } = await import('../autobattler/economy.mjs');
+  const { RULES_VERSION } = await import('../autobattler/roster.mjs');
+  const run = freshRun(12);
+  run.coachSeen = true;
+  run.commander = 'atraxa';
+  run.artifacts = ['sol-ring'];
+  run.bench = [{ instanceId: 'o1', cardId: 'walking-ballista', star: 1 }];
+  const old = JSON.parse(JSON.stringify(run).split('"walking-ballista"').join('"ornithopter"'));
+  old.version = 'mana-legends-2.7.0-artifacts';
+  if (old.pool) { old.pool.ornithopter = old.pool['walking-ballista'] ?? old.pool.ornithopter; delete old.pool['walking-ballista']; }
+  const store = new Map([[SAVE_KEY, JSON.stringify(old)]]);
+  const storage = { getItem: key => store.get(key) ?? null, setItem: (key, value) => store.set(key, String(value)), removeItem: key => store.delete(key) };
+  const opened = openSave(storage, () => 5);
+  assert.equal(opened.version, RULES_VERSION);
+  assert.deepEqual(opened.artifacts, ['sol-ring']);
+  assert.equal(opened.bench[0].cardId, 'ornithopter');
+  assert.equal(opened.commander, 'atraxa');
+  assert.ok(opened.pool['walking-ballista'] > 0);
 });

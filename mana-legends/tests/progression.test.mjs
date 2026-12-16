@@ -5,8 +5,8 @@ import { BOSS_ROUND, buildOpponent, chooseCommander, fight, freshRun, nextRound,
 import { COMMANDER_GUIDE } from '../autobattler/guide.mjs';
 import { fightInsights, fightStats, mvpOf } from '../autobattler/insights.mjs';
 import {
-  ACHIEVEMENTS, COSMETICS, GATE, PROFILE_BACKUP_KEY, PROFILE_KEY, arenaOpen, equip, freshProfile, gateRarity, masteryLevel,
-  noteFight, noteRun, openProfile, pullGate, settleRun, validProfile, writeProfile,
+  ACHIEVEMENTS, COMMANDER_UNLOCKS, COSMETICS, GATE, PROFILE_BACKUP_KEY, PROFILE_KEY, RARITIES, STARTERS, arenaOpen, commanderOwned, equip, freshProfile,
+  gateRarity, grantUnlocks, markRevealed, masteryLevel, migrateProfile, noteFight, noteRun, openProfile, pullGate, settleRun, unlockProgress, validProfile, writeProfile,
 } from '../autobattler/profile.mjs';
 import { ECONOMY, UNITS, cardById } from '../autobattler/roster.mjs';
 import { ROLE_IDS, roleOf, shopHints } from '../autobattler/roles.mjs';
@@ -186,10 +186,10 @@ test('a corrupt profile falls back to its backup and keeps the damaged copy', ()
   const second = writeProfile(storage, { ...first, shards: 50 });
   writeProfile(storage, { ...second, shards: 70 });
   assert.equal(JSON.parse(storage.getItem(PROFILE_BACKUP_KEY)).shards, 50);
-  storage.setItem(PROFILE_KEY, '{"version":1,"xp":"lots"');
+  storage.setItem(PROFILE_KEY, '{"version":2,"xp":"lots"');
   const opened = openProfile(storage, 3);
   assert.equal(opened.shards, 50);
-  assert.equal(storage.getItem(PROFILE_KEY + '-damaged'), '{"version":1,"xp":"lots"');
+  assert.equal(storage.getItem(PROFILE_KEY + '-damaged'), '{"version":2,"xp":"lots"');
 });
 
 test('a profile with missing fields is filled in, a wrong version starts fresh', () => {
@@ -234,17 +234,21 @@ test('board achievements unlock once with their shards', () => {
 // ----- the Planar Gate: earned shards only, published odds, no rerolls -----
 test('gate odds add up to 100 and every rarity has items', () => {
   assert.equal(Object.values(GATE.odds).reduce((sum, value) => sum + value, 0), 100);
-  for (const rarity of Object.keys(GATE.odds)) assert.ok(COSMETICS.some(item => item.rarity === rarity));
+  assert.deepEqual(Object.keys(GATE.odds).sort(), [...RARITIES].sort());
+  for (const rarity of ['common', 'rare', 'mythic']) assert.ok(COSMETICS.some(item => item.rarity === rarity));
 });
 
 test('gate rarity follows the published table, and pity only upgrades a common', () => {
-  assert.equal(gateRarity(0, 0), 'mythic');
-  assert.equal(gateRarity(4.99, 0), 'mythic');
-  assert.equal(gateRarity(5, 0), 'rare');
-  assert.equal(gateRarity(29.99, 0), 'rare');
-  assert.equal(gateRarity(30, 0), 'common');
+  assert.equal(gateRarity(0, 0), 'legendary');
+  assert.equal(gateRarity(2.99, 0), 'legendary');
+  assert.equal(gateRarity(3, 0), 'mythic');
+  assert.equal(gateRarity(9.99, 0), 'mythic');
+  assert.equal(gateRarity(10, 0), 'rare');
+  assert.equal(gateRarity(35.99, 0), 'rare');
+  assert.equal(gateRarity(36, 0), 'common');
   assert.equal(gateRarity(99.9, GATE.pity - 1), 'rare');
-  assert.equal(gateRarity(1, GATE.pity - 1), 'mythic');
+  assert.equal(gateRarity(1, GATE.pity - 1), 'legendary');
+  assert.equal(gateRarity(5, GATE.pity - 1), 'mythic');
 });
 
 test('pulling needs earned shards, is deterministic, and never goes ten commons in a row', () => {
@@ -254,12 +258,10 @@ test('pulling needs earned shards, is deterministic, and never goes ten commons 
   assert.deepEqual(pullGate(profile).item, replay.item, 'the same profile state gives the same pull');
   let commons = 0;
   let longest = 0;
-  const counts = { common: 0, rare: 0, mythic: 0 };
   for (let i = 0; i < 60; i++) {
     const pulled = pullGate(profile);
     assert.ok(pulled.ok);
     profile = pulled.profile;
-    counts[pulled.item.rarity] += 1;
     commons = pulled.item.rarity === 'common' ? commons + 1 : 0;
     longest = Math.max(longest, commons);
     if (pulled.duplicate) assert.equal(pulled.refund, GATE.refund[pulled.item.rarity]);
@@ -270,14 +272,72 @@ test('pulling needs earned shards, is deterministic, and never goes ten commons 
 });
 
 test('rarity frequencies over many profiles stay close to the table', () => {
-  const counts = { common: 0, rare: 0, mythic: 0 };
+  const counts = { common: 0, rare: 0, mythic: 0, legendary: 0 };
   for (let seed = 1; seed <= 4000; seed++) {
     const pulled = pullGate({ ...freshProfile(seed), shards: GATE.cost });
-    counts[pulled.item.rarity] += 1;
+    counts[pulled.rolled] += 1;
+    assert.equal(pulled.item.rarity, pulled.rolled);
   }
-  assert.ok(Math.abs(counts.common / 4000 - .70) < .03, JSON.stringify(counts));
-  assert.ok(Math.abs(counts.rare / 4000 - .25) < .03, JSON.stringify(counts));
-  assert.ok(Math.abs(counts.mythic / 4000 - .05) < .015, JSON.stringify(counts));
+  for (const rarity of RARITIES) assert.ok(Math.abs(counts[rarity] / 4000 - GATE.odds[rarity] / 100) < .03, JSON.stringify(counts));
+});
+
+test('a legendary pull unlocks a commander you lack, or becomes a mythic once all are open', () => {
+  let found = null;
+  for (let seed = 1; seed < 3000 && !found; seed++) {
+    const profile = { ...freshProfile(seed), shards: GATE.cost };
+    const pulled = pullGate(profile);
+    if (pulled.rolled === 'legendary') found = { profile, pulled };
+  }
+  assert.ok(found, 'some seed rolls a legendary');
+  const { profile, pulled } = found;
+  assert.equal(pulled.item.kind, 'commander');
+  assert.ok(!STARTERS.includes(pulled.item.commander));
+  assert.ok(commanderOwned(pulled.profile, pulled.item.commander));
+  assert.ok(!pulled.profile.heroes.fresh.includes(pulled.item.commander), 'the gate reveals it itself');
+  assert.ok(validProfile(pulled.profile));
+  const everyone = { ...profile, heroes: { owned: Object.keys(COMMANDER_UNLOCKS), fresh: [] } };
+  const again = pullGate(everyone);
+  assert.equal(again.rolled, 'mythic');
+  assert.equal(again.item.rarity, 'mythic');
+});
+
+// ----- commanders to unlock -----
+test('three starters are open; the rest unlock by level, quest and boss', () => {
+  const fresh = freshProfile(4);
+  assert.deepEqual(fresh.heroes.owned, STARTERS);
+  for (const id of Object.keys(COMMANDER_UNLOCKS)) assert.equal(commanderOwned(fresh, id), STARTERS.includes(id), id);
+  assert.equal(new Set(Object.values(COMMANDER_UNLOCKS).map(rule => rule.method)).size, 4, 'starter, level, quest and boss');
+  // Legend road: player level 4 opens Niv-Mizzet.
+  assert.deepEqual(unlockProgress(fresh, 'niv-mizzet'), { have: 1, need: 4, text: 'Reach player level 4' });
+  const levelled = grantUnlocks({ ...fresh, xp: 600 });
+  assert.deepEqual(levelled.opened, ['niv-mizzet']);
+  assert.deepEqual(levelled.profile.heroes.fresh, ['niv-mizzet']);
+  assert.deepEqual(markRevealed(levelled.profile, 'niv-mizzet').heroes.fresh, []);
+  assert.equal(grantUnlocks(levelled.profile).opened.length, 0, 'only once');
+  // Quest: ten fights won.
+  assert.equal(unlockProgress({ ...fresh, stats: { ...fresh.stats, wins: 7 } }, 'rafiq').have, 7);
+  assert.deepEqual(grantUnlocks({ ...fresh, stats: { ...fresh.stats, wins: 10 } }).opened, ['rafiq']);
+  // Boss bounty: winning round 8 opens Korvold, through the fight reward itself.
+  const won = { ...readyRun(31), round: BOSS_ROUND, lastResult: { winner: 'A', events: [] } };
+  const noted = noteFight(fresh, won, 1);
+  assert.ok(noted.opened.includes('korvold'));
+  assert.ok(commanderOwned(noted.profile, 'korvold'));
+});
+
+test('a version 1 profile keeps the commanders it played and opens earned ones', () => {
+  const base = freshProfile(6);
+  const v1 = { ...base, version: 1, xp: 0, mastery: { ...base.mastery, rafiq: 24 }, wonWith: ['korvold'] };
+  delete v1.heroes;
+  const storage = memory({ [PROFILE_KEY]: JSON.stringify(v1) });
+  const opened = openProfile(storage, 6);
+  assert.equal(opened.version, 2);
+  assert.ok(validProfile(opened));
+  assert.ok(commanderOwned(opened, 'rafiq') && commanderOwned(opened, 'korvold'));
+  assert.ok(!commanderOwned(opened, 'niv-mizzet'));
+  assert.deepEqual(opened.heroes.fresh, [], 'played commanders need no reveal');
+  const earned = migrateProfile({ ...v1, xp: 900 }, 6);
+  assert.deepEqual(earned.heroes.fresh, ['niv-mizzet']);
+  assert.equal(migrateProfile({ ...v1, version: 0 }, 6), null);
 });
 
 test('cosmetics cannot be equipped before they are owned or unlocked', () => {
@@ -303,4 +363,25 @@ test('cosmetics never reach the fight simulation', () => {
 test('mastery levels rise with fights', () => {
   assert.equal(masteryLevel(0).level, 1);
   assert.ok(masteryLevel(5000).level >= 5);
+});
+
+test('board colors come from the gate, equip only when owned, and survive a reload', () => {
+  const boards = COSMETICS.filter(item => item.kind === 'board');
+  assert.ok(boards.length >= 5);
+  for (const rarity of ['common', 'rare', 'mythic']) assert.ok(boards.some(item => item.rarity === rarity), rarity + ' board');
+  for (const item of boards) assert.ok(item.colors.length === 2 && /^#[0-9a-f]{6}$/i.test(item.accent));
+  const fresh = freshProfile(4);
+  assert.equal(fresh.cosmetics.board, null);
+  assert.equal(equip(fresh, { board: 'board-ember' }).cosmetics.board, null, 'not owned yet');
+  const owned = { ...fresh, cosmetics: { ...fresh.cosmetics, owned: ['board-ember'] } };
+  const worn = equip(owned, { board: 'board-ember' });
+  assert.equal(worn.cosmetics.board, 'board-ember');
+  assert.equal(validProfile(worn), true);
+  assert.equal(equip(worn, { board: null }).cosmetics.board, null);
+  assert.equal(validProfile({ ...worn, cosmetics: { ...worn.cosmetics, owned: [] } }), false, 'wearing a board you do not own');
+  assert.equal(validProfile({ ...worn, cosmetics: { ...worn.cosmetics, board: 'board-nope' } }), false);
+  // A 2.8 profile saved before board colors existed is still valid.
+  const older = structuredClone(fresh);
+  delete older.cosmetics.board;
+  assert.equal(validProfile(older), true);
 });

@@ -14,7 +14,11 @@ const shots = process.env.MANA_BROWSER_SHOTS;
 const diskRoot = process.env.MANA_BROWSER_ROOT ? resolve(process.env.MANA_BROWSER_ROOT) : '';
 const TYPES = { '.html': 'text/html', '.mjs': 'text/javascript', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.webp': 'image/webp', '.png': 'image/png' };
 
+// MANA_BROWSER_UPRIGHT=1 runs every test on a phone held upright (390×844,
+// touch), so each flow is checked in the portrait layout too.
+const upright = !!process.env.MANA_BROWSER_UPRIGHT;
 async function newPage(browser, options) {
+  if (upright) options = { ...options, viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true };
   const page = await browser.newPage(options);
   if (!diskRoot) return page;
   const origin = new URL(base).origin;
@@ -94,23 +98,38 @@ async function play(viewport, reduced, touch = false) {
     await merged.waitFor();
     await merged.click();
     await page.getByRole('button', { name: 'Place on front, column 1' }).click();
+    // Two stars of green light up Mono-Green: its colors swirl around your
+    // commander with no words on screen; screen readers hear the bond's name.
+    await page.waitForFunction(() => document.querySelector('#sr-status').textContent === 'Mono-Green bond active.');
+    assert.doesNotMatch(await page.locator('#toast').textContent(), /active/);
     await page.getByRole('button', { name: 'Fight', exact: true }).click();
-    await page.getByRole('list', { name: 'Combat log' }).getByText(/deals \d+ damage/).first().waitFor();
     if (!reduced) {
-      // The fight plays out in the arena; the log fills while it runs.
+      // The fight plays out in the arena, with no combat log on screen.
       assert.equal(await page.locator('#arena').getAttribute('data-renderer'), 'webgl');
+      await page.getByRole('button', { name: 'Skip to result' }).waitFor();
+      assert.equal(await page.getByRole('button', { name: 'Log', exact: true }).count(), 0);
       await page.getByRole('button', { name: 'Skip to result' }).click();
     }
-    // The result comes from the fight's own events.
+    // The result comes from the fight's own events; the log is opt-in after the fight.
     await page.getByText('MVP', { exact: true }).waitFor();
+    assert.equal(await page.locator('.combat-log.is-open').count(), 0);
+    assert.ok(await page.evaluate(() => window.__manaLegends.state.lastResult.log.length > 0), 'the fight still records its log');
     await page.getByRole('button', { name: 'Next round' }).click();
     await page.getByText('Round 2', { exact: true }).waitFor();
-    // The lab leaderboard lives under Progression on the home screen, labelled unranked.
+    // Back on the menu the fight's XP flies into the bar (taps pass through it).
+    // The lab leaderboard is its own dock tab, unranked, and works offline.
     await page.getByRole('button', { name: 'Menu', exact: true }).click();
-    await page.getByRole('button', { name: /^Progression/ }).click();
-    await page.getByRole('heading', { name: 'Lab leaderboard (unranked)' }).waitFor();
-    await page.getByText(/No runs recorded yet\.|Leaderboard unavailable\./).waitFor();
+    if (!reduced) await page.locator('.tally-banner').waitFor({ state: 'attached' });
+    await page.getByRole('navigation', { name: 'Menu' }).getByRole('button', { name: /^Leaderboard/ }).click();
+    await page.getByRole('heading', { name: 'Leaderboard' }).waitFor();
+    await page.getByText(/unranked/).first().waitFor();
+    await page.getByText(/The leaderboard is unavailable right now\.|No one is on the board yet\.|Not on the board yet/).first().waitFor();
+    await page.getByRole('button', { name: 'My records' }).click();
+    await page.getByText('Your commanders by mastery').waitFor();
     await page.getByRole('button', { name: 'Close', exact: true }).click();
+    await page.waitForFunction(() => !document.querySelector('.tally-layer'));
+    // Your Deep Cuts profile is one tap away, opening the main site in a new tab.
+    assert.equal(await page.getByRole('link', { name: /My Deep Cuts EDH profile/ }).first().getAttribute('href'), 'https://deep-cuts-edh.pages.dev/profile');
     await page.getByRole('button', { name: /^Continue · Round 2/ }).click();
     await page.getByRole('button', { name: 'Settings', exact: true }).click();
     assert.equal(await page.getByRole('checkbox', { name: 'Sound effects' }).isChecked(), false);
@@ -136,27 +155,52 @@ test('phone landscape shop, merge, fight, and next round', { timeout: 60000 }, a
   await play({ width: 844, height: 390 }, true, true);
 });
 
-test('phone held upright asks the player to turn it sideways', { timeout: 60000 }, async () => {
+test('a phone held upright plays the field top to bottom, and turning it re-frames the field', { timeout: 60000 }, async () => {
   const browser = await chromium.launch({
     executablePath: process.env.CHROMIUM_PATH || undefined,
     headless: true,
-    args: ['--no-sandbox', '--disable-dev-shm-usage'],
+    args: ['--no-sandbox', '--disable-dev-shm-usage', ...GL_ARGS],
   });
   try {
-    const page = await newPage(browser, { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+    const page = await newPage(browser, { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, reducedMotion: 'reduce' });
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
     await seed(page);
     await page.goto(base, { waitUntil: 'domcontentloaded' });
-    await page.getByRole('heading', { name: 'Turn your phone sideways' }).waitFor();
-    assert.equal(await page.locator('#main').evaluate(node => node.inert), true);
-    await page.setViewportSize({ width: 844, height: 390 });
-    await page.getByRole('heading', { name: 'Turn your phone sideways' }).waitFor({ state: 'hidden' });
-    await page.getByRole('button', { name: /^Buy Llanowar Elves for 1 mana, shop 1/ }).waitFor();
+    // No turn-sideways screen: the run plays upright.
+    await page.getByRole('button', { name: /^Buy Llanowar Elves for 1 mana, shop 1/ }).click();
+    await page.waitForFunction(() => document.querySelector('#arena-wrap').dataset.view === 'behind');
+    const box = name => page.getByRole('button', { name }).boundingBox();
+    // Tapping a recruit opens its card over the shop; the field stays free to place it.
+    await page.getByRole('button', { name: /^Bench 1: Llanowar Elves/ }).click();
+    await page.getByRole('button', { name: /^Sell Llanowar Elves/ }).waitFor();
+    // Your half is at the bottom, the enemy's at the top, four tiles across.
+    const front = await box('Place on front, column 1'), back = await box('Place on back, column 1'), right = await box('Place on front, column 4');
+    // Your back row is nearest your commander at the bottom; the front row faces the enemy above it.
+    assert.ok(front.y < back.y, 'front row above the back row');
+    assert.ok(back.y + back.height < 844 - 200, 'the back row clears the tray');
+    assert.ok(right.x > front.x + front.width, 'columns run left to right');
+    assert.ok(front.width >= 56, 'front tiles are big enough to tap: ' + front.width);
+    // The HUD, bench and all five shop cards fit the width with nothing cut off.
+    for (const name of ['Menu', 'Settings']) {
+      const b = await box(name);
+      assert.ok(b.x >= 0 && b.x + b.width <= 390, name + ' fits');
+    }
+    await page.getByRole('button', { name: 'Place on front, column 2' }).click();
+    await page.getByRole('button', { name: /^Llanowar Elves, 2 stars, front column 2/ }).waitFor();
+    const cards = await page.locator('#shop .offer').evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect()).map(r => [r.left, r.right, r.width]));
+    assert.equal(cards.length, 5);
+    for (const [left, rightEdge, width] of cards) assert.ok(left >= 0 && rightEdge <= 390 && width >= 60, 'shop card ' + left + '–' + rightEdge);
+    assert.ok(await page.locator('#shop .offer .cell-name').first().evaluate(node => node.scrollWidth <= node.clientWidth + 1), 'shop card names are not cut off sideways');
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
     if (shots) {
       await mkdir(shots, { recursive: true });
-      await page.screenshot({ path: join(shots, 'mana-legends-landscape-844.png') });
+      await page.screenshot({ path: join(shots, 'mana-legends-upright-390.png') });
     }
+    // Turned sideways, the same run re-frames as the side-on diorama.
+    await page.setViewportSize({ width: 844, height: 390 });
+    await page.waitForFunction(() => document.querySelector('#arena-wrap').dataset.view === 'diorama');
+    await page.getByRole('button', { name: /^Llanowar Elves, 2 stars, front column 2/ }).waitFor();
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();
@@ -297,29 +341,80 @@ test('practice runs are labelled and the Planar Gate shows its odds', { timeout:
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
     const finished = freshRun(8);
-    finished.commander = 'niv-mizzet';
+    finished.commander = 'atraxa';
     finished.phase = 'defeat';
     finished.endReason = 'life';
     await seed(page, finished, { ...preparedProfile(), shards: 130, stats: { runs: 1, victories: 0, fights: 3, wins: 1, bestRecord: 1 } });
     await page.goto(base, { waitUntil: 'domcontentloaded' });
     // A finished run returns to the home screen.
     await page.getByRole('button', { name: 'Play expedition' }).waitFor();
+    // The Planar Gate is its own screen: a 3D gate, odds one tap away.
     await page.getByRole('button', { name: /^Planar Gate/ }).click();
+    await page.getByRole('heading', { name: 'Planar Gate' }).waitFor();
+    await page.getByRole('button', { name: 'Odds', exact: true }).click();
     await page.getByText(/Shards are earned only by playing\. There is nothing to buy\./).waitFor();
-    for (const odds of ['70%', '25%', '5%']) await page.getByRole('cell', { name: odds, exact: true }).waitFor();
+    for (const odds of ['64%', '26%', '7%', '3%']) await page.getByRole('cell', { name: odds, exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Close', exact: true }).click();
     await page.getByRole('button', { name: /^Open the gate/ }).click();
+    // Reduced motion: the reward shows at once, with what to do next.
     await page.getByText(/Added to your collection\.|You already own this/).waitFor();
-    await page.getByText(/^30 shards$/).first().waitFor();
+    await page.locator('.reward-card').getByRole('button', { name: 'Done' }).waitFor();
+    assert.equal(await page.locator('#gate-shards b').innerText(), '30');
     // A reload cannot redo or change the pull.
     await page.reload({ waitUntil: 'domcontentloaded' });
     await page.getByRole('button', { name: /^Planar Gate ?30/ }).waitFor();
     await page.getByRole('button', { name: /^Planar Gate/ }).click();
     assert.equal(await page.getByRole('button', { name: /^Open the gate/ }).isDisabled(), true);
+    await page.getByRole('button', { name: '‹ Back' }).click();
+    // The Collection is a locker: cosmetics by kind, then commanders and creatures.
+    await page.getByRole('navigation', { name: 'Menu' }).getByRole('button', { name: /^Collection/ }).click();
+    for (const group of ['Board colors', 'Figure rims', 'Titles', 'Battlefields']) await page.getByRole('heading', { name: group, exact: true }).waitFor();
+    assert.equal(await page.getByRole('button', { name: 'Cosmetics', exact: true }).getAttribute('aria-pressed'), 'true');
+    await page.getByRole('button', { name: 'Commanders', exact: true }).click();
+    await page.getByRole('button', { name: 'Try in practice' }).first().waitFor();
     await page.getByRole('button', { name: 'Close', exact: true }).click();
+    // Three commanders start unlocked; a locked one can only lead practice.
+    await page.getByRole('navigation', { name: 'Menu' }).getByRole('button', { name: /^Commanders/ }).click();
+    await page.getByText('Commanders · 3 of 6 unlocked').waitFor();
+    await page.getByRole('radio', { name: /Korvold/ }).check({ force: true });
+    await page.locator('#pick').getByText(/Boss bounty: defeat a round 8 boss/).waitFor();
+    assert.match(await page.locator('#start-run').innerText(), /Try in practice/);
+    await page.getByRole('button', { name: '‹ Back' }).click();
     await page.getByRole('button', { name: /^Practice/ }).click();
     await page.getByRole('button', { name: /^Start the run as/ }).click();
     await page.getByText('Practice', { exact: true }).first().waitFor();
     assert.equal(await page.locator('#hud-mode').textContent(), 'Practice');
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+  }
+});
+
+test('a commander earned in play is revealed through the Planar Gate', { timeout: 60000 }, async () => {
+  const browser = await chromium.launch({
+    executablePath: process.env.CHROMIUM_PATH || undefined,
+    headless: true,
+    args: ['--no-sandbox', '--disable-dev-shm-usage'],
+  });
+  try {
+    const page = await newPage(browser, { viewport: { width: 1280, height: 800 }, reducedMotion: 'reduce' });
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    // A 2.7 profile (version 1) at level 4 who has played Rafiq: Rafiq stays
+    // open, and Niv-Mizzet's level 4 unlock is revealed on the home screen.
+    const old = { ...preparedProfile(), version: 1, xp: 900, mastery: { ...freshProfile(5).mastery, rafiq: 30 }, stats: { runs: 1, victories: 0, fights: 4, wins: 2, bestRecord: 2 } };
+    delete old.heroes;
+    await seed(page, null, old);
+    await page.goto(base, { waitUntil: 'domcontentloaded' });
+    await page.locator('.reward-card').getByText('New commander').waitFor();
+    await page.locator('.reward-card').getByRole('heading', { name: 'Niv-Mizzet, Parun' }).waitFor();
+    await page.getByText(/Legend road: reach player level 4 complete\./).waitFor();
+    const stored = await page.evaluate(() => window.__manaLegends.profile.heroes);
+    assert.deepEqual(stored.fresh, []);
+    assert.ok(stored.owned.includes('niv-mizzet') && stored.owned.includes('rafiq') && !stored.owned.includes('korvold'));
+    await page.locator('.reward-card').getByRole('button', { name: 'Lead with Niv-Mizzet' }).click();
+    await page.getByRole('heading', { name: 'Choose your commander' }).waitFor();
+    assert.match(await page.locator('#start-run').innerText(), /Start the run/);
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();
@@ -409,27 +504,29 @@ test('color preview, a real shop merge, fill, undo and persistence work with 3D 
       await page.locator('#shop .offer').first().click();
       await button('Fill board').click();
       const bond = page.locator('#side-a .bond-open');
-      assert.match(await bond.innerText(), /Wild growth/);
+      // The chip shows colors, not words; its name is for screen readers.
+      assert.match(await bond.getAttribute('aria-label'), /Mono-Green/);
+      assert.doesNotMatch(await bond.innerText(), /Mono-Green/);
       await bond.click();
       await button('Red').click();
-      assert.match(await page.locator('.bond-preview').innerText(), /Stampede/);
+      assert.match(await page.locator('.bond-preview').innerText(), /Gruul/);
       await button('Clear').click();
       await button('Blue').click();
-      assert.match(await page.locator('.bond-preview').innerText(), /Stillwater/);
+      assert.match(await page.locator('.bond-preview').innerText(), /Mono-Blue/);
       await button('Close').click();
-      assert.match(await bond.innerText(), /Wild growth/);
+      assert.match(await bond.getAttribute('aria-label'), /Mono-Green/);
       await button('Undo placement').click();
-      assert.match(await bond.innerText(), /Color guide/);
+      assert.match(await bond.getAttribute('aria-label'), /Color guide/);
       await button('Fill board').click();
       await page.locator('#shop .offer-about').first().click();
-      assert.match(await page.locator('#info').innerText(), /Wild growth → Stampede/);
+      assert.match(await page.locator('#info').innerText(), /Mono-Green → Gruul/);
       await button('Buy for 1 mana').click();
       assert.equal(await button('Undo placement').isDisabled(), true);
       await button('Fill board').click();
-      assert.match(await bond.innerText(), /Stampede/);
+      assert.match(await bond.getAttribute('aria-label'), /Gruul/);
       await page.reload();
       await bond.waitFor();
-      assert.match(await bond.innerText(), /Stampede/);
+      assert.match(await bond.getAttribute('aria-label'), /Gruul/);
       await button('Fight').click();
       await page.getByRole('button', { name: 'Next round' }).waitFor();
       assert.equal(await page.evaluate(() => window.__manaLegends.state.lastResult.bonds.A), 'RG');
@@ -470,7 +567,7 @@ test('home features a live commander, mana flies into the flask, and the loser i
     assert.equal(await page.locator('#arena').evaluate(node => getComputedStyle(node).visibility), 'visible');
     // The lobby: the run's path, the dock of destinations and the display face.
     await page.getByRole('list', { name: /^Expedition path, round 1 of 8/ }).waitFor();
-    for (const name of ['Commanders', 'Collection', 'Progression', 'Color guide', 'How to play']) {
+    for (const name of ['Commanders', 'Collection', 'Leaderboard', 'Progression', 'Color guide', 'How to play']) {
       await page.getByRole('navigation', { name: 'Menu' }).getByRole('button', { name: new RegExp('^' + name) }).waitFor();
     }
     await page.waitForFunction(() => document.fonts.check('20px "Lilita One"'));

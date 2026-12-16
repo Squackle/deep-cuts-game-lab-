@@ -1,6 +1,6 @@
 // Roster and balance for Mana Legends. The Pages Functions bundler on this project cannot import JSON.
 export default {
-  "rulesVersion": "mana-legends-2.7.0-artifacts",
+  "rulesVersion": "mana-legends-2.8.0-unified",
   "balance": {
     "hpPerToughness": 60,
     "atkPerPower": 8,
@@ -350,9 +350,33 @@ export default {
         "flying"
       ],
       "ability": {
-        "kind": "none"
+        "kind": "enter_shield",
+        "target": "escort",
+        "amount": 16,
+        "cooldown": 12
       },
       "art": "https://cards.scryfall.io/art_crop/front/3/0/305078a5-ac18-4721-bba2-3434eba5b1cf.jpg?1783918410"
+    },
+    {
+      "id": "walking-ballista",
+      "name": "Walking Ballista",
+      "scryfallId": "5272436e-74f0-44c4-a291-ea8ebc3f1525",
+      "typeLine": "Artifact Creature \u2014 Construct",
+      "colors": [],
+      "manaValue": 0,
+      "cost": 1,
+      "power": 0,
+      "toughness": 0,
+      "counters": 1,
+      "range": 3,
+      "keywords": [],
+      "ability": {
+        "kind": "enter_ping",
+        "amount": 6,
+        "target": "weakest",
+        "cooldown": 12
+      },
+      "art": "https://cards.scryfall.io/art_crop/front/5/2/5272436e-74f0-44c4-a291-ea8ebc3f1525.jpg?1783930088"
     },
     {
       "id": "stromkirk-noble",

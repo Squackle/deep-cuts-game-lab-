@@ -145,6 +145,25 @@ const SETTLE = new Set(['mana-legends-2.2.0-diorama', 'mana-legends-2.4.0-bonds'
 const bare = unit => plain(unit) ? Object.fromEntries(Object.entries(unit).filter(([key]) => key !== 'gear')) : unit;
 
 function upgradeAutobattler(parsed) {
+  if (['mana-legends-2.7.0-artifacts', 'mana-legends-2.7.1-escort', 'mana-legends-2.8.0-ballista'].includes(parsed?.version)) {
+    // Same roster and inventory. Never simulate an old seed under new combat rules.
+    if (!plain(parsed.pool)) return null;
+    const next = { ...parsed, pool: { ...emptyPool(), ...parsed.pool }, version: RULES_VERSION, lastResult: null };
+    if (!validSave(next)) return null;
+    if (next.phase === 'resolve') {
+      const result = parsed.lastResult;
+      const winner = next.record.path?.endsWith('W') ? 'A' : 'B';
+      const events = Array.isArray(result?.events) ? result.events.filter(e => e?.kind === 'death') : [];
+      next.lastResult = { winner: result?.winner ?? winner, events, treasure: result?.treasure };
+      return nextRound(next).state;
+    }
+    if (next.match.source === 'player') {
+      next.match = { source: 'ai', id: null, seed: null };
+      next.opponent = buildOpponent(next.seed, next.round, next.mode);
+      next.opponentLabel = next.opponent.boss ? 'Boss' : 'AI board';
+    }
+    return next;
+  }
   if (!parsed || !UPGRADABLE.has(parsed.version)) return null;
   const next = {
     ...parsed,

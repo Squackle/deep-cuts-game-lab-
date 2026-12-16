@@ -17,7 +17,7 @@ function memory(initial = {}) {
 }
 
 test('roster is a swappable file of real creature cards', () => {
-  assert.equal(RULES_VERSION, 'mana-legends-2.7.0-artifacts');
+  assert.equal(RULES_VERSION, 'mana-legends-2.8.0-unified');
   assert.ok(UNITS.length >= 45 && UNITS.length <= 55);
   const names = new Set();
   const colors = new Set();
@@ -31,7 +31,7 @@ test('roster is a swappable file of real creature cards', () => {
     assert.ok(card.colors.every(color => 'WUBRG'.includes(color)));
     assert.equal(card.colors.length === 0, /Artifact/.test(card.typeLine), card.name);
     assert.equal(card.cost, Math.min(5, Math.max(1, Math.round(card.manaValue))));
-    assert.ok(card.power >= 0 && card.toughness >= 1);
+    assert.ok(card.power >= 0 && card.toughness + (card.counters || 0) >= 1);
     card.colors.forEach(color => colors.add(color));
     if (card.colors.length > 1) multicolor += 1;
   }
@@ -232,4 +232,41 @@ test('an old save is archived once and a new run starts', () => {
   const kept = restart(first, 15);
   assert.equal(kept.career.wins, first.career.wins);
   assert.equal(kept.settings.sound, false);
+});
+
+test('Walking Ballista alongside Ornithopter: a colorless shooter that deals damage', async () => {
+  const { reachOf, simulate } = await import('../autobattler/simulate.mjs');
+  const { baseStats } = await import('../autobattler/roster.mjs');
+  const { describeCard } = await import('../autobattler/cardtext.mjs');
+  const { roleOf } = await import('../autobattler/roles.mjs');
+  assert.equal(UNITS.some(card => card.id === 'ornithopter'), true);
+  const ballista = UNITS.find(card => card.id === 'walking-ballista');
+  assert.equal(ballista.power, 0, 'printed 0/0 like the card');
+  assert.equal(reachOf(ballista), 3);
+  assert.equal(roleOf(ballista).id, 'shooter');
+  const stats = baseStats(ballista, 1);
+  assert.ok(stats.atk > 0 && stats.hp > 0);
+  assert.match(describeCard(ballista).lines.map(line => line.text).join(' '), /\+1\/\+1 counter/);
+  const result = simulate(
+    { round: 3, level: 2, units: [{ instanceId: 'b', cardId: 'walking-ballista', star: 1, col: 1, row: 1 }] },
+    { round: 3, level: 2, units: [{ instanceId: 'x', cardId: 'runeclaw-bear', star: 1, col: 1, row: 0 }] }, 4);
+  const dealt = result.events.filter(event => event.kind === 'damage' && event.sourceName === 'Walking Ballista').reduce((sum, event) => sum + event.amount, 0);
+  assert.ok(dealt > 0, 'it shoots for damage');
+});
+
+test('2.7.0 saves keep Ornithopter and its equipment after the Escort upgrade', () => {
+  const legacy = freshRun(4);
+  legacy.version = 'mana-legends-2.7.0-artifacts';
+  legacy.commander = 'niv-mizzet';
+  legacy.board = [{ cardId: 'ornithopter', star: 1, col: 0, row: 0, instanceId: 'u1', gear: 'bonesplitter' }];
+  legacy.nextId = 2;
+  legacy.artifacts = ['bonesplitter'];
+  const storage = memory({ [SAVE_KEY]: JSON.stringify(legacy) });
+  for (const seed of [7, 9]) {
+    const loaded = openSave(storage, () => seed);
+    assert.equal(loaded.version, 'mana-legends-2.8.0-unified');
+    assert.deepEqual(loaded.board, legacy.board);
+    assert.deepEqual(loaded.artifacts, legacy.artifacts);
+    assert.equal(loaded.commander, legacy.commander);
+  }
 });

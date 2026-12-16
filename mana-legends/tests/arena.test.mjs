@@ -310,6 +310,32 @@ test('every artifact has a low-poly model in the figures\' style, with its own g
   assert.equal(artifactBlueprint('nothing'), null);
 });
 
+test('the Planar Gate and every reward it can show are low-poly models', async () => {
+  const { RARITY_LOOK, gateBlueprint, rewardBlueprint, shardBlueprint } = await import('../arena/gate.mjs');
+  const { COSMETICS, RARITIES } = await import('../autobattler/profile.mjs');
+  const { instantiate, disposeRig, triangleCount } = await import('../arena/figures.mjs');
+  assert.deepEqual(Object.keys(RARITY_LOOK), RARITIES, 'one look per rarity, in order');
+  for (const rarity of RARITIES) assert.ok(RARITY_LOOK[rarity].beams > 0);
+  assert.ok(RARITY_LOOK.legendary.beams > RARITY_LOOK.common.beams, 'rarer pulls shine more beams');
+  const gate = gateBlueprint();
+  assert.equal(gateBlueprint(), gate, 'built once and cached');
+  assert.ok(triangleCount(gate) <= 1400, 'gate ' + triangleCount(gate));
+  assert.ok(gate.dims.height > 3 && gate.dims.height < 4.2, 'gate height ' + gate.dims.height);
+  assert.ok(triangleCount(shardBlueprint()) <= 60);
+  for (const item of COSMETICS) {
+    const blueprint = rewardBlueprint({ kind: item.kind, color: item.color, rarity: item.rarity, arena: item.arena, colors: item.colors, accent: item.accent });
+    assert.ok(blueprint, item.id);
+    const tris = triangleCount(blueprint);
+    assert.ok(tris >= 40 && tris <= 500, item.id + ' ' + tris + ' triangles');
+    const rig = instantiate(blueprint, { shadows: false });
+    assert.ok(rig.root.children.length >= 1);
+    disposeRig(rig);
+  }
+  const card = { ...commanderById('korvold'), cost: 6, toughness: 6, keywords: ['flying'], legendary: true };
+  assert.ok(rewardBlueprint({ kind: 'commander', card }).dims.height > 0);
+  assert.equal(rewardBlueprint({ kind: 'nothing' }), null);
+});
+
 test('arena scenery leaves the artifact plinths beside each dais clear', async () => {
   const { ARENAS, buildArena } = await import('../arena/environments.mjs');
   // The plinths' spots, as the stage places them: in front of each dais at x = ±6.55.

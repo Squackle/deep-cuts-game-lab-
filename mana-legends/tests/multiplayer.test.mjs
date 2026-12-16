@@ -65,6 +65,12 @@ function memoryStore() {
       player.updatedAt = now;
     },
     async leaderboard() { return [...players.values()].filter(row => row.bestRound > 0); },
+    async standing(id) {
+      const me = players.get(id);
+      if (!me) return null;
+      const ahead = [...players.values()].filter(row => row.bestRound > 0 && (row.bestRound > me.bestRound || (row.bestRound === me.bestRound && (row.wins > me.wins || (row.wins === me.wins && row.updatedAt < me.updatedAt))))).length;
+      return { displayName: me.displayName, bestRound: me.bestRound, wins: me.wins, position: ahead + 1 };
+    },
   };
 }
 
@@ -128,7 +134,8 @@ test('the server re-simulates the same seed the client used', async () => {
   const offer = await offered.json();
   assert.equal(offer.opponent.units[0].cardId, 'typhoid-rats');
   assert.notEqual(offer.name, '');
-  const mine = board('baneslayer-angel', 3);
+  // A round 1 board has 8 mana behind it, so a 3-star five-drop could never exist.
+  const mine = board('baneslayer-angel');
   await postSnapshot(store, request('/api/mana-legends/snapshot', { playerId: A, runId: RUN_A, board: mine }), now + 1);
   const rejected = await postResult(store, request('/api/mana-legends/result', { playerId: A, matchId: offer.matchId, winner: 'A' }), now + 2);
   assert.equal(rejected.status, 400);
@@ -141,7 +148,7 @@ test('the server re-simulates the same seed the client used', async () => {
   assert.equal(verifyFight(validateBoard(mine).board, offer.opponent, offer.seed).winner, local.winner);
   const run = freshRun(8);
   const faced = applyOpponent(run, offer);
-  faced.board = [{ instanceId: 'p', cardId: 'baneslayer-angel', star: 3, col: 0, row: 0 }];
+  faced.board = [{ instanceId: 'p', cardId: 'baneslayer-angel', star: 1, col: 0, row: 0 }];
   assert.equal(fight(faced).state.lastResult.winner, local.winner);
 });
 
@@ -182,4 +189,48 @@ test('a 1.0 autobattler save upgrades without discarding the run', () => {
   assert.equal(loaded.seed, seed);
   assert.equal(loaded.match.source, 'ai');
   assert.match(loaded.runId, /^[0-9a-f-]{36}$/i);
+});
+
+test('a board color rides along with a posted board and reaches whoever meets the recording', async () => {
+  const kept = validateBoard({ ...board('typhoid-rats'), skin: 'board-ember' });
+  assert.equal(kept.ok, true);
+  assert.equal(kept.board.skin, 'board-ember');
+  // Unknown or malformed colors are dropped, never refused: the board still posts.
+  for (const skin of ['board-nope', 42, { id: 'board-ember' }, '<b>']) {
+    const dropped = validateBoard({ ...board('typhoid-rats'), skin });
+    assert.equal(dropped.ok, true);
+    assert.equal('skin' in dropped.board, false);
+  }
+  const store = memoryStore();
+  const now = 2_000_000;
+  await postSnapshot(store, request('/api/mana-legends/snapshot', { playerId: B, runId: RUN_B, board: { ...board('typhoid-rats'), skin: 'board-starfield' } }), now);
+  const offer = await (await getOpponent(store, request('/api/mana-legends/opponent?playerId=' + A + '&runId=' + RUN_A + '&round=1&level=2', undefined, 'GET'), now)).json();
+  assert.equal(offer.opponent.skin, 'board-starfield');
+  const faced = applyOpponent(freshRun(8), offer);
+  assert.equal(faced.opponent.skin, 'board-starfield');
+  // The color changes nothing in the fight.
+  const plain = { ...offer.opponent };
+  delete plain.skin;
+  const mine = validateBoard(board('llanowar-elves')).board;
+  assert.deepEqual(simulate(mine, offer.opponent, 9).events, simulate(mine, plain, 9).events);
+});
+
+test('the leaderboard marks your row and tells you where you stand, without exposing ids', async () => {
+  const store = memoryStore();
+  const C = '66666666-6666-4666-8666-666666666666';
+  for (const [id, round, wins, at] of [[A, 5, 9, 1], [B, 7, 3, 2], [C, 5, 12, 3]]) {
+    await store.upsertPlayer(id, at);
+    await store.recordScore(id, round, wins, at);
+  }
+  const body = await (await getLeaderboard(store, request('/api/mana-legends/leaderboard?playerId=' + A, undefined, 'GET'))).json();
+  assert.deepEqual(body.rows.map(row => row.bestRound + ':' + row.wins), ['7:3', '5:12', '5:9']);
+  assert.equal(body.rows[2].you, true);
+  assert.equal(body.rows.filter(row => row.you).length, 1);
+  assert.equal(body.me.position, 3);
+  assert.equal(JSON.stringify(body).includes(A), false, 'no player id in the response');
+  const anon = await (await getLeaderboard(store, request('/api/mana-legends/leaderboard?playerId=nope', undefined, 'GET'))).json();
+  assert.equal(anon.me, null);
+  assert.equal(anon.rows.some(row => row.you), false);
+  const fresh = await (await getLeaderboard(store, request('/api/mana-legends/leaderboard?playerId=77777777-7777-4777-8777-777777777777', undefined, 'GET'))).json();
+  assert.equal(fresh.me, null, 'a player the server has never seen');
 });

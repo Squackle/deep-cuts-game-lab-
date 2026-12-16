@@ -5,7 +5,7 @@
 // renders as a blank. Pure module: no DOM or WebGL, safe to test in Node.
 
 // Body plans the model builder knows.
-export const PLANS = ['biped', 'quad', 'drake', 'serpent', 'bird', 'fish', 'jelly', 'centaur', 'rider', 'sphinx', 'praetor'];
+export const PLANS = ['biped', 'quad', 'drake', 'serpent', 'bird', 'thopter', 'fish', 'jelly', 'centaur', 'rider', 'sphinx', 'praetor'];
 
 // Attack presentations. Each one has its own animation and effect in the arena.
 export const ATTACKS = ['swing', 'thrust', 'chop', 'stab', 'claw', 'cast', 'bite', 'gore', 'slam', 'breath', 'sting', 'peck'];
@@ -170,7 +170,7 @@ const R = {
     wings: 'feather', wingColor: '#e8dcc0',
   },
   'thundermaw-hellkite': {
-    plan: 'drake', size: 1.14, flying: true, attack: 'breath', gait: 'glide', projectile: 'lightning',
+    plan: 'drake', size: .7, flying: true, attack: 'breath', gait: 'glide', projectile: 'lightning',
     colors: { skin: '#a82a22', main: '#a82a22', second: '#2a1a1a', trim: '#f0c95a', glow: '#ffe066', belly: '#e0a24a' },
     horns: 'swept', wingColor: '#5a1a1a', spikes: true,
   },
@@ -180,10 +180,17 @@ const R = {
     tusks: true, plates: true,
   },
   // ----- added in 2.7 -----
+  // Walking Ballista: a little wooden construct with brass joints and aether
+  // eyes, carrying the ballista it is named for. It shoots bolts from range.
+  'walking-ballista': {
+    plan: 'biped', size: .72, attack: 'thrust', gait: 'march', projectile: 'bolt', build: 'slim', head: 'helm', eyes: 'glow',
+    helm: 'greathelm', outfit: 'plate',
+    colors: { skin: '#a07a4e', main: '#8a6440', second: '#4a3626', trim: '#d0a44e', glow: '#6fd8ff' },
+    weapon: 'crossbow', offhand: 'none',
+  },
   'ornithopter': {
-    plan: 'bird', size: .72, flying: true, attack: 'peck', gait: 'glide', projectile: null,
-    colors: { main: '#b58a4a', second: '#7a5a3a', trim: '#e0b85a', glow: '#ffe7a8', eye: '#2a2018' },
-    crest: true,
+    plan: 'thopter', size: .72, flying: true, attack: 'thrust', gait: 'glide', projectile: null,
+    colors: { main: '#cc8439', second: '#285368', trim: '#ffd674', glow: '#45f4ff' },
   },
   'stromkirk-noble': {
     plan: 'biped', size: .82, attack: 'stab', gait: 'prowl', build: 'slim', head: 'vampire', eyes: 'fierce', fangs: true,
@@ -199,9 +206,9 @@ const R = {
   },
   'young-pyromancer': {
     plan: 'biped', size: .8, attack: 'cast', gait: 'quick', projectile: 'fire', build: 'slim', head: 'human', eyes: 'fierce',
-    hair: 'messy', hairColor: '#e0461e', outfit: 'robe',
-    colors: { skin: '#e2b086', main: '#b8452f', second: '#4a2620', trim: '#e0a24a', glow: '#ffb03a' },
-    weapon: 'flame', offhand: 'flame',
+    model: 'pyromancer', hair: 'ponytail', hairColor: '#e21e32', outfit: 'tunic', cape: '#794026',
+    colors: { skin: '#ffc38c', main: '#c71d34', second: '#841528', trim: '#ffb52c', glow: '#ffb03a', eye: '#ee7517' },
+    weapon: 'none', offhand: 'flame',
   },
   'thalia-guardian-of-thraben': {
     plan: 'biped', size: .88, attack: 'thrust', gait: 'march', build: 'slim', head: 'human', eyes: 'calm',
@@ -296,7 +303,7 @@ const R = {
   },
   // The commanders (they stand on a raised dais behind each board).
   'the-ur-dragon': {
-    plan: 'drake', size: 1.0, flying: true, attack: 'breath', gait: 'glide', projectile: 'prism',
+    plan: 'drake', size: .82, flying: true, attack: 'breath', gait: 'glide', projectile: 'prism',
     colors: { skin: '#b8442a', main: '#b8442a', second: '#3a2a52', trim: '#f0d27a', glow: '#ffd98a', belly: '#e8c07a' },
     horns: 'crown', wingColor: '#6a2a3a', prism: true, spikes: true, big: true,
   },
@@ -313,7 +320,7 @@ const R = {
     wings: 'four', wingColor: '#f6f3ea', weapon: 'spear', offhand: 'none',
   },
   'niv-mizzet': {
-    plan: 'drake', size: .96, flying: true, attack: 'breath', gait: 'glide', projectile: 'lightning',
+    plan: 'drake', size: .8, flying: true, attack: 'breath', gait: 'glide', projectile: 'lightning',
     colors: { skin: '#c8322a', main: '#c8322a', second: '#2a5c9c', trim: '#e8c66a', glow: '#7fd4ff', belly: '#e8a05a' },
     horns: 'long', wingColor: '#2a5c9c', frill: true, slender: true,
   },
@@ -324,7 +331,7 @@ const R = {
     weapon: 'greatsword', offhand: 'shield', shield: 'kite', crest: '#3f7a3a',
   },
   'korvold': {
-    plan: 'drake', size: 1.04, flying: true, attack: 'bite', gait: 'stomp', projectile: null,
+    plan: 'drake', size: .86, flying: true, attack: 'bite', gait: 'stomp', projectile: null,
     colors: { skin: '#6a3a2a', main: '#6a3a2a', second: '#3a4a2a', trim: '#e0b84a', glow: '#ff9a5c', belly: '#b8a06a' },
     horns: 'antler', wingColor: '#4a2a2a', crown: true, fat: true, spikes: true,
   },
@@ -378,6 +385,7 @@ function fallback(card) {
   if (has(w, 'dragon', 'drake', 'wyvern', 'hellkite')) return { ...base, plan: 'drake', attack: 'breath', gait: 'glide', projectile: MAGIC[color], horns: 'swept', flying: true, wingColor: colors.second };
   if (has(w, 'serpent', 'snake', 'wurm', 'leviathan', 'naga', 'eel')) return { ...base, plan: 'serpent', attack: 'bite', gait: 'slither', wings: flying ? 'feather' : '' };
   if (has(w, 'fish', 'whale', 'shark')) return { ...base, plan: 'fish', attack: 'bite', gait: 'glide' };
+  if (has(w, 'thopter')) return { ...base, plan: 'thopter', size: .72, attack: 'thrust', gait: 'glide', flying: true };
   if (has(w, 'bird', 'bat', 'griffin', 'phoenix', 'owl', 'hawk')) return { ...base, plan: 'bird', attack: 'peck', gait: 'glide', flying: true };
   if (has(w, 'centaur')) return { ...base, plan: 'centaur', attack: 'thrust', gait: 'gallop', head: 'human', hair: 'long', weapon: 'spear' };
   if (has(w, 'sphinx')) return { ...base, plan: 'sphinx', attack: 'claw', gait: 'prowl', head: 'human', wings: 'feather', flying: true };

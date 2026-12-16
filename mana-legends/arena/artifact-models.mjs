@@ -8,6 +8,7 @@
 // sun, Arcane Signet's seal, Mind Stone's rune and the Jeweled Lotus' gem petals.
 // Models are original work, built from code; no card art is traced or copied.
 import * as THREE from '../vendor/three.mjs';
+import { lock } from './facets.mjs';
 import { propBlueprint } from './figures.mjs';
 
 const V2 = (x, y) => new THREE.Vector2(x, y);
@@ -28,7 +29,7 @@ function tipOf(yaw, tilt, along, base) {
 
 // A flat outline given thickness: blades, petals, lightning bolts and runes.
 // Points are [x, y] in the xy plane; the slab is `depth` thick along z.
-function slab(points, depth) {
+export function slab(points, depth) {
   let area = 0;
   for (let i = 0; i < points.length; i++) { const [x0, y0] = points[i], [x1, y1] = points[(i + 1) % points.length]; area += x0 * y1 - x1 * y0; }
   const ring = area < 0 ? [...points].reverse() : points;
@@ -85,6 +86,10 @@ const MODELS = {
     k.add('root', slab([[-.045, .42], [-.005, .42], [-.015, .9], [-.055, .85]], .058), '#c4b38c', { thin: true });
     k.add('root', slab([[.13, .6], [.18, .66], [.15, .7], [.11, .65]], .058), stain, { thin: true });
     k.add('root', slab([[.17, .8], [.22, .86], [.18, .9]], .058), stain, { thin: true });
+    for (const z of [-.03,.03]) {
+      lock(k,'root','#fff3cd',[.015,.42,z],[.066,.974,z],.037,.018);
+      lock(k,'root',grip,[.048,.38,z],[.109,.652,z],.033,.022);
+    }
   },
   // A pair of steel greaves, gold-ridged and finned, with lightning crackling round them.
   'lightning-greaves'(k, P) {
@@ -103,6 +108,9 @@ const MODELS = {
       k.add('root', slab(BOLT, .014), side > 0 ? '#fff27a' : '#bff0ff', { p: [side * .33, .12, .02], r: [0, 0, side * .35], s: 1.25, glow: true });
     }
     k.add('root', slab(BOLT, .014), '#dff6ff', { p: [0, .38, .06], r: [0, 0, .2], s: .9, glow: true });
+    for (const s of [-1,1]) for (const x of [-.05,.05]) {
+      lock(k,'root',gold,[s*.17+x,.113,.062],[s*.17+x,.021,.227],.014,.02,{shine:.93});
+    }
   },
   // A long-hafted hammer: a heavy steel head with a broad face at either end,
   // a gold Loxodon face plate and ivory tusks sweeping down from it.
@@ -121,6 +129,9 @@ const MODELS = {
       for (const tusk of [-1, 1]) k.add('root', P.taper([[tusk * .06, .95, side * .15], [tusk * .12, .85, side * .23], [tusk * .08, .75, side * .28]], .036, .008), ivory);
     }
     k.add('root', P.cone(.065, .15, 5), gold, { p: [0, 1.22, 0], shine: .7 });
+    for (const x of [-.21,.21]) for(const z of [-.154,.154]) {
+      lock(k,'root',gold,[x,1.139,z*.7],[x,.88,z*.7],.035,.071,{shine:.84});
+    }
   },
   // A straight sword with a gold guard set with a red gem and a blue one:
   // flames lick along one edge and ice crystals grow along the other.
@@ -141,6 +152,10 @@ const MODELS = {
       k.add('root', P.cone(.035 - i * .006, .16, 4), i % 2 ? '#ffb347' : '#ff6a2a', { p: [-.07, y, 0], r: [0, 0, .5], glow: true });
       k.add('root', P.gem(.04 - i * .006), '#d8f6ff', { p: [.07, y, 0], s: [.7, 1.8, .7], r: [0, 0, -.4], glow: true });
     });
+    for(const s of [-1,1]) for(const z of [-.016,.016]) {
+      lock(k,'root',s<0?'#e05220':'#257ede',[s*.035,.361,z],[s*.018,1.034,z],.015,.008,{shine:.83});
+      lock(k,'root',gold,[s*.043,.412,z],[s*.211,.328,z],.034,.039,{shine:.98});
+    }
   },
   // A skull held in an iron C-clamp, the screw bearing down on its crown.
   skullclamp(k, P) {
@@ -162,6 +177,10 @@ const MODELS = {
     k.add('root', P.box(.22, .03, .03), iron, { p: [0, .83, 0], shine: .6 });
     for (const side of [-1, 1]) k.add('root', P.gem(.024), brass, { p: [side * .11, .83, 0], shine: .5 });
     for (const y of [.2, .42, .64]) k.add('root', P.gem(.018), brass, { p: [-.25, y, .04], thin: true, shine: .5 });
+    for (const s of [-1,1]) {
+      lock(k,'root','#71524a',[s*.109,.531,.119],[s*.013,.483,.167],.019,.022);
+      lock(k,'root','#fff1da',[s*.052,.316,.127],[s*.052,.236,.122],.023,.021);
+    }
   },
   // A thick gold ring with sun rays around it and a blazing sun at its heart.
   'sol-ring'(k, P) {
@@ -174,6 +193,10 @@ const MODELS = {
     }
     k.add('root', P.sphere(.12, 20), '#ff9a2a', { p: [0, cy, 0], glow: true });
     k.add('root', P.gem(.07), '#fff2c8', { p: [0, cy, .07], glow: true });
+    for (let i=0;i<8;i++){
+      const x=Math.sin(i*Math.PI/4), y=Math.cos(i*Math.PI/4);
+      lock(k,'root','#fffada',[x*.2,cy+y*.2,.018],[x*.328,cy+y*.328,.022],.027,.062,{shine:.93});
+    }
   },
   // A gold signet ring: a star sigil on its dark seal, ringed by five colored gems.
   'arcane-signet'(k, P) {
@@ -186,6 +209,10 @@ const MODELS = {
       const a = i / 5 * Math.PI * 2 + Math.PI / 2;
       k.add('root', P.gem(.03), color, { p: [Math.cos(a) * .155, .5, Math.sin(a) * .155], glow: i !== 2, shine: .8 });
     });
+    for (const s of [-1,1]) {
+      lock(k,'root','#b07c35',[s*.082,.493,.061],[s*.226,.233,.032],.044,.055,{shine:1});
+      lock(k,'root','#8b68c0',[s*.126,.461,.119],[s*.199,.291,.08],.021,.032,{shine:.73});
+    }
   },
   // A smooth grey stone with a glowing rune, three chips of it circling.
   'mind-stone'(k, P) {
@@ -194,6 +221,10 @@ const MODELS = {
     k.add('root', slab([[-.13, 0], [0, .06], [.13, 0], [0, -.06]], .08), '#8fd8ff', { p: [0, .31, .155], glow: true });
     k.add('root', slab([[-.022, 0], [0, .12], [.022, 0], [0, -.12]], .08), '#e8f8ff', { p: [0, .31, .16], glow: true });
     [[0, .52, .34], [2.1, .36, .36], [4.2, .2, .33]].forEach(([a, y, r]) => k.add('root', P.rock(.04), '#a8b2c4', { p: [Math.cos(a) * r, y, Math.sin(a) * r] }));
+    for (const s of [-1,1]) for(const v of [-1,1]) {
+      lock(k,'root','#414878',[s*.27,.31,.067],[s*.026,.31+v*.2,.073],.024,.087);
+      lock(k,'root','#b8eaff',[s*.21,.31,.116],[s*.022,.31+v*.16,.132],.012,.047,{glow:true});
+    }
   },
   // A lotus of gold petals tipped with jewels, jewel petals inside, light at its heart.
   'jeweled-lotus'(k, P) {
@@ -210,6 +241,10 @@ const MODELS = {
       k.add('root', slab(petal, .03), JEWELS[i], { p: [Math.sin(a) * .03, .15, Math.cos(a) * .03], r: yawTilt(a, .5), s: [.8, .85, 1], shine: .9 });
     }
     k.add('root', P.sphere(.06), '#fff3c8', { p: [0, .2, 0], glow: true });
+    for (let i=0;i<6;i++) {
+      const a = i*Math.PI/3, base = [Math.sin(a)*.05,.14,Math.cos(a)*.05];
+      lock(k,'root','#fff4b2',base,tipOf(a,1.05,.296,base),.021,.043,{shine:1});
+    }
   },
 };
 

@@ -1,7 +1,7 @@
 import { BALANCE_MAX_AGE_MS, BALANCE_ROW_CAP, aggregateBalance, hasPersonalData, judgeVerified, validateBalance } from '../../../mana-legends/autobattler/balance.mjs';
 import { ECONOMY } from '../../../mana-legends/autobattler/roster.mjs';
 import {
-  PLAYER_ID, SNAPSHOT_KEEP, SNAPSHOT_MAX_AGE_MS, anonName, pickOpponent, rankLeaderboard, sanitizeName, validateBoard, verifyFight,
+  SNAPSHOT_KEEP, SNAPSHOT_MAX_AGE_MS, anonName, isId, pickOpponent, rankLeaderboard, sanitizeName, validateBoard, verifyFight,
 } from '../../../mana-legends/autobattler/online.mjs';
 import { ensureSchema } from './schema.mjs';
 
@@ -63,7 +63,7 @@ export async function postSnapshot(store, request, now = Date.now()) {
   const parsed = await readBody(request);
   if (parsed.error) return parsed.error;
   const { playerId, runId, board } = parsed.body || {};
-  if (!PLAYER_ID.test(playerId || '') || !PLAYER_ID.test(runId || '')) return json({ error: 'Invalid player or run.' }, 400);
+  if (!isId(playerId) || !isId(runId)) return json({ error: 'Invalid player or run.' }, 400);
   const checked = validateBoard(board);
   if (!checked.ok) return json({ error: checked.error }, 400);
   const ip = clientIp(request);
@@ -83,7 +83,7 @@ export async function getOpponent(store, request, now = Date.now()) {
   const runId = url.searchParams.get('runId') || '';
   const round = Number(url.searchParams.get('round'));
   const level = Number(url.searchParams.get('level'));
-  if (!PLAYER_ID.test(playerId) || !PLAYER_ID.test(runId) || !Number.isInteger(round) || !Number.isInteger(level)) {
+  if (!isId(playerId) || !isId(runId) || !Number.isInteger(round) || !Number.isInteger(level)) {
     return json({ error: 'Invalid opponent request.' }, 400);
   }
   if (!await store.allow('opp:' + playerId, 40, now)) return json({ error: 'Too many opponent requests.' }, 429);
@@ -111,7 +111,7 @@ export async function postResult(store, request, now = Date.now()) {
   const parsed = await readBody(request);
   if (parsed.error) return parsed.error;
   const { playerId, matchId } = parsed.body || {};
-  if (!PLAYER_ID.test(playerId || '') || typeof matchId !== 'string' || !PLAYER_ID.test(matchId)) {
+  if (!isId(playerId) || !isId(matchId)) {
     return json({ error: 'Invalid result.' }, 400);
   }
   if (Object.prototype.hasOwnProperty.call(parsed.body, 'winner') || Object.prototype.hasOwnProperty.call(parsed.body, 'healthLoss')) {
@@ -130,19 +130,34 @@ export async function postResult(store, request, now = Date.now()) {
   const checked = validateBoard(snapshot.board);
   if (!checked.ok) return json({ error: checked.error }, 400);
   const verified = verifyFight(checked.board, match.opponentBoard, match.seed);
-  await store.markMatch(matchId, verified.winner, now);
+  // Only the request that flips the match from unverified may score it, so a burst of
+  // identical results cannot add the same win more than once.
+  if (await store.markMatch(matchId, verified.winner, now) === false) {
+    const settled = await store.getMatch(matchId);
+    return json({ ok: true, verified: true, winner: settled?.verifiedWinner || verified.winner, already: true });
+  }
   const addWin = verified.winner === 'A' ? 1 : 0;
   await store.recordScore(playerId, Math.max(match.round, verified.round || match.round), addWin, now);
   return json({ ok: true, verified: true, winner: verified.winner, healthLoss: verified.healthLoss });
 }
 
-export async function getLeaderboard(store) {
+// The top 20, and, when the caller names its own anonymous player id, where
+// that player stands. Ids never leave the server: a row is marked `you` instead.
+export async function getLeaderboard(store, request = null) {
+  const playerId = request ? new URL(request.url).searchParams.get('playerId') || '' : '';
+  const asking = isId(playerId) ? playerId : null;
   const rows = rankLeaderboard(await store.leaderboard(20)).slice(0, 20).map(row => ({
     name: row.displayName || anonName(row.id),
     bestRound: row.bestRound,
     wins: row.wins,
+    ...(asking && row.id === asking ? { you: true } : {}),
   }));
-  return json({ rows });
+  let me = null;
+  if (asking && store.standing) {
+    const mine = await store.standing(asking);
+    if (mine) me = { name: mine.displayName || anonName(asking), bestRound: mine.bestRound, wins: mine.wins, position: mine.bestRound > 0 ? mine.position : null };
+  }
+  return json({ rows, me });
 }
 
 export async function postBalance(store, request, now = Date.now()) {
@@ -178,7 +193,7 @@ export async function postName(store, request, now = Date.now()) {
   const parsed = await readBody(request);
   if (parsed.error) return parsed.error;
   const { playerId, name } = parsed.body || {};
-  if (!PLAYER_ID.test(playerId || '')) return json({ error: 'Invalid player.' }, 400);
+  if (!isId(playerId)) return json({ error: 'Invalid player.' }, 400);
   const cleaned = sanitizeName(name);
   if (!cleaned) return json({ error: 'Choose a different display name.' }, 400);
   if (!await store.allow('name:' + playerId, 10, now)) return json({ error: 'Too many name changes. Try again shortly.' }, 429);
@@ -192,14 +207,13 @@ export function createD1Store(db) {
     async allow(key, limit, now) {
       await ensureSchema(db);
       const windowStart = Math.floor(now / 60000) * 60000;
-      const row = await db.prepare('SELECT hits, window_start FROM mana_rate WHERE key = ?').bind(key).first();
-      if (!row || row.window_start !== windowStart) {
-        await db.prepare('INSERT INTO mana_rate (key, hits, window_start) VALUES (?, 1, ?) ON CONFLICT(key) DO UPDATE SET hits = 1, window_start = excluded.window_start').bind(key, windowStart).run();
-        return true;
-      }
-      if (row.hits >= limit) return false;
-      await db.prepare('UPDATE mana_rate SET hits = hits + 1 WHERE key = ?').bind(key).run();
-      return true;
+      // One atomic upsert, so parallel requests cannot all read the same count and slip past the limit.
+      const row = await db.prepare(`INSERT INTO mana_rate (key, hits, window_start) VALUES (?, 1, ?)
+        ON CONFLICT(key) DO UPDATE SET
+          hits = CASE WHEN window_start = excluded.window_start THEN hits + 1 ELSE 1 END,
+          window_start = excluded.window_start
+        RETURNING hits`).bind(key, windowStart).first();
+      return (row?.hits ?? 1) <= limit;
     },
     async upsertPlayer(id, now) {
       await ensureSchema(db);
@@ -258,7 +272,8 @@ export function createD1Store(db) {
     },
     async markMatch(id, winner, now) {
       await ensureSchema(db);
-      await db.prepare('UPDATE mana_matches SET verified_winner = ?, verified_at = ? WHERE id = ? AND verified_winner IS NULL').bind(winner, now, id).run();
+      const done = await db.prepare('UPDATE mana_matches SET verified_winner = ?, verified_at = ? WHERE id = ? AND verified_winner IS NULL').bind(winner, now, id).run();
+      return (done?.meta?.changes ?? 1) > 0;
     },
     async recordScore(playerId, bestRound, addWin, now) {
       await ensureSchema(db);
@@ -326,6 +341,14 @@ export function createD1Store(db) {
         items: JSON.parse(row.items_json),
         shop: byRun.get(row.run_id) || [],
       }));
+    },
+    async standing(id) {
+      await ensureSchema(db);
+      const row = await db.prepare('SELECT display_name, best_round, wins, updated_at FROM mana_players WHERE id = ?').bind(id).first();
+      if (!row) return null;
+      const ahead = row.best_round > 0 ? await db.prepare(`SELECT COUNT(*) AS ahead FROM mana_players WHERE best_round > 0 AND (best_round > ?1
+        OR (best_round = ?1 AND (wins > ?2 OR (wins = ?2 AND updated_at < ?3))))`).bind(row.best_round, row.wins, row.updated_at).first() : null;
+      return { displayName: row.display_name, bestRound: row.best_round, wins: row.wins, position: (ahead?.ahead || 0) + 1 };
     },
     async leaderboard() {
       await ensureSchema(db);

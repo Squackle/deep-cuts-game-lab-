@@ -57,9 +57,11 @@ export function clampInterval(interval) {
 
 export function baseStats(card, star) {
   const scale = BALANCE.starScale[star - 1];
-  const hp = Math.max(1, Math.round(card.toughness * BALANCE.hpPerToughness * scale));
-  const atk = Math.max(1, Math.round(card.power * BALANCE.atkPerPower * scale));
-  let interval = Math.round(BALANCE.baseInterval + (card.toughness - card.power) * BALANCE.intervalWeight);
+  // A creature printed 0/0 that enters with +1/+1 counters (Walking Ballista) fights at its counters.
+  const power = card.power + (card.counters || 0), toughness = card.toughness + (card.counters || 0);
+  const hp = Math.max(1, Math.round(toughness * BALANCE.hpPerToughness * scale));
+  const atk = Math.max(0, Math.round(power * BALANCE.atkPerPower * scale));
+  let interval = Math.round(BALANCE.baseInterval + (toughness - power) * BALANCE.intervalWeight);
   if (card.keywords.includes('haste')) interval -= 1;
   interval = clampInterval(interval);
   const nextAttack = card.keywords.includes('first_strike') ? 0 : card.keywords.includes('haste') ? 1 : 2;

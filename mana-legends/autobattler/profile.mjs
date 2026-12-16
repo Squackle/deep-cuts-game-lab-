@@ -1,14 +1,15 @@
 // The player's profile on this device: level, commander mastery, achievements,
-// Planar Gate shards and cosmetics. It lives only in this browser's storage,
+// which commanders are unlocked, Planar Gate shards and cosmetics. It lives only in this browser's storage,
 // separate from the run save, and nothing in it changes a fight: cosmetics are
 // looks only. Rewards are earned by playing; nothing is for sale.
+import { BOARD_SKINS, boardSkin } from './boards.mjs';
 import { COMMANDERS, isCommander } from './commanders.mjs';
 import { ECONOMY, cardById } from './roster.mjs';
 import { mixSeed, mulberry32 } from './rng.mjs';
 
 export const PROFILE_KEY = 'mana-legends-profile';
 export const PROFILE_BACKUP_KEY = 'mana-legends-profile-backup';
-export const PROFILE_VERSION = 1;
+export const PROFILE_VERSION = 2;
 const MAX_BYTES = 60000;
 
 // ----- cosmetics -----
@@ -30,21 +31,39 @@ export const COSMETICS = [
   { id: 'title-dragonlord', kind: 'title', name: 'Title: Dragonlord', rarity: 'rare' },
   { id: 'rim-prismatic', kind: 'rim', name: 'Prismatic rim', rarity: 'mythic', color: '#ff7ae0' },
   { id: 'title-legend', kind: 'title', name: 'Title: Legend of the Multiverse', rarity: 'mythic' },
+  // Board colors for your half of the field (autobattler/boards.mjs).
+  ...BOARD_SKINS.map(skin => ({ id: skin.id, kind: 'board', name: skin.name, rarity: skin.rarity, colors: [...skin.tiles], accent: skin.accent })),
 ];
 const byCosmetic = new Map(COSMETICS.map(item => [item.id, item]));
 export function cosmeticById(id) { return byCosmetic.get(id) || null; }
 
+// ----- commanders to unlock -----
+// Three commanders are open from the start. Each of the others has its own
+// way in, and any of them can also answer a legendary Planar Gate pull.
+// Locked commanders can always be tried in practice, which pays no rewards.
+export const STARTERS = ['the-ur-dragon', 'edgar-markov', 'atraxa'];
+export const COMMANDER_UNLOCKS = {
+  'the-ur-dragon': { method: 'starter', label: 'Starter' },
+  'edgar-markov': { method: 'starter', label: 'Starter' },
+  atraxa: { method: 'starter', label: 'Starter' },
+  'niv-mizzet': { method: 'level', label: 'Legend road', level: 4, text: 'Reach player level 4' },
+  rafiq: { method: 'quest', label: 'Quest', wins: 10, text: 'Win 10 fights in expeditions' },
+  korvold: { method: 'boss', label: 'Boss bounty', text: 'Defeat a round 8 boss' },
+};
+
 // ----- Planar Gate -----
 // One pull costs shards earned in play. The odds are fixed and shown in full,
 // every 10th pull without a rare or better is a guaranteed rare, and a
-// duplicate refunds part of its cost. Pulls are seeded per profile, so
-// reloading the page cannot reroll one.
+// duplicate refunds part of its cost. A legendary pull unlocks a commander you
+// don't have yet; with every commander unlocked it becomes a mythic. Pulls are
+// seeded per profile, so reloading the page cannot reroll one.
 export const GATE = {
   cost: 100,
-  odds: { common: 70, rare: 25, mythic: 5 },
+  odds: { common: 64, rare: 26, mythic: 7, legendary: 3 },
   pity: 10,
   refund: { common: 30, rare: 60, mythic: 100 },
 };
+export const RARITIES = ['common', 'rare', 'mythic', 'legendary'];
 
 // ----- achievements -----
 export const ACHIEVEMENTS = [
@@ -95,8 +114,9 @@ export function freshProfile(seed = 1) {
     wonWith: [],
     achievements: {},
     stats: { runs: 0, victories: 0, fights: 0, wins: 0, bestRecord: 0 },
-    cosmetics: { owned: [], rim: null, title: null, arena: 'dominaria' },
+    cosmetics: { owned: [], rim: null, title: null, arena: 'dominaria', board: null },
     gate: { seed: (seed >>> 0) || 1, pulls: 0, sinceRare: 0, history: [] },
+    heroes: { owned: [...STARTERS], fresh: [] },
     tutorial: 'new',
     settled: [],
     noted: [],
@@ -116,25 +136,40 @@ export function validProfile(profile) {
   const cos = profile.cosmetics;
   if (!plain(cos) || !Array.isArray(cos.owned) || cos.owned.some(id => !byCosmetic.has(id))) return false;
   if (cos.rim !== null && !cos.owned.includes(cos.rim)) return false;
+  if (cos.board !== undefined && cos.board !== null && (!boardSkin(cos.board) || !cos.owned.includes(cos.board))) return false;
   if (cos.title !== null && typeof cos.title !== 'string') return false;
   if (!Object.hasOwn(ARENA_UNLOCKS, cos.arena)) return false;
   const gate = profile.gate;
   if (!plain(gate) || !integer(gate.seed, 1, 0xffffffff) || !integer(gate.pulls, 0, 1e6) || !integer(gate.sinceRare, 0, 1e6) || !Array.isArray(gate.history)) return false;
+  const heroes = profile.heroes;
+  if (!plain(heroes) || !Array.isArray(heroes.owned) || !Array.isArray(heroes.fresh)) return false;
+  if (heroes.owned.some(id => !isCommander(id)) || heroes.fresh.some(id => !heroes.owned.includes(id))) return false;
+  if (STARTERS.some(id => !heroes.owned.includes(id))) return false;
   if (!['new', 'done', 'skipped'].includes(profile.tutorial)) return false;
   if (!Array.isArray(profile.settled) || profile.settled.length > 40 || profile.settled.some(id => typeof id !== 'string')) return false;
   if (!Array.isArray(profile.noted) || profile.noted.length > 40 || profile.noted.some(id => typeof id !== 'string')) return false;
   return true;
 }
 
-// Carries a profile forward from an older layout. Version 1 is the first, so
-// this only fills fields that a partly written profile is missing.
+// Carries a profile forward from an older layout, and fills fields that a
+// partly written profile is missing. Version 1 had every commander open: a
+// commander you already played (any mastery, or a win) stays unlocked, and
+// one whose unlock you have already earned opens with a reveal.
 export function migrateProfile(parsed, seed = 1) {
   if (!plain(parsed)) return null;
   if (parsed.version === PROFILE_VERSION && validProfile(parsed)) return parsed;
-  if (parsed.version !== PROFILE_VERSION) return null;
+  if (parsed.version !== PROFILE_VERSION && parsed.version !== 1) return null;
   const base = freshProfile(seed);
-  const next = { ...base, ...parsed, stats: { ...base.stats, ...(plain(parsed.stats) ? parsed.stats : {}) }, cosmetics: { ...base.cosmetics, ...(plain(parsed.cosmetics) ? parsed.cosmetics : {}) }, gate: { ...base.gate, ...(plain(parsed.gate) ? parsed.gate : {}) }, mastery: { ...base.mastery, ...(plain(parsed.mastery) ? parsed.mastery : {}) } };
-  return validProfile(next) ? next : null;
+  const next = { ...base, ...parsed, version: PROFILE_VERSION, stats: { ...base.stats, ...(plain(parsed.stats) ? parsed.stats : {}) }, cosmetics: { ...base.cosmetics, ...(plain(parsed.cosmetics) ? parsed.cosmetics : {}) }, gate: { ...base.gate, ...(plain(parsed.gate) ? parsed.gate : {}) }, mastery: { ...base.mastery, ...(plain(parsed.mastery) ? parsed.mastery : {}) } };
+  const heroes = plain(parsed.heroes) ? parsed.heroes : {};
+  const owned = new Set([...STARTERS, ...(Array.isArray(heroes.owned) ? heroes.owned.filter(isCommander) : [])]);
+  if (parsed.version === 1) {
+    for (const [id, xp] of Object.entries(next.mastery)) if (isCommander(id) && xp > 0) owned.add(id);
+    for (const id of Array.isArray(next.wonWith) ? next.wonWith : []) if (isCommander(id)) owned.add(id);
+  }
+  next.heroes = { owned: COMMANDERS.map(c => c.id).filter(id => owned.has(id)), fresh: (Array.isArray(heroes.fresh) ? heroes.fresh : []).filter(id => owned.has(id)) };
+  if (!validProfile(next)) return null;
+  return grantUnlocks(next).profile;
 }
 
 function parse(raw) {
@@ -161,6 +196,41 @@ export function writeProfile(storage, profile) {
   if (current && current !== bytes && validProfile(parse(current))) storage.setItem(PROFILE_BACKUP_KEY, current);
   storage.setItem(PROFILE_KEY, bytes);
   return profile;
+}
+
+// ----- commander unlocks -----
+export function commanderOwned(profile, id) {
+  return profile.heroes.owned.includes(id);
+}
+// How far along a locked commander's own unlock is: { have, need, text }.
+export function unlockProgress(profile, id) {
+  const rule = COMMANDER_UNLOCKS[id];
+  if (!rule || rule.method === 'starter') return { have: 1, need: 1, text: 'Starter' };
+  if (rule.method === 'level') return { have: Math.min(rule.level, playerLevel(profile.xp).level), need: rule.level, text: rule.text };
+  if (rule.method === 'quest') return { have: Math.min(rule.wins, profile.stats.wins), need: rule.wins, text: rule.text };
+  if (rule.method === 'boss') return { have: profile.achievements.boss ? 1 : 0, need: 1, text: rule.text };
+  return { have: 0, need: 1, text: '' };
+}
+function own(profile, id, fresh) {
+  if (profile.heroes.owned.includes(id)) return false;
+  profile.heroes.owned = COMMANDERS.map(c => c.id).filter(c => c === id || profile.heroes.owned.includes(c));
+  if (fresh) profile.heroes.fresh.push(id);
+  return true;
+}
+// Opens every commander whose own unlock has been earned. Returns the ids that
+// opened just now; they wait in heroes.fresh until the app has revealed them.
+export function grantUnlocks(previous) {
+  const profile = structuredClone(previous);
+  const opened = [];
+  for (const id of Object.keys(COMMANDER_UNLOCKS)) {
+    const progress = unlockProgress(profile, id);
+    if (progress.have >= progress.need && own(profile, id, true)) opened.push(id);
+  }
+  return opened.length ? { profile, opened } : { profile: previous, opened };
+}
+export function markRevealed(previous, id) {
+  if (!previous.heroes.fresh.includes(id)) return previous;
+  return { ...previous, heroes: { ...previous.heroes, fresh: previous.heroes.fresh.filter(entry => entry !== id) } };
 }
 
 // ----- rewards -----
@@ -196,7 +266,7 @@ export function noteRun(previous, run, at = 0) {
 export function noteFight(previous, run, at = 0) {
   const result = run.lastResult;
   const tag = run.runId + ':' + run.round;
-  if (!result || previous.noted.includes(tag)) return { profile: previous, gained: [], xp: 0, mastery: 0 };
+  if (!result || previous.noted.includes(tag)) return { profile: previous, gained: [], xp: 0, mastery: 0, opened: [] };
   const profile = structuredClone(previous);
   remember(profile.noted, tag);
   const gained = [];
@@ -215,14 +285,15 @@ export function noteFight(previous, run, at = 0) {
   }
   if (result.events.some(event => event.kind === 'damage' && event.amount >= 150 && event.side === 'B')) unlock(profile, 'big-hit', gained, at);
   if (Object.values(profile.mastery).some(value => masteryLevel(value).level >= 5)) unlock(profile, 'mastery-5', gained, at);
-  return { profile, gained, xp, mastery };
+  const granted = grantUnlocks(profile);
+  return { profile: granted.profile, gained, xp, mastery, opened: granted.opened };
 }
 
 // When a run ends (victory or defeat): shards for how far it went. Paid once
 // per run id.
 export function settleRun(previous, run, at = 0) {
-  if (run.phase !== 'victory' && run.phase !== 'defeat') return { profile: previous, gained: [], shards: 0, xp: 0 };
-  if (previous.settled.includes(run.runId)) return { profile: previous, gained: [], shards: 0, xp: 0, repeat: true };
+  if (run.phase !== 'victory' && run.phase !== 'defeat') return { profile: previous, gained: [], shards: 0, xp: 0, opened: [] };
+  if (previous.settled.includes(run.runId)) return { profile: previous, gained: [], shards: 0, xp: 0, opened: [], repeat: true };
   const profile = structuredClone(previous);
   remember(profile.settled, run.runId);
   const gained = [];
@@ -239,34 +310,55 @@ export function settleRun(previous, run, at = 0) {
   if (victory && (run.record?.losses || 0) === 0) unlock(profile, 'flawless', gained, at);
   if (victory && run.health <= 10) unlock(profile, 'comeback', gained, at);
   if (Object.values(profile.mastery).some(value => masteryLevel(value).level >= 5)) unlock(profile, 'mastery-5', gained, at);
-  return { profile, gained, shards, xp };
+  const granted = grantUnlocks(profile);
+  return { profile: granted.profile, gained, shards, xp, opened: granted.opened };
 }
 
 // ----- the gate -----
 // roll is in [0, 100). The pity rule only ever upgrades a common.
 export function gateRarity(roll, sinceRare) {
-  if (roll < GATE.odds.mythic) return 'mythic';
-  if (roll < GATE.odds.mythic + GATE.odds.rare) return 'rare';
+  let edge = GATE.odds.legendary;
+  if (roll < edge) return 'legendary';
+  if (roll < (edge += GATE.odds.mythic)) return 'mythic';
+  if (roll < edge + GATE.odds.rare) return 'rare';
   return sinceRare + 1 >= GATE.pity ? 'rare' : 'common';
+}
+// The commander item a legendary pull reveals.
+export function commanderItem(id) {
+  const commander = COMMANDERS.find(entry => entry.id === id);
+  return commander ? { id: 'commander:' + id, kind: 'commander', name: commander.name, rarity: 'legendary', commander: id } : null;
 }
 
 export function pullGate(previous) {
   if (previous.shards < GATE.cost) return { ok: false, error: 'You need ' + GATE.cost + ' shards. Play fights and expeditions to earn them.', profile: previous };
   const profile = structuredClone(previous);
   const rng = mulberry32(mixSeed(profile.gate.seed, 900000 + profile.gate.pulls));
-  const rarity = gateRarity(rng() * 100, profile.gate.sinceRare);
-  const pool = COSMETICS.filter(item => item.rarity === rarity);
-  const item = pool[Math.floor(rng() * pool.length)];
+  let rarity = gateRarity(rng() * 100, profile.gate.sinceRare);
+  const pick = rng();
   profile.shards -= GATE.cost;
   profile.gate.pulls += 1;
   profile.gate.sinceRare = rarity === 'common' ? profile.gate.sinceRare + 1 : 0;
+  if (rarity === 'legendary') {
+    const locked = COMMANDERS.map(c => c.id).filter(id => !profile.heroes.owned.includes(id));
+    if (locked.length) {
+      const id = locked[Math.floor(pick * locked.length)];
+      own(profile, id, false);
+      const item = commanderItem(id);
+      profile.gate.history.push(item.id);
+      while (profile.gate.history.length > 20) profile.gate.history.shift();
+      return { ok: true, profile, item, duplicate: false, refund: 0, rolled: 'legendary' };
+    }
+    rarity = 'mythic';
+  }
+  const pool = COSMETICS.filter(item => item.rarity === rarity);
+  const item = pool[Math.floor(pick * pool.length)];
   const duplicate = profile.cosmetics.owned.includes(item.id);
   let refund = 0;
   if (duplicate) { refund = GATE.refund[rarity]; profile.shards += refund; }
   else profile.cosmetics.owned.push(item.id);
   profile.gate.history.push(item.id);
   while (profile.gate.history.length > 20) profile.gate.history.shift();
-  return { ok: true, profile, item, duplicate, refund };
+  return { ok: true, profile, item, duplicate, refund, rolled: rarity };
 }
 
 export function arenaOpen(profile, arena) {
@@ -277,6 +369,7 @@ export function equip(previous, patch) {
   const profile = structuredClone(previous);
   if ('arena' in patch && Object.hasOwn(ARENA_UNLOCKS, patch.arena) && arenaOpen(profile, patch.arena)) profile.cosmetics.arena = patch.arena;
   if ('rim' in patch && (patch.rim === null || profile.cosmetics.owned.includes(patch.rim))) profile.cosmetics.rim = patch.rim;
+  if ('board' in patch && (patch.board === null || (boardSkin(patch.board) && profile.cosmetics.owned.includes(patch.board)))) profile.cosmetics.board = patch.board;
   if ('title' in patch && (patch.title === null || profile.cosmetics.owned.includes(patch.title) || titlesFromMastery(profile).some(entry => entry.id === patch.title))) profile.cosmetics.title = patch.title;
   return profile;
 }
