@@ -87,7 +87,7 @@ export function shopHints(state, card) {
       const field = shadow.board.map(ally => ally === replacement ? (merged || { cardId: card.id, star: 1 }) : ally);
       const change = fieldChanges(state, field, 'Swap out ' + cardById(replacement.cardId).name).find(h => h.id === 'bond');
       if (change) hints.push({ ...change, id: 'swap' });
-    } else hints.push({ id: 'swap', text: 'Field full. Swap with a creature or level up.' });
+    } else hints.push({ id: 'swap', text: capFor(state.level) < capFor(state.level + 1) ? 'Field full. Swap with a creature or level up.' : 'Five recruits fielded. Swap one out or merge a pair.' });
   }
   const roles = state.board.map(unit => roleOf(cardById(unit.cardId)).id);
   const role = roleOf(card).id;

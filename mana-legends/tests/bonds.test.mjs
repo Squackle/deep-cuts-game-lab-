@@ -174,7 +174,7 @@ test('a large replay round-trips deterministically even when persistent storage 
   const store = vault();
   let warnings = 0;
   const memory = resilientStorage(() => { throw new Error('storage denied'); }, () => warnings++);
-  const team = board(Array(8).fill('baneslayer-angel'), 'atraxa', 3);
+  const team = board(Array(5).fill('baneslayer-angel'), 'atraxa', 3);
   const result = simulate(team, team, 1);
   assert.ok(JSON.stringify(result).length > 200000);
   const run = { ...freshRun(123), board: team.units, level: 7, round: 4, commander: team.commander,
@@ -219,4 +219,31 @@ test('round four can complete an unmerged pair without changing a locked shop', 
       assert.equal(copies + next.pool[card.id], poolMax(card));
     }
   }
+});
+
+test('players and AI cap at five recruits and old packed benches keep their units', () => {
+  for (let seed = 1; seed <= 40; seed++) for (let round = 1; round <= 8; round++) {
+    assert.ok(buildOpponent(seed, round).units.length <= 5);
+  }
+  const old = freshRun(7);
+  old.version = 'mana-legends-2.9.0-mastery';
+  old.level = 7;
+  old.round = 8;
+  old.xp = 30;
+  old.commander = 'atraxa';
+  old.nextId = 17;
+  old.board = units(UNITS.slice(0, 8).map(c => c.id));
+  old.bench = UNITS.slice(8, 16).map((card, i) => ({ instanceId: 'u' + (9 + i), star: 1, cardId: card.id }));
+  old.artifacts = ['bonesplitter'];
+  old.board[7].gear = 'bonesplitter';
+  const storage = vault();
+  storage.setItem(SAVE_KEY, JSON.stringify(old));
+  const after = openSave(storage);
+  assert.equal(after.board.length, 5);
+  assert.equal(after.bench.length, 11);
+  assert.equal(after.board[0].gear, 'bonesplitter');
+  assert.deepEqual(new Set([...after.bench, ...after.board].map(x => x.instanceId)), new Set([...old.bench, ...old.board].map(x => x.instanceId)));
+  assert.deepEqual(openSave(storage), after);
+  const oversized = toBoard(old.board.slice(0, 6), 8, 7, old.commander);
+  assert.equal(validateBoard(oversized).ok, false);
 });

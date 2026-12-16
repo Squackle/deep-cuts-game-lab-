@@ -17,7 +17,7 @@ function memory(initial = {}) {
 }
 
 test('roster is a swappable file of real creature cards', () => {
-  assert.equal(RULES_VERSION, 'mana-legends-2.9.0-mastery');
+  assert.equal(RULES_VERSION, 'mana-legends-2.9.1-five');
   assert.ok(UNITS.length >= 45 && UNITS.length <= 55);
   const names = new Set();
   const colors = new Set();
@@ -264,7 +264,7 @@ test('2.7.0 saves keep Ornithopter and its equipment after the Escort upgrade', 
   const storage = memory({ [SAVE_KEY]: JSON.stringify(legacy) });
   for (const seed of [7, 9]) {
     const loaded = openSave(storage, () => seed);
-    assert.equal(loaded.version, 'mana-legends-2.9.0-mastery');
+    assert.equal(loaded.version, 'mana-legends-2.9.1-five');
     assert.deepEqual(loaded.board, legacy.board);
     assert.deepEqual(loaded.artifacts, legacy.artifacts);
     assert.equal(loaded.commander, legacy.commander);

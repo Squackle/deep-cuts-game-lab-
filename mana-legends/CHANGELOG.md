@@ -1,5 +1,9 @@
 # Mana Legends changelog
 
+## 2.9.1 · Five recruits
+
+Field three recruits initially, four at level 3 and five from level 4. Higher levels improve the shop. Temporary summons remain separate. Both teams show bond colors around their commander. Tap the gray star for the active bonus. The shop prioritizes each recruit’s existing Scryfall art crop.
+
 ## 2.9.0 · Rank guide and battle timing
 
 How to play explains rank diamonds and shop odds. Merge notices show upgraded base stats. A full field previews bond changes on a specific swap. Round four can complete a held pair if you still have no upgrades. Rafiq casts earlier, Atraxa grants 32% attack to matching creatures, and spell meters track actual attempts including counters. Earlier runs carry forward to the new rules pool.

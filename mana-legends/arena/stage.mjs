@@ -832,13 +832,13 @@ export function makeArena(canvas, options = {}) {
     dirty = true;
     if (!key) return;
     const group = new THREE.Group(), motes = [];
-    const per = Math.max(3, Math.round(10 / colors.length)), count = per * colors.length;
+    const per = Math.max(3, Math.round(10 / colors.length));
     colors.forEach((color, s) => {
       for (let i = 0; i < per; i++) {
         const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: i % 3 ? dot : star, color: BOND_HEX[color] || '#ffffff', transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
         sprite.renderOrder = 12;
         group.add(sprite);
-        motes.push({ sprite, offset: (s + i * colors.length) / count * Math.PI * 2, rise: i / per, size: i % 3 ? .12 : .22 });
+        motes.push({ sprite, offset: (s / colors.length + i / per) * Math.PI * 2, rise: i / per, size: i % 3 ? .15 : .24 });
       }
     });
     scene.add(group);
@@ -855,7 +855,7 @@ export function makeArena(canvas, options = {}) {
       const tall = Math.max(1.3, actor.rig.dims.headY * actor.scale * grow + .3);
       const moving = motion();
       for (const mote of aura.motes) {
-        const angle = mote.offset + (moving ? t * .9 : 0);
+        const angle = mote.offset + (moving ? t * 1.65 : 0);
         const q = moving ? (mote.rise + t * .16) % 1 : .2 + mote.rise * .6;
         const radius = (.8 - q * .22) * grow;
         mote.sprite.position.set(at.x + Math.cos(angle) * radius, .18 + q * tall, at.z + Math.sin(angle) * radius);

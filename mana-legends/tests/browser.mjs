@@ -504,10 +504,13 @@ test('color preview, a real shop merge, fill, undo and persistence work with 3D 
       await page.locator('#shop .offer').first().click();
       await button('Fill board').click();
       const bond = page.locator('#side-a .bond-open');
-      // The chip shows colors, not words; its name is for screen readers.
+      // The neutral star opens a short summary before the full guide.
       assert.match(await bond.getAttribute('aria-label'), /Mono-Green/);
       assert.doesNotMatch(await bond.innerText(), /Mono-Green/);
+      assert.equal(await bond.locator('.tier-pips, .pip').count(), 0);
       await bond.click();
+      assert.match(await page.locator('.bond-brief').innerText(), /more life/);
+      await page.locator('.bond-brief button').click();
       await button('Red').click();
       assert.match(await page.locator('.bond-preview').innerText(), /Gruul/);
       await button('Clear').click();

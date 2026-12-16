@@ -29,7 +29,7 @@ import { makeFlask } from './flask.mjs';
 import { makeUpdateWatcher } from './updates.mjs';
 import { makeSound } from './sound.mjs';
 import { teamTraits } from './traits.mjs';
-import { SHORTCUTS, boardCount, damageReport, shortcutFor, spellCharge, traitGoal } from './view.mjs';
+import { SHORTCUTS, boardCount, damageReport, shortcutFor, spellCharge } from './view.mjs';
 import { arenaById, ARENAS } from '../arena/environments.mjs';
 import { icon } from './icons.mjs';
 
@@ -235,16 +235,6 @@ function announce(message) {
   if (!node) return;
   node.textContent = '';
   requestAnimationFrame(() => { node.textContent = message; });
-}
-// Without the 3D field (or with motion off) the bond chip glows in its colors.
-function flashBond(colors) {
-  const chip = $('#side-a .bond-open');
-  if (!chip) return;
-  const hex = { W: '#fff3c4', U: '#5cb8ff', B: '#b77cff', R: '#ff6a3a', G: '#7ee05a' };
-  chip.style.setProperty('--swirl', colors.map(color => hex[color] || '#fff').concat(hex[colors[0]] || '#fff').join(', '));
-  chip.classList.remove('bond-flash');
-  void chip.offsetWidth;
-  chip.classList.add('bond-flash');
 }
 function persist(next) {
   state = next;
@@ -713,19 +703,19 @@ $('#pick-guide').addEventListener('click', () => bondGuide([], pickId));
 function traitChips(units, label, commander) {
   const group = formation(units);
   const shown = teamTraits(units, commander).filter(trait => trait.count > 0);
-  const title = group.active ? group.bond.name : group.stars ? '1 more star' : 'Color guide';
-  const text = group.active ? group.bond.text : 'Field two stars to activate a color bond.';
+  const title = group.active ? group.bond.name : group.key ? '1 more star' : 'Color guide';
+  const text = group.active ? group.bond.text : 'Field at least one colored creature and two stars in total to activate a bond.';
   const canOpen = state.phase === 'shop' && !playing;
+  function showBonus() {
+    openPanel(title, el('div', { class: 'bond-brief' },
+      el('div', { class: 'brief-colors' }, ...pips(group.key.split(''))),
+      el('p', {}, text),
+      ...shown.filter(t => t.tier).map(t => el('div', { class: 'brief-tier' }, el('b', {}, t.name), t.label)),
+      el('button', { type: 'button', class: 'tool', onClick: () => bondGuide(units, commander, label.startsWith('Enemy')) }, 'Color guide')));
+  }
   return el(canOpen ? 'button' : 'div', { class: 'bond-open' + (group.active ? ' active' : ''), type: canOpen ? 'button' : null,
-    title: text, 'aria-label': label + ' · ' + title + '. ' + text + ' ' + shown.map(t => t.name + ' ' + t.count + ' ' + t.label).join('. '),
-    onClick: canOpen ? () => bondGuide(units, commander, label.startsWith('Enemy')) : null },
-    // No words on the field: the pips show the colors, and the commander's swirl shows the bond.
-    el('span', { class: 'bond-title', 'aria-hidden': 'true' }, '✦'),
-    el('span', { class: 'tier-pips' }, ...shown.map(trait => {
-      const goal = traitGoal(trait);
-      return el('span', { class: trait.tier ? 'on' : '', title: trait.label + (goal ? ' · ' + goal.count + ' pips for ' + goal.label : '') },
-        ...pips([trait.color]), trait.count, goal ? el('small', { class: 'tier-goal' }, '/' + goal.count) : null);
-    })));
+    title: title + ' · View bonuses', 'aria-label': label + ' · ' + title + '. ' + text + ' ' + shown.map(t => t.name + ' ' + t.label).join('. '),
+    onClick: canOpen ? showBonus : null }, el('span', { 'aria-hidden': 'true' }, '✦'));
 }
 
 function commanderChip(id, side) {
@@ -905,7 +895,8 @@ function renderBench() {
   $('#deploy').disabled = !state.bench.length || state.board.length >= capFor(state.level);
   $('#undo').disabled = !lastPlacement;
   const slots = [];
-  for (let index = 0; index < ECONOMY.benchSize; index++) {
+  benchNode.classList.toggle('legacy-extra', state.bench.length > ECONOMY.benchSize);
+  for (let index = 0; index < Math.max(ECONOMY.benchSize, state.bench.length); index++) {
     const unit = state.bench[index];
     if (!unit) {
       slots.push(el('div', { class: 'bench-slot empty', 'aria-hidden': 'true' }));
@@ -935,10 +926,10 @@ function renderBench() {
 function levelButton() {
   const progress = xpProgress(state.xp);
   if (!progress) return el('span', { class: 'tool level-max', 'aria-label': 'Top level' }, 'Max level');
-  const space = progress.have + ECONOMY.xpBuyAmount >= progress.need && state.board.length === capFor(state.level) && state.bench.length && state.mana >= ECONOMY.xpBuyCost;
+  const space = capFor(state.level + 1) > capFor(state.level) && progress.have + ECONOMY.xpBuyAmount >= progress.need && state.board.length === capFor(state.level) && state.bench.length && state.mana >= ECONOMY.xpBuyCost;
   const label = 'Level up for ' + ECONOMY.xpBuyCost + ' mana, ' + progress.have + ' of ' + progress.need + ' XP to level ' + (state.level + 1);
   return el('button', {
-    type: 'button', class: 'tool level-up' + (space ? ' opens-slot' : ''), 'aria-label': label + (space ? ', opens a field slot now' : ''), 'aria-keyshortcuts': 'F', title: 'Buy ' + ECONOMY.xpBuyAmount + ' XP (F). Higher levels field more creatures and find rarer ones.',
+    type: 'button', class: 'tool level-up' + (space ? ' opens-slot' : ''), 'aria-label': label + (space ? ', opens a field slot now' : ''), 'aria-keyshortcuts': 'F', title: 'Buy ' + ECONOMY.xpBuyAmount + ' XP (F). Field up to five recruits. Higher levels improve shop odds.',
     disabled: state.mana < ECONOMY.xpBuyCost, onClick: doLevel,
   }, el('span', {}, space ? '+1 slot ' : 'Level ', el('b', {}, '◆' + ECONOMY.xpBuyCost)), el('span', { class: 'xp-bar', 'aria-hidden': 'true' }, el('span', { style: 'width:' + pct(progress.have, progress.need) + '%' })));
 }
@@ -980,7 +971,8 @@ function renderShop() {
       'data-drag': 'shop:' + index, 'data-color': card.colors[0] || 'C',
       disabled: state.mana < card.cost || blocked,
       onClick: () => { if (act(() => buy(state, index))) sound.play('buy'); },
-    }, portrait(card, true),
+    }, withFigureFallback(el('img', { class: 'shop-print', alt: '', loading: 'eager', fetchpriority: 'high',
+      referrerpolicy: 'no-referrer', draggable: 'false', src: card.art }), card),
     el('span', { class: 'cost-pip', 'aria-hidden': 'true' }, String(card.cost)),
     el('span', { class: 'role-icon', 'aria-hidden': 'true', title: role.name }, role.icon),
     el('span', { class: 'offer-colors', 'aria-hidden': 'true' }, ...pips(card.colors)),
@@ -1311,7 +1303,7 @@ function commit(result) {
   if (gained) {
     announce(after.bond.name + ' bond active.');
     const colors = after.key.split('');
-    if (!arena?.bondSwirl?.('A', colors)) flashBond(colors);
+    arena?.bondSwirl?.('A', colors);
     if (!merged) sound.play('ability');
   }
   if (upgrade) {

@@ -401,7 +401,7 @@ export function buyXp(previous) {
   state.xp += ECONOMY.xpBuyAmount;
   state.level = levelRow(state.xp).level;
   const notice = state.level > previous.level
-    ? 'Level ' + state.level + '. You can field ' + capFor(state.level) + ' creatures.'
+    ? 'Level ' + state.level + (capFor(state.level) > capFor(previous.level) ? '. You can field ' + capFor(state.level) + ' creatures.' : '. Better odds for rare recruits.')
     : '+' + ECONOMY.xpBuyAmount + ' XP.';
   return ok(state, notice);
 }
@@ -459,7 +459,7 @@ export function place(previous, instanceId, col, row) {
       state.board[occupant] = { ...benchEntry(moving), col, row };
       return ok(state);
     }
-    if (state.board.length >= capFor(state.level)) return fail(state, 'Your level fields ' + capFor(state.level) + ' creatures. Sell, bench, or merge one.');
+    if (state.board.length >= capFor(state.level)) return fail(state, 'Field limit ' + capFor(state.level) + '. Swap, bench or merge a creature.');
     state.bench.splice(fromBench, 1);
     state.board.push({ ...moving, col, row });
     return ok(state);
