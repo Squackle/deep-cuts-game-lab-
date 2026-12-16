@@ -1,6 +1,7 @@
 // What happened in a fight, read from simulate()'s event log: damage, healing,
-// shields and kills per creature, the MVP, and a few short lines a player can
-// act on. Every number comes from the events. Pure: no DOM.
+// shields and kills per creature, the MVP, and a few short lines on what
+// happened. The lines state facts only, never advice: players work out the
+// counterplay themselves. Every number comes from the events. Pure: no DOM.
 import { TREASURE_CAP } from './simulate.mjs';
 
 const other = side => (side === 'A' ? 'B' : 'A');
@@ -89,12 +90,12 @@ export function fightInsights(result, side = 'A') {
   if (threat && threat.damage > 0 && !won) {
     const taken = stats.units.filter(unit => unit.side === side).reduce((sum, unit) => sum + unit.taken, 0);
     const share = taken ? Math.round(threat.damage / taken * 100) : 0;
-    lines.push({ tone: 'warn', text: 'Enemy ' + threat.name + ' dealt ' + threat.damage + ' damage' + (share >= 30 ? ' (' + share + '% of what you took)' : '') + '. A Disruptor or Assassin can stop it early.' });
+    lines.push({ tone: 'warn', text: 'Enemy ' + threat.name + ' dealt ' + threat.damage + ' damage' + (share >= 30 ? ' (' + share + '% of what you took)' : '') + '.' });
   }
   const tank = stats.units.filter(unit => unit.side === side).sort((a, b) => b.taken + b.prevented - (a.taken + a.prevented))[0];
   if (tank && tank.taken + tank.prevented > 0 && tank !== mvp) lines.push({ tone: 'info', text: tank.name + ' absorbed ' + (tank.taken + tank.prevented) + ' damage' + (tank.prevented ? ' (' + tank.prevented + ' prevented)' : '') + '.' });
   const lost = stats.units.filter(unit => unit.side === side && unit.died && !unit.token).length;
   const fielded = stats.units.filter(unit => unit.side === side && !unit.token).length;
-  if (!won && fielded && lost === fielded) lines.push({ tone: 'warn', text: (fielded === 1 ? 'Your only creature fell.' : fielded === 2 ? 'Both of your creatures fell.' : 'All ' + fielded + ' of your creatures fell.') + ' Merging copies into stars adds the most power.' });
+  if (!won && fielded && lost === fielded) lines.push({ tone: 'warn', text: (fielded === 1 ? 'Your only creature fell.' : fielded === 2 ? 'Both of your creatures fell.' : 'All ' + fielded + ' of your creatures fell.') });
   return { stats, mvp, threat, lines: lines.slice(0, 4) };
 }

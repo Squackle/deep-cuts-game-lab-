@@ -659,20 +659,6 @@ dialog button.cache-card:hover, dialog button.cache-card:focus-visible { transfo
 .results-hero { display: grid; gap: 4px; justify-items: center; text-align: center; }
 .results-title { font-size: var(--type-hero); line-height: .92; }
 .results-sub, .results-hero .results-sub { font-size: var(--type-md); }
-.result-log-block { position: relative; display: grid; justify-items: center; }
-.log-toggle {
-  display: inline-flex; align-items: center; justify-content: center; min-height: 36px; padding: 4px 16px;
-  border-radius: 12px; border: 2px solid var(--lobby-ink); color: #fff; font-size: var(--type-sm);
-  font-family: var(--display); font-weight: 400; cursor: pointer;
-  background: linear-gradient(#3e6eba, #244884);
-  box-shadow: inset 0 2px 0 #ffffff3a, 0 3px 0 var(--lobby-ink);
-}
-.result-log { text-align: left; font-size: var(--type-min); width: 100%; }
-.result-log:not(.is-open) {
-  position: absolute; width: 1px; height: 1px; margin: 0; padding: 0; overflow: hidden;
-  clip: rect(0, 0, 0, 0); white-space: nowrap;
-}
-.result-log.is-open { position: static; width: 100%; height: auto; max-height: 140px; margin-top: 6px; overflow: auto; clip: auto; white-space: normal; }
 .results-body { display: grid; gap: 8px; min-height: 0; align-content: start; }
 .unranked, .insights, .dmg-row, .dmg-col h3, .damage-summary h2, .bench-count, .fight-hint, .mana-line,
 .board-label, .commander-chip small, .bond-open, .shop-tools .tool { font-size: var(--type-min); }
@@ -741,7 +727,6 @@ dialog button.cache-card:hover, dialog button.cache-card:focus-visible { transfo
   .results-body { flex: 1 1 auto; overflow: auto; gap: 6px; }
   .results-actions { flex: none; position: static; bottom: auto; background: transparent; }
   .results-title { font-size: 32px; }
-  .result-log.is-open { max-height: 72px; }
 }
 /* A narrow portrait width can't fit five full names in a row, so the shop scrolls. */
 @media (max-width: 480px) {

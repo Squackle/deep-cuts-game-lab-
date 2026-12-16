@@ -47,8 +47,6 @@ export function roleOf(card) {
 
 export const ROLE_IDS = Object.keys(ROLES);
 
-const FRONT_ROLES = new Set(['tank', 'fighter', 'assassin']);
-
 // What one more copy of a card would do for this run, best first. Each hint is
 // { id, text }. `state` is the run (board, bench, commander).
 export function shopHints(state, card) {
@@ -70,40 +68,14 @@ export function shopHints(state, card) {
     { cardId: card.id, star: 1, instanceId: 'u' + state.nextId }] };
   const merged = mergeAll(shadow).at(-1);
   const onField = merged && shadow.board.some(unit => unit.instanceId === merged.instanceId);
+  // A preview of what fielding it would change. Advice (what to swap, which
+  // roles to add) is left to the player.
   if (onField || shadow.board.length < capFor(state.level)) {
     const field = onField ? shadow.board : [...shadow.board, merged || { cardId: card.id, star: 1 }];
     const changes = fieldChanges(state, field, onField ? 'On merge' : 'If fielded');
     hints.splice(sameOne || hints[0]?.id === 'match' ? 1 : 0, 0, ...changes);
-  } else {
-    // Full board: show one concrete way to change the bond, with the
-    // weakest rank first. Never imply a purchase by itself changes the field.
-    const current = formation(shadow.board);
-    const replacement = [...shadow.board].sort((a, b) => a.star - b.star).find(unit => {
-      const field = shadow.board.map(ally => ally === unit ? (merged || { cardId: card.id, star: 1 }) : ally);
-      const next = formation(field);
-      return next.active && next.key !== current.key;
-    });
-    if (replacement) {
-      const field = shadow.board.map(ally => ally === replacement ? (merged || { cardId: card.id, star: 1 }) : ally);
-      const change = fieldChanges(state, field, 'Swap out ' + cardById(replacement.cardId).name).find(h => h.id === 'bond');
-      if (change) hints.push({ ...change, id: 'swap' });
-    } else hints.push({ id: 'swap', text: capFor(state.level) < capFor(state.level + 1) ? 'Field full. Swap with a creature or level up.' : 'Five recruits fielded. Swap one out or merge a pair.' });
   }
-  const roles = state.board.map(unit => roleOf(cardById(unit.cardId)).id);
-  const role = roleOf(card).id;
-  if (FRONT_ROLES.has(role) && roles.filter(id => FRONT_ROLES.has(id)).length < 2) hints.push({ id: 'front', text: 'Adds frontline' });
-  else if (reachOf(card) > 1 && !state.board.some(unit => reachOf(cardById(unit.cardId)) > 1)) hints.push({ id: 'ranged', text: 'Adds ranged' });
   return hints;
-}
-
-// A short line on what a commander's board is missing, for the shop header.
-export function boardNeeds(state) {
-  if (!state.board.length) return 'Place a creature on a glowing tile to fight.';
-  const roles = state.board.map(unit => roleOf(cardById(unit.cardId)).id);
-  if (!roles.some(id => FRONT_ROLES.has(id))) return 'Your board has no frontline: add a Tank or Fighter.';
-  if (!state.board.some(unit => reachOf(cardById(unit.cardId)) > 1) && state.board.length >= 3) return 'Consider a Mage or Flier to reach the back row.';
-  const commander = commanderById(state.commander);
-  return commander ? 'Plan: ' + commander.plan.text : null;
 }
 
 // Compare the same formations and tier counts that combat will use.

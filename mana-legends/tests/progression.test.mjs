@@ -142,7 +142,7 @@ test('every creature has a known role', () => {
   assert.equal(roleOf(cardById('serra-angel')).id, 'flier');
 });
 
-test('shop hints call out merges, pairs and missing frontline', () => {
+test('shop hints call out merges and pairs, never role advice', () => {
   const run = freshRun(2);
   run.bench = [{ instanceId: 'a', cardId: 'goblin-guide', star: 1 }, { instanceId: 'b', cardId: 'goblin-guide', star: 1 }];
   const ids = shopHints(run, cardById('goblin-guide')).map(hint => hint.id);
@@ -150,7 +150,7 @@ test('shop hints call out merges, pairs and missing frontline', () => {
   run.bench = [{ instanceId: 'a', cardId: 'goblin-guide', star: 1 }];
   assert.equal(shopHints(run, cardById('goblin-guide'))[0].id, 'pair');
   run.bench = [];
-  assert.ok(shopHints(run, cardById('adanto-vanguard')).some(hint => hint.id === 'front'));
+  assert.ok(shopHints(run, cardById('adanto-vanguard')).every(hint => !['front', 'ranged', 'swap'].includes(hint.id)));
 });
 
 test('commander guides cover all six commanders with real cards', () => {
@@ -177,6 +177,20 @@ test('fight insights total the damage the events record', () => {
   assert.ok(insights.lines.length <= 4);
   const mvp = mvpOf(stats, 'A');
   if (mvp) assert.equal(insights.mvp.instanceId, mvp.instanceId);
+});
+
+test('fight lines state what happened and never tell the player what to do', () => {
+  for (const seed of [3, 21, 44, 71, 90]) {
+    for (const round of [1, 4, 9]) {
+      const run = readyRun(seed);
+      run.opponent = buildOpponent(run.seed, round);
+      const { lines } = fightInsights(fight(run).state.lastResult, 'A');
+      for (const line of lines) {
+        const text = typeof line === 'string' ? line : line.text;
+        assert.doesNotMatch(text, /can stop|Merging|should|\btry\b|Swap|Add a|Consider/i, text);
+      }
+    }
+  }
 });
 
 // ----- the profile -----

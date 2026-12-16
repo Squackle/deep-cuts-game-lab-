@@ -1,12 +1,20 @@
 # Mana Legends changelog
 
-## 2.9.4 · Fight works against every recorded board
+## 2.9.4 · Fight works against every recorded board, and no more advice
 
 - **Fixed: Fight sometimes did nothing.** Some recorded player boards came from before the 6×6 field, when each side had a fourth row. Fighting one crashed before the battle started, so the Fight button seemed dead.
   - The server no longer offers those boards.
   - The game keeps its AI opponent if it is offered one anyway.
   - A run that already saved such a board fights this round's AI board instead.
 - If a fight still cannot start for any other reason, the game now says so instead of staying silent.
+
+### No more advice
+
+The game now shows what happened and leaves the strategy to you.
+
+- After a fight, the lines only state facts: who dealt the most damage, who soaked it, which of your creatures fell. The tacked-on advice is gone, such as "A Disruptor or Assassin can stop it early" and "Merging copies into stars adds the most power".
+- The shop no longer suggests what to swap out or tags cards "Adds frontline" or "Adds ranged". It still shows facts about the card: merge and pair counts, commander synergy, and the bonds fielding it would change.
+- The "Combat log" button on the results screen is gone, as asked for earlier. The fight is still recorded for replays and balancing.
 
 ## 2.9.3 · Card-art creatures
 

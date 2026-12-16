@@ -942,7 +942,6 @@ function doLevel() {
 function doLock() { if (state.phase === 'shop' && !playing) act(() => toggleLock(state)); }
 
 // The tag on a shop card; the full reason is in its label and info sheet.
-const HINT_LABEL = { front: 'Frontline', ranged: 'Ranged' };
 function renderShop() {
   fill($('#shop-tools'),
     levelButton(),
@@ -958,7 +957,7 @@ function renderShop() {
     if (!offer.cardId || offer.sold) return el('div', { class: 'offer-slot' }, el('div', { class: 'offer sold', 'aria-hidden': 'true' }, 'Sold'));
     const card = cardById(offer.cardId);
     const hints = shopHints(state, card);
-    const top = hints.find(hint => hint.id !== 'swap');
+    const top = hints[0];
     const base = baseStats(card, 1);
     const text = describeCard(card, 1);
     const role = roleOf(card);
@@ -976,7 +975,7 @@ function renderShop() {
     el('span', { class: 'cost-pip', 'aria-hidden': 'true' }, String(card.cost)),
     el('span', { class: 'role-icon', 'aria-hidden': 'true', title: role.name }, role.icon),
     el('span', { class: 'offer-colors', 'aria-hidden': 'true' }, ...pips(card.colors)),
-    top ? el('span', { class: 'hint ' + top.id, 'aria-hidden': 'true', title: top.text }, top.label || HINT_LABEL[top.id] || top.text) : null,
+    top ? el('span', { class: 'hint ' + top.id, 'aria-hidden': 'true', title: top.text }, top.label || top.text) : null,
     el('span', { class: 'cell-name' }, card.name),
     el('span', { class: 'offer-text', 'aria-hidden': 'true' }, text.short),
     el('span', { class: 'offer-meta', 'aria-hidden': 'true' }, role.name + ' · ♥' + base.hp + ' ⚔' + base.atk));
@@ -1123,18 +1122,6 @@ function outcomeOf(result) {
   const why = enemies ? ' (' + enemies + (enemies === 1 ? ' enemy' : ' enemies') + ' survived, plus ' + result.round + ' for the round)' : '';
   return { tone: 'loss', title: result.winner === 'draw' ? 'Draw' : 'Defeat', text: 'You lose ' + result.healthLoss.A + ' life' + why + '.' };
 }
-function logSection(lines) {
-  const list = el('ol', { id: 'result-log', class: 'combat-log result-log', 'aria-label': 'Combat log' }, ...lines.map(line => el('li', {}, line)));
-  const button = el('button', {
-    type: 'button', class: 'log-toggle', 'aria-expanded': 'false', 'aria-controls': 'result-log',
-    onClick: () => {
-      const open = list.classList.toggle('is-open');
-      button.setAttribute('aria-expanded', String(open));
-      button.textContent = open ? 'Hide combat log' : 'Combat log';
-    },
-  }, 'Combat log');
-  return { list, button };
-}
 function renderResults() {
   const show = screen === 'game' && !playing && state.phase !== 'shop';
   resultsNode.hidden = !show;
@@ -1154,7 +1141,6 @@ function renderResults() {
   const rewards = ended && lastRewards ? el('div', { class: 'rewards', 'aria-label': 'Rewards' },
     el('span', {}, '+' + lastRewards.shards + ' shards'), el('span', {}, '+' + lastRewards.xp + ' XP'),
     ...lastRewards.gained.map(entry => el('span', {}, '🏆 ' + entry.name))) : null;
-  const log = logSection(result?.log || state.lastLog || []);
   fill(resultsNode, el('div', { class: 'results-card' },
     outcome ? el('div', { class: 'results-hero' },
       el('h2', { class: 'results-title ' + outcome.tone }, outcome.title),
@@ -1168,11 +1154,9 @@ function renderResults() {
       rewards,
       practice() && ended ? el('p', { class: 'note' }, 'Practice runs earn no rewards.') : null,
       state.match?.source === 'player' ? el('p', { class: 'unranked' }, 'This was a board another player recorded earlier. It is not live play, and nothing here is ranked.') : null),
-    log.list,
     el('div', { class: 'results-actions' }, next,
       result && arena ? el('button', { type: 'button', class: 'tool', onClick: replayFight }, 'Watch again') : null,
-      ended ? el('button', { type: 'button', class: 'tool', onClick: () => showScreen('home') }, 'Home') : null,
-      log.button)));
+      ended ? el('button', { type: 'button', class: 'tool', onClick: () => showScreen('home') }, 'Home') : null));
 }
 
 // ----- battle controls and commander meters -----
@@ -2211,7 +2195,7 @@ const TUTORIAL = [
   { id: 'place', title: 'Place it on the field', text: 'Tap your recruit, then a tile on your half of the field. Or use Fill board.', target: '.bench-row', done: () => state.board.length > 0 || state.round > 1 },
   { id: 'fight', title: 'Fight!', text: 'Field two stars to unlock a color bond. Press Fight when ready.', target: '#fight-box .primary', done: () => playing || state.phase !== 'shop' || state.round > 1 },
   { id: 'watch', title: 'Your commander casts spells', text: 'Each commander’s meter fills during battle. When it is full, the spell fires.', target: null, done: () => !playing },
-  { id: 'results', title: 'Read the result', text: 'The MVP and tips come from this fight. Press Next round to continue.', target: '.results-card', done: () => state.round > 1 && state.phase === 'shop' },
+  { id: 'results', title: 'Read the result', text: 'The MVP and highlights come from this fight. Press Next round to continue.', target: '.results-card', done: () => state.round > 1 && state.phase === 'shop' },
   { id: 'merge', title: 'Merge for power', text: 'Three copies make a 2★. Tap your color bond to explore combinations. Defeat the boss in round 8.', target: null, manual: true, done: () => tutorialAck.has('merge') },
 ];
 let tutorialFocus = null;

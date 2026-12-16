@@ -187,12 +187,13 @@ test('a large replay round-trips deterministically even when persistent storage 
   assert.equal(warnings, 1);
 });
 
-test('a full mono-color field offers a specific swap and previews both bonds', () => {
+test('a full field gets no swap advice: the player decides what to replace', () => {
   const run = freshRun(66);
   run.board = units([mono.R, 'young-pyromancer', 'viashino-pyromancer']);
   run.nextId = 4;
-  const swap = shopHints(run, cardById(mono.U)).find(h => h.id === 'swap');
-  assert.match(swap.text, /Swap out Goblin Guide.*Mono-Red → Izzet/);
+  const hints = shopHints(run, cardById(mono.U));
+  assert.ok(hints.every(h => !['swap', 'front', 'ranged'].includes(h.id)));
+  assert.ok(hints.every(h => !/swap|Swap/.test(h.text)));
   assert.equal(formation(run.board).key, 'R');
 });
 
