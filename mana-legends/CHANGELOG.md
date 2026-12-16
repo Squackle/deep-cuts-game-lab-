@@ -1,5 +1,11 @@
 # Mana Legends changelog
 
+## 2.9.2 · Fight, corners and rank gems
+
+- **Fight works with only reserves.** If your field is empty but reserves hold creatures, Fight places them and starts the fight. Before, the button stayed grey, and upright phones hid the hint explaining why.
+- **Commanders stand clear of the board.** Held upright, each commander's dais sits a full step off the board, so a creature in a back corner no longer stands inside the enemy commander.
+- **Smaller rank gems.** The rank diamonds are now a small row along the front of each base, under half their old size.
+
 ## 2.9.1 · Six by six
 
 Field up to five recruits on a 6×6 battlefield. Each team deploys on three rows and has five reserve slots. Older saves return excess reserves as slots open. Temporary summons remain separate. Both teams show bond colors around their commander. Tap the gray star for the active bonus. The shop prioritizes each recruit’s existing Scryfall art crop.

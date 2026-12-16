@@ -991,7 +991,8 @@ function renderShop() {
   fill($('#fight-box'),
     state.cache
       ? el('button', { type: 'button', class: 'primary big cache-ready', 'aria-label': 'Open the Artifact Cache before you fight', onClick: openCache }, 'Cache ✧')
-      : el('button', { type: 'button', class: 'primary big', disabled: empty, 'aria-keyshortcuts': 'Space', onClick: onFight }, 'Fight'),
+      // With only reserves, Fight fields them first (see onFight); it waits only with no creatures at all.
+      : el('button', { type: 'button', class: 'primary big', disabled: empty && !state.bench.length, 'aria-keyshortcuts': 'Space', onClick: onFight }, 'Fight'),
     el('p', { class: 'mana-line' }, pay.interest ? el('span', { class: 'interest on', title: '+1 mana next round for every ' + ECONOMY.interestStep + ' you hold, up to ' + ECONOMY.interestMax }, '+' + pay.interest + ' interest') : el('span', { class: 'interest', title: 'Bank ' + ECONOMY.interestStep + ' mana for +1 next round' }, short + ' to interest')),
     empty ? el('p', { class: 'fight-hint' }, state.bench.length ? 'Place or fill board' : 'Recruit a creature') : null);
 }
@@ -1345,6 +1346,9 @@ function flashRound(text, boss) {
 function onFight() {
   if (playing || state.phase !== 'shop' || screen !== 'game') return;
   if (state.cache) { openCache(); return; }
+  // An empty field with creatures in reserve: place them, then fight.
+  if (!state.board.length && state.bench.length && !act(() => fillBoard(state))) return;
+  if (!state.board.length) { say('Recruit a creature first.', 'error'); return; }
   const result = fight(state);
   if (!result.ok) { say(result.error, 'error'); return; }
   selected = null;
