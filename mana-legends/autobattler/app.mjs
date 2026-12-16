@@ -1156,7 +1156,7 @@ function renderResults() {
       state.match?.source === 'player' ? el('p', { class: 'unranked' }, 'This was a board another player recorded earlier. It is not live play, and nothing here is ranked.') : null),
     el('div', { class: 'results-actions' }, next,
       result && arena ? el('button', { type: 'button', class: 'tool', onClick: replayFight }, 'Watch again') : null,
-      ended ? el('button', { type: 'button', class: 'tool', onClick: () => showScreen('home') }, 'Home') : null));
+      ended ? el('button', { type: 'button', class: 'tool', onClick: () => showScreen('home') }, 'Home') : null)));
 }
 
 // ----- battle controls and commander meters -----
