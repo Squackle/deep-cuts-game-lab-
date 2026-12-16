@@ -28,7 +28,7 @@ const ROLE_OF = {
   'rumbling-baloth': 'tank', 'bloodbraid-elf': 'fighter', 'sheoldred-the-apocalypse': 'fighter', 'serra-angel': 'flier',
   mulldrifter: 'support', 'gray-merchant-of-asphodel': 'mage', 'baneslayer-angel': 'flier', 'consecrated-sphinx': 'flier',
   'thundermaw-hellkite': 'disruptor', thragtusk: 'healer',
-  ornithopter: 'flier', 'stromkirk-noble': 'fighter', 'soul-warden': 'healer', 'young-pyromancer': 'mage',
+  ornithopter: 'support', 'stromkirk-noble': 'fighter', 'soul-warden': 'healer', 'young-pyromancer': 'mage',
   'thalia-guardian-of-thraben': 'disruptor', 'steel-overseer': 'support', bloodghast: 'fighter', 'stoneforge-mystic': 'support',
   'spellstutter-sprite': 'disruptor', 'sakura-tribe-elder': 'support', 'man-o-war': 'disruptor', 'kitchen-finks': 'healer',
   'eternal-witness': 'support', 'solemn-simulacrum': 'tank', 'ravenous-chupacabra': 'assassin', 'restoration-angel': 'flier',

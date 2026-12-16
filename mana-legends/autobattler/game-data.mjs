@@ -1,6 +1,6 @@
 // Roster and balance for Mana Legends. The Pages Functions bundler on this project cannot import JSON.
 export default {
-  "rulesVersion": "mana-legends-2.7.0-artifacts",
+  "rulesVersion": "mana-legends-2.7.1-escort",
   "balance": {
     "hpPerToughness": 60,
     "atkPerPower": 8,
@@ -350,7 +350,10 @@ export default {
         "flying"
       ],
       "ability": {
-        "kind": "none"
+        "kind": "enter_shield",
+        "target": "escort",
+        "amount": 16,
+        "cooldown": 12
       },
       "art": "https://cards.scryfall.io/art_crop/front/3/0/305078a5-ac18-4721-bba2-3434eba5b1cf.jpg?1783918410"
     },

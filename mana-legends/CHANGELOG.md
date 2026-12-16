@@ -1,5 +1,11 @@
 # Mana Legends changelog
 
+## 2.7.1 · Ornithopter escort
+
+Ornithopter starts with zero attack. Its Escort ability shields the highest-attack teammate for 16 per star when combat begins and every 12 beats. Alone, it shields itself. Each cast triggers Niv-Mizzet’s Spark and his haste shortens the interval to 8 beats. Equipment and flat bonuses can give it attack. Escort is specific to Mana Legends.
+
+The rules version is now `mana-legends-2.7.1-escort`. Existing 2.7 runs keep equipment, artifacts and open offers. Earlier recorded opponents stay in their original rules pool.
+
 ## 2.7.0 · [Low-poly figures, 50 creatures and artifacts](docs/RELEASE-2.7.md)
 
 The rules changed, so the rules version is now `mana-legends-2.7.0-artifacts`. Runs saved by 2.4 to 2.6 (`mana-legends-2.4.0-bonds`) upgrade in place with no artifacts.

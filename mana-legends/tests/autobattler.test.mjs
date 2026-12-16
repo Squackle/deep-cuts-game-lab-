@@ -17,7 +17,7 @@ function memory(initial = {}) {
 }
 
 test('roster is a swappable file of real creature cards', () => {
-  assert.equal(RULES_VERSION, 'mana-legends-2.7.0-artifacts');
+  assert.equal(RULES_VERSION, 'mana-legends-2.7.1-escort');
   assert.ok(UNITS.length >= 45 && UNITS.length <= 55);
   const names = new Set();
   const colors = new Set();
@@ -232,4 +232,21 @@ test('an old save is archived once and a new run starts', () => {
   const kept = restart(first, 15);
   assert.equal(kept.career.wins, first.career.wins);
   assert.equal(kept.settings.sound, false);
+});
+
+test('2.7.0 saves keep Ornithopter and its equipment after the Escort upgrade', () => {
+  const legacy = freshRun(4);
+  legacy.version = 'mana-legends-2.7.0-artifacts';
+  legacy.commander = 'niv-mizzet';
+  legacy.board = [{ cardId: 'ornithopter', star: 1, col: 0, row: 0, instanceId: 'u1', gear: 'bonesplitter' }];
+  legacy.nextId = 2;
+  legacy.artifacts = ['bonesplitter'];
+  const storage = memory({ [SAVE_KEY]: JSON.stringify(legacy) });
+  for (const seed of [7, 9]) {
+    const loaded = openSave(storage, () => seed);
+    assert.equal(loaded.version, 'mana-legends-2.7.1-escort');
+    assert.deepEqual(loaded.board, legacy.board);
+    assert.deepEqual(loaded.artifacts, legacy.artifacts);
+    assert.equal(loaded.commander, legacy.commander);
+  }
 });

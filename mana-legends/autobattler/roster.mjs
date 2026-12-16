@@ -58,7 +58,7 @@ export function clampInterval(interval) {
 export function baseStats(card, star) {
   const scale = BALANCE.starScale[star - 1];
   const hp = Math.max(1, Math.round(card.toughness * BALANCE.hpPerToughness * scale));
-  const atk = Math.max(1, Math.round(card.power * BALANCE.atkPerPower * scale));
+  const atk = Math.max(0, Math.round(card.power * BALANCE.atkPerPower * scale));
   let interval = Math.round(BALANCE.baseInterval + (card.toughness - card.power) * BALANCE.intervalWeight);
   if (card.keywords.includes('haste')) interval -= 1;
   interval = clampInterval(interval);

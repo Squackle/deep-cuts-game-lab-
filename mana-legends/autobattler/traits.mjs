@@ -53,7 +53,7 @@ export function bonusFrom(traits) {
 
 export function applyBonus(stats, bonus, card) {
   const hp = Math.max(1, Math.round(stats.hp * (1 + (bonus.health || 0))));
-  const atk = Math.max(1, Math.round(stats.atk * (1 + (bonus.damage || 0))));
+  const atk = Math.max(0, Math.round(stats.atk * (1 + (bonus.damage || 0))));
   let interval = stats.interval;
   if (bonus.attackSpeed) interval = Math.max(3, Math.round(interval * (1 - bonus.attackSpeed)));
   if (hasAbility(card) && bonus.abilityHaste) interval = Math.max(3, Math.round(interval * (1 - bonus.abilityHaste)));
