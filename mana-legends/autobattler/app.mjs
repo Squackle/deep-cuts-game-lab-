@@ -8,7 +8,7 @@ import { tokenCard } from './tokens.mjs';
 import { installDrag } from './drag.mjs';
 import { ARTIFACTS, MAX_ARTIFACTS, artifactById, isEquipment, relicIncome } from './artifacts.mjs';
 import {
-  BOSS_ROUND, applyOpponent, buy, buyXp, chooseCommander, equip as equipGear, fight, fillBoard, incomePreview, nextRound, pickArtifact, place, recall, reroll,
+  BOSS_ROUND, FAMILIAR_WEIGHT, applyOpponent, buy, buyXp, chooseCommander, equip as equipGear, fight, fillBoard, incomePreview, nextRound, pickArtifact, place, recall, reroll,
   relicsOf, restart, sell, runBoard, toggleLock, unequip,
 } from './economy.mjs';
 import { COLOR_SHORT, COMMANDER_GUIDE, DIFFICULTY, EFFECT_LOOK, HOW_TO, ROLE_SHORT } from './guide.mjs';
@@ -18,7 +18,7 @@ import {
   ACHIEVEMENTS, ARENA_UNLOCKS, COMMANDER_UNLOCKS, COSMETICS, GATE, MASTERY_REWARDS, RARITIES, arenaOpen, commanderItem, commanderOwned, cosmeticById, equip,
   markRevealed, masteryLevel, noteFight, noteRun, openProfile, playerLevel, pullGate, setTutorial, settleRun, titleName, titlesFromMastery, unlockProgress, writeProfile,
 } from './profile.mjs';
-import { COLORS, ECONOMY, MAX_LEVEL, TRAIT_TABLE, UNITS, baseStats, capFor, cardById, rowName, sellValue, xpProgress } from './roster.mjs';
+import { COLORS, ECONOMY, MAX_LEVEL, TRAIT_TABLE, UNITS, baseStats, capFor, cardById, rowName, sellValue, shopOdds, xpProgress } from './roster.mjs';
 import { fieldChanges, roleOf, shopHints } from './roles.mjs';
 import { dismissCoach, openSave, randomSeed, updateSettings, writeSave } from './save.mjs';
 import { rewardFlight } from './tally.mjs';
@@ -29,7 +29,7 @@ import { makeFlask } from './flask.mjs';
 import { makeUpdateWatcher } from './updates.mjs';
 import { makeSound } from './sound.mjs';
 import { teamTraits } from './traits.mjs';
-import { SHORTCUTS, boardCount, damageReport, shortcutFor, traitGoal } from './view.mjs';
+import { SHORTCUTS, boardCount, damageReport, shortcutFor, spellCharge, traitGoal } from './view.mjs';
 import { arenaById, ARENAS } from '../arena/environments.mjs';
 import { icon } from './icons.mjs';
 
@@ -935,11 +935,12 @@ function renderBench() {
 function levelButton() {
   const progress = xpProgress(state.xp);
   if (!progress) return el('span', { class: 'tool level-max', 'aria-label': 'Top level' }, 'Max level');
+  const space = progress.have + ECONOMY.xpBuyAmount >= progress.need && state.board.length === capFor(state.level) && state.bench.length && state.mana >= ECONOMY.xpBuyCost;
   const label = 'Level up for ' + ECONOMY.xpBuyCost + ' mana, ' + progress.have + ' of ' + progress.need + ' XP to level ' + (state.level + 1);
   return el('button', {
-    type: 'button', class: 'tool level-up', 'aria-label': label, 'aria-keyshortcuts': 'F', title: 'Buy ' + ECONOMY.xpBuyAmount + ' XP (F). Higher levels field more creatures and find rarer ones.',
+    type: 'button', class: 'tool level-up' + (space ? ' opens-slot' : ''), 'aria-label': label + (space ? ', opens a field slot now' : ''), 'aria-keyshortcuts': 'F', title: 'Buy ' + ECONOMY.xpBuyAmount + ' XP (F). Higher levels field more creatures and find rarer ones.',
     disabled: state.mana < ECONOMY.xpBuyCost, onClick: doLevel,
-  }, el('span', {}, 'Level ', el('b', {}, '◆' + ECONOMY.xpBuyCost)), el('span', { class: 'xp-bar', 'aria-hidden': 'true' }, el('span', { style: 'width:' + pct(progress.have, progress.need) + '%' })));
+  }, el('span', {}, space ? '+1 slot ' : 'Level ', el('b', {}, '◆' + ECONOMY.xpBuyCost)), el('span', { class: 'xp-bar', 'aria-hidden': 'true' }, el('span', { style: 'width:' + pct(progress.have, progress.need) + '%' })));
 }
 function doReroll() { if (state.phase === 'shop' && !playing && act(() => reroll(state))) sound.play('reroll'); }
 function doLevel() {
@@ -1190,19 +1191,17 @@ function renderBattleBar() {
     el('button', { type: 'button', class: 'tool', onClick: toggleSpeed }, 'Speed ' + (state.settings.speed || 1) + '×'),
     el('button', { type: 'button', class: 'tool', 'aria-label': 'Skip to result', 'aria-keyshortcuts': 'Space', onClick: skipFight }, 'Skip'));
 }
-const casts = { A: null, B: null };
-function makeMeters() {
+function makeMeters(result) {
   overlay.replaceChildren();
   for (const side of ['A', 'B']) {
     const id = side === 'A' ? state.commander : state.opponent?.commander;
     const commander = commanderById(id);
     meters[side] = null;
-    casts[side] = null;
     if (!commander) continue;
     const bar = el('i', { style: 'width:0%' });
     const node = el('div', { class: 'meter side-' + side }, el('b', {}, commander.spell.name), el('span', { class: 'ring' }, bar));
     overlay.append(node);
-    meters[side] = { node, bar, commander };
+    meters[side] = { node, bar, commander, attempts: result.commanders[side]?.attempts || [] };
   }
 }
 function updateMeters(tick) {
@@ -1211,7 +1210,7 @@ function updateMeters(tick) {
     const meter = meters[side];
     if (!meter) continue;
     const spell = meter.commander.spell;
-    const charge = casts[side] == null ? tick / spell.first : (tick - casts[side]) / spell.every;
+    const charge = spellCharge(meter.attempts, tick, meter.attempts.length ? spell.every : spell.first);
     const value = Math.max(0, Math.min(1, charge));
     meter.bar.style.width = Math.round(value * 100) + '%';
     meter.node.classList.toggle('ready', value >= 1);
@@ -1230,7 +1229,6 @@ function spellBanner(event) {
   const node = $('#spell-banner');
   const commander = commanderById(event.side === 'A' ? state.commander : state.opponent?.commander);
   if (!commander || event.spellKind === 'spark') return;
-  casts[event.side] = event.tick;
   const meter = meters[event.side];
   if (meter) { meter.node.classList.remove('cast'); void meter.node.offsetWidth; meter.node.classList.add('cast'); }
   fill(node, el('img', { src: commander.spell.art || commander.art, alt: '' }),
@@ -1238,7 +1236,7 @@ function spellBanner(event) {
   node.className = 'spell-banner side-' + event.side;
   node.hidden = false;
   clearTimeout(spellTimer);
-  spellTimer = setTimeout(() => { node.hidden = true; }, 1500);
+  spellTimer = setTimeout(() => { node.hidden = true; }, Math.max(750, 1450 / (state.settings.speed || 1)));
 }
 
 // ----- render -----
@@ -1289,10 +1287,11 @@ function commit(result) {
   lastPlacement = placement ? { board: state.board, bench: state.bench } : null;
   const gained = after.active && (!before.active || after.key !== before.key);
   const merged = /merges into/.test(result.notice || '');
+  let upgrade;
   if (merged) {
     const before = new Set([...state.board, ...state.bench].map(unit => unit.instanceId));
-    const fresh = result.state.board.find(unit => !before.has(unit.instanceId) && unit.star > 1);
-    if (fresh) celebrateKey = 'A:' + fresh.instanceId;
+    upgrade = [...next.board, ...next.bench].find(unit => !before.has(unit.instanceId) && unit.star > 1);
+    if (upgrade && next.board.includes(upgrade)) celebrateKey = 'A:' + upgrade.instanceId;
   }
   const manaBefore = state.mana, manaAfter = next.mana;
   const manaFrom = manaAfter > manaBefore ? manaSource(state, next) : null;
@@ -1303,7 +1302,11 @@ function commit(result) {
   noteProfile();
   // A new bond shows itself as its colors swirling around your commander; the
   // name goes to screen readers only.
-  say(result.notice || '', merged ? 'good' : 'info');
+  if (upgrade) {
+    const card = cardById(upgrade.cardId);
+    const stats = baseStats(card, upgrade.star);
+    say(card.name + ' ' + stars(upgrade.star) + ' · Base ' + stats.atk + ' attack · ' + stats.hp + ' life', 'good');
+  } else say(result.notice || '', 'info');
   render();
   if (gained) {
     announce(after.bond.name + ' bond active.');
@@ -1311,8 +1314,8 @@ function commit(result) {
     if (!arena?.bondSwirl?.('A', colors)) flashBond(colors);
     if (!merged) sound.play('ability');
   }
-  if (merged) {
-    const slot = state.bench.findIndex(unit => unit.instanceId === 'u' + (state.nextId - 1));
+  if (upgrade) {
+    const slot = state.bench.findIndex(unit => unit.instanceId === upgrade.instanceId);
     if (slot >= 0) benchNode.querySelectorAll('.bench-slot')[slot]?.classList.add('just-merged');
   }
   if (merged) sound.play(/3 stars/.test(result.notice) ? 'upgrade' : 'merge');
@@ -1393,7 +1396,7 @@ function play(result, fresh) {
   lifeShown = fresh && result === state.lastResult && result.healthLoss?.A ? (lifeBefore ?? state.health + result.healthLoss.A) : null;
   lifeBefore = null;
   render();
-  makeMeters();
+  makeMeters(result);
   flashRound(state.round >= BOSS_ROUND ? 'BOSS ROUND' : 'ROUND ' + state.round, state.round >= BOSS_ROUND);
   sound.play('round');
   arena.play(result, {
@@ -2171,6 +2174,15 @@ function openHowTo() {
       el('span', { class: 'step-num', 'aria-hidden': 'true' }, String(i + 1)),
       el('b', {}, step.title),
       el('span', {}, step.text)))),
+    el('h3', {}, 'Reading the field'),
+    el('div', { class: 'rank-key' }, ...['Recruit', 'Merged', 'Max rank'].map((label, i) =>
+      el('span', {}, el('b', { 'aria-hidden': 'true' }, '◆'.repeat(i + 1)), label + ' · ' + (i + 1) + '★'))),
+    el('p', { class: 'note' }, 'The diamonds beside a creature show its rank. Three matching creatures of the same rank merge. A glowing blue ring means you have a pair.'),
+    el('details', { class: 'shop-rates' }, el('summary', {}, 'Shop odds by level'),
+      el('table', {}, el('thead', {}, el('tr', {}, ...['Level', '1 mana', '2 mana', '3 mana', '4 mana', '5 mana'].map(label => el('th', { scope: 'col' }, label)))),
+        el('tbody', {}, ...ECONOMY.levelUps.map(({ level }) => el('tr', { class: level === state.level ? 'current' : '' },
+          el('th', { scope: 'row' }, String(level)), ...shopOdds(level).map(chance => el('td', {}, chance + '%')))))),
+      el('p', { class: 'note' }, 'Base odds by mana cost. Within each cost, recruits you hold below 3★ have ' + FAMILIAR_WEIGHT + '× the weight. Empty pools move the roll to another cost. The first shop offers a pair. Fresh shops in round 2 and, if you have no upgrades, round 4 can complete a pair.')),
     el('h3', {}, 'Roles'),
     el('div', { class: 'role-grid' }, ...roles.map(id => {
       const card = UNITS.find(unit => roleOf(unit).id === id);

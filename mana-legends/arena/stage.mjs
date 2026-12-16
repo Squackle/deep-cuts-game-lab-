@@ -1866,7 +1866,9 @@ export function makeArena(canvas, options = {}) {
     const [cap, budget, want] = showcase || gateOn
       ? [high ? 2 : 1.6, high ? 3200000 : 1800000, Math.max(devicePixelRatio || 1, 1.5)]
       : [high ? 2 : 1.25, high ? 2600000 : 900000, devicePixelRatio || 1];
-    const dpr = Math.min(cap, want, Math.sqrt(budget / (w * h)));
+    // Limit fill cost on narrow, high-density displays without resizing hit targets.
+    const phone = Math.min(w, h) <= 520;
+    const dpr = Math.min(cap, want, Math.sqrt(Math.min(budget, phone ? (high ? 1400000 : 650000) : Infinity) / (w * h)));
     const box = gateOn ? options.gate?.() : showcase ? options.showcase?.() : null;
     const next = w + 'x' + h + 'x' + dpr + (gateOn ? 'g' : '') + (showcase || gateOn ? 's' + (box ? [box.top, box.bottom, box.left, box.right].map(v => v.toFixed(3)).join() : '') : '');
     if (next === sizeKey) return false;
@@ -2052,7 +2054,7 @@ export function makeArena(canvas, options = {}) {
       if (motion()) { camera.position.x += (Math.random() - .5) * shake * .5; camera.position.y += (Math.random() - .5) * shake * .3; }
     }
     // Amortize the full-scene redraw across small batches of portraits.
-    for (let count = 0; count < 3 && portraitQueue.length; count++) paintPortrait();
+    for (let count = 0; count < (fight ? 1 : 3) && portraitQueue.length; count++) paintPortrait();
     dirty = false;
     renderer.render(scene, camera);
     canvas.dataset.frames = String((Number(canvas.dataset.frames) || 0) + 1);

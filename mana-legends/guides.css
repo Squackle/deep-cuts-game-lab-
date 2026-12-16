@@ -229,3 +229,15 @@ details.leaders[open] summary::before { content: '▾ '; }
   .board-mine .board-list li { grid-template-columns: 34px 34px 1fr; }
   .board-mine .board-score { grid-column: 3; }
 }
+
+.rank-key { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 6px; text-align: center; }
+.rank-key span { border-radius: 10px; background: #121e35; padding: 8px 2px; font: 700 12px/1.4 system-ui,sans-serif; }
+.rank-key b { display: block; font-size: 17px; color: #ffad69; letter-spacing: 2px; }
+.rank-key span:nth-child(2) b { color: #c8d9ef; }
+.rank-key span:nth-child(3) b { color: #ffcf3a; }
+.shop-rates { background: #111f38; padding: 0 10px; border-radius: 12px; }
+.shop-rates summary { color: #ffdc87; font-weight: 800; padding: 14px 0; cursor: pointer; }
+.shop-rates table { width: 100%; table-layout: fixed; font: 700 clamp(11px,3vw,14px)/1.35 system-ui,sans-serif; font-variant-numeric: tabular-nums; text-align: center; }
+.shop-rates td, .shop-rates th { padding: 5px 0; }
+.shop-rates tr.current { color: #7affc8; background: #67e4cb19; }
+.shop-rates .note { padding-bottom: 12px; }

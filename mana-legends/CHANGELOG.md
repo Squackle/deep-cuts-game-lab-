@@ -1,5 +1,9 @@
 # Mana Legends changelog
 
+## 2.9.0 · Rank guide and battle timing
+
+How to play explains rank diamonds and shop odds. Merge notices show upgraded base stats. A full field previews bond changes on a specific swap. Round four can complete a held pair if you still have no upgrades. Rafiq casts earlier, Atraxa grants 32% attack to matching creatures, and spell meters track actual attempts including counters. Earlier runs carry forward to the new rules pool.
+
 ## 2.8.0 · [Planar Gate, commander unlocks, Walking Ballista and a leaderboard](docs/RELEASE-2.8.md)
 
 Walking Ballista joins Ornithopter, so the rules version moves to `mana-legends-2.8.0-unified`. A 2.7 run carries forward with its artifacts, and Ornithopter keeps its place in your lineup. Recorded boards from 2.7 no longer meet 2.8 players. The profile moves to version 2.

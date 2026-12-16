@@ -49,7 +49,7 @@ export const COMMANDERS = [
     art: 'https://cards.scryfall.io/art_crop/front/d/0/d0d33d52-3d28-4635-b985-51e126289259.jpg?1783930136',
     artist: 'Victor Adame Minguez',
     plan: { name: 'Keywords', text: 'Field creatures with flying, vigilance, deathtouch or lifelink, and shields.' },
-    passive: { kind: 'keywords', name: 'Praetors’ Voice', bonus: 0.35, text: 'Creatures with flying, vigilance, deathtouch or lifelink get +35% attack.' },
+    passive: { kind: 'keywords', name: 'Praetors’ Voice', bonus: 0.32, text: 'Creatures with flying, vigilance, deathtouch or lifelink get +32% attack.' },
     spell: {
       kind: 'proliferate', regrow: 0.5, name: "Tezzeret's Gambit", first: 30, every: 46, base: 5, perRound: 2,
       text: 'Raise allied attack and grow existing shields by twice as much. Unshielded keyword allies sprout a small shield.',
@@ -81,7 +81,7 @@ export const COMMANDERS = [
     plan: { name: 'Go tall', text: 'Field fewer creatures, merged to more stars.' },
     passive: { kind: 'exalted', name: 'Exalted', perSlot: 0.16, maxSlots: 3, text: 'For each open space under your creature limit, your creatures get +16% life and attack (up to +48%).' },
     spell: {
-      kind: 'courage', strikes: 1, name: 'Unflinching Courage', first: 24, every: 40, base: 6, perRound: 3,
+      kind: 'courage', strikes: 1, name: 'Unflinching Courage', first: 19, every: 38, base: 7, perRound: 3,
       text: 'Grant your strongest ally attack and lifelink. Its next attack hits twice.',
       art: 'https://cards.scryfall.io/art_crop/front/a/1/a1201875-b3d8-4f95-801e-bf18ee77919b.jpg?1783908888',
     },
@@ -192,6 +192,7 @@ export function commanderFit(commanderId, card, { owned = [], colors = new Set()
     if (word) return word[0].toUpperCase() + word.slice(1);
     return ability === 'enter_shield' ? 'Shields' : null;
   }
+  if (kind === 'spellslinger' && card.ability?.target === 'escort') return 'Escort + Spark';
   if (kind === 'spellslinger') return CAST_KINDS.has(ability) ? 'Ability' : ability === 'spawn_on_cast' ? 'Spell tokens' : null;
   if (kind === 'exalted') return owned.includes(card.id) ? 'Merge' : card.cost >= 4 ? 'Big' : null;
   if (kind === 'sacrifice') {
