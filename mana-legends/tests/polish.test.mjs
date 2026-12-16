@@ -101,7 +101,7 @@ test('the mana flask tracks mana, tolerates a hidden canvas, and stays still wit
   assert.ok(flask.level <= 20 * 1.08 + 1e-9);
 });
 
-test('a 2.7 run carries into 2.8 with its artifacts, and Ornithopter becomes Walking Ballista', async () => {
+test('a 2.7 run carries into 2.8 with its artifacts, and both constructs are available', async () => {
   const { SAVE_KEY, openSave } = await import('../autobattler/save.mjs');
   const { freshRun } = await import('../autobattler/economy.mjs');
   const { RULES_VERSION } = await import('../autobattler/roster.mjs');
@@ -118,7 +118,7 @@ test('a 2.7 run carries into 2.8 with its artifacts, and Ornithopter becomes Wal
   const opened = openSave(storage, () => 5);
   assert.equal(opened.version, RULES_VERSION);
   assert.deepEqual(opened.artifacts, ['sol-ring']);
-  assert.equal(opened.bench[0].cardId, 'walking-ballista');
+  assert.equal(opened.bench[0].cardId, 'ornithopter');
   assert.equal(opened.commander, 'atraxa');
-  assert.equal(JSON.stringify(opened).includes('"ornithopter"'), false);
+  assert.ok(opened.pool['walking-ballista'] > 0);
 });

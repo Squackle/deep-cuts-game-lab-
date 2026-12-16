@@ -4,10 +4,17 @@ import { ECONOMY, RULES_VERSION, capFor, cardById } from './roster.mjs';
 import { simulate } from './simulate.mjs';
 import { teamTraits } from './traits.mjs';
 import { artifactAllowance, isEquipment, isRelic } from './artifacts.mjs';
+import { maxRound, rosterProblem } from './plausible.mjs';
 
 export const PLAYER_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+// Ids from JSON bodies can be arrays or objects that print like an id, so check the type too.
+export function isId(value) {
+  return typeof value === 'string' && PLAYER_ID.test(value);
+}
+
 const INSTANCE = /^[A-Za-z0-9_-]{1,40}$/;
-const BAD_NAME = /\b(fuck|shit|cunt|nigger|faggot|bitch)\b/i;
+const BAD_NAME = /\b(fuck|shit|cunt|nigg(?:er|a)|faggot|bitch)(?:s|es|ed|er|ers|ing|y|ty|head|face)?\b/i;
+const LEET = { 0: 'o', 1: 'i', 3: 'e', 4: 'a', 5: 's', 7: 't' };
 export const SNAPSHOT_KEEP = 40;
 export const SNAPSHOT_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 export const MAX_BOARD_BYTES = 8000;
@@ -30,8 +37,10 @@ function stripTags(input) {
 
 export function sanitizeName(input) {
   if (typeof input !== 'string') return null;
-  const cleaned = stripTags(input).replace(/[^\p{L}\p{N} '.-]/gu, '').trim().slice(0, 24);
-  if (cleaned.length < 2 || BAD_NAME.test(cleaned)) return null;
+  // NFKC folds full-width and styled letters to plain ones so they cannot dodge the word list.
+  // Cut by whole characters, never through the middle of a surrogate pair.
+  const cleaned = Array.from(stripTags(input.normalize('NFKC')).replace(/[^\p{L}\p{N} '.-]/gu, '').trim()).slice(0, 24).join('').trim();
+  if (cleaned.length < 2 || BAD_NAME.test(cleaned) || BAD_NAME.test(cleaned.replace(/[0-9]/g, digit => LEET[digit] || digit))) return null;
   return cleaned;
 }
 
@@ -41,7 +50,7 @@ export function validateBoard(input) {
   if (input.rulesVersion !== undefined && input.rulesVersion !== RULES_VERSION) return { ok: false, error: 'Update Mana Legends before posting a board.' };
   const round = input.round;
   const level = input.level;
-  if (!Number.isInteger(round) || round < 1 || round > 16) return { ok: false, error: 'That round is not playable.' };
+  if (!Number.isInteger(round) || round < 1 || round > maxRound()) return { ok: false, error: 'That round is not playable.' };
   if (!Number.isInteger(level) || level < 2 || level > 7) return { ok: false, error: 'That level is not playable.' };
   if (!Array.isArray(input.units) || input.units.length < 1) return { ok: false, error: 'The board needs at least one creature.' };
   if (input.units.length > capFor(level) || input.units.length > ECONOMY.cols * ECONOMY.rows) {
@@ -76,6 +85,9 @@ export function validateBoard(input) {
   const relics = input.relics === undefined ? [] : input.relics;
   if (!Array.isArray(relics) || !relics.every(isRelic) || new Set(relics).size !== relics.length) return { ok: false, error: 'Those relics are not playable.' };
   if (worn.size + relics.length > artifactAllowance(round)) return { ok: false, error: 'That board has more artifacts than its round allows.' };
+  // A board no run could have built: more copies than the pool holds, more mana than a run earns, a level it cannot reach.
+  const problem = rosterProblem(units, round, level);
+  if (problem) return { ok: false, error: problem };
   if (input.commander !== undefined && input.commander !== null && !isCommander(input.commander)) return { ok: false, error: 'Unknown commander.' };
   const board = { round, level, rulesVersion: RULES_VERSION, units, traits: teamTraits(units, input.commander) };
   if (isCommander(input.commander)) board.commander = input.commander;

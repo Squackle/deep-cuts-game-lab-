@@ -585,3 +585,170 @@ dialog button.cache-card:hover, dialog button.cache-card:focus-visible { transfo
 }
 @property --spin { syntax: '<angle>'; inherits: false; initial-value: 0deg; }
 @keyframes bond-spin { 0% { --spin: 0deg; opacity: 0; } 15% { opacity: 1; } 80% { opacity: 1; } 100% { --spin: 720deg; opacity: 0; } }
+/* ===== Board HUD polish: one gear slot, readable shop cards, a led result ===== */
+.sides-check {
+  position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden;
+  clip: rect(0, 0, 0, 0); border: 0;
+}
+.sides-toggle { display: none; }
+
+/* Equipment and relics share one slot. Names and "not equipped" stay on the button label. */
+.rack {
+  display: inline-flex; flex-wrap: nowrap; align-items: center; gap: 2px; width: max-content; max-width: 100%;
+  padding: 3px; border-radius: 18px; border: 2px solid #050d20;
+  background: linear-gradient(#1a3358f2, #101c30f2);
+  box-shadow: inset 0 2px 0 #ffffff24, 0 3px 0 #050d20c0, 0 6px 14px #0007;
+}
+.side-b .rack { justify-content: flex-end; }
+.rack-chip, .side-b .rack-chip {
+  width: 36px; height: 36px; min-height: 36px; padding: 0; justify-content: center; gap: 0;
+  flex-direction: row; border-radius: 14px; border: 2px solid transparent; background: transparent;
+  box-shadow: none; text-align: center;
+}
+.rack-chip:not(.cache) .rack-text { display: none; }
+.rack-icon, .rack-chip .rack-icon { width: 30px; height: 30px; font-size: 16px; }
+.rack-chip.loose { border-color: #9fd8ff; }
+.rack-chip.picked { border-color: #ffd27a; box-shadow: 0 0 0 2px #ffd27a; }
+.rack-chip.cache, .side-b .rack-chip.cache {
+  width: auto; height: 36px; padding: 0 10px 0 2px; gap: 4px;
+  background: linear-gradient(#ffe877, #ffbd2c 46%, #f38e0e); border-color: #3d1c00; color: #3d1c00;
+}
+.rack-chip.cache .rack-text { display: flex; }
+.rack-chip.cache .rack-text b { font-size: var(--type-sm); color: #3d1c00; max-width: none; }
+.rack-chip.cache .rack-text small { display: none; }
+
+/* Shop cards: art fills only the space above the text, so a wrapped name
+   lengthens the dark panel instead of sitting on the picture. */
+.offer {
+  display: flex; flex-direction: column; justify-content: flex-start;
+  background: #121c2e;
+}
+.offer img, .offer img.figure-art {
+  position: relative; inset: auto; flex: 1 1 auto; min-height: 28px; width: 100%; height: 0;
+  object-fit: cover; object-position: center 16%;
+  filter: brightness(1.32) saturate(1.18) contrast(1.06);
+}
+.offer img.figure-art { object-fit: contain; object-position: center 30%; filter: none; }
+.offer::after { display: none; }
+.offer .cell-name, .offer .offer-text {
+  position: relative; z-index: 2; inset: auto; left: auto; right: auto; top: auto; bottom: auto;
+  flex: none; display: block; margin: 0; padding: 2px 8px 0; max-width: none;
+  background: #121c2e;
+  font-family: system-ui, sans-serif; font-weight: 750; letter-spacing: 0;
+  white-space: normal; overflow: hidden; text-overflow: unset; text-shadow: none;
+}
+.offer .cell-name {
+  font-size: var(--type-md); line-height: 1.15; color: #fff;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; max-height: none;
+}
+.offer .offer-text {
+  font-size: var(--type-min); font-weight: 650; line-height: 17px; min-height: 17px; color: #ffe7b0;
+  padding-bottom: 6px; white-space: nowrap; text-overflow: ellipsis;
+}
+.offer .offer-meta { display: none !important; }
+.offer .cost-pip {
+  width: 30px; height: 30px; font-size: 17px; z-index: 3;
+  box-shadow: 0 2px 0 #0a2240, 0 0 0 2px #fff;
+}
+.offer .hint {
+  top: 6px; left: 36px; right: auto; bottom: auto; margin: 0; max-width: calc(100% - 70px);
+  font-size: var(--type-min); line-height: 1.2; padding: 2px 6px;
+}
+
+/* Results lead with the outcome. The combat log opens from its button. */
+.results-hero { display: grid; gap: 4px; justify-items: center; text-align: center; }
+.results-title { font-size: var(--type-hero); line-height: .92; }
+.results-sub, .results-hero .results-sub { font-size: var(--type-md); }
+.result-log-block { position: relative; display: grid; justify-items: center; }
+.log-toggle {
+  display: inline-flex; align-items: center; justify-content: center; min-height: 36px; padding: 4px 16px;
+  border-radius: 12px; border: 2px solid var(--lobby-ink); color: #fff; font-size: var(--type-sm);
+  font-family: var(--display); font-weight: 400; cursor: pointer;
+  background: linear-gradient(#3e6eba, #244884);
+  box-shadow: inset 0 2px 0 #ffffff3a, 0 3px 0 var(--lobby-ink);
+}
+.result-log { text-align: left; font-size: var(--type-min); width: 100%; }
+.result-log:not(.is-open) {
+  position: absolute; width: 1px; height: 1px; margin: 0; padding: 0; overflow: hidden;
+  clip: rect(0, 0, 0, 0); white-space: nowrap;
+}
+.result-log.is-open { position: static; width: 100%; height: auto; max-height: 140px; margin-top: 6px; overflow: auto; clip: auto; white-space: normal; }
+.results-body { display: grid; gap: 8px; min-height: 0; align-content: start; }
+.unranked, .insights, .dmg-row, .dmg-col h3, .damage-summary h2, .bench-count, .fight-hint, .mana-line,
+.board-label, .commander-chip small, .bond-open, .shop-tools .tool { font-size: var(--type-min); }
+.commander-chip b, .board-label { font-size: var(--type-sm); }
+.hud-stat, #hud-round { font-size: max(var(--type-sm), 13px); }
+
+/* Phone landscape: names and bonds tuck behind Boards. Commander, gear and the bond stay tappable. */
+@media (max-height: 520px) and (max-width: 900px) {
+  .sides-toggle {
+    display: inline-flex; align-items: center; position: fixed; z-index: 16;
+    top: calc(var(--hud-h) + 2px); left: var(--safe-l); min-height: 32px; padding: 0 12px;
+    border-radius: 12px; border: 2px solid var(--lobby-ink); color: #fff; cursor: pointer;
+    font-family: var(--display); font-size: var(--type-sm);
+    background: linear-gradient(#3e6eba, #244884);
+    box-shadow: inset 0 2px 0 #ffffff3a, 0 3px 0 var(--lobby-ink);
+  }
+  .sides-check:focus-visible + .sides-toggle { outline: 3px solid var(--teal); outline-offset: 2px; }
+  .sides-check:checked + .sides-toggle { background: linear-gradient(#45dcb9, #17937b); }
+  .side { flex-direction: row; flex-wrap: wrap; align-items: center; max-width: min(46vw, 300px); top: calc(var(--hud-h) + 2px); }
+  .side-a { left: calc(var(--safe-l) + 86px); }
+  .side-b { justify-content: flex-end; }
+  body:not(:has(#sides-open:checked)) .side .board-label { display: none; }
+  body:not(:has(#sides-open:checked)) .commander-chip b,
+  body:not(:has(#sides-open:checked)) .commander-chip small {
+    position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0);
+  }
+  body:not(:has(#sides-open:checked)) .commander-chip,
+  body:not(:has(#sides-open:checked)) .side-b .commander-chip {
+    width: 34px; height: 34px; min-height: 0; padding: 2px;
+  }
+  body:not(:has(#sides-open:checked)) .commander-chip .art { width: 28px; height: 28px; display: block; }
+  .shop { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); overflow: hidden; }
+  .offer-slot { width: auto; height: 100%; min-width: 0; }
+  .offer { display: flex; flex-direction: column; justify-content: flex-start; }
+  .offer img, .offer img.figure-art {
+    position: relative; inset: auto; width: 100%; height: 22px; min-height: 22px; flex: none;
+    object-fit: cover; object-position: center 22%;
+  }
+  .offer::after { display: none; }
+  .offer .cell-name, .offer .offer-text, .offer:has(.hint) .cell-name { margin: 0; padding: 1px 4px 0; }
+  .offer .cell-name {
+    display: block; -webkit-line-clamp: unset; overflow: visible; max-height: none;
+    font-size: var(--type-min); line-height: 1.15;
+  }
+  .offer .offer-text {
+    display: block; white-space: nowrap; overflow: hidden; text-overflow: clip;
+    line-height: 17px; min-height: 17px; height: auto; padding: 0 1px 2px; margin: 0;
+    letter-spacing: -0.02em;
+  }
+  .offer .hint { position: absolute; top: 2px; left: 24px; right: 2px; max-width: none; font-size: var(--type-min); padding: 0 3px; }
+  .offer .cost-pip { width: 20px; height: 20px; font-size: var(--type-min); top: 1px; bottom: auto; left: 2px; }
+  .offer-about { top: 1px; bottom: auto; right: 1px; width: 20px; height: 20px; font-size: var(--type-min); }
+  .deploy, #deploy { font-size: var(--type-min); }
+  .bench-slot .cell-star, .unit-stars, .merge-badge { font-size: var(--type-min); }
+  .tier-pips .pip, .traits li .pip, .offer-colors .pip, .bond-open .pip {
+    width: 16px; height: 16px; font-size: var(--type-min);
+  }
+  .fight-hint, .mana-line, .shop-tools .tool, .board-label, .bond-open, .bench-count { font-size: var(--type-min); }
+  /* The Boards button hangs under the HUD. Keep the results card clear of it. */
+  .results { top: calc(var(--hud-h) + 40px); }
+  .results-card {
+    height: 100%; max-height: 100%; overflow: hidden; display: flex; flex-direction: column;
+    padding: 8px 10px; gap: 6px;
+  }
+  .results-hero { flex: none; background: #0e1821; }
+  .results-body { flex: 1 1 auto; overflow: auto; gap: 6px; }
+  .results-actions { flex: none; position: static; bottom: auto; background: transparent; }
+  .results-title { font-size: 32px; }
+  .result-log.is-open { max-height: 72px; }
+}
+/* A narrow portrait width can't fit five full names in a row, so the shop scrolls. */
+@media (max-width: 480px) {
+  .shop { display: flex; overflow-x: auto; gap: 8px; scroll-snap-type: x mandatory; }
+  .offer-slot { flex: 0 0 156px; height: 100%; scroll-snap-align: start; }
+  .shop-tools { width: 72px; }
+  .shop-tools .tool, .fight-hint, .mana-line, .offer .hint, .offer .offer-text { font-size: var(--type-min); }
+  .offer .cell-name { font-size: var(--type-sm); -webkit-line-clamp: 3; }
+  .hud-stat, #hud-round, .hud-mode { font-size: var(--type-min); }
+}

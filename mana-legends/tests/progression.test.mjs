@@ -385,4 +385,3 @@ test('board colors come from the gate, equip only when owned, and survive a relo
   delete older.cosmetics.board;
   assert.equal(validProfile(older), true);
 });
-

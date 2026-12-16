@@ -110,9 +110,9 @@ async function play(viewport, reduced, touch = false) {
       assert.equal(await page.getByRole('button', { name: 'Log', exact: true }).count(), 0);
       await page.getByRole('button', { name: 'Skip to result' }).click();
     }
-    // The result comes from the fight's own events; the log stays in the data only.
+    // The result comes from the fight's own events; the log is opt-in after the fight.
     await page.getByText('MVP', { exact: true }).waitFor();
-    assert.equal(await page.locator('.combat-log').count(), 0);
+    assert.equal(await page.locator('.combat-log.is-open').count(), 0);
     assert.ok(await page.evaluate(() => window.__manaLegends.state.lastResult.log.length > 0), 'the fight still records its log');
     await page.getByRole('button', { name: 'Next round' }).click();
     await page.getByText('Round 2', { exact: true }).waitFor();

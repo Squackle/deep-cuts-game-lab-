@@ -145,6 +145,25 @@ const SETTLE = new Set(['mana-legends-2.2.0-diorama', 'mana-legends-2.4.0-bonds'
 const bare = unit => plain(unit) ? Object.fromEntries(Object.entries(unit).filter(([key]) => key !== 'gear')) : unit;
 
 function upgradeAutobattler(parsed) {
+  if (['mana-legends-2.7.0-artifacts', 'mana-legends-2.7.1-escort', 'mana-legends-2.8.0-ballista'].includes(parsed?.version)) {
+    // Same roster and inventory. Never simulate an old seed under new combat rules.
+    if (!plain(parsed.pool)) return null;
+    const next = { ...parsed, pool: { ...emptyPool(), ...parsed.pool }, version: RULES_VERSION, lastResult: null };
+    if (!validSave(next)) return null;
+    if (next.phase === 'resolve') {
+      const result = parsed.lastResult;
+      const winner = next.record.path?.endsWith('W') ? 'A' : 'B';
+      const events = Array.isArray(result?.events) ? result.events.filter(e => e?.kind === 'death') : [];
+      next.lastResult = { winner: result?.winner ?? winner, events, treasure: result?.treasure };
+      return nextRound(next).state;
+    }
+    if (next.match.source === 'player') {
+      next.match = { source: 'ai', id: null, seed: null };
+      next.opponent = buildOpponent(next.seed, next.round, next.mode);
+      next.opponentLabel = next.opponent.boss ? 'Boss' : 'AI board';
+    }
+    return next;
+  }
   if (!parsed || !UPGRADABLE.has(parsed.version)) return null;
   const next = {
     ...parsed,
@@ -192,27 +211,6 @@ function upgradeAutobattler(parsed) {
   return next;
 }
 
-// A 2.7 run carries straight into 2.8 with its artifacts and Cache: the one
-// roster change is Ornithopter, which became Walking Ballista. A fight that
-// already happened keeps its recorded result; a recorded opponent's match
-// was verified under the old rules, so the next fight is against the AI.
-const CARRY = new Set(['mana-legends-2.7.0-artifacts']);
-const RENAMED = { ornithopter: 'walking-ballista' };
-function carryForward(parsed) {
-  if (!plain(parsed) || !CARRY.has(parsed.version)) return null;
-  let text = JSON.stringify(parsed);
-  for (const [from, to] of Object.entries(RENAMED)) text = text.split('"' + from + '"').join('"' + to + '"');
-  const next = JSON.parse(text);
-  next.version = RULES_VERSION;
-  if (plain(next.lastResult) && next.lastResult.replaySeed === undefined) next.lastResult.rulesVersion = RULES_VERSION;
-  if (next.match?.source === 'player' && next.phase === 'shop') {
-    next.match = { source: 'ai', id: null, seed: null };
-    next.opponent = buildOpponent(next.seed, next.round, next.mode);
-    next.opponentLabel = next.opponent.boss ? 'Boss' : 'AI board';
-  }
-  return restoreReplay(next);
-}
-
 function restoreReplay(save) {
   if (!validSave(save)) return null;
   if (save.lastResult?.replaySeed !== undefined) {
@@ -231,8 +229,6 @@ export function openSave(storage, seedSource = randomSeed) {
   if (raw == null) return commit(storage, make());
   const parsed = tryParse(raw);
   if (restoreReplay(parsed)) return parsed;
-  const carried = carryForward(parsed);
-  if (carried) return commit(storage, carried);
   const upgraded = upgradeAutobattler(parsed);
   if (upgraded) return commit(storage, upgraded);
   archiveOnce(storage, raw);

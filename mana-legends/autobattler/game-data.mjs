@@ -1,6 +1,6 @@
 // Roster and balance for Mana Legends. The Pages Functions bundler on this project cannot import JSON.
 export default {
-  "rulesVersion": "mana-legends-2.8.0-ballista",
+  "rulesVersion": "mana-legends-2.8.0-unified",
   "balance": {
     "hpPerToughness": 60,
     "atkPerPower": 8,
@@ -335,6 +335,27 @@ export default {
         "amount": 1
       },
       "art": "https://cards.scryfall.io/art_crop/front/6/a/6a0b230b-d391-4998-a3f7-7b158a0ec2cd.jpg?1783909057"
+    },
+    {
+      "id": "ornithopter",
+      "name": "Ornithopter",
+      "scryfallId": "305078a5-ac18-4721-bba2-3434eba5b1cf",
+      "typeLine": "Artifact Creature \u2014 Thopter",
+      "colors": [],
+      "manaValue": 0,
+      "cost": 1,
+      "power": 0,
+      "toughness": 2,
+      "keywords": [
+        "flying"
+      ],
+      "ability": {
+        "kind": "enter_shield",
+        "target": "escort",
+        "amount": 16,
+        "cooldown": 12
+      },
+      "art": "https://cards.scryfall.io/art_crop/front/3/0/305078a5-ac18-4721-bba2-3434eba5b1cf.jpg?1783918410"
     },
     {
       "id": "walking-ballista",

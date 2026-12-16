@@ -18,6 +18,12 @@
   --hud-h: 52px;
   --bench-h: 70px;
   --shop-h: 132px;
+  /* One scale for the board HUD. Nothing a player reads sits under --type-min. */
+  --type-min: 12px;
+  --type-sm: 13px;
+  --type-md: 15px;
+  --type-lg: 18px;
+  --type-hero: clamp(40px, 6vw, 64px);
   --gap: 8px;
   --safe-l: max(8px, env(safe-area-inset-left));
   --safe-r: max(8px, env(safe-area-inset-right));
@@ -392,7 +398,9 @@ body.after .tray { display: none; }
 
 /* Phones and short screens */
 @media (max-height: 520px) {
-  :root { --hud-h: 42px; --bench-h: 50px; --shop-h: 86px; }
+  /* Shop gains 10px and the bench gives 8px back, with a 2px tighter gap, so the
+     tray's top edge — and the camera frame that reads it — stays put. */
+  :root { --hud-h: 42px; --bench-h: 42px; --shop-h: 96px; }
   .hud { gap: 5px; padding-top: max(4px, env(safe-area-inset-top)); }
   .hud-button { width: 34px; height: 34px; font-size: 17px; border-radius: 10px; }
   .hud-round { padding: 2px 8px; gap: 2px; }
@@ -408,7 +416,7 @@ body.after .tray { display: none; }
   .traits li .pip { width: 13px; height: 13px; font-size: 8px; }
   .traits li .bar { display: none; }
   .board-label { font-size: 10px; }
-  .tray { gap: 4px; }
+  .tray { gap: 2px; }
   .bench-row { padding: 4px 8px; border-radius: 12px; }
   .bench { gap: 4px; }
   .bench-slot { border-radius: 9px; }

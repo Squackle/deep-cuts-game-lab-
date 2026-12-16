@@ -120,7 +120,7 @@
     grid-template-columns: minmax(0, 1fr) 62px 112px; grid-template-rows: 108px 48px;
     grid-template-areas: "shop shop shop" "tools mana fight";
   }
-  .shop { grid-area: shop; gap: 5px; }
+  .shop { grid-area: shop; display: grid; overflow: hidden; gap: 5px; }
   .shop-tools { grid-area: tools; width: auto; flex-direction: row; gap: 5px; }
   .shop-tools .tool { flex: 1 1 0; min-width: 0; flex-direction: column; justify-content: center; gap: 1px; padding: 2px 4px; font-size: 12px; line-height: 1.1; }
   .shop-tools .tool.level-up { flex-direction: column; }

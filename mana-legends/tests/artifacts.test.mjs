@@ -35,7 +35,7 @@ function cacheRun(seed = 9) {
 }
 
 test('every new creature has its own rules text and a card the shop can sell', () => {
-  assert.equal(UNITS.length, 50);
+  assert.equal(UNITS.length, 51);
   for (const card of UNITS) {
     const info = describeCard(card, 1);
     if (card.ability.kind !== 'none') assert.equal(info.lines[0].name, 'Ability', card.name + ' explains its ability');
@@ -335,4 +335,25 @@ test('the shop leans toward creatures you hold, and copies still come from the p
   done.bench = [{ instanceId: 'h1', cardId: 'runeclaw-bear', star: 3 }];
   const again = freshRun(9);
   assert.deepEqual(rollShop(done).shop, rollShop(again).shop);
+});
+
+test('Escort shields the strongest ally, feeds Spark and keeps zero base attack', () => {
+  const mine = board([['ornithopter', 0, 0], ['soul-warden', 1, 0], ['runeclaw-bear', 2, 0]], { commander: 'niv-mizzet' });
+  const foe = board([['thragtusk', 0, 0]], { commander: 'korvold' });
+  const result = simulate(mine, foe, 8);
+  const casts = fight => ofKind(fight, 'shield').filter(e => e.sourceName === 'Ornithopter');
+  assert.deepEqual(result, simulate(mine, foe, 8));
+  assert.equal(opening(result, 'A', 'ornithopter').atk, 0);
+  assert.equal(ofKind(result, 'damage').some(e => e.sourceName === 'Ornithopter'), false);
+  assert.deepEqual(casts(result).slice(0, 3).map(e => e.tick), [0, 8, 16]);
+  assert.equal(casts(result)[0].targetName, 'Runeclaw Bear');
+  assert.equal(casts(result)[0].amount, 16);
+  const sparks = ofKind(result, 'commander').filter(e => e.spell === 'Spark' && e.text.includes('Ornithopter'));
+  assert.deepEqual(sparks.map(e => e.tick), casts(result).map(e => e.tick));
+  const normal = simulate({ ...mine, commander: 'atraxa' }, foe, 8);
+  assert.deepEqual(casts(normal).slice(0, 2).map(e => e.tick), [0, 12]);
+  const solo = simulate(board([['ornithopter', 0, 0, 1, 'bonesplitter']]), foe, 8);
+  assert.equal(casts(solo)[0].targetName, 'Ornithopter');
+  assert.equal(opening(solo, 'A', 'ornithopter').atk, 14);
+  assert.match(describeCard(cardById('ornithopter'), 2).short, /Escort/);
 });

@@ -746,8 +746,12 @@ function renderSides() {
   const { used, cap } = boardCount(state);
   const count = el('span', { class: 'board-count' + (used >= cap ? ' full' : ''), 'aria-label': used + ' of ' + cap + ' creatures fielded' }, used + '/' + cap);
   fill($('#side-a'), el('span', { class: 'board-label' }, 'Your board', count), commanderChip(state.commander, 'A'), artifactRack(), traitChips(state.board, 'Your colors', state.commander));
-  const label = state.opponent?.boss ? 'Boss board' : state.match?.source === 'player' ? state.opponentLabel + ' · recorded' : 'AI board';
-  fill($('#side-b'), el('span', { class: 'board-label', title: state.match?.source === 'player' ? 'A board another player recorded earlier. Not live, unranked.' : null }, label),
+  const recorded = state.match?.source === 'player' && !state.opponent?.boss;
+  const caption = state.opponent?.boss ? 'Boss' : 'Opponent';
+  fill($('#side-b'), el('span', {
+    class: 'board-label',
+    title: recorded ? 'A board another player saved earlier. Not a live match.' : null,
+  }, caption, recorded ? el('span', { class: 'sr-only' }, ' Saved board, not a live match.') : null),
     commanderChip(state.opponent?.commander, 'B'), enemyRack(), traitChips(state.opponent?.units || [], 'Enemy colors', state.opponent?.commander));
 }
 
@@ -789,7 +793,7 @@ function artifactRack() {
   });
   const cache = state.cache && shop ? el('button', {
     type: 'button', class: 'rack-chip cache', 'aria-label': 'Open the Artifact Cache: pick one artifact for free', onClick: openCache,
-  }, el('span', { class: 'rack-icon', 'aria-hidden': 'true' }, '✧'), el('span', { class: 'rack-text' }, el('b', {}, 'Artifact Cache'), el('small', {}, 'Pick 1 free'))) : null;
+  }, el('span', { class: 'rack-icon', 'aria-hidden': 'true' }, '✧'), el('span', { class: 'rack-text' }, el('b', {}, 'Cache'))) : null;
   return el('div', { class: 'rack', role: 'group', 'aria-label': 'Your artifacts, ' + held.length + ' of ' + MAX_ARTIFACTS }, ...chips, cache);
 }
 // The enemy's relics and the equipment its creatures wear. Look, don't touch.
@@ -1125,6 +1129,18 @@ function outcomeOf(result) {
   const why = enemies ? ' (' + enemies + (enemies === 1 ? ' enemy' : ' enemies') + ' survived, plus ' + result.round + ' for the round)' : '';
   return { tone: 'loss', title: result.winner === 'draw' ? 'Draw' : 'Defeat', text: 'You lose ' + result.healthLoss.A + ' life' + why + '.' };
 }
+function logSection(lines) {
+  const list = el('ol', { id: 'result-log', class: 'combat-log result-log', 'aria-label': 'Combat log' }, ...lines.map(line => el('li', {}, line)));
+  const button = el('button', {
+    type: 'button', class: 'log-toggle', 'aria-expanded': 'false', 'aria-controls': 'result-log',
+    onClick: () => {
+      const open = list.classList.toggle('is-open');
+      button.setAttribute('aria-expanded', String(open));
+      button.textContent = open ? 'Hide combat log' : 'Combat log';
+    },
+  }, 'Combat log');
+  return { list, button };
+}
 function renderResults() {
   const show = screen === 'game' && !playing && state.phase !== 'shop';
   resultsNode.hidden = !show;
@@ -1144,20 +1160,25 @@ function renderResults() {
   const rewards = ended && lastRewards ? el('div', { class: 'rewards', 'aria-label': 'Rewards' },
     el('span', {}, '+' + lastRewards.shards + ' shards'), el('span', {}, '+' + lastRewards.xp + ' XP'),
     ...lastRewards.gained.map(entry => el('span', {}, '🏆 ' + entry.name))) : null;
+  const log = logSection(result?.log || state.lastLog || []);
   fill(resultsNode, el('div', { class: 'results-card' },
-    outcome ? el('h2', { class: 'results-title ' + outcome.tone }, outcome.title) : null,
-    outcome ? el('p', { class: 'result results-sub ' + outcome.tone }, outcome.text) : null,
-    mvp ? el('div', { class: 'mvp' }, mvpCard ? el('span', { class: 'portrait' }, portrait(mvpCard, false)) : null,
-      el('div', {}, el('b', {}, 'MVP'), el('strong', {}, mvp.name + ' ' + stars(mvp.star)), el('span', { class: 'note' }, [mvp.damage && mvp.damage + ' damage', mvp.kills && mvp.kills + ' kills', mvp.healing && mvp.healing + ' healing', mvp.shielding && mvp.shielding + ' shields'].filter(Boolean).join(' · ')))) : null,
-    insights?.lines.length ? el('ul', { class: 'insights', 'aria-label': 'What happened' }, ...insights.lines.slice(mvp ? 1 : 0).map(line => el('li', { class: line.tone }, line.text))) : null,
-    bond ? el('details', { class: 'result-bond' }, el('summary', {}, '✦ ' + bond.name + ' · ' + colorNames(bond.key)), el('p', {}, bond.text)) : null,
-    result ? damageSummary(result) : null,
-    rewards,
-    practice() && ended ? el('p', { class: 'note' }, 'Practice runs earn no rewards.') : null,
+    outcome ? el('div', { class: 'results-hero' },
+      el('h2', { class: 'results-title ' + outcome.tone }, outcome.title),
+      el('p', { class: 'result results-sub ' + outcome.tone }, outcome.text)) : null,
+    el('div', { class: 'results-body' },
+      mvp ? el('div', { class: 'mvp' }, mvpCard ? el('span', { class: 'portrait' }, portrait(mvpCard, false)) : null,
+        el('div', {}, el('b', {}, 'MVP'), el('strong', {}, mvp.name + ' ' + stars(mvp.star)), el('span', { class: 'note' }, [mvp.damage && mvp.damage + ' damage', mvp.kills && mvp.kills + ' kills', mvp.healing && mvp.healing + ' healing', mvp.shielding && mvp.shielding + ' shields'].filter(Boolean).join(' · ')))) : null,
+      insights?.lines.length ? el('ul', { class: 'insights', 'aria-label': 'What happened' }, ...insights.lines.slice(mvp ? 1 : 0).map(line => el('li', { class: line.tone }, line.text))) : null,
+      bond ? el('details', { class: 'result-bond' }, el('summary', {}, '✦ ' + bond.name + ' · ' + colorNames(bond.key)), el('p', {}, bond.text)) : null,
+      result ? damageSummary(result) : null,
+      rewards,
+      practice() && ended ? el('p', { class: 'note' }, 'Practice runs earn no rewards.') : null,
+      state.match?.source === 'player' ? el('p', { class: 'unranked' }, 'This was a board another player recorded earlier. It is not live play, and nothing here is ranked.') : null),
+    log.list,
     el('div', { class: 'results-actions' }, next,
       result && arena ? el('button', { type: 'button', class: 'tool', onClick: replayFight }, 'Watch again') : null,
-      ended ? el('button', { type: 'button', class: 'tool', onClick: () => showScreen('home') }, 'Home') : null),
-    state.match?.source === 'player' ? el('p', { class: 'unranked' }, 'This was a board another player recorded earlier. It is not live play, and nothing here is ranked.') : null));
+      ended ? el('button', { type: 'button', class: 'tool', onClick: () => showScreen('home') }, 'Home') : null,
+      log.button)));
 }
 
 // ----- battle controls and commander meters -----

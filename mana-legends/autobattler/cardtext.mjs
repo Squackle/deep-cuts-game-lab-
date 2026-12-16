@@ -36,7 +36,13 @@ function abilityLine(card, star) {
       const length = ability.ticks + star - 1;
       return { short: 'Stops an enemy', text: 'At the start of the fight' + every(ability) + ': takes ' + who(ability.target) + ' out of the fight for ' + beats(length) + '.' };
     }
-    case 'enter_shield': return ability.target === 'self'
+    case 'enter_shield':
+      if (ability.target === 'escort') return {
+        short: 'Escort +' + n + ' shield',
+        text: 'At the start of combat' + every(ability) + ', Ornithopter gives ' + n +
+          ' shield to your other creature with the most attack. Alone, it shields itself. With Niv-Mizzet, each cast triggers Spark.',
+      };
+      return ability.target === 'self'
       ? { short: 'Shield ' + n, text: 'At the start of the fight: gets a shield that blocks ' + n + ' damage.' }
       : { short: 'Shields an ally', text: 'At the start of the fight' + every(ability) + ': gives your creature with the least life a shield that blocks ' + n + ' damage.' };
     case 'enter_heal': {
@@ -86,7 +92,7 @@ function abilityLine(card, star) {
 export function describeCard(card, star = 1) {
   const reach = reachOf(card);
   const flier = card.keywords.includes('flying');
-  const role = reach > 1 ? (flier ? 'Ranged flier' : 'Ranged') + ': attacks from ' + reach + ' tiles away' : flier ? 'Melee flier' : 'Melee: walks up to fight';
+  const role = card.ability?.target === 'escort' ? 'Flying support · Equipment and buffs can raise its zero attack' : reach > 1 ? (flier ? 'Ranged flier' : 'Ranged') + ': attacks from ' + reach + ' tiles away' : flier ? 'Melee flier' : 'Melee: walks up to fight';
   const lines = [];
   const ability = abilityLine(card, star);
   if (ability) lines.push({ name: 'Ability', text: ability.text });

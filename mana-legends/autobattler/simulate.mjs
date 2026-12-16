@@ -62,6 +62,8 @@ function possessive(name) {
 }
 
 function compareId(a, b) {
+  // Instance ids are local to a board. Opposing casts need a stable side order.
+  if (a.side !== b.side) return a.side === 'A' ? -1 : 1;
   return a.instanceId < b.instanceId ? -1 : a.instanceId > b.instanceId ? 1 : 0;
 }
 
@@ -373,7 +375,12 @@ export function simulate(boardA, boardB, seed) {
         push(tick, { kind: 'ability', side: unit.side, sourceId: unit.instanceId, sourceName: unit.name, targetId: target.instanceId, targetName: target.name, ticks: target.stun, icon: '⌛', text: unit.name + ' removes ' + target.name + ' from combat for ' + target.stun + ' beats.' });
       }
     } else if (kind === 'enter_shield') {
-      const target = ability.target === 'self' ? unit : allyWeakest(unit);
+      let target;
+      if (ability.target === 'escort') {
+        // Re-evaluate after deaths, summons and equipment bonuses on every pulse.
+        target = living(unit.side).filter(ally => ally !== unit)
+          .sort((a, b) => b.atk - a.atk || b.hp - a.hp || compareId(a, b))[0] || unit;
+      } else target = ability.target === 'self' ? unit : allyWeakest(unit);
       const amount = ability.amount * unit.star;
       target.shield += amount;
       push(tick, { kind: 'shield', side: unit.side, sourceId: unit.instanceId, targetId: target.instanceId, sourceName: unit.name, targetName: target.name, amount, shield: target.shield, icon: '⛨', text: unit.name + ' gives ' + target.name + ' a shield of ' + amount + '.' });
@@ -767,18 +774,18 @@ function makeCombatant(unit, bonus, commander, open = 0) {
   let shield = stats.shield;
   if (unit.card.keywords.includes('vigilance')) shield += BALANCE.vigilanceShield * unit.star;
   if (commander?.passive.kind === 'keywords' && unit.card.keywords.some(word => KEYWORD_SET.includes(word))) {
-    stats.atk = Math.max(1, Math.round(stats.atk * (1 + commander.passive.bonus)));
+    stats.atk = Math.max(0, Math.round(stats.atk * (1 + commander.passive.bonus)));
   }
   const exalted = exaltedBonus(commander, open);
   if (exalted) {
-    stats.atk = Math.max(1, Math.round(stats.atk * (1 + exalted)));
+    stats.atk = Math.max(0, Math.round(stats.atk * (1 + exalted)));
     stats.hp = Math.max(1, Math.round(stats.hp * (1 + exalted)));
   }
   const types = subtypes(unit.card.typeLine);
   let keywords = unit.card.keywords;
   if (commander?.passive.kind === 'vampire' && types.includes('Vampire')) {
     if (!keywords.includes('lifelink')) keywords = [...keywords, 'lifelink'];
-    stats.atk = Math.max(1, Math.round(stats.atk * (1 + commander.passive.vampireBonus)));
+    stats.atk = Math.max(0, Math.round(stats.atk * (1 + commander.passive.vampireBonus)));
     stats.hp = Math.max(1, Math.round(stats.hp * (1 + commander.passive.vampireBonus)));
   }
   const haste = (bonus.effects.study || 0) / 100 + (bonus.abilityHaste || 0) + (commander?.passive.kind === 'spellslinger' ? commander.passive.haste : 0);

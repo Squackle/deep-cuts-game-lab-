@@ -120,6 +120,23 @@
       "rights": "Card art is © Wizards of the Coast and its artist. The game hotlinks Scryfall's image CDN and does not copy the image into this repository. Shown as unofficial fan content; this is not a licence. Distribution beyond the Game Lab needs owner review."
     },
     {
+      "id": "ornithopter",
+      "kind": "creature",
+      "name": "Ornithopter",
+      "image": "https://cards.scryfall.io/art_crop/front/3/0/305078a5-ac18-4721-bba2-3434eba5b1cf.jpg?1783918410",
+      "printing": {
+        "scryfallId": "305078a5-ac18-4721-bba2-3434eba5b1cf",
+        "set": "dmr",
+        "setName": "Dominaria Remastered",
+        "collectorNumber": "233",
+        "scryfallUri": "https://scryfall.com/card/dmr/233/ornithopter"
+      },
+      "artist": "Franz Vohwinkel",
+      "artistPerScryfall": "Franz Vohwinkel",
+      "model": "Original low-poly procedural figure built at runtime from arena/recipes.mjs and arena/figures.mjs (shape fields in arena/sculpt.mjs), with its face painted in code, for this project. No meshes, textures or rigs from any other game or source.",
+      "rights": "Card art is © Wizards of the Coast and its artist. The game hotlinks Scryfall's image CDN and does not copy the image into this repository. Shown as unofficial fan content; this is not a licence. Distribution beyond the Game Lab needs owner review."
+    },
+    {
       "id": "walking-ballista",
       "kind": "creature",
       "name": "Walking Ballista",

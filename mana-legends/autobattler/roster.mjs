@@ -60,7 +60,7 @@ export function baseStats(card, star) {
   // A creature printed 0/0 that enters with +1/+1 counters (Walking Ballista) fights at its counters.
   const power = card.power + (card.counters || 0), toughness = card.toughness + (card.counters || 0);
   const hp = Math.max(1, Math.round(toughness * BALANCE.hpPerToughness * scale));
-  const atk = Math.max(1, Math.round(power * BALANCE.atkPerPower * scale));
+  const atk = Math.max(0, Math.round(power * BALANCE.atkPerPower * scale));
   let interval = Math.round(BALANCE.baseInterval + (toughness - power) * BALANCE.intervalWeight);
   if (card.keywords.includes('haste')) interval -= 1;
   interval = clampInterval(interval);

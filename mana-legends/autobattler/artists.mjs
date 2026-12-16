@@ -32,6 +32,7 @@ export const ARTISTS = {
   'thundermaw-hellkite': 'Svetlin Velinov',
   'thragtusk': 'Nils Hamm',
   // Added in 2.7, looked up on Dec 15, 2026.
+  'ornithopter': 'Franz Vohwinkel',
   'walking-ballista': 'Daniel Ljunggren',
   'stromkirk-noble': 'James Ryman',
   'soul-warden': 'Randy Gallegos',

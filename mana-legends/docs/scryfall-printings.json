@@ -569,6 +569,14 @@
       "collectorNumber": "498",
       "artist": "Anna Pavleeva",
       "scryfallUri": "https://scryfall.com/card/trc/498/skullclamp"
+    },
+    "305078a5-ac18-4721-bba2-3434eba5b1cf": {
+      "name": "Ornithopter",
+      "set": "dmr",
+      "setName": "Dominaria Remastered",
+      "collectorNumber": "233",
+      "artist": "Franz Vohwinkel",
+      "scryfallUri": "https://scryfall.com/card/dmr/233/ornithopter"
     }
   }
 }
