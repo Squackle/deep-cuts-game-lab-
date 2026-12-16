@@ -65,3 +65,34 @@ test('the existing Young Pyromancer recruit casts from its moving palm and share
   disposeRig(rig);
   disposeRig(other);
 });
+
+test('Thopters use the mechanical flight rig at every tier and leave the hawk unchanged', () => {
+  const hawk = blueprintFor(cardById('healers-hawk'));
+  assert.equal(hawk.spec.plan, 'bird');
+  assert.ok(hawk.decals.some(d => d.kind === 'eyes'));
+  // Check the named recipe and type-line fallback independently. An explicit
+  // Thopter token must also work in rosters without an Ornithopter shop slot.
+  const cards = [...UNITS.filter(c => c.id === 'ornithopter'), {
+    id: 'test-thopter', typeLine: 'Token Artifact Creature — Thopter', keywords: ['flying'],
+  }];
+  for (const card of cards) {
+    for (const star of [1, 2, 3]) {
+      const bp = blueprintFor(card, star);
+      assert.equal(bp.spec.plan, 'thopter');
+      assert.ok(bp.spec.flying);
+      assert.notEqual(bp.spec.attack, 'peck');
+      assert.deepEqual(bp.decals, []);
+      const rig = instantiate(bp);
+      const { drive, sailL, sailR, vaneL, vaneR, head, legL, legR } = rig.bones;
+      assert.ok(!head && !legL && !legR);
+      pose(rig, rest, 0);
+      const start = [drive, sailL, vaneL].map(part => part.rotation.z);
+      pose(rig, rest, .17);
+      for (const [i, part] of [drive, sailL, vaneL].entries()) assert.notEqual(part.rotation.z, start[i]);
+      assert.equal(sailL.rotation.z, -sailR.rotation.z);
+      assert.equal(vaneL.rotation.z, -vaneR.rotation.z);
+      assert.notEqual(sailL.rotation.z, vaneL.rotation.z);
+      disposeRig(rig);
+    }
+  }
+});

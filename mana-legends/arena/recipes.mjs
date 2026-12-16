@@ -5,7 +5,7 @@
 // renders as a blank. Pure module: no DOM or WebGL, safe to test in Node.
 
 // Body plans the model builder knows.
-export const PLANS = ['biped', 'quad', 'drake', 'serpent', 'bird', 'fish', 'jelly', 'centaur', 'rider', 'sphinx', 'praetor'];
+export const PLANS = ['biped', 'quad', 'drake', 'serpent', 'bird', 'thopter', 'fish', 'jelly', 'centaur', 'rider', 'sphinx', 'praetor'];
 
 // Attack presentations. Each one has its own animation and effect in the arena.
 export const ATTACKS = ['swing', 'thrust', 'chop', 'stab', 'claw', 'cast', 'bite', 'gore', 'slam', 'breath', 'sting', 'peck'];
@@ -181,9 +181,8 @@ const R = {
   },
   // ----- added in 2.7 -----
   'ornithopter': {
-    plan: 'bird', size: .72, flying: true, attack: 'peck', gait: 'glide', projectile: null,
-    colors: { main: '#b58a4a', second: '#7a5a3a', trim: '#e0b85a', glow: '#ffe7a8', eye: '#2a2018' },
-    crest: true,
+    plan: 'thopter', size: .72, flying: true, attack: 'thrust', gait: 'glide', projectile: null,
+    colors: { main: '#cc8439', second: '#285368', trim: '#ffd674', glow: '#45f4ff' },
   },
   'stromkirk-noble': {
     plan: 'biped', size: .82, attack: 'stab', gait: 'prowl', build: 'slim', head: 'vampire', eyes: 'fierce', fangs: true,
@@ -378,6 +377,7 @@ function fallback(card) {
   if (has(w, 'dragon', 'drake', 'wyvern', 'hellkite')) return { ...base, plan: 'drake', attack: 'breath', gait: 'glide', projectile: MAGIC[color], horns: 'swept', flying: true, wingColor: colors.second };
   if (has(w, 'serpent', 'snake', 'wurm', 'leviathan', 'naga', 'eel')) return { ...base, plan: 'serpent', attack: 'bite', gait: 'slither', wings: flying ? 'feather' : '' };
   if (has(w, 'fish', 'whale', 'shark')) return { ...base, plan: 'fish', attack: 'bite', gait: 'glide' };
+  if (has(w, 'thopter')) return { ...base, plan: 'thopter', size: .72, attack: 'thrust', gait: 'glide', flying: true };
   if (has(w, 'bird', 'bat', 'griffin', 'phoenix', 'owl', 'hawk')) return { ...base, plan: 'bird', attack: 'peck', gait: 'glide', flying: true };
   if (has(w, 'centaur')) return { ...base, plan: 'centaur', attack: 'thrust', gait: 'gallop', head: 'human', hair: 'long', weapon: 'spear' };
   if (has(w, 'sphinx')) return { ...base, plan: 'sphinx', attack: 'claw', gait: 'prowl', head: 'human', wings: 'feather', flying: true };

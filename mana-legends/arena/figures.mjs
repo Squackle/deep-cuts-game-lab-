@@ -7,6 +7,7 @@
 import * as THREE from '../vendor/three.mjs';
 import { figureRecipe } from './recipes.mjs';
 import { fieldAt, placePart, surfaceZ } from './sculpt.mjs';
+import { thopter, poseThopter } from './thopter.mjs';
 import { coat, hairCut, insignia } from './costumes.mjs';
 import { beastFur, drakePlates, featherWing, fins, sail } from './wildlife.mjs';
 import { boots, lock, loft, mantle, visage } from './facets.mjs';
@@ -1049,7 +1050,7 @@ function praetor(k, spec) {
   return { height: 1.15, headY: .95 };
 }
 
-const BUILDERS = { biped, quad, drake, serpent, bird, fish, jelly, centaur, rider: (k, s) => centaur(k, s, true), sphinx, praetor };
+const BUILDERS = { biped, quad, drake, serpent, bird, thopter, fish, jelly, centaur, rider: (k, s) => centaur(k, s, true), sphinx, praetor };
 
 // ----- blueprint cache -----
 const cache = new Map();
@@ -1357,6 +1358,7 @@ export function pose(rig, a, t) {
   if (S.gait === 'shamble') lean += .12 + Math.sin(t * 3 + a.phase) * .04;
   if (S.gait === 'prowl' || S.gait === 'scurry') lean += .1;
   B.body.rotation.set(lean, 0, (S.gait === 'stomp' || S.gait === 'shamble' ? Math.sin(t * gait.f * .5 + a.phase) * .06 * walk : 0) + Math.sin(phase * .5) * .012);
+  if (S.plan === 'thopter') return poseThopter(B, t, a, wind, strike);
   const kind = S.attack;
   if (B.torso) {
     let twist = 0, bend = 0;
@@ -1447,6 +1449,7 @@ export function pose(rig, a, t) {
 // The point a projectile or effect comes from, in the rig's root space.
 export function muzzle(rig) {
   const S = rig.spec, d = rig.dims;
+  if (S.plan === 'thopter') return rig.root.worldToLocal(rig.bones.body.localToWorld(V3(0, 0, .45)));
   if (rig.bones.ember) return rig.root.worldToLocal(rig.bones.ember.localToWorld(V3(0, .1, 0)));
   if (S.plan === 'drake' || S.plan === 'serpent' || S.plan === 'bird' || S.plan === 'fish' || S.plan === 'jelly') return V3(0, d.headY, .45);
   if (S.weapon === 'staff') return V3(.25, d.headY + .15, .1);
