@@ -271,7 +271,9 @@ function frameBand() {
   const tray = $('#tray');
   let bottomPx = height;
   // Leave the front row accessible even on short phones.
-  if (screen === 'game' && !playing && state.phase === 'shop' && !tray.hidden) bottomPx = tray.getBoundingClientRect().top + (height < 520 ? -1 : 4);
+  // Upright, the bench sits on the scene beside your commander's dais, so the
+  // field reaches down to the shop cards.
+  if (screen === 'game' && !playing && state.phase === 'shop' && !tray.hidden) bottomPx = (uprightQuery.matches ? $('.shop-row').getBoundingClientRect().top : tray.getBoundingClientRect().top) + (height < 520 ? -1 : 4);
   else if (screen === 'game' && playing) bottomPx = battleBar.getBoundingClientRect().top || height - 60;
   const topPx = screen === 'game' ? hud.bottom + (height < 520 ? 5 : 2) : 8;
   return { top: Math.min(.95, 1 - 2 * topPx / height), bottom: Math.max(-.97, 1 - 2 * bottomPx / height) };
@@ -620,12 +622,19 @@ function renderHud() {
     const tone = results[index] || (round === state.round && state.phase === 'shop' ? 'now' : '');
     return el('i', { class: tone + (round === BOSS_ROUND ? ' boss' : '') });
   }));
-  $('#hud-life').textContent = (lifeShown ?? state.health) + ' life';
+  const life = lifeShown ?? state.health;
+  const lifeNode = $('#hud-life');
+  fill(lifeNode, el('b', {}, String(life)), ' life');
+  // Upright, life shows as a bar in your player card.
+  lifeNode.style.setProperty('--life', Math.max(0, Math.min(1, life / ECONOMY.startHealth)).toFixed(3));
+  $('.hud-round').dataset.phase = playing ? 'Battle' : state.phase === 'shop' ? 'Shop phase' : 'Result';
   $('#hud-mana').textContent = (manaShown ?? state.mana) + ' mana';
   if (manaShown === null) flask.set(state.mana, { quiet: !flaskReady });
   flaskReady = true;
   const progress = xpProgress(state.xp);
-  $('#hud-level').textContent = 'Level ' + state.level + (progress ? ' · ' + progress.have + '/' + progress.need + ' XP' : state.level >= MAX_LEVEL ? ' · max' : '');
+  const levelNode = $('#hud-level');
+  fill(levelNode, el('b', {}, 'Level ' + state.level), el('small', {}, progress ? ' · ' + progress.have + '/' + progress.need + ' XP' : state.level >= MAX_LEVEL ? ' · max' : ''));
+  levelNode.style.setProperty('--xp', progress ? (progress.have / progress.need).toFixed(3) : '1');
   const mode = $('#hud-mode');
   mode.hidden = !practice();
   mode.textContent = practice() ? 'Practice' : '';
@@ -715,7 +724,7 @@ function traitChips(units, label, commander) {
     el('span', { class: 'tier-pips' }, ...shown.map(trait => {
       const goal = traitGoal(trait);
       return el('span', { class: trait.tier ? 'on' : '', title: trait.label + (goal ? ' · ' + goal.count + ' pips for ' + goal.label : '') },
-        ...pips([trait.color]), trait.count);
+        ...pips([trait.color]), trait.count, goal ? el('small', { class: 'tier-goal' }, '/' + goal.count) : null);
     })));
 }
 
@@ -1342,7 +1351,8 @@ let lifeBefore = null;
 function lifeStruck(amount) {
   lifeShown = null;
   const pill = $('#hud-life');
-  pill.textContent = state.health + ' life';
+  fill(pill, el('b', {}, String(state.health)), ' life');
+  pill.style.setProperty('--life', Math.max(0, Math.min(1, state.health / ECONOMY.startHealth)).toFixed(3));
   pill.classList.remove('struck');
   void pill.offsetWidth;
   pill.classList.add('struck');

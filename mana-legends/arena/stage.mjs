@@ -17,6 +17,10 @@ export const CELL = { L: 1.25, W: 1.18 };
 export const TICK_MS = 230;
 const HALF = { x: 4 * CELL.L, z: 2 * CELL.W };
 const DAIS_X = HALF.x + 1.55;
+// Held upright, each commander's dais stands off a corner of the board, like
+// a tower: yours below the bottom right (the bench sits beside it), the
+// enemy's above the top left. The daises shrink a little there.
+const UPRIGHT_DAIS = { x: HALF.x + 1.05, z: HALF.z - .55, scale: .8 };
 const ease = t => t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t);
 const pulse = (t, a, b) => t <= a || t >= b ? 0 : Math.sin((t - a) / (b - a) * Math.PI);
 export const MAGIC_COLOR = { bolt: '#ffe2a0', fire: '#ff7a2a', frost: '#9fe8ff', arcane: '#8a7aff', holy: '#ffe58a', shadow: '#b05aff', nature: '#8ae05a', lightning: '#fff27a', prism: '#ffffff' };
@@ -128,6 +132,14 @@ function textSprite(text, color, { size = 46, outline = '#1b0f12', scale = .8 } 
 export function makeArena(canvas, options = {}) {
   const high = (options.quality?.() || 'high') === 'high';
   let dirty = true;
+  // Where each commander's dais stands: behind each end of the board, or
+  // beside its corners when the phone is upright (UPRIGHT_DAIS).
+  let upright = false;
+  const daisGroups = {};
+  const daisAt = (side, tall) => (tall
+    ? (side === 'A' ? { x: -UPRIGHT_DAIS.x, z: UPRIGHT_DAIS.z } : { x: UPRIGHT_DAIS.x, z: -UPRIGHT_DAIS.z })
+    : { x: side === 'A' ? -DAIS_X : DAIS_X, z: 0 });
+  const daisSpot = side => daisAt(side, upright);
   let renderer;
   try {
     renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: high && (devicePixelRatio || 1) < 2, powerPreference: 'high-performance' });
@@ -248,7 +260,10 @@ export function makeArena(canvas, options = {}) {
       dais.add(mesh(d.solid, mat, { cast: true }));
       if (high) dais.add(mesh(d.outline, ink, { receive: false })); else geometries.push(d.outline);
       dais.add(mesh(d.glow, glowMat, { receive: false }));
-      dais.position.set(side === 'A' ? -DAIS_X : DAIS_X, 0, 0);
+      const spot = daisSpot(side);
+      dais.position.set(spot.x, 0, spot.z);
+      dais.scale.setScalar(upright ? UPRIGHT_DAIS.scale : 1);
+      daisGroups[side] = dais;
       group.add(dais);
     }
     const halves = { A: sideTiles(def, 'A', boardSkins.A, mat, glowMat), B: sideTiles(def, 'B', boardSkins.B, mat, glowMat) };
@@ -509,7 +524,7 @@ export function makeArena(canvas, options = {}) {
     setBar(actor.shield, actor.width, Math.min(1, actor.shieldValue / Math.max(1, actor.maxHp)));
   }
   function homeOf(unit) {
-    return unit.commander ? { x: unit.side === 'A' ? -DAIS_X : DAIS_X, z: 0 } : cellToWorld(unit.x, unit.y);
+    return unit.commander ? daisSpot(unit.side) : cellToWorld(unit.x, unit.y);
   }
 
   // A creature made during a fight (a token, or one that returns): its actor
@@ -608,7 +623,7 @@ export function makeArena(canvas, options = {}) {
   function bondSwirl(side, colors = []) {
     if (!motion() || !colors.length) return false;
     const actor = [...actors.values()].find(entry => entry.commander && entry.side === side);
-    const center = actor ? actor.holder.position.clone() : new THREE.Vector3(side === 'A' ? -DAIS_X : DAIS_X, .3, 0);
+    const center = actor ? actor.holder.position.clone() : new THREE.Vector3(daisSpot(side).x, .3, daisSpot(side).z);
     const tall = actor ? Math.max(1.4, actor.rig.dims.headY * actor.scale * actor.holder.scale.y + .5) : 2;
     const strands = colors.length;
     const per = Math.max(5, Math.round(16 / strands));
@@ -1108,8 +1123,8 @@ export function makeArena(canvas, options = {}) {
   function commanderStrike(fromSide, toSide, amount) {
     const caster = commanderOf(fromSide), target = commanderOf(toSide);
     const color = caster ? MAGIC_COLOR[magicOf(caster)] || '#c8b6ff' : '#c8b6ff';
-    const aim = target ? chestOf(target) : new THREE.Vector3(toSide === 'A' ? -DAIS_X : DAIS_X, 1.4, 0);
-    const from = caster ? headOf(caster).add(new THREE.Vector3(0, .35, 0)) : new THREE.Vector3(fromSide === 'A' ? -DAIS_X : DAIS_X, 3.4, 0);
+    const aim = target ? chestOf(target) : new THREE.Vector3(daisSpot(toSide).x, 1.4, daisSpot(toSide).z);
+    const from = caster ? headOf(caster).add(new THREE.Vector3(0, .35, 0)) : new THREE.Vector3(daisSpot(fromSide).x, 3.4, daisSpot(fromSide).z);
     if (caster) {
       caster.castAt = now(); caster.attackAt = now(); caster.attackDur = 1;
       caster.yawTarget = fromSide === 'A' ? Math.PI / 2 : -Math.PI / 2;
@@ -1177,7 +1192,11 @@ export function makeArena(canvas, options = {}) {
   const RELIC_SIZE = .8, RELIC_LIFT = 1.02;
   // Scenery leaves the plinths' ground clear.
   function relicClearings() {
-    return ['A', 'B'].flatMap(side => RELIC_SLOTS.map((_, slot) => { const at = relicSlot(side, slot); return [at.x, at.z, .36]; }));
+    // Both layouts' plinths, and the upright daises, so turning the phone needs no rebuild.
+    return ['A', 'B'].flatMap(side => [
+      ...[false, true].flatMap(tall => RELIC_SLOTS.map((_, slot) => { const at = relicAt(side, slot, tall); return [at.x, at.z, .36]; })),
+      [daisAt(side, true).x, daisAt(side, true).z, 1.35],
+    ]);
   }
   const relicGroup = new THREE.Group();
   scene.add(relicGroup);
@@ -1203,7 +1222,17 @@ export function makeArena(canvas, options = {}) {
     return plinths[side];
   }
   function relicSlot(side, slot) {
-    const [dx, dz] = RELIC_SLOTS[slot] || RELIC_SLOTS[0];
+    return relicAt(side, slot, upright);
+  }
+  // Upright, the enemy's plinths stand beside its dais off the top of the
+  // board; yours stand along the right edge of your half, above your dais.
+  function relicAt(side, slot, tall) {
+    const index = RELIC_SLOTS[slot] ? slot : 0;
+    if (tall) {
+      if (side === 'B') return { x: HALF.x + .95, z: -HALF.z + 1.55 + index * 1.05 };
+      return { x: -HALF.x + .55 + index * 1.05, z: HALF.z + .62 };
+    }
+    const [dx, dz] = RELIC_SLOTS[index];
     return side === 'A' ? { x: -DAIS_X + dx, z: dz } : { x: DAIS_X - dx, z: dz };
   }
   function makeRelic(side, id) {
@@ -1248,6 +1277,7 @@ export function makeArena(canvas, options = {}) {
         if (!relic) continue;
         seen.add(key);
         relics.set(key, relic);
+        relic.side = side; relic.slot = slot;
         const at = relicSlot(side, slot++);
         relic.holder.position.set(at.x, 0, at.z);
         // A new artifact rises out of its plinth, glowing.
@@ -1451,9 +1481,31 @@ export function makeArena(canvas, options = {}) {
   const look = new THREE.Vector3();
   const camBase = new THREE.Vector3();
   let layout = 'diorama';
+  // Move the daises, the commanders on them and your plinths when the layout changes.
+  function setUpright(next) {
+    if (next === upright) return;
+    upright = next;
+    for (const side of ['A', 'B']) {
+      const spot = daisSpot(side);
+      daisGroups[side]?.position.set(spot.x, 0, spot.z);
+      daisGroups[side]?.scale.setScalar(upright ? UPRIGHT_DAIS.scale : 1);
+    }
+    for (const actor of actors.values()) {
+      if (!actor.commander) continue;
+      const spot = daisSpot(actor.side);
+      actor.holder.position.x = spot.x; actor.holder.position.z = spot.z;
+      if (actor.to) { actor.to.x = spot.x; actor.to.z = spot.z; }
+    }
+    for (const relic of relics.values()) {
+      if (relic.side === undefined) continue;
+      const at = relicSlot(relic.side, relic.slot);
+      relic.holder.position.set(at.x, 0, at.z);
+    }
+    dirty = true;
+  }
   // Held upright the field reads like a tabletop seen from behind your
   // commander: the board fills the width and the figures stand larger on it.
-  const ZOOM = { creature: 1.32, commander: 1.12 };
+  const ZOOM = { creature: 1.45, commander: 1.15 };
   function zoomFor(commander) { return layout === 'behind' ? ZOOM[commander ? 'commander' : 'creature'] : 1; }
   function applyZoom() { for (const actor of actors.values()) actor.holder.scale.setScalar(zoomFor(actor.commander)); }
   function framePoints() {
@@ -1464,11 +1516,13 @@ export function makeArena(canvas, options = {}) {
       return [[-1.2, -.1, .4], [1.2, -.1, .4], [0, -.34, 1.5], [-1.2, h + .05, .4], [1.2, h + .05, .4]].map(([x, y, z]) => new THREE.Vector3(x, y, z));
     }
     if (layout === 'behind') {
-      // The board's corners and the enemy commander's dais at the top. Your
-      // own commander stands just below the board and may tuck under the bench.
+      // Seen from high above, like a tabletop: the board's corners, the enemy
+      // commander's dais in the top left and yours in the bottom right.
       const out = [];
       for (const x of [-HALF.x - .1, HALF.x + .1]) for (const z of [-HALF.z - .08, HALF.z + .08]) out.push(new THREE.Vector3(x, 0, z));
-      out.push(new THREE.Vector3(-DAIS_X + .2, 0, 0), new THREE.Vector3(DAIS_X, .9, 0));
+      // The daises off the corners, with room for the commanders standing on them.
+      const a = daisSpot('A'), b = daisSpot('B');
+      out.push(new THREE.Vector3(a.x - .95, 0, a.z), new THREE.Vector3(a.x - .95, 0, a.z + .9), new THREE.Vector3(b.x + .5, 1.9, b.z));
       return out;
     }
     const out = [];
@@ -1491,6 +1545,7 @@ export function makeArena(canvas, options = {}) {
   function fitCamera(aspect) {
     camera.aspect = aspect;
     layout = gateOn ? 'gate' : showcase ? 'showcase' : aspect < 1.05 ? 'behind' : 'diorama';
+    if (layout !== 'gate' && layout !== 'showcase') setUpright(layout === 'behind');
     // The app may reserve screen bands for its HUD and tray: frame the field in
     // the rest, then shift the view so the field sits in that window.
     // A menu may mark where its figure stands (options.showcase: a box in
@@ -1505,7 +1560,7 @@ export function makeArena(canvas, options = {}) {
     camera.clearViewOffset();
     if (layout === 'gate') { look.set(0, 1.75, .3); elevation = .12; camera.fov = 30; }
     else if (layout === 'showcase') { look.set(0, showcase.height * .5, .4); elevation = .18; camera.fov = 26; }
-    else if (layout === 'behind') { look.set(.3, .2, 0); elevation = .7; yaw = -Math.PI / 2; camera.fov = 36; }
+    else if (layout === 'behind') { look.set(0, .2, 0); elevation = .9; yaw = -Math.PI / 2; camera.fov = 34; }
     else look.set(0, .3, .2);
     const pts = framePoints();
     let lo = 2, hi = 80;
@@ -1561,7 +1616,8 @@ export function makeArena(canvas, options = {}) {
   // Screen point above a commander (for charge meters and spell banners).
   function commanderPoint(side) {
     const rect = canvas.getBoundingClientRect();
-    const p = new THREE.Vector3(side === 'A' ? -DAIS_X : DAIS_X, 2.9, 0).project(camera);
+    const spot = daisSpot(side);
+    const p = new THREE.Vector3(spot.x, 2.9, spot.z).project(camera);
     return { x: (p.x + 1) / 2 * rect.width, y: (1 - p.y) / 2 * rect.height };
   }
 
