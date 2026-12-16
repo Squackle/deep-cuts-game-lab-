@@ -1,6 +1,6 @@
 // Roster and balance for Mana Legends. The Pages Functions bundler on this project cannot import JSON.
 export default {
-  "rulesVersion": "mana-legends-2.9.0-mastery",
+  "rulesVersion": "mana-legends-2.9.1-six",
   "balance": {
     "hpPerToughness": 60,
     "atkPerPower": 8,
@@ -35,9 +35,9 @@ export default {
     "interestStep": 10,
     "interestMax": 2,
     "shopSize": 5,
-    "benchSize": 8,
-    "cols": 4,
-    "rows": 4,
+    "benchSize": 5,
+    "cols": 6,
+    "rows": 3,
     "xpPerRound": 2,
     "levelUps": [
       {
@@ -58,17 +58,17 @@ export default {
       {
         "level": 5,
         "xp": 12,
-        "cap": 6
+        "cap": 5
       },
       {
         "level": 6,
         "xp": 20,
-        "cap": 7
+        "cap": 5
       },
       {
         "level": 7,
         "xp": 30,
-        "cap": 8
+        "cap": 5
       }
     ],
     "shopOdds": {

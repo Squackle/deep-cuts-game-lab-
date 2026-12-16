@@ -17,7 +17,7 @@ function memory(initial = {}) {
 }
 
 test('roster is a swappable file of real creature cards', () => {
-  assert.equal(RULES_VERSION, 'mana-legends-2.9.0-mastery');
+  assert.equal(RULES_VERSION, 'mana-legends-2.9.1-six');
   assert.ok(UNITS.length >= 45 && UNITS.length <= 55);
   const names = new Set();
   const colors = new Set();
@@ -143,8 +143,8 @@ test('color traits hit 2, 4, and 6, and multicolor units count twice', () => {
 });
 
 test('combat is a pure function of the two boards and the seed', () => {
-  const left = { round: 4, level: 5, units: [unit('baneslayer-angel', 1, 1, 3, 'angel')], traits: [{ color: 'W', shield: 999 }] };
-  const right = { round: 4, level: 3, units: [unit('typhoid-rats', 1, 0, 0, 'rats'), unit('runeclaw-bear', 1, 1, 3, 'bear')] };
+  const left = { round: 4, level: 5, units: [unit('baneslayer-angel', 1, 1, 2, 'angel')], traits: [{ color: 'W', shield: 999 }] };
+  const right = { round: 4, level: 3, units: [unit('typhoid-rats', 1, 0, 0, 'rats'), unit('runeclaw-bear', 1, 1, 2, 'bear')] };
   const frozenLeft = JSON.stringify(left);
   const frozenRight = JSON.stringify(right);
   const first = simulate(left, right, 11);
@@ -264,8 +264,8 @@ test('2.7.0 saves keep Ornithopter and its equipment after the Escort upgrade', 
   const storage = memory({ [SAVE_KEY]: JSON.stringify(legacy) });
   for (const seed of [7, 9]) {
     const loaded = openSave(storage, () => seed);
-    assert.equal(loaded.version, 'mana-legends-2.9.0-mastery');
-    assert.deepEqual(loaded.board, legacy.board);
+    assert.equal(loaded.version, 'mana-legends-2.9.1-six');
+    assert.deepEqual(loaded.board, legacy.board.map(unit => ({ ...unit, col: unit.col + 1 })));
     assert.deepEqual(loaded.artifacts, legacy.artifacts);
     assert.equal(loaded.commander, legacy.commander);
   }

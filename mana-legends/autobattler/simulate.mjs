@@ -2,9 +2,9 @@
 // simulate(boardA, boardB, seed) -> result
 // A Pages Function can import this module and replay a saved board pair.
 //
-// The two 4 by 4 boards face each other on one 4 by 8 field. Side A fills
-// field rows 0-3 (its front row is field row 3), side B fills rows 4-7 (its
-// front row is field row 4). Creatures walk one cell at a time toward a target
+// The two 6 by 3 boards face each other on one 6 by 6 field. Side A fills
+// field rows 0-2 (its front row is field row 2), side B fills rows 3-5 (its
+// front row is field row 3). Creatures walk one cell at a time toward a target
 // and attack once it is in range. Each board's commander stands behind it and
 // casts its spell on a fixed schedule. Every step is an event, so the page can
 // replay the fight exactly.
@@ -14,16 +14,16 @@ import { bondStats, formation } from './bonds.mjs';
 import { applyBonus, bonusFrom, teamTraits, traitLine } from './traits.mjs';
 import { mulberry32 } from './rng.mjs';
 import { CAST_KINDS, KEYWORD_SET, VAMPIRE_TOKEN, commanderById, deathBonus, exaltedBonus, sparkDamage, spellPower, tokenStats } from './commanders.mjs';
-import { capFor } from './roster.mjs';
+import { CENTER_OUT, ECONOMY, capFor } from './roster.mjs';
 import { SPAWN_TOKENS } from './tokens.mjs';
 import { artifactById, isEquipment, isRelic } from './artifacts.mjs';
 
-export const FIELD = { cols: 4, rows: 8 };
+export const FIELD = { cols: ECONOMY.cols, rows: ECONOMY.rows * 2 };
 const RANGED_TYPES = new Set(['Wizard', 'Shaman', 'Druid', 'Cleric', 'Archer', 'Warlock']);
 
 // Field cell for a board cell. Exported for the page, which draws the same field.
 export function fieldCell(side, col, row) {
-  return side === 'A' ? { x: col, y: 3 - row } : { x: col, y: 4 + row };
+  return side === 'A' ? { x: col, y: ECONOMY.rows - 1 - row } : { x: col, y: ECONOMY.rows + row };
 }
 
 // Attack reach in cells (Chebyshev distance) and beats per step.
@@ -100,7 +100,7 @@ export function simulate(boardA, boardB, seed) {
     const count = Math.min(commander.passive.maxTokens, 1 + vampires);
     const taken = new Set(units.filter(unit => unit.side === side).map(unit => unit.col + ':' + unit.row));
     const spots = [];
-    for (const row of [3, 2, 1, 0]) for (const col of [1, 2, 0, 3]) if (!taken.has(col + ':' + row)) spots.push({ col, row });
+    for (const row of [2, 1, 0]) for (const col of CENTER_OUT) if (!taken.has(col + ':' + row)) spots.push({ col, row });
     spots.slice(0, count).forEach((spot, index) => units.push(makeToken(side, spot, round, bonus[side], index)));
   }
   const relics = { A: boardRelics(boardA), B: boardRelics(boardB) };
@@ -283,7 +283,7 @@ export function simulate(boardA, boardB, seed) {
     const cell = freeCell(near, card.keywords.includes('flying'));
     if (!cell) return null;
     spawned[side] += 1;
-    const row = Math.max(0, Math.min(3, side === 'A' ? 3 - cell.y : cell.y - 4));
+    const row = Math.max(0, Math.min(ECONOMY.rows - 1, side === 'A' ? ECONOMY.rows - 1 - cell.y : cell.y - ECONOMY.rows));
     const unit = makeCombatant({ instanceId: id, cardId: card.id, star, col: cell.x, row, side, card }, bonus[side], commanders[side], 0);
     unit.x = cell.x;
     unit.y = cell.y;
@@ -740,8 +740,8 @@ function draft(board, side) {
   return board.units.map((unit, index) => {
     const card = cardById(unit.cardId);
     if (![1, 2, 3].includes(unit.star)) throw new Error(card.name + ' needs a star level of 1, 2, or 3.');
-    if (!Number.isInteger(unit.col) || unit.col < 0 || unit.col > 3 || !Number.isInteger(unit.row) || unit.row < 0 || unit.row > 3) {
-      throw new Error(card.name + ' is off the 4 by 4 board.');
+    if (!Number.isInteger(unit.col) || unit.col < 0 || unit.col >= FIELD.cols || !Number.isInteger(unit.row) || unit.row < 0 || unit.row >= ECONOMY.rows) {
+      throw new Error(card.name + ' is off the 6 by 3 board.');
     }
     return {
       instanceId: typeof unit.instanceId === 'string' && unit.instanceId ? unit.instanceId : side + index,
@@ -872,7 +872,7 @@ function commanderUnit(side, commander, relics = []) {
   const spellHaste = relics.reduce((sum, id) => sum + (artifactById(id).spellHaste || 0), 0);
   const opener = relics.some(id => artifactById(id).opener);
   return {
-    instanceId: side + '-commander', name: commander.name, side, commander, x: 1.5, y: side === 'A' ? -1 : FIELD.rows,
+    instanceId: side + '-commander', name: commander.name, side, commander, x: (FIELD.cols - 1) / 2, y: side === 'A' ? -1 : FIELD.rows,
     hp: 1, maxHp: 1, keywords: [], subtypes: [], colors: commander.colors, lifesteal: 0, execute: 0, atk: 0,
     nextSpell: opener ? 1 : Math.max(1, commander.spell.first - spellHaste), spellHaste,
   };

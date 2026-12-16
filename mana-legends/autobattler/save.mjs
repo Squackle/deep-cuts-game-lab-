@@ -56,8 +56,9 @@ export function validSave(save) {
     if (offer.cardId !== null && !ids.has(offer.cardId)) return false;
   }
   if (!validArtifacts(save)) return false;
+  if (save.waiting !== undefined && (!Array.isArray(save.waiting) || save.waiting.length > 6)) return false;
   const worn = new Set();
-  for (const unit of [...save.bench, ...save.board]) {
+  for (const unit of [...save.bench, ...save.board, ...(save.waiting || [])]) {
     if (!plain(unit) || typeof unit.instanceId !== 'string' || seen.has(unit.instanceId)) return false;
     if (!ids.has(unit.cardId) || ![1, 2, 3].includes(unit.star)) return false;
     // Equipment a creature wears must be held, and worn by one creature only.
@@ -144,11 +145,42 @@ const UPGRADABLE = new Set(['mana-legends-1.0.0-autobattler', 'mana-legends-1.1.
 const SETTLE = new Set(['mana-legends-2.2.0-diorama', 'mana-legends-2.4.0-bonds']);
 const bare = unit => plain(unit) ? Object.fromEntries(Object.entries(unit).filter(([key]) => key !== 'gear')) : unit;
 
+// An old run could hold eight deployed recruits plus eight on the bench.
+// Preserve each instance and its gear. New purchases still use the normal bench limit.
+function fitLegacyTeam(run) {
+  if (!Array.isArray(run.board) || !Array.isArray(run.bench) || !Array.isArray(run.opponent?.units)) return;
+  const cap = capFor(run.level);
+  if (run.board.length > cap && run.board.length <= 8 && run.board.every(plain)) {
+    const ranked = [...run.board].sort((a, b) => b.star - a.star || Number(!!b.gear) - Number(!!a.gear));
+    run.board = ranked.slice(0, cap);
+    run.bench = [...run.bench, ...ranked.slice(cap).map(({ col, row, ...unit }) => unit)];
+  }
+  // Center the old four columns. Keep front and middle positions, then
+  // move overlapping rear ranks to the closest free tile on the back row.
+  const occupied = new Set();
+  run.board = run.board.map(unit => {
+    const row = Math.min(unit?.row, ECONOMY.rows - 1);
+    const preferred = unit?.col + 1;
+    const col = Array.from({ length: ECONOMY.cols }, (_, i) => i)
+      .filter(i => !occupied.has(row + ':' + i))
+      .sort((a, b) => Math.abs(a - preferred) - Math.abs(b - preferred))[0];
+    occupied.add(row + ':' + col);
+    return { ...unit, col, row };
+  });
+  if (run.bench.length > ECONOMY.benchSize) {
+    run.bench.sort((a, b) => Number(!!b?.gear) - Number(!!a?.gear));
+    run.waiting = run.bench.splice(ECONOMY.benchSize);
+  }
+  // Rebuild the rival on the smaller grid without replaying a settled fight.
+  run.opponent = buildOpponent(run.seed, run.round, run.mode);
+}
+
 function upgradeAutobattler(parsed) {
-  if (['mana-legends-2.8.0-unified', 'mana-legends-2.7.0-artifacts', 'mana-legends-2.7.1-escort', 'mana-legends-2.8.0-ballista'].includes(parsed?.version)) {
+  if (['mana-legends-2.9.0-mastery', 'mana-legends-2.8.0-unified', 'mana-legends-2.7.0-artifacts', 'mana-legends-2.7.1-escort', 'mana-legends-2.8.0-ballista'].includes(parsed?.version)) {
     // Same roster and inventory. Never simulate an old seed under new combat rules.
     if (!plain(parsed.pool)) return null;
     const next = { ...parsed, pool: { ...emptyPool(), ...parsed.pool }, version: RULES_VERSION, lastResult: null };
+    fitLegacyTeam(next);
     if (!validSave(next)) return null;
     if (next.phase === 'resolve') {
       const result = parsed.lastResult;
@@ -195,6 +227,7 @@ function upgradeAutobattler(parsed) {
     next.phase = 'defeat';
     next.endReason = 'boss';
   }
+  fitLegacyTeam(next);
   if (!validSave(next)) return null;
   // A 2.2 to 2.6 result already cost life and recorded a win or loss. Settle
   // that round once with its original payout, never refight it under new rules.
