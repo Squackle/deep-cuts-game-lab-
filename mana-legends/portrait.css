@@ -1,0 +1,188 @@
+/* Phones held upright: the battlefield runs top to bottom, enemy above, you
+   below, like a tabletop seen from behind your commander. The HUD takes two
+   slim rows on top; the bench, the shop cards and the actions sit underneath. */
+@media (orientation: portrait) and (max-width: 600px) {
+  :root { --hud-h: 76px; --bench-h: 48px; --shop-h: 176px; }
+
+  /* ----- HUD: menu, round and settings; then life, mana and level ----- */
+  .hud {
+    display: grid; grid-template-columns: 38px minmax(0, 1fr) 38px; grid-template-rows: 36px 28px; gap: 4px 6px;
+    height: auto; padding: max(4px, env(safe-area-inset-top)) 8px 4px; align-items: center;
+  }
+  .hud-button { width: 36px; height: 36px; font-size: 17px; border-radius: 11px; }
+  #open-home { grid-area: 1 / 1; }
+  #open-settings { grid-area: 1 / 3; }
+  .hud-round { grid-area: 1 / 2; justify-self: center; flex-direction: row; align-items: center; gap: 8px; padding: 4px 12px; }
+  #hud-round { font-size: 14px; }
+  .round-pips i { width: 10px; height: 5px; }
+  .hud-mode { grid-area: 1 / 2; justify-self: end; font-size: 9px; padding: 3px 6px; }
+  .hud-stat { font-size: 12.5px; padding: 3px 9px; height: 26px; display: flex; align-items: center; justify-content: center; }
+  .hud > .hud-stat { grid-row: 2; }
+  .hud-stat.life { grid-column: 1 / 2; margin: 0; justify-self: stretch; width: auto; }
+  /* Life, mana and level share the second row in thirds. */
+  .hud { grid-template-columns: 38px repeat(3, minmax(0, 1fr)) 38px; }
+  #open-settings { grid-area: 1 / 5; }
+  .hud-round { grid-area: 1 / 2 / 2 / 5; }
+  .hud-mode { grid-area: 1 / 2 / 2 / 5; }
+  .hud-stat.life { grid-column: 1 / 3; }
+  .hud-stat.mana { grid-column: 3 / 4; }
+  .hud-stat.level { grid-column: 4 / 6; }
+  #mana-flask { width: 20px; height: 24px; margin: -5px 0 -5px -4px; }
+
+  /* ----- the two commanders' panels sit in the top corners, beside the far
+     end of the board, which narrows with distance ----- */
+  .side { top: calc(var(--hud-h) + 2px); max-width: 40vw; gap: 3px; }
+  .board-label { font-size: 10px; }
+  .commander-chip { padding: 2px 8px 2px 2px; gap: 6px; border-radius: 11px; }
+  .side-b .commander-chip { padding: 2px 2px 2px 8px; }
+  .commander-chip .art { width: 28px; height: 28px; border-radius: 8px; }
+  .commander-chip b { font-size: 11.5px; }
+  .commander-chip small { font-size: 10px; }
+  .bond-open { font-size: 11px; padding: 3px 8px; }
+  .side .tier-pips { font-size: 10px; }
+
+  /* ----- tray: bench, then five big shop cards, then the actions ----- */
+  .tray { gap: 5px; padding: 0 6px var(--safe-b); }
+  .bench-row { align-self: stretch; height: var(--bench-h); padding: 4px 6px; border-radius: 14px; position: relative; }
+  .bench { flex: 1; display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 4px; }
+  .bench-count { display: none; }
+  .bench-slot { width: auto; height: calc(var(--bench-h) - 10px); border-radius: 9px; }
+  /* Fill board and undo float above the bench, beside your commander. */
+  .bench-row .deploy { position: absolute; right: 2px; bottom: calc(100% + 6px); min-height: 0; height: 32px; padding: 0 12px; font-size: 12px; border-radius: 10px; }
+  .bench-row #undo { right: auto; left: auto; right: 104px; width: 34px; padding: 0; }
+  .shop-row {
+    height: auto; padding: 6px; gap: 6px; border-radius: 16px;
+    grid-template-columns: minmax(0, 1fr) 124px; grid-template-rows: 108px 48px;
+    grid-template-areas: "shop shop" "tools fight";
+  }
+  .shop { grid-area: shop; gap: 5px; }
+  .shop-tools { grid-area: tools; width: auto; flex-direction: row; gap: 5px; }
+  .shop-tools .tool { flex: 1 1 0; min-width: 0; flex-direction: column; justify-content: center; gap: 1px; padding: 2px 4px; font-size: 12px; line-height: 1.1; }
+  .shop-tools .tool.level-up { flex-direction: column; }
+  .shop-tools .xp-bar { width: 80%; height: 3px; }
+  .fight-box { grid-area: fight; width: auto; gap: 1px; }
+  .fight-box .primary { flex: 1; font-size: 1.15rem; min-height: 0; padding: 2px 8px; }
+  .fight-box .mana-line { margin: 0; font-size: 9.5px; line-height: 1.1; text-align: center; }
+  .fight-box .fight-hint { display: none; }
+
+  /* Shop cards: art on top, the name in full underneath. */
+  .offer { border-radius: 11px; border-width: 2px; }
+  .offer img.figure-art, .offer img { inset: 0 0 auto 0; height: 62%; }
+  .offer .cost-pip { width: 20px; height: 20px; font-size: 12px; left: 3px; top: 3px; }
+  .offer .role-icon { width: 18px; height: 18px; font-size: 11px; right: 3px; top: 3px; }
+  .offer .offer-colors { top: auto; bottom: 40%; left: 3px; }
+  .offer .owned { top: 24px; right: 3px; font-size: 9px; }
+  .offer .hint { top: 4px; bottom: auto; left: 50%; right: auto; transform: translateX(-50%); width: 18px; height: 18px; padding: 0; overflow: hidden; color: transparent; font-size: 0; border-radius: 50%; }
+  .offer .hint::before { content: '✦'; color: #fff3c0; font-size: 10px; display: grid; place-items: center; height: 100%; }
+  .offer .cell-name { left: 3px; right: 3px; bottom: 14px; font-size: 11px; line-height: 1.1; white-space: normal; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; text-align: center; }
+  .offer .offer-text { left: 3px; right: 3px; bottom: 2px; font-size: 9.5px; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .offer .offer-meta { display: none; }
+  .offer-about { width: 22px; height: 22px; font-size: 11px; right: -2px; bottom: auto; top: calc(62% - 16px); }
+
+  /* ----- the creature you tapped: a sheet over the shop, so the bench and
+     the whole field stay in reach for placing it ----- */
+  .info-sheet {
+    top: auto; bottom: var(--safe-b); left: 6px; right: 6px; width: auto; height: var(--shop-h); max-height: none;
+    padding: 8px 10px; border-radius: 16px; font-size: 12.5px; gap: 6px;
+    grid-template-rows: auto minmax(0, 1fr) auto; overflow: hidden;
+  }
+  .info-sheet .info-body { overflow: auto; display: grid; gap: 4px; align-content: start; }
+  .info-sheet .credit { display: none; }
+  .info-sheet .info-actions .tool { min-height: 34px; padding: 3px 10px; font-size: 13px; }
+  body.has-info .shop-row { visibility: hidden; }
+
+  /* ----- fights ----- */
+  .battle-bar { bottom: var(--safe-b); gap: 6px; padding: 5px; }
+  .battle-bar .tool { min-width: 72px; }
+
+  /* ----- tutorial coach: full width under the HUD, button beside the text ----- */
+  .tutorial { width: calc(100vw - 16px); top: calc(var(--hud-h) + 4px); padding: 7px 8px 7px 12px; gap: 1px 10px; border-width: 2px; border-radius: 14px; }
+  .tutorial h2 { font-size: 15px; }
+  .tutorial p { font-size: 12.5px; line-height: 1.3; }
+  .tutorial-step { font-size: 10px; }
+  .tutorial-actions button, .tutorial .ghost-button { min-height: 36px; padding: 4px 10px; font-size: 12px; }
+  body.after .tutorial { top: calc(var(--hud-h) + 4px); bottom: auto; }
+  body.after.tutorial-on .results { top: calc(var(--hud-h) + 96px); }
+
+  /* ----- results ----- */
+  .results { inset: calc(var(--hud-h) + 4px) 6px var(--safe-b); }
+  .results-card { padding: 12px 12px 0; gap: 8px; }
+  .results-title { font-size: 28px; }
+
+  /* Without WebGL the flat board stands upright too: 4 across, 8 deep. */
+  .flat .cells { inset: calc(var(--hud-h) + 74px) 7% calc(var(--tray-h, 240px) + 8px); }
+
+  .toast { bottom: calc(var(--tray-h, 230px) + 10px); max-width: calc(100vw - 24px); }
+  .spell-banner { top: 22%; }
+}
+
+/* ----- menus held upright ----- */
+@media (orientation: portrait) and (max-width: 600px) {
+  /* Commander select keeps its count of unlocked commanders, on a line of its own. */
+  .pick-head { grid-template-columns: auto 1fr; row-gap: 2px; }
+  .pick-mode { display: block; grid-column: 1 / -1; justify-self: center; font-size: 11px; padding: 2px 10px; }
+  /* A locked commander's padlock sits on its portrait, clear of the name. */
+  .commander-option { position: relative; }
+  .commander-option .lock-badge { left: calc(50% + 6px); top: 2px; width: 20px; height: 20px; }
+  .commander-option .lock-badge .icon { width: 12px; height: 12px; }
+  .arena-choice { gap: 6px; }
+  .arena-option { font-size: 12.5px; padding: 6px 12px; }
+
+  /* Home: scrolls on short phones, with the menu dock always in reach at the
+     bottom as two rows of three. */
+  .home { overflow-y: auto; overscroll-behavior: contain; grid-template-rows: auto auto minmax(190px, 1fr) auto auto auto auto; gap: 7px; }
+  .home-nav {
+    position: sticky; bottom: 0; z-index: 3;
+    display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; padding: 5px;
+  }
+  .nav-tab { grid-template-columns: auto minmax(0, 1fr); justify-items: start; align-items: center; gap: 5px; padding: 3px 4px 3px 3px; font-size: 11px; letter-spacing: 0; border-radius: 12px; }
+  .nav-tab .gem { width: 27px; height: 27px; border-radius: 8px; }
+  .nav-tab .count { top: -5px; right: auto; left: 20px; font-size: 9px; }
+  .lobby-right .rail-card { padding: 8px 9px; }
+  .play-row { gap: 6px; }
+  .play-row:has(.fresh) .play-side .gem { display: none; }
+  .play-row:has(.fresh) .play-side { padding-left: 10px; }
+  .play-side b { font-size: 16px; }
+  .play-side small { font-size: 10.5px; }
+  .home-foot { font-size: 8.5px; }
+
+  /* Planar Gate: the gate fills the width above its button and odds. */
+  .gate-screen { padding-left: 10px; padding-right: 10px; }
+  .gate-head { grid-template-columns: auto minmax(0, 1fr) auto; gap: 6px; }
+  .gate-head h2 { font-size: 24px; }
+  .gate-head .brand span { font-size: 9px; letter-spacing: .2em; }
+  .gate-head .pill.shards { font-size: 15px; padding: 4px 10px 4px 6px; }
+  .gate-wrap { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; }
+  .gate-stage { grid-column: 1; height: auto; width: 100%; max-height: 100%; aspect-ratio: 4 / 5; align-self: center; }
+  .gate-reveal { grid-column: 1; grid-row: 2; justify-self: stretch; display: grid; justify-items: center; }
+  .reward-card { width: min(340px, calc(100vw - 28px)); }
+  .gate-foot { gap: 10px; min-height: 0; }
+  .gate-open { min-width: 0; width: min(300px, calc(100vw - 32px)); padding: 10px 18px; font-size: 20px; }
+
+  /* Panels: tabs share the width; Settings stacks each label over its control. */
+  .panel-dialog, dialog { max-width: calc(100vw - 16px); }
+  .locker-tabs button { flex: 1 1 0; min-width: 0; padding: 6px 4px; font-size: 13.5px; gap: 4px; }
+  .locker-tabs button .icon { width: 16px; height: 16px; }
+  .locker-grid { grid-template-columns: repeat(auto-fill, minmax(98px, 1fr)); }
+  #settings label:not(.check) { flex-wrap: wrap; }
+  #settings select, #settings input:not([type]), #settings input[name=display-name] { flex: 1 1 140px; min-width: 0; max-width: 100%; }
+  #settings input[type=range] { flex: 1 1 120px; max-width: none; }
+}
+
+/* ----- short phones held upright (iPhone SE and the like) ----- */
+@media (orientation: portrait) and (max-width: 600px) and (max-height: 740px) {
+  :root { --hud-h: 70px; --bench-h: 42px; --shop-h: 150px; }
+  .hud { grid-template-rows: 32px 26px; }
+  .hud-button { width: 32px; height: 32px; }
+  .hud-stat { height: 24px; font-size: 12px; }
+  .shop-row { grid-template-rows: 90px 42px; padding: 5px; gap: 5px; }
+  .offer .offer-text { display: none; }
+  .offer .cell-name { bottom: 4px; }
+  .offer img.figure-art, .offer img { height: 66%; }
+  .offer .offer-colors { bottom: 36%; }
+  /* The commanders' panels shrink to one line each so the board keeps its rows. */
+  .commander-chip small { display: none; }
+  .commander-chip .art { width: 22px; height: 22px; }
+  .home { grid-template-rows: auto auto minmax(140px, 1fr) auto auto auto auto; gap: 6px; }
+  .lobby-right .rail-card p { display: none; }
+}

@@ -573,3 +573,15 @@ dialog button.cache-card:hover, dialog button.cache-card:focus-visible { transfo
 .round-button.profile-link { background: linear-gradient(#b48cff, #6a3fd0); text-decoration: none; }
 #settings .site-profile { display: inline-block; margin-top: 8px; padding: 8px 14px; border-radius: 10px; background: linear-gradient(#b48cff, #6a3fd0); color: #fff; font-weight: 700; text-decoration: none; }
 #settings .site-profile + .note { margin: 6px 0 0; font-size: 12px; opacity: .8; }
+
+/* A bond that lights up without the 3D field: its colors circle the chip. */
+.bond-open.bond-flash { position: relative; isolation: isolate; }
+.bond-open.bond-flash::after {
+  content: ''; position: absolute; inset: -4px; z-index: -1; border-radius: inherit; padding: 3px;
+  background: conic-gradient(from var(--spin, 0deg), var(--swirl, #fff, #fff));
+  -webkit-mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  animation: bond-spin 1.6s ease-out forwards;
+}
+@property --spin { syntax: '<angle>'; inherits: false; initial-value: 0deg; }
+@keyframes bond-spin { 0% { --spin: 0deg; opacity: 0; } 15% { opacity: 1; } 80% { opacity: 1; } 100% { --spin: 720deg; opacity: 0; } }

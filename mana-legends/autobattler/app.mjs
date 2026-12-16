@@ -29,7 +29,7 @@ import { makeFlask } from './flask.mjs';
 import { makeUpdateWatcher } from './updates.mjs';
 import { makeSound } from './sound.mjs';
 import { teamTraits } from './traits.mjs';
-import { SHORTCUTS, boardCount, damageReport, needsTurn, shortcutFor, traitGoal } from './view.mjs';
+import { SHORTCUTS, boardCount, damageReport, shortcutFor, traitGoal } from './view.mjs';
 import { arenaById, ARENAS } from '../arena/environments.mjs';
 import { icon } from './icons.mjs';
 
@@ -60,7 +60,6 @@ let pickId = 'edgar-markov';
 let sought = '';
 let seekTries = 0;
 let seekTimer = 0;
-let liveLog = [];
 let lastRewards = null;
 let lastInsights = null;
 let tutorialAck = new Set();
@@ -230,6 +229,23 @@ function say(message, tone = 'info') {
   if (message) toastTimer = setTimeout(() => toast.classList.remove('show'), tone === 'error' ? 3200 : 2600);
 }
 
+// Words for screen readers only, for things the screen shows as pictures.
+function announce(message) {
+  const node = $('#sr-status');
+  if (!node) return;
+  node.textContent = '';
+  requestAnimationFrame(() => { node.textContent = message; });
+}
+// Without the 3D field (or with motion off) the bond chip glows in its colors.
+function flashBond(colors) {
+  const chip = $('#side-a .bond-open');
+  if (!chip) return;
+  const hex = { W: '#fff3c4', U: '#5cb8ff', B: '#b77cff', R: '#ff6a3a', G: '#7ee05a' };
+  chip.style.setProperty('--swirl', colors.map(color => hex[color] || '#fff').concat(hex[colors[0]] || '#fff').join(', '));
+  chip.classList.remove('bond-flash');
+  void chip.offsetWidth;
+  chip.classList.add('bond-flash');
+}
 function persist(next) {
   state = next;
   writeSave(browserStorage, state);
@@ -247,6 +263,8 @@ function currentArena() {
   return arenaOpen(profile, id) ? id : 'dominaria';
 }
 // The screen band the field is framed in: below the HUD, above the tray.
+// Phones held upright: matches portrait.css.
+const uprightQuery = window.matchMedia('(orientation: portrait) and (max-width: 600px)');
 function frameBand() {
   const height = innerHeight || 1;
   const hud = $('.hud').getBoundingClientRect();
@@ -295,7 +313,7 @@ async function createArena() {
       frame: frameBand,
       showcase: showcaseBox,
       gate: gateBox,
-      onLayout: placeCells,
+      onLayout: info => { $('#arena-wrap').dataset.view = info?.layout || ''; placeCells(); },
       onLost: () => {
         // The GPU dropped the page's WebGL context: fall back to the flat board.
         const was = playing;
@@ -445,6 +463,10 @@ function syncArena() {
   arena.setShowcase(null);
   // Your board color on your half; a recorded opponent's on theirs.
   arena.setBoardSkins?.({ A: boardSkin(profile.cosmetics.board), B: state.match?.source === 'player' ? boardSkin(state.opponent?.skin) : null });
+  // An active color bond swirls its colors around that side's commander.
+  const bondColors = units => { const group = formation(units); return group.active ? group.key.split('') : []; };
+  arena.setBondAura?.('A', bondColors(state.board));
+  arena.setBondAura?.('B', bondColors(state.opponent?.units || []));
   const relicScene = artifactScene(), relicKey = JSON.stringify(relicScene);
   if (shownArtifacts.arena !== arena || shownArtifacts.key !== relicKey) { shownArtifacts = { arena, key: relicKey }; arena.setArtifacts?.(relicScene); placeCells(); }
   const shop = state.phase === 'shop';
@@ -460,6 +482,9 @@ function syncArena() {
 }
 let bandKey = '';
 function refreshBand() {
+  // Held upright, your commander's panel sits just above the tray.
+  const trayBox = $('#tray').getBoundingClientRect();
+  if (trayBox.height > 0) document.documentElement.style.setProperty('--tray-h', Math.round(innerHeight - trayBox.top) + 'px');
   if (!arena) return;
   const band = frameBand();
   const key = band.top.toFixed(3) + ':' + band.bottom.toFixed(3) + ':' + screen;
@@ -537,16 +562,18 @@ function renderCells() {
 
 function placeCells() {
   if (!arena) {
+    const upright = uprightQuery.matches;
     for (const node of cellsLayer.children) {
       const [x, y] = node.dataset.field.split(':').map(Number);
-      // The flat board lies sideways like the 3D one: your side on the left.
-      // Empty enemy cells still reserve their column. Only occupied ones
-      // have buttons, so CSS order alone would collapse the opposing half.
-      node.style.gridColumn = String(y + 1);
-      node.style.gridRow = String(4 - x);
+      // The flat board lies like the 3D one: your side on the left, or at the
+      // bottom on a phone held upright. Empty enemy cells still reserve their
+      // place. Only occupied ones have buttons, so CSS order alone would
+      // collapse the opposing half.
+      node.style.gridColumn = String(upright ? x + 1 : y + 1);
+      node.style.gridRow = String(upright ? 8 - y : 4 - x);
     }
-    cellsLayer.style.gridTemplateColumns = 'repeat(8, 1fr)';
-    cellsLayer.style.gridTemplateRows = 'repeat(4, 1fr)';
+    cellsLayer.style.gridTemplateColumns = upright ? 'repeat(4, 1fr)' : 'repeat(8, 1fr)';
+    cellsLayer.style.gridTemplateRows = upright ? 'repeat(8, 1fr)' : 'repeat(4, 1fr)';
     return;
   }
   const cell = arena.cellRect(0, 0);
@@ -683,7 +710,8 @@ function traitChips(units, label, commander) {
   return el(canOpen ? 'button' : 'div', { class: 'bond-open' + (group.active ? ' active' : ''), type: canOpen ? 'button' : null,
     title: text, 'aria-label': label + ' · ' + title + '. ' + text + ' ' + shown.map(t => t.name + ' ' + t.count + ' ' + t.label).join('. '),
     onClick: canOpen ? () => bondGuide(units, commander, label.startsWith('Enemy')) : null },
-    el('span', { class: 'bond-title' }, '✦ ', title, canOpen ? ' ›' : ''),
+    // No words on the field: the pips show the colors, and the commander's swirl shows the bond.
+    el('span', { class: 'bond-title', 'aria-hidden': 'true' }, '✦'),
     el('span', { class: 'tier-pips' }, ...shown.map(trait => {
       const goal = traitGoal(trait);
       return el('span', { class: trait.tier ? 'on' : '', title: trait.label + (goal ? ' · ' + goal.count + ' pips for ' + goal.label : '') },
@@ -842,7 +870,7 @@ function takeArtifact(id) {
   if (isEquipment(id) && state.board.length + state.bench.length) { gearPicked = id; inspected = 'artifact:' + id; render(); }
 }
 function maybeOpenCache() {
-  if (!state.cache || screen !== 'game' || state.phase !== 'shop' || playing || panelDialog.open || !rotateGate.hidden) return;
+  if (!state.cache || screen !== 'game' || state.phase !== 'shop' || playing || panelDialog.open) return;
   if (cacheSeen === state.runId + ':' + state.cache.round) return;
   openCache();
 }
@@ -1088,10 +1116,6 @@ function outcomeOf(result) {
   const why = enemies ? ' (' + enemies + (enemies === 1 ? ' enemy' : ' enemies') + ' survived, plus ' + result.round + ' for the round)' : '';
   return { tone: 'loss', title: result.winner === 'draw' ? 'Draw' : 'Defeat', text: 'You lose ' + result.healthLoss.A + ' life' + why + '.' };
 }
-function logSection(lines, open) {
-  return el('details', { class: 'combat-log-wrap-inline', open: open || null }, el('summary', {}, 'Combat log'),
-    el('ol', { class: 'combat-log', 'aria-label': 'Combat log' }, ...lines.map(line => el('li', {}, line))));
-}
 function renderResults() {
   const show = screen === 'game' && !playing && state.phase !== 'shop';
   resultsNode.hidden = !show;
@@ -1124,7 +1148,6 @@ function renderResults() {
     el('div', { class: 'results-actions' }, next,
       result && arena ? el('button', { type: 'button', class: 'tool', onClick: replayFight }, 'Watch again') : null,
       ended ? el('button', { type: 'button', class: 'tool', onClick: () => showScreen('home') }, 'Home') : null),
-    logSection(result?.log || state.lastLog || [], true),
     state.match?.source === 'player' ? el('p', { class: 'unranked' }, 'This was a board another player recorded earlier. It is not live play, and nothing here is ranked.') : null));
 }
 
@@ -1135,12 +1158,7 @@ function renderBattleBar() {
   fill(battleBar,
     el('h2', {}, state.round >= BOSS_ROUND ? 'Boss battle' : 'Battle'),
     el('button', { type: 'button', class: 'tool', onClick: toggleSpeed }, 'Speed ' + (state.settings.speed || 1) + '×'),
-    el('button', { type: 'button', class: 'tool', 'aria-pressed': document.body.classList.contains('show-log') ? 'true' : 'false', onClick: () => { document.body.classList.toggle('show-log'); renderBattleBar(); } }, 'Log'),
-    el('button', { type: 'button', class: 'tool', 'aria-label': 'Skip to result', 'aria-keyshortcuts': 'Space', onClick: skipFight }, 'Skip'),
-    el('section', { class: 'combat-log-wrap battle-log-panel' }, el('h2', {}, 'Combat log'),
-      el('ol', { class: 'combat-log', 'aria-label': 'Combat log' }, ...liveLog.map(line => el('li', {}, line)))));
-  const list = battleBar.querySelector('.combat-log');
-  list.scrollTop = list.scrollHeight;
+    el('button', { type: 'button', class: 'tool', 'aria-label': 'Skip to result', 'aria-keyshortcuts': 'Space', onClick: skipFight }, 'Skip'));
 }
 const casts = { A: null, B: null };
 function makeMeters() {
@@ -1253,10 +1271,16 @@ function commit(result) {
   persist(result.state);
   if (manaFrom) flyMana(ringShare ? [{ from: manaFrom, amount: manaAfter - manaBefore - ringShare.amount }, ringShare] : manaFrom, manaAfter - manaBefore, manaBefore);
   noteProfile();
-  const message = gained ? '✦ ' + after.bond.name + ' active' : '';
-  say([result.notice, message].filter(Boolean).join(' · '), merged || gained ? 'good' : 'info');
+  // A new bond shows itself as its colors swirling around your commander; the
+  // name goes to screen readers only.
+  say(result.notice || '', merged ? 'good' : 'info');
   render();
-  if (gained && !merged) sound.play('ability');
+  if (gained) {
+    announce(after.bond.name + ' bond active.');
+    const colors = after.key.split('');
+    if (!arena?.bondSwirl?.('A', colors)) flashBond(colors);
+    if (!merged) sound.play('ability');
+  }
   if (merged) {
     const slot = state.bench.findIndex(unit => unit.instanceId === 'u' + (state.nextId - 1));
     if (slot >= 0) benchNode.querySelectorAll('.bench-slot')[slot]?.classList.add('just-merged');
@@ -1334,7 +1358,6 @@ function play(result, fresh) {
     return;
   }
   playing = true;
-  liveLog = [];
   sceneKey = '';
   lifeShown = fresh && result === state.lastResult && result.healthLoss?.A ? (lifeBefore ?? state.health + result.healthLoss.A) : null;
   lifeBefore = null;
@@ -1354,11 +1377,6 @@ function play(result, fresh) {
       else { sound.play(strike.to === 'A' ? 'defeat-hit' : 'shot'); if (strike.to === 'A' && lifeShown !== null) lifeStruck(strike.amount); }
     },
     onEvent(event) {
-      if (event.text) {
-        liveLog.push(event.text);
-        const list = battleBar.querySelector('.combat-log');
-        if (list) { list.append(el('li', {}, event.text)); list.scrollTop = list.scrollHeight; }
-      }
       if (event.kind === 'damage') sound.play(event.via === 'shot' || event.via === 'spell' ? 'shot' : 'attack');
       else if (event.kind === 'death') sound.play('death');
       else if (event.kind === 'heal') sound.play('heal');
@@ -1468,7 +1486,6 @@ function runInProgress() {
 }
 function showScreen(name) {
   screen = name;
-  queueMicrotask(applyRotateGate);
   selected = null;
   inspected = null;
   sceneKey = '';
@@ -2141,7 +2158,7 @@ function openHowTo() {
 // ----- tutorial -----
 const TUTORIAL = [
   { id: 'buy', title: 'Recruit a creature', text: 'Tap a shop card to buy it. Look for a matching pair. Three copies merge automatically.', target: '#shop', done: () => state.bench.length + state.board.length > 0 || state.round > 1 },
-  { id: 'place', title: 'Place it on the field', text: 'Tap your recruit, then a tile on the left. Or use Fill board.', target: '.bench-row', done: () => state.board.length > 0 || state.round > 1 },
+  { id: 'place', title: 'Place it on the field', text: 'Tap your recruit, then a tile on your half of the field. Or use Fill board.', target: '.bench-row', done: () => state.board.length > 0 || state.round > 1 },
   { id: 'fight', title: 'Fight!', text: 'Field two stars to unlock a color bond. Press Fight when ready.', target: '#fight-box .primary', done: () => playing || state.phase !== 'shop' || state.round > 1 },
   { id: 'watch', title: 'Your commander casts spells', text: 'Each commander’s meter fills during battle. When it is full, the spell fires.', target: null, done: () => !playing },
   { id: 'results', title: 'Read the result', text: 'The MVP and tips come from this fight. Press Next round to continue.', target: '.results-card', done: () => state.round > 1 && state.phase === 'shop' },
@@ -2243,27 +2260,9 @@ settings.querySelector('#save-name').addEventListener('click', async () => {
 settings.querySelector('#close-settings').addEventListener('click', () => settings.close());
 settings.querySelector('#shortcut-list')?.replaceChildren(...SHORTCUTS.map(entry => el('li', {}, el('kbd', {}, entry.label), ' ' + entry.text)));
 
-const rotateGate = $('#rotate-gate');
-const coarseQuery = window.matchMedia('(pointer: coarse)');
-const portraitQuery = window.matchMedia('(orientation: portrait)');
-function applyRotateGate() {
-  // Menus work held upright; the battlefield needs the phone sideways.
-  const upright = screen === 'game' && needsTurn({
-    coarse: coarseQuery.matches || navigator.maxTouchPoints > 0 || 'ontouchstart' in window,
-    orientationType: window.screen.orientation?.type,
-    portraitMedia: portraitQuery.matches,
-    shortSide: Math.min(window.screen.width, window.screen.height),
-  });
-  rotateGate.hidden = !upright;
-  document.body.classList.toggle('rotate-needed', upright);
-  for (const node of document.querySelectorAll('body > .skip-link, body > main, body > .screen')) node.inert = upright;
-}
-// A Cache that waited for the phone to turn opens once it has.
-function onTurn() { applyRotateGate(); maybeOpenCache(); }
-for (const query of [coarseQuery, portraitQuery]) query.addEventListener('change', onTurn);
-window.screen.orientation?.addEventListener?.('change', onTurn);
-window.addEventListener('resize', () => { onTurn(); bandKey = ''; refreshBand(); if (!arena) placeCells(); });
-applyRotateGate();
+// Phones play held upright or sideways: the field turns to suit the screen.
+window.screen.orientation?.addEventListener?.('change', () => { bandKey = ''; refreshBand(); maybeOpenCache(); });
+window.addEventListener('resize', () => { bandKey = ''; refreshBand(); if (!arena) placeCells(); });
 window.addEventListener('pointerdown', () => sound.unlock(), { once: true });
 // A phone that sleeps or switches apps keeps the run: it is saved after every
 // action. Music pauses while the page is hidden.
@@ -2289,7 +2288,7 @@ window.addEventListener('keydown', event => {
     featureCommander(event.key === 'ArrowLeft' ? -1 : 1);
     return;
   }
-  if (document.querySelector('dialog[open]') || !rotateGate.hidden || screen !== 'game') return;
+  if (document.querySelector('dialog[open]') || screen !== 'game') return;
   const action = shortcutFor(event);
   if (!action) return;
   if (action === 'fight' && event.target?.closest?.('button, a, [role=button]')) return;
@@ -2386,7 +2385,6 @@ screen = runInProgress() ? 'game' : !state.commander && profile.stats.fights ===
 if (screen === 'pick') pickMode = 'expedition';
 if (!state.commander && profile.tutorial === 'new' && profile.stats.fights === 0) pickId = 'edgar-markov';
 else if (commanderById(state.commander)) pickId = state.commander;
-applyRotateGate();
 render();
 // The 3D view frames the field after the first layout settles.
 requestAnimationFrame(() => { bandKey = ''; refreshBand(); placeCells(); });

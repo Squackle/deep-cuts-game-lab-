@@ -14,7 +14,7 @@ import { fileURLToPath } from 'node:url';
 
 export const GAME_ROOT = fileURLToPath(new URL('..', import.meta.url));
 // What the browser loads. Docs, tests, tools and the stamp itself are not part of it.
-const SERVED = ['index.html', 'styles.css', 'observatory.css', 'lobby.css', 'gate.css', 'guides.css', 'autobattler', 'arena', 'vendor', 'assets', 'balance'];
+const SERVED = ['index.html', 'styles.css', 'observatory.css', 'lobby.css', 'gate.css', 'guides.css', 'portrait.css', 'autobattler', 'arena', 'vendor', 'assets', 'balance'];
 const TEXT = /\.(html|css|mjs|js|json|txt|svg)$/;
 
 function files(root, path) {

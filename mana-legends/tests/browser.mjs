@@ -14,7 +14,11 @@ const shots = process.env.MANA_BROWSER_SHOTS;
 const diskRoot = process.env.MANA_BROWSER_ROOT ? resolve(process.env.MANA_BROWSER_ROOT) : '';
 const TYPES = { '.html': 'text/html', '.mjs': 'text/javascript', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.webp': 'image/webp', '.png': 'image/png' };
 
+// MANA_BROWSER_UPRIGHT=1 runs every test on a phone held upright (390×844,
+// touch), so each flow is checked in the portrait layout too.
+const upright = !!process.env.MANA_BROWSER_UPRIGHT;
 async function newPage(browser, options) {
+  if (upright) options = { ...options, viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true };
   const page = await browser.newPage(options);
   if (!diskRoot) return page;
   const origin = new URL(base).origin;
@@ -94,15 +98,22 @@ async function play(viewport, reduced, touch = false) {
     await merged.waitFor();
     await merged.click();
     await page.getByRole('button', { name: 'Place on front, column 1' }).click();
+    // Two stars of green light up Mono-Green: its colors swirl around your
+    // commander with no words on screen; screen readers hear the bond's name.
+    await page.waitForFunction(() => document.querySelector('#sr-status').textContent === 'Mono-Green bond active.');
+    assert.doesNotMatch(await page.locator('#toast').textContent(), /active/);
     await page.getByRole('button', { name: 'Fight', exact: true }).click();
-    await page.getByRole('list', { name: 'Combat log' }).getByText(/deals \d+ damage/).first().waitFor();
     if (!reduced) {
-      // The fight plays out in the arena; the log fills while it runs.
+      // The fight plays out in the arena, with no combat log on screen.
       assert.equal(await page.locator('#arena').getAttribute('data-renderer'), 'webgl');
+      await page.getByRole('button', { name: 'Skip to result' }).waitFor();
+      assert.equal(await page.getByRole('button', { name: 'Log', exact: true }).count(), 0);
       await page.getByRole('button', { name: 'Skip to result' }).click();
     }
-    // The result comes from the fight's own events.
+    // The result comes from the fight's own events; the log stays in the data only.
     await page.getByText('MVP', { exact: true }).waitFor();
+    assert.equal(await page.locator('.combat-log').count(), 0);
+    assert.ok(await page.evaluate(() => window.__manaLegends.state.lastResult.log.length > 0), 'the fight still records its log');
     await page.getByRole('button', { name: 'Next round' }).click();
     await page.getByText('Round 2', { exact: true }).waitFor();
     // Back on the menu the fight's XP flies into the bar (taps pass through it).
@@ -144,27 +155,52 @@ test('phone landscape shop, merge, fight, and next round', { timeout: 60000 }, a
   await play({ width: 844, height: 390 }, true, true);
 });
 
-test('phone held upright asks the player to turn it sideways', { timeout: 60000 }, async () => {
+test('a phone held upright plays the field top to bottom, and turning it re-frames the field', { timeout: 60000 }, async () => {
   const browser = await chromium.launch({
     executablePath: process.env.CHROMIUM_PATH || undefined,
     headless: true,
-    args: ['--no-sandbox', '--disable-dev-shm-usage'],
+    args: ['--no-sandbox', '--disable-dev-shm-usage', ...GL_ARGS],
   });
   try {
-    const page = await newPage(browser, { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+    const page = await newPage(browser, { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, reducedMotion: 'reduce' });
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
     await seed(page);
     await page.goto(base, { waitUntil: 'domcontentloaded' });
-    await page.getByRole('heading', { name: 'Turn your phone sideways' }).waitFor();
-    assert.equal(await page.locator('#main').evaluate(node => node.inert), true);
-    await page.setViewportSize({ width: 844, height: 390 });
-    await page.getByRole('heading', { name: 'Turn your phone sideways' }).waitFor({ state: 'hidden' });
-    await page.getByRole('button', { name: /^Buy Llanowar Elves for 1 mana, shop 1/ }).waitFor();
+    // No turn-sideways screen: the run plays upright.
+    await page.getByRole('button', { name: /^Buy Llanowar Elves for 1 mana, shop 1/ }).click();
+    await page.waitForFunction(() => document.querySelector('#arena-wrap').dataset.view === 'behind');
+    const box = name => page.getByRole('button', { name }).boundingBox();
+    // Tapping a recruit opens its card over the shop; the field stays free to place it.
+    await page.getByRole('button', { name: /^Bench 1: Llanowar Elves/ }).click();
+    await page.getByRole('button', { name: /^Sell Llanowar Elves/ }).waitFor();
+    // Your half is at the bottom, the enemy's at the top, four tiles across.
+    const front = await box('Place on front, column 1'), back = await box('Place on back, column 1'), right = await box('Place on front, column 4');
+    // Your back row is nearest your commander at the bottom; the front row faces the enemy above it.
+    assert.ok(front.y < back.y, 'front row above the back row');
+    assert.ok(back.y + back.height < 844 - 200, 'the back row clears the tray');
+    assert.ok(right.x > front.x + front.width, 'columns run left to right');
+    assert.ok(front.width >= 56, 'front tiles are big enough to tap: ' + front.width);
+    // The HUD, bench and all five shop cards fit the width with nothing cut off.
+    for (const name of ['Menu', 'Settings']) {
+      const b = await box(name);
+      assert.ok(b.x >= 0 && b.x + b.width <= 390, name + ' fits');
+    }
+    await page.getByRole('button', { name: 'Place on front, column 2' }).click();
+    await page.getByRole('button', { name: /^Llanowar Elves, 2 stars, front column 2/ }).waitFor();
+    const cards = await page.locator('#shop .offer').evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect()).map(r => [r.left, r.right, r.width]));
+    assert.equal(cards.length, 5);
+    for (const [left, rightEdge, width] of cards) assert.ok(left >= 0 && rightEdge <= 390 && width >= 60, 'shop card ' + left + '–' + rightEdge);
+    assert.ok(await page.locator('#shop .offer .cell-name').first().evaluate(node => node.scrollWidth <= node.clientWidth + 1), 'shop card names are not cut off sideways');
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
     if (shots) {
       await mkdir(shots, { recursive: true });
-      await page.screenshot({ path: join(shots, 'mana-legends-landscape-844.png') });
+      await page.screenshot({ path: join(shots, 'mana-legends-upright-390.png') });
     }
+    // Turned sideways, the same run re-frames as the side-on diorama.
+    await page.setViewportSize({ width: 844, height: 390 });
+    await page.waitForFunction(() => document.querySelector('#arena-wrap').dataset.view === 'diorama');
+    await page.getByRole('button', { name: /^Llanowar Elves, 2 stars, front column 2/ }).waitFor();
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();
@@ -468,7 +504,9 @@ test('color preview, a real shop merge, fill, undo and persistence work with 3D 
       await page.locator('#shop .offer').first().click();
       await button('Fill board').click();
       const bond = page.locator('#side-a .bond-open');
-      assert.match(await bond.innerText(), /Mono-Green/);
+      // The chip shows colors, not words; its name is for screen readers.
+      assert.match(await bond.getAttribute('aria-label'), /Mono-Green/);
+      assert.doesNotMatch(await bond.innerText(), /Mono-Green/);
       await bond.click();
       await button('Red').click();
       assert.match(await page.locator('.bond-preview').innerText(), /Gruul/);
@@ -476,19 +514,19 @@ test('color preview, a real shop merge, fill, undo and persistence work with 3D 
       await button('Blue').click();
       assert.match(await page.locator('.bond-preview').innerText(), /Mono-Blue/);
       await button('Close').click();
-      assert.match(await bond.innerText(), /Mono-Green/);
+      assert.match(await bond.getAttribute('aria-label'), /Mono-Green/);
       await button('Undo placement').click();
-      assert.match(await bond.innerText(), /Color guide/);
+      assert.match(await bond.getAttribute('aria-label'), /Color guide/);
       await button('Fill board').click();
       await page.locator('#shop .offer-about').first().click();
       assert.match(await page.locator('#info').innerText(), /Mono-Green → Gruul/);
       await button('Buy for 1 mana').click();
       assert.equal(await button('Undo placement').isDisabled(), true);
       await button('Fill board').click();
-      assert.match(await bond.innerText(), /Gruul/);
+      assert.match(await bond.getAttribute('aria-label'), /Gruul/);
       await page.reload();
       await bond.waitFor();
-      assert.match(await bond.innerText(), /Gruul/);
+      assert.match(await bond.getAttribute('aria-label'), /Gruul/);
       await button('Fight').click();
       await page.getByRole('button', { name: 'Next round' }).waitFor();
       assert.equal(await page.evaluate(() => window.__manaLegends.state.lastResult.bonds.A), 'RG');

@@ -459,6 +459,7 @@ export function makeArena(canvas, options = {}) {
     holder.add(stunRing);
     const yaw = unit.side === 'A' ? Math.PI / 2 : -Math.PI / 2;
     holder.rotation.y = yaw;
+    holder.scale.setScalar(zoomFor(commander));
     scene.add(holder);
     return {
       key: unit.key, side: unit.side, commander, holder, lift, rig, base, bar, fill, lag, shield, width, scale, height, bubble, stunRing,
@@ -482,13 +483,13 @@ export function makeArena(canvas, options = {}) {
   const UP = new THREE.Vector3(0, 1, 0);
   const lifted = actor => actor.commander ? .3 : 0;
   function headOf(actor) {
-    return actor.holder.position.clone().setY(lifted(actor) + (actor.commander ? actor.rig.dims.headY * actor.scale : actor.height * .72));
+    return actor.holder.position.clone().setY(lifted(actor) + (actor.commander ? actor.rig.dims.headY * actor.scale : actor.height * .72) * actor.holder.scale.y);
   }
   function chestOf(actor) {
-    return actor.holder.position.clone().setY(lifted(actor) + (actor.commander ? actor.rig.dims.headY * actor.scale * .8 : actor.height * .5));
+    return actor.holder.position.clone().setY(lifted(actor) + (actor.commander ? actor.rig.dims.headY * actor.scale * .8 : actor.height * .5) * actor.holder.scale.y);
   }
   function mouthOf(actor) {
-    const m = muzzle(actor.rig).multiplyScalar(actor.scale);
+    const m = muzzle(actor.rig).multiplyScalar(actor.scale * actor.holder.scale.y);
     m.applyAxisAngle(UP, actor.yaw);
     return actor.holder.position.clone().add(m).setY(m.y + lifted(actor));
   }
@@ -601,6 +602,78 @@ export function makeArena(canvas, options = {}) {
     sprite.position.copy(at); sprite.renderOrder = 11;
     addFx(sprite, .22, p => { sprite.scale.setScalar(size * (.3 + ease(p) * .9)); sprite.material.opacity = 1 - p; sprite.material.rotation = p * 1.5; });
   }
+  // A color bond lights up: motes in the bond's colors spiral up around the
+  // commander, one strand per color. No words: the colors say which bond.
+  const BOND_HEX = { W: '#fff3c4', U: '#5cb8ff', B: '#b77cff', R: '#ff6a3a', G: '#7ee05a' };
+  function bondSwirl(side, colors = []) {
+    if (!motion() || !colors.length) return false;
+    const actor = [...actors.values()].find(entry => entry.commander && entry.side === side);
+    const center = actor ? actor.holder.position.clone() : new THREE.Vector3(side === 'A' ? -DAIS_X : DAIS_X, .3, 0);
+    const tall = actor ? Math.max(1.4, actor.rig.dims.headY * actor.scale * actor.holder.scale.y + .5) : 2;
+    const strands = colors.length;
+    const per = Math.max(5, Math.round(16 / strands));
+    for (let s = 0; s < strands; s++) {
+      const color = BOND_HEX[colors[s]] || '#ffffff';
+      for (let i = 0; i < per; i++) {
+        const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: i % 3 ? dot : star, color, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+        sprite.renderOrder = 12;
+        const offset = s / strands * Math.PI * 2 + i * .42, delay = i * .045, size = i % 3 ? .16 : .3;
+        addFx(sprite, 1.9, p => {
+          const q = Math.min(1, Math.max(0, (p * 1.9 - delay) / (1.9 - delay)));
+          const angle = offset + q * Math.PI * 4.5, radius = .95 - q * .35;
+          sprite.position.set(center.x + Math.cos(angle) * radius, .25 + q * tall, center.z + Math.sin(angle) * radius);
+          sprite.scale.setScalar(size * (q < .1 ? q * 10 : 1));
+          sprite.material.opacity = q <= 0 ? 0 : q < .8 ? 1 : (1 - q) * 5;
+        });
+      }
+      ring(center, color, 2.1 - s * .25, .9);
+    }
+    puffs.burst(center.clone().setY(tall * .6), BOND_HEX[colors[0]] || '#ffffff', 10, { up: 1.2, speed: .8, life: .8, spread: .9 });
+    dirty = true;
+    return true;
+  }
+  // While a bond is active its colors keep circling that side's commander.
+  const auras = { A: null, B: null };
+  function setBondAura(side, colors = []) {
+    const key = colors.join('');
+    if ((auras[side]?.key || '') === key) return;
+    if (auras[side]) { scene.remove(auras[side].group); for (const mote of auras[side].motes) mote.sprite.material.dispose(); }
+    auras[side] = null;
+    dirty = true;
+    if (!key) return;
+    const group = new THREE.Group(), motes = [];
+    const per = Math.max(3, Math.round(10 / colors.length)), count = per * colors.length;
+    colors.forEach((color, s) => {
+      for (let i = 0; i < per; i++) {
+        const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: i % 3 ? dot : star, color: BOND_HEX[color] || '#ffffff', transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+        sprite.renderOrder = 12;
+        group.add(sprite);
+        motes.push({ sprite, offset: (s + i * colors.length) / count * Math.PI * 2, rise: i / per, size: i % 3 ? .12 : .22 });
+      }
+    });
+    scene.add(group);
+    auras[side] = { key, group, motes };
+  }
+  function animateAuras(t) {
+    for (const side of ['A', 'B']) {
+      const aura = auras[side];
+      if (!aura) continue;
+      const actor = [...actors.values()].find(entry => entry.commander && entry.side === side);
+      aura.group.visible = !!actor && actor.holder.visible && !actor.dead && !showcase && !gateOn;
+      if (!aura.group.visible) continue;
+      const at = actor.holder.position, grow = actor.holder.scale.y;
+      const tall = Math.max(1.3, actor.rig.dims.headY * actor.scale * grow + .3);
+      const moving = motion();
+      for (const mote of aura.motes) {
+        const angle = mote.offset + (moving ? t * .9 : 0);
+        const q = moving ? (mote.rise + t * .16) % 1 : .2 + mote.rise * .6;
+        const radius = (.8 - q * .22) * grow;
+        mote.sprite.position.set(at.x + Math.cos(angle) * radius, .18 + q * tall, at.z + Math.sin(angle) * radius);
+        mote.sprite.scale.setScalar(mote.size);
+        mote.sprite.material.opacity = Math.sin(q * Math.PI) * .85;
+      }
+    }
+  }
   function ring(at, color, size = 1, life = .5) {
     const mat = new THREE.MeshBasicMaterial({ color, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
     const mesh = new THREE.Mesh(ringGeo, mat);
@@ -611,11 +684,11 @@ export function makeArena(canvas, options = {}) {
     const mat = new THREE.MeshBasicMaterial({ color, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
     const mesh = new THREE.Mesh(swooshGeo, mat);
     const at = actor.holder.position.clone().lerp(target.holder.position, .45);
-    at.y = actor.height * .5;
+    at.y = actor.height * .5 * actor.holder.scale.y;
     mesh.position.copy(at);
     const yaw = Math.atan2(target.holder.position.x - actor.holder.position.x, target.holder.position.z - actor.holder.position.z);
     mesh.rotation.set(0, yaw + Math.PI / 2, 0);
-    mesh.scale.setScalar(actor.scale * 1.4);
+    mesh.scale.setScalar(actor.scale * 1.4 * actor.holder.scale.y);
     addFx(mesh, .22, p => { mesh.rotation.z = -1.2 + p * 2.4; mat.opacity = (1 - p) * .85; });
   }
   function clawMarks(target, color) {
@@ -1378,12 +1451,25 @@ export function makeArena(canvas, options = {}) {
   const look = new THREE.Vector3();
   const camBase = new THREE.Vector3();
   let layout = 'diorama';
+  // Held upright the field reads like a tabletop seen from behind your
+  // commander: the board fills the width and the figures stand larger on it.
+  const ZOOM = { creature: 1.32, commander: 1.12 };
+  function zoomFor(commander) { return layout === 'behind' ? ZOOM[commander ? 'commander' : 'creature'] : 1; }
+  function applyZoom() { for (const actor of actors.values()) actor.holder.scale.setScalar(zoomFor(actor.commander)); }
   function framePoints() {
     if (gateOn) return [[-2.1, 0, 0], [2.1, 0, 0], [-2, 3.75, 0], [2, 3.75, 0], [0, 0, 1.7], [0, 3.8, 0]].map(([x, y, z]) => new THREE.Vector3(x, y, z));
     if (showcase) {
       const h = showcase.height;
       // The figure, and the pedestal's front edge, which reaches toward the camera.
       return [[-1.2, -.1, .4], [1.2, -.1, .4], [0, -.34, 1.5], [-1.2, h + .05, .4], [1.2, h + .05, .4]].map(([x, y, z]) => new THREE.Vector3(x, y, z));
+    }
+    if (layout === 'behind') {
+      // The board's corners and the enemy commander's dais at the top. Your
+      // own commander stands just below the board and may tuck under the bench.
+      const out = [];
+      for (const x of [-HALF.x - .1, HALF.x + .1]) for (const z of [-HALF.z - .08, HALF.z + .08]) out.push(new THREE.Vector3(x, 0, z));
+      out.push(new THREE.Vector3(-DAIS_X + .2, 0, 0), new THREE.Vector3(DAIS_X, .9, 0));
+      return out;
     }
     const out = [];
     // A short phone screen trims the margins so the tiles stay big enough to tap;
@@ -1419,17 +1505,18 @@ export function makeArena(canvas, options = {}) {
     camera.clearViewOffset();
     if (layout === 'gate') { look.set(0, 1.75, .3); elevation = .12; camera.fov = 30; }
     else if (layout === 'showcase') { look.set(0, showcase.height * .5, .4); elevation = .18; camera.fov = 26; }
-    else if (layout === 'behind') { look.set(.6, .2, 0); elevation = .85; yaw = -Math.PI / 2; camera.fov = 40; }
+    else if (layout === 'behind') { look.set(.3, .2, 0); elevation = .7; yaw = -Math.PI / 2; camera.fov = 36; }
     else look.set(0, .3, .2);
     const pts = framePoints();
     let lo = 2, hi = 80;
     for (let i = 0; i < 26; i++) {
       const dist = (lo + hi) / 2;
       place(dist, elevation, yaw);
-      const fits = pts.every(point => { const p = point.clone().project(camera); return Math.abs(p.x) <= .98 * spanX && Math.abs(p.y) <= span; });
+      const fits = pts.every(point => { const p = point.clone().project(camera); return Math.abs(p.x) <= (layout === 'behind' ? 1 : .98) * spanX && Math.abs(p.y) <= span; });
       if (fits) hi = dist; else lo = dist;
     }
     place(hi, elevation, yaw);
+    applyZoom();
     if (Math.abs(center) > .001 || Math.abs(middle) > .001) {
       const w = 1000, h = Math.round(1000 / aspect);
       camera.setViewOffset(w, h, Math.round(-middle * w / 2), Math.round(center * h / 2), w, h);
@@ -1563,6 +1650,7 @@ export function makeArena(canvas, options = {}) {
     stepFight(dt);
     for (let i = later.length - 1; i >= 0; i--) if (later[i].at <= clock) { const job = later[i]; later.splice(i, 1); job.fn(); }
     for (const actor of actors.values()) if (actor.holder.visible) animateActor(actor, t, dt);
+    animateAuras(t);
     relicsBusy = relicGroup.visible && relics.size ? animateRelics(t, dt) : false;
     gateBusy = gateOn ? gateView.update(t, dt) : false;
     if (showcase) {
@@ -1704,6 +1792,8 @@ export function makeArena(canvas, options = {}) {
     skip,
     cellRect,
     commanderPoint,
+    bondSwirl,
+    setBondAura,
     setArtifacts,
     artifactPoint,
     // Light an artifact on display (an app action used it): `unit` is the key

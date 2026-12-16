@@ -72,18 +72,16 @@ for (const [name, width, height, mobile] of [
       }
       await page.getByRole("button", { name: "Start the run" }).click();
       if (mobile) {
-        // Mana Legends is landscape-only on phones: upright shows the turn-sideways screen until the phone turns.
-        const gate = page.locator("#rotate-gate");
-        await gate.waitFor({ state: "visible" });
+        // Mana Legends plays upright on phones: the field runs top to bottom, with no turn-sideways screen.
+        assert.equal(await page.locator("#rotate-gate").count(), 0);
         if (artifactDir) await page.screenshot({ path: join(artifactDir, name + "-mana-legends-upright.png") });
-        await page.setViewportSize({ width: height, height: width });
-        await gate.waitFor({ state: "hidden" });
       }
       await page.getByRole("button", { name: /^Buy / }).first().click();
       await page.getByRole("button", { name: /^Bench / }).first().click();
       await page.getByRole("button", { name: "Place on front, column 1" }).click();
       await page.getByRole("button", { name: "Fight", exact: true }).click();
-      await page.getByRole("list", { name: "Combat log" }).getByText(/deals \d+ damage/).first().waitFor();
+      // The fight plays out on the field; the result card follows (there is no on-screen combat log).
+      await page.getByText("MVP", { exact: true }).waitFor({ timeout: 60000 });
       await page.getByRole("button", { name: "Next round" }).click();
       await page.getByText("Round 2", { exact: true }).waitFor();
       if (artifactDir) await page.screenshot({ path: join(artifactDir, name + "-mana-legends-round-2.png") });

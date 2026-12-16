@@ -27,12 +27,12 @@ The opening shop offers a pair. Keep a pair for a chance to complete the first m
 - **Shop.** Cards show the creature's portrait, cost, role icon, color, how many you own and one line of ability text, plus one hint: *Completes upgrade*, *Makes a pair*, *Commander synergy*, *Activates color bonus*, *Adds frontline* or *Adds ranged* (`autobattler/roles.mjs`).
 - **Updates.** When a new version is deployed while the game is open, a banner offers to reload it (`autobattler/updates.mjs`, `build.json`).
 - **HUD.** Mana fills a sloshing glass flask (`autobattler/flask.mjs`), and blue blips fly into it from wherever the mana came from. At the end of a round, the winning commander's spell strikes the loser and shows the life lost.
-- **Fights.** Commander charge meters over each dais, a spell banner, floating numbers, a live combat log (a one-line ticker on phones), speed and skip. Results name an MVP and give insights computed from that fight's events (`autobattler/insights.mjs`).
+- **Fights.** Commander charge meters over each dais, a spell banner, floating numbers, speed and skip. There is no combat log on screen; each fight still records one for results, replays and balance. Results name an MVP and give insights computed from that fight's events (`autobattler/insights.mjs`).
 - **Progression** (`autobattler/profile.mjs`, key `mana-legends-profile`): player level, per-commander mastery with rewards, titles, achievements, and cosmetics. Nothing in the profile reaches `simulate()`.
 - **Planar Gate** (`arena/gate.mjs`, `gate.css`). Spend shards earned by playing to open the gate for a random cosmetic or, on a legendary pull, a commander you don't have yet. The odds and the pity rule are printed under Odds & cosmetics. There is no real money anywhere, no purchase, and nothing it gives changes a fight.
 - **Commander unlocks.** Three starters. The rest unlock on the Legend road (level), by a Quest (fights won), as a Boss bounty or from the gate (`COMMANDER_UNLOCKS` in `autobattler/profile.mjs`). Locked commanders can lead practice runs.
 - **Practice** runs eight rounds against an easier AI curve. It is labelled on screen, never contacts the server, and grants no rewards.
-- **Mobile.** Landscape play with safe-area insets, a rotate prompt in portrait (menus work in portrait), larger touch targets, finger drag with a floating ghost, and a save that survives backgrounding, refresh and rotation.
+- **Mobile.** Plays upright (the field runs top to bottom behind your commander, with bigger figures) or sideways, with safe-area insets, larger touch targets, finger drag with a floating ghost, and a save that survives backgrounding, refresh and rotation.
 - **Guides** (`autobattler/art.mjs`, `guides.css`). How to play is six picture cards. The Color guide is a color wheel with each bond's effects as icons and each color's tiers as pip meters. Progression shows the level road, stat tiles and mastery rings.
 - **Tutorial.** Six short interactive steps (buy, place, fight, watch, results, merge) that reach the first fight in about half a minute. Skip it at any step or replay it from Settings or How to play.
 - **Settings.** Separate music and effects volumes, battle motion, low effects (fewer particles, no flashes), a battery-saver graphics mode, and fight speed. The battlefield arena is picked on commander select once unlocked.
@@ -64,7 +64,7 @@ The page draws the field with three.js (`arena/stage.mjs`) and original procedur
 
 The economy has three choices besides buying. **Level up** spends 4 mana for 4 XP, so you can field more creatures sooner than the passive 2 XP a round. **Interest** pays 1 mana next round for every 10 you hold, up to 2. **Lock** keeps the current shop for the next round (a shop with nothing left rolls fresh). The numbers are `xpBuyCost`, `xpBuyAmount`, `interestStep` and `interestMax` in `game-data.mjs`. These change the shop phase only; `simulate()` and fight outcomes are unchanged.
 
-During the shop you can tap an enemy creature to see its stats, and shop offers show life and attack at 1 star. Fights reveal the combat log as they play, and a damage summary follows each fight. On a keyboard: D rerolls, F levels up, L locks, E sells the selected creature, Space fights (then skips, then goes to the next round), and Esc clears the selection. Settings lists them.
+During the shop you can tap an enemy creature to see its stats, and shop offers show life and attack at 1 star. A damage summary follows each fight. On a keyboard: D rerolls, F levels up, L locks, E sells the selected creature, Space fights (then skips, then goes to the next round), and Esc clears the selection. Settings lists them.
 
 Sound is off until Settings enables it. Motion follows the reduced-motion setting. The roster and the balance numbers live in `autobattler/game-data.mjs`, so a later balance pass can replace that module.
 
@@ -103,6 +103,7 @@ node mana-legends/tools/balance-sim.mjs 200
 node mana-legends/tools/balance-sim.mjs 200 --practice
 # Browser flows, served straight from disk (no web server needed):
 PLAYWRIGHT_MODULE=/path/to/playwright/index.mjs MANA_BROWSER_ROOT=. MANA_BROWSER_URL=http://localhost:9/mana-legends/ node --test mana-legends/tests/browser.mjs
+# Add MANA_BROWSER_UPRIGHT=1 to run every flow on an upright phone (390×844, touch).
 ```
 
 **Deploy stamp.** `build.json` holds the version (the top CHANGELOG heading) and a hash of every file the browser loads. An open game polls it (at load, every 5 minutes, and on return to the tab) and shows a "Reload" banner when a new build is live. The banner waits until a fight has finished, and the run is saved first. `tests/updates.test.mjs` fails while the stamp is stale, so regenerate it with `node mana-legends/tools/build-stamp.mjs` whenever you change the game's files.
