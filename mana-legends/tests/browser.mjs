@@ -510,6 +510,7 @@ test('color preview, a real shop merge, fill, undo and persistence work with 3D 
       assert.equal(await bond.locator('.tier-pips, .pip').count(), 0);
       await bond.click();
       assert.match(await page.locator('.bond-brief').innerText(), /more life/);
+      assert.ok((await page.locator('#panel-dialog').boundingBox()).height <= 420);
       await page.locator('.bond-brief button').click();
       await button('Red').click();
       assert.match(await page.locator('.bond-preview').innerText(), /Gruul/);

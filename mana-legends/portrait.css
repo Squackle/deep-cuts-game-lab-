@@ -276,7 +276,7 @@
   background: #19222ce0; border: 1px solid #89919e; font: 16px/1 system-ui,sans-serif;
 }
 .side .bond-open:is(:focus-visible,:hover) > span { color: white; border-color: white; }
-.panel-dialog:has(.bond-brief) { width: min(320px, calc(100vw - 24px)); height: auto; }
+.panel-dialog:has(.bond-brief) { width: min(320px, calc(100vw - 24px)); height: fit-content; max-height: min(420px, calc(100dvh - 24px)); overflow-y: auto; }
 .bond-brief { display: grid; gap: 10px; line-height: 1.45; }
 .brief-colors { display: flex; gap: 6px; }
 .brief-tier { display: flex; justify-content: space-between; gap: 8px; padding: 6px; background: #ffffff0b; border-radius: 8px; }
