@@ -170,7 +170,8 @@ test('Korvold feeds on deaths and pays mana for them', () => {
   const deaths = result.events.filter(event => event.kind === 'death' && event.side === 'A');
   assert.ok(deaths.length >= 1);
   assert.ok(feeds.length >= 1);
-  assert.match(feeds[0].text, new RegExp('\\+' + deathBonus(3) + ' attack'));
+  // Each death feeds the rest; Fling, Korvold's spell, is logged as a commander ability too.
+  assert.ok(feeds.some(event => new RegExp('\\+' + deathBonus(3) + ' attack').test(event.text)));
   assert.equal(treasureFor('korvold', result), Math.min(2, deaths.length));
   assert.equal(treasureFor('atraxa', result), 0);
   const run = { ...freshRun(3), commander: 'korvold', lastResult: result, phase: 'resolve' };

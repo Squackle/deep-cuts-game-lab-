@@ -34,7 +34,7 @@ export const COMMANDERS = [
     art: 'https://cards.scryfall.io/art_crop/front/a/5/a577ba08-0aa8-45be-aa83-d5078770127c.jpg?1783908078',
     artist: 'Volkan Baǵa',
     plan: { name: 'Vampire swarm', text: 'Field Vampires. Each one brings another Vampire token.' },
-    passive: { kind: 'vampire', name: 'Blood court', maxTokens: 3, vampireBonus: 0.2, text: 'Start with one lifelink token plus one per Vampire, up to three tokens. Recruited Vampires gain lifelink, +20% life and attack.' },
+    passive: { kind: 'vampire', name: 'Blood court', maxTokens: 3, vampireBonus: 0.12, text: 'Start with one lifelink token plus one per Vampire, up to three tokens. Recruited Vampires gain lifelink, +12% life and attack.' },
     spell: {
       kind: 'thirst', feast: 2, name: "Sorin's Thirst", first: 22, every: 34, base: 10, perRound: 5,
       text: 'Drain the weakest enemy to heal a wounded ally. A kill grants your Vampires +2 attack.',

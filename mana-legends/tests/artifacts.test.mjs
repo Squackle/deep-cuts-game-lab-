@@ -352,7 +352,7 @@ test('Escort shields the strongest ally, feeds Spark and keeps zero base attack'
   assert.equal(ofKind(result, 'damage').some(e => e.sourceName === 'Ornithopter'), false);
   assert.deepEqual(casts(result).slice(0, 3).map(e => e.tick), [0, 8, 16]);
   assert.equal(casts(result)[0].targetName, 'Runeclaw Bear');
-  assert.equal(casts(result)[0].amount, 16);
+  assert.equal(casts(result)[0].amount, cardById('ornithopter').ability.amount);
   const sparks = ofKind(result, 'commander').filter(e => e.spell === 'Spark' && e.text.includes('Ornithopter'));
   assert.deepEqual(sparks.map(e => e.tick), casts(result).map(e => e.tick));
   const normal = simulate({ ...mine, commander: 'atraxa' }, foe, 8);

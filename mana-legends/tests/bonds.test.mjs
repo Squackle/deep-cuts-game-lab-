@@ -4,7 +4,7 @@ import { BONDS, formation } from '../autobattler/bonds.mjs';
 import { COMMANDERS, spellPower } from '../autobattler/commanders.mjs';
 import { buildOpponent, buy, fillBoard, freshRun, nextRound, place, sell, toBoard } from '../autobattler/economy.mjs';
 import { validateBoard, verifyFight } from '../autobattler/online.mjs';
-import { COLORS, RULES_VERSION, UNITS, cardById, poolMax } from '../autobattler/roster.mjs';
+import { COLORS, RULES_VERSION, UNITS, baseStats, cardById, poolMax } from '../autobattler/roster.mjs';
 import { shopHints } from '../autobattler/roles.mjs';
 import { openSave, SAVE_KEY, writeSave } from '../autobattler/save.mjs';
 import { previewUnit, simulate } from '../autobattler/simulate.mjs';
@@ -65,7 +65,7 @@ test('pre-cast inspection includes commander, star, front row, bond and tier bon
   assert.equal(previewUnit({ ...team.units[0], row: 1 }, team.units, team.commander, team.level).shield, 36);
   assert.equal(previewUnit(units([mono.W], 2)[0], units([mono.W], 2), null, 2).shield, 60);
   const green = units([mono.G], 2);
-  assert.equal(previewUnit(green[0], green, null, 2).hp, Math.round(Math.round(216 * 1.12) * 1.18));
+  assert.equal(previewUnit(green[0], green, null, 2).hp, Math.round(Math.round(baseStats(cardById(mono.G), 2).hp * 1.12) * 1.18));
 });
 
 test('casting, control, first strikes and death bonds resolve through the combat log', () => {
