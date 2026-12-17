@@ -183,13 +183,13 @@ function fitLegacyTeam(run) {
 }
 
 function upgradeAutobattler(parsed) {
-  if (['mana-legends-2.9.4-planes', 'mana-legends-2.9.1-six', 'mana-legends-2.9.0-mastery', 'mana-legends-2.8.0-unified', 'mana-legends-2.7.0-artifacts', 'mana-legends-2.7.1-escort', 'mana-legends-2.8.0-ballista'].includes(parsed?.version)) {
+  if (['mana-legends-2.10.0-lineups', 'mana-legends-2.9.4-planes', 'mana-legends-2.9.1-six', 'mana-legends-2.9.0-mastery', 'mana-legends-2.8.0-unified', 'mana-legends-2.7.0-artifacts', 'mana-legends-2.7.1-escort', 'mana-legends-2.8.0-ballista'].includes(parsed?.version)) {
     // Same roster and inventory. Never simulate an old seed under new combat rules.
     if (!plain(parsed.pool)) return null;
     const next = { ...parsed, pool: { ...emptyPool(), ...parsed.pool }, version: RULES_VERSION, lastResult: null };
     // 2.9.1 and later saves already use the six-column field; only older ones are re-centered.
     // A run saved before lineups keeps every creature in its shops (no lineup).
-    if (!['mana-legends-2.9.1-six', 'mana-legends-2.9.4-planes'].includes(parsed.version)) fitLegacyTeam(next);
+    if (!['mana-legends-2.9.1-six', 'mana-legends-2.9.4-planes', 'mana-legends-2.10.0-lineups'].includes(parsed.version)) fitLegacyTeam(next);
     if (!validSave(next)) return null;
     if (next.phase === 'resolve') {
       const result = parsed.lastResult;
