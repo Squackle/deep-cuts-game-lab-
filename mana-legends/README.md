@@ -2,6 +2,10 @@
 
 [Mana Legends](https://deep-cuts-game-lab.pages.dev/mana-legends/) is an eight-fight browser auto battler. Pick a commander, recruit creatures with mana, arrange them on the board and watch the fight. Three identical creatures at the same rank merge into one at the next star. Win the eighth fight to win the run. Running out of life ends the expedition early.
 
+## Planes, streaks and the Daily expedition (next release)
+
+Every expedition visits one of six planes, rolled from the run's seed: Ravnica (rerolls cost 1), Innistrad (the first creature to die on each side returns at half life), Zendikar (+1 mana a round, tougher rivals from round 5), Kamigawa (Level up costs 3), Theros (+10% attack for creatures sharing their commander's colors, rivals too) and Dominaria (+15% life against the boss). The plane shows at the start of the run and beside the round; tap it for the list. Two or more wins or losses in a row pay +1 mana next round, and four or more pay +2. **Daily** on the home screen plays today's seed, the same for everyone, offline. The rules are in `autobattler/planes.mjs` and `autobattler/economy.mjs`; styles in `features.css`.
+
 ## 2.9.1 · Six by six
 
 The 6×6 field holds three recruits at level 2 and one more per level up to five at level 4. The bench holds five. Summons can join the battle temporarily. Extra recruits in older runs return to the bench as slots open. Tap the gray star to inspect the color bonus circling either commander.
