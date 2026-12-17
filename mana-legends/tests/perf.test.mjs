@@ -1,0 +1,109 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { AUTO_QUALITY_KEY, LITE_STEPS, MAX_LITE, frameAction, idleInterval, makeFrameGovernor, makeLru, readAutoLite, shadowDue, writeAutoLite } from '../arena/perf.mjs';
+
+const feed = (governor, ms, seconds) => {
+  const changes = [];
+  for (let t = 0; t < seconds * 1000; t += ms) { const step = governor.sample(ms); if (step !== null) changes.push(step); }
+  return changes;
+};
+
+test('a smooth or 30 fps capped fight never lowers quality', () => {
+  const governor = makeFrameGovernor();
+  assert.deepEqual(feed(governor, 16.7, 20), []);
+  assert.deepEqual(feed(governor, 33.4, 20), [], 'iOS Low Power Mode caps at 30 fps; that alone is not lag');
+  assert.equal(governor.step, 0);
+});
+
+test('frames that stay slow for a few seconds step quality down, one step at a time', () => {
+  const governor = makeFrameGovernor();
+  // The first second of a fight is warm-up and never counts.
+  assert.deepEqual(feed(governor, 60, 1), []);
+  // About three seconds of 16 fps is enough.
+  assert.deepEqual(feed(governor, 60, 3.1), [1]);
+  // The window restarts after a step: the next step needs its own slow stretch.
+  assert.deepEqual(feed(governor, 60, 2), []);
+  assert.deepEqual(feed(governor, 60, 2), [2]);
+  assert.deepEqual(feed(governor, 90, 20), [], 'no step past the last');
+  assert.equal(governor.step, MAX_LITE);
+});
+
+test('stalls and single hitches are ignored', () => {
+  const governor = makeFrameGovernor();
+  for (let i = 0; i < 40; i++) { governor.sample(16.7); governor.sample(900); }
+  // A hitch every half second among smooth frames keeps the median smooth.
+  for (let i = 0; i < 600; i++) assert.equal(governor.sample(i % 30 ? 16.7 : 120), null);
+  assert.equal(governor.step, 0);
+  // reset() starts a new warm-up (a new fight).
+  governor.reset();
+  assert.deepEqual(feed(governor, 60, .9), []);
+});
+
+test('a remembered step starts the governor there', () => {
+  assert.equal(makeFrameGovernor({ step: 1 }).step, 1);
+  assert.equal(makeFrameGovernor({ step: 9 }).step, MAX_LITE);
+});
+
+test('idle frames are paced below the display rate and lite steps idle slower', () => {
+  assert.ok(idleInterval({ high: true }) > 1000 / 60);
+  assert.ok(idleInterval({ high: false }) > idleInterval({ high: true }));
+  for (let step = 1; step <= MAX_LITE; step++) assert.ok(idleInterval({ high: true, lite: step }) >= idleInterval({ high: false }));
+  assert.equal(LITE_STEPS[0], null);
+  assert.ok(LITE_STEPS.slice(1).every(step => step.shadows === false && step.outlines === false));
+});
+
+test('the frame loop renders on demand', () => {
+  // Hidden tabs, a lost context and open menus draw nothing.
+  assert.equal(frameAction({ hidden: true, busy: true }), 'skip');
+  assert.equal(frameAction({ stopped: true, dirty: true }), 'skip');
+  assert.equal(frameAction({ paused: true, dirty: true }), 'skip');
+  // A fight or a queued portrait still draws behind a paused menu.
+  assert.equal(frameAction({ paused: true, busy: true }), 'render');
+  assert.equal(frameAction({ dirty: true, sinceLast: 0 }), 'render');
+  // Reduced motion with nothing changed: no frame at all.
+  assert.equal(frameAction({ motion: false, sinceLast: 5000 }), 'skip');
+  // Idle with motion: a frame only once the idle interval has passed.
+  assert.equal(frameAction({ sinceLast: 10 }), 'skip');
+  assert.equal(frameAction({ sinceLast: idleInterval({ high: true }) }), 'render');
+  assert.equal(frameAction({ sinceLast: idleInterval({ high: true }), lite: 2 }), 'skip');
+});
+
+test('the shadow map refreshes every frame when busy and every other frame when idle', () => {
+  assert.equal(shadowDue(3, { busy: true }), true);
+  assert.equal(shadowDue(3, { dirty: true }), true);
+  assert.deepEqual([0, 1, 2, 3].map(frame => shadowDue(frame)), [true, false, true, false]);
+});
+
+test('the text texture cache keeps the most recent entries and evicts the rest', () => {
+  const evicted = [];
+  const lru = makeLru(3, (value, key) => evicted.push(key));
+  for (const key of ['a', 'b', 'c']) lru.set(key, key.toUpperCase());
+  assert.equal(lru.get('a'), 'A');
+  lru.set('d', 'D');
+  assert.deepEqual(evicted, ['b']);
+  assert.equal(lru.get('b'), undefined);
+  assert.equal(lru.size, 3);
+  lru.clear();
+  assert.deepEqual(evicted.sort(), ['a', 'b', 'c', 'd']);
+  assert.equal(lru.size, 0);
+});
+
+test('the automatic graphics step is remembered apart from the run save', () => {
+  const store = new Map();
+  const storage = { getItem: key => store.has(key) ? store.get(key) : null, setItem: (key, value) => store.set(key, String(value)), removeItem: key => store.delete(key) };
+  assert.equal(readAutoLite(storage), 0);
+  assert.ok(writeAutoLite(storage, 2));
+  assert.equal(readAutoLite(storage), 2);
+  assert.ok(AUTO_QUALITY_KEY.startsWith('mana-legends'));
+  writeAutoLite(storage, 0);
+  assert.equal(store.has(AUTO_QUALITY_KEY), false);
+  store.set(AUTO_QUALITY_KEY, '{bad json');
+  assert.equal(readAutoLite(storage), 0);
+  store.set(AUTO_QUALITY_KEY, JSON.stringify({ lite: 7 }));
+  assert.equal(readAutoLite(storage), 0);
+  // Blocked storage never throws.
+  const blocked = { getItem() { throw new Error('blocked'); }, setItem() { throw new Error('blocked'); }, removeItem() { throw new Error('blocked'); } };
+  assert.equal(readAutoLite(blocked), 0);
+  assert.equal(writeAutoLite(blocked, 1), false);
+  assert.equal(readAutoLite(null), 0);
+});
