@@ -10,7 +10,7 @@ import { ARTIFACT_LOOK, artifactBlueprint } from './artifact-models.mjs';
 import { STAR_METAL, abilityCue, placeCastLabel } from './cues.mjs';
 import { paintMaterial } from './paint.mjs';
 import { installBoardMergeBadgeHider, pairedUnitIds } from './board-badge.mjs';
-import { LITE_STEPS, frameAction, makeFrameGovernor, shadowDue } from './perf.mjs';
+import { LITE_STEPS, frameAction, makeFrameGovernor, makeLru, shadowDue } from './perf.mjs';
 
 // Figure portraits outlive one stage (a new stage is built when settings change).
 const PORTRAIT_SIZE = 192;
@@ -217,7 +217,15 @@ class AttackLines {
   }
 }
 
-function textSprite(text, color, { size = 46, outline = '#1b0f12', scale = .8 } = {}) {
+// Floating numbers repeat (the same damage, the same heal), so their painted
+// textures are kept in a small cache instead of a new canvas per number. A
+// cached texture ignores dispose() from the effect that used it; it is freed
+// for real when it falls out of the cache.
+const textTextures = makeLru(64, texture => texture.release());
+function textTexture(text, color, size, outline) {
+  const key = text + '|' + color + '|' + size + '|' + outline;
+  const cached = textTextures.get(key);
+  if (cached) return cached;
   const canvas = document.createElement('canvas');
   canvas.width = 192; canvas.height = 80;
   const ctx = canvas.getContext('2d');
@@ -226,6 +234,12 @@ function textSprite(text, color, { size = 46, outline = '#1b0f12', scale = .8 } 
   ctx.fillStyle = color; ctx.fillText(text, 96, 42);
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
+  texture.release = texture.dispose;
+  texture.dispose = () => {};
+  return textTextures.set(key, texture);
+}
+function textSprite(text, color, { size = 46, outline = '#1b0f12', scale = .8 } = {}) {
+  const texture = textTexture(text, color, size, outline);
   const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ name: 'float-text', map: texture, transparent: true, depthTest: false }));
   sprite.scale.set(scale * 2.4, scale, 1);
   sprite.renderOrder = 12;

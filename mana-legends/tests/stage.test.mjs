@@ -4,7 +4,7 @@
 // about frame rates on a real GPU.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { installHeadless } from '../tools/headless-gl.mjs';
+import { created, installHeadless } from '../tools/headless-gl.mjs';
 
 const host = installHeadless({ width: 390, height: 844, ratio: 3 });
 const { makeArena } = await import('../arena/stage.mjs');
@@ -44,7 +44,10 @@ test('a round 8 fight plays to the end on both graphics settings', () => {
       arena.setScene({ units: shopUnits(), commanders, shop: true });
       for (let i = 0; i < 10; i++) host.frame();
       const shop = arena.stats();
+      const canvases = created.canvas;
       const run = fight(arena);
+      // Floating numbers reuse painted textures (171 new canvases per fight before).
+      if (quality === 'low') assert.ok(created.canvas - canvases < 40, 'canvases painted in a repeat fight ' + (created.canvas - canvases));
       assert.ok(run.done, quality + ' fight finished');
       // Budgets with room to spare; tools/scene-cost.mjs prints the exact counts.
       assert.ok(shop.calls < BUDGET[quality].shop, quality + ' shop draws ' + shop.calls);
