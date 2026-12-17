@@ -1,5 +1,14 @@
 # Mana Legends changelog
 
+## 2.13.3 · Sharper on phones, Planar Gate fixes
+
+Display only. Rules stay `mana-legends-2.13.0-combos`, fights play out exactly as before, and saves carry over.
+
+- **Planar Gate:** the last pull's reward no longer shows while the next pull rolls. The arch's stones no longer flicker into jagged edges, and the gate draws near the screen's density on phones.
+- **Graphics Auto on iPhone and iPad** picks Balanced instead of Low. Safari reports a capped core count there, so every iPhone was treated as a slow device. Balanced now keeps MSAA, and MSAA is no longer turned off on dense screens.
+- **Board on a landscape phone:** fog moves back with the camera, so the field is no longer washed out, and the board is framed against the game's own canvas, not the browser window, so it no longer slides up under the top bar.
+- **Commander name** no longer clips letters that dip below the line, and the reserve tray beside a short landscape board is a little narrower.
+
 ## 2.13.2 · Less text, more icons
 
 Screen text only. Rules stay `mana-legends-2.13.0-combos`, nothing in combat or rewards changes, and saves carry over as they are. Every removed line is still read aloud by screen readers, and most show as a tooltip on PC or open on tap.

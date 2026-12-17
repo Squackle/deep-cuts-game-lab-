@@ -208,7 +208,7 @@ function textSprite(text, color, { size = 46, outline = '#1b0f12', scale = .8 } 
 
 // ----- the arena -----
 export function makeArena(canvas, options = {}) {
-  // Graphics: High, Balanced (High's look without MSAA, with a smaller
+  // Graphics: High, Balanced (High's look with a smaller
   // shadow map, a lower resolution cap and a slower idle rate) or Low (Battery
   // saver: no shadows or ink outlines). None of it touches the simulation.
   const quality = ['high', 'balanced', 'low'].includes(options.quality?.()) ? options.quality() : 'high';
@@ -224,7 +224,9 @@ export function makeArena(canvas, options = {}) {
   const daisSpot = side => daisAt(side, upright);
   let renderer;
   try {
-    renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: high && !balanced && (devicePixelRatio || 1) < 2, powerPreference: 'high-performance' });
+    // MSAA on High and Balanced. Phones render below their screen's density
+    // (see resize), so a dense screen still needs it: without it, edges stair-step.
+    renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: high, powerPreference: 'high-performance' });
   } catch {
     return null;
   }
@@ -397,6 +399,7 @@ export function makeArena(canvas, options = {}) {
     const seeds = Array.from({ length: def.ambient === 'pollen' ? 40 : 28 }, (_, i) => ({ x: (Math.random() * 2 - 1) * (HALF.x + 3), y: .3 + Math.random() * 3, z: (Math.random() * 2 - 1) * (HALF.z + 2.5), p: i * 1.7 }));
     lightFor(showcase ? 'studio' : def);
     scene.fog = new THREE.Fog(def.fog, def.fogNear + 14, def.fogFar + 14);
+    fogFor(def);
     const host = canvas.parentElement;
     host?.style.setProperty('--sky-top', def.sky[0]);
     host?.style.setProperty('--sky-mid', def.sky[1]);
@@ -1961,6 +1964,16 @@ export function makeArena(canvas, options = {}) {
     camera.updateProjectionMatrix();
     camera.updateMatrixWorld();
   }
+  // The fog is set for the desktop camera, about FOG_REF from the field. A
+  // short phone screen frames the field with a narrow lens from much further
+  // back, so the fog moves back with the camera: the field never sits in it.
+  const FOG_REF = 17;
+  function fogFor(def = env?.def) {
+    if (!def || !scene.fog) return;
+    const shift = Math.max(0, camBase.distanceTo(look) - FOG_REF);
+    scene.fog.near = def.fogNear + 14 + shift;
+    scene.fog.far = def.fogFar + 14 + shift;
+  }
   function fitCamera(aspect) {
     camera.aspect = aspect;
     layout = gateOn ? 'gate' : showcase ? 'showcase' : aspect < 1.05 ? 'behind' : 'diorama';
@@ -1992,6 +2005,7 @@ export function makeArena(canvas, options = {}) {
       if (fits) hi = dist; else lo = dist;
     }
     place(hi, elevation, yaw);
+    fogFor();
     applyZoom();
     if (Math.abs(center) > .001 || Math.abs(middle) > .001) {
       const w = 1000, h = Math.round(1000 / aspect);
@@ -2007,15 +2021,17 @@ export function makeArena(canvas, options = {}) {
   function resize() {
     const rect = canvasRect();
     const w = Math.max(1, Math.round(rect.width)), h = Math.max(1, Math.round(rect.height));
-    // A menu showcase draws one figure, so it can afford to supersample: the
-    // lighter detail level has no MSAA, and this smooths its edges.
+    // A menu showcase or the Planar Gate draws one figure, so it can afford to
+    // draw near the screen's density; Low has no MSAA, and this smooths its edges.
     const rich = high && !lite, step = LITE_STEPS[lite];
     const [cap, budget, want] = showcase || gateOn
-      ? [rich ? 2 : 1.6, rich ? 3200000 : 1800000, Math.max(devicePixelRatio || 1, 1.5)]
+      ? [rich ? 3 : 2, rich ? 3600000 : 2000000, Math.max(devicePixelRatio || 1, 1.5)]
       : [step ? step.cap : rich ? (balanced ? 1.5 : 2) : 1.25, step ? step.budget : rich ? (balanced ? 1600000 : 2600000) : 900000, devicePixelRatio || 1];
     // Limit fill cost on narrow, high-density displays without resizing hit targets.
     const phone = Math.min(w, h) <= 520;
-    const phoneBudget = step && !showcase && !gateOn ? step.phone : rich ? (balanced ? 900000 : 1400000) : 650000;
+    // A menu figure or the gate is one model on a plain backdrop: it keeps the
+    // menu budget even on a phone, so it is drawn close to the screen's density.
+    const phoneBudget = showcase || gateOn ? Infinity : step ? step.phone : rich ? (balanced ? 900000 : 1400000) : 650000;
     const dpr = Math.min(cap, want, Math.sqrt(Math.min(budget, phone ? phoneBudget : Infinity) / (w * h)));
     const box = gateOn ? options.gate?.() : showcase ? options.showcase?.() : null;
     const next = w + 'x' + h + 'x' + dpr + (gateOn ? 'g' : '') + (showcase || gateOn ? 's' + (box ? [box.top, box.bottom, box.left, box.right].map(v => v.toFixed(3)).join() : '') : '');
@@ -2360,7 +2376,8 @@ export function makeArena(canvas, options = {}) {
         fps: mean ? Math.round(1000 / mean) : 0, p50ms: Math.round(p50 * 10) / 10, p95ms: Math.round(p95 * 10) / 10, p99ms: Math.round(p99 * 10) / 10,
         updateMs: updateTimes.last, renderMs: renderTimes.last, updateP95: updateTimes.percentiles([.95])[0], renderP95: renderTimes.percentiles([.95])[0],
         actors: actors.size, particles: sparks.items.length + puffs.items.length, effects: fx.length + later.length, floaters: floaters.length,
-        objects: scene.children.length, fighting: !!fight, quality, lite, pixelRatio: renderer.getPixelRatio() };
+        objects: scene.children.length, fighting: !!fight, quality, lite, pixelRatio: renderer.getPixelRatio(),
+        cameraDistance: Math.round(camBase.distanceTo(look) * 10) / 10, fogNear: scene.fog ? Math.round(scene.fog.near * 10) / 10 : null };
     },
     dispose() {
       stopped = true;

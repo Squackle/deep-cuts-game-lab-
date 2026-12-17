@@ -295,10 +295,10 @@
 @media (orientation: landscape) and (min-width: 780px) and (min-aspect-ratio: 2/1) and (max-height: 519px) {
   .shop-phase .bench-row {
     position: fixed; left: max(8px, var(--safe-l)); top: calc(var(--hud-h) + 44px);
-    display: grid; grid-template-columns: 1fr 34px; padding: 6px; height: auto; width: 130px;
+    display: grid; grid-template-columns: 1fr 32px; padding: 5px; height: auto; width: 122px;
   }
   .bench-row .bench { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(3, 1fr); }
   .bench-row .bench-count { grid-column: 1 / -1; text-align: center; }
-  .bench-row .bench-slot { width: 34px; height: 34px; }
-  .bench-row .deploy { height: 30px; }
+  .bench-row .bench-slot { width: 32px; height: 32px; }
+  .bench-row .deploy { height: 28px; }
 }

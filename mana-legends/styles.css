@@ -125,7 +125,7 @@ main { position: fixed; inset: 0; outline: none; }
 .side-b .commander-chip { border-color: var(--foe); flex-direction: row-reverse; text-align: right; padding: 4px 4px 4px 10px; }
 .commander-chip .art { width: 40px; height: 40px; border-radius: 10px; overflow: hidden; flex: none; background: #2a3a48; }
 .commander-chip .art img { width: 100%; height: 100%; object-fit: cover; }
-.commander-chip b { display: block; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.commander-chip b { display: block; font-size: 13px; line-height: 1.3; padding-bottom: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .commander-chip small { display: block; color: var(--muted); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .traits { display: flex; flex-wrap: wrap; gap: 4px; margin: 0; padding: 0; list-style: none; }
 .side-b .traits { justify-content: flex-end; }

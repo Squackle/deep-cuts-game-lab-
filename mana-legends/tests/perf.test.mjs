@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { AUTO_QUALITY_KEY, LITE_STEPS, MAX_LITE, autoQuality, frameAction, idleInterval, makeFrameGovernor, makeLru, makeSampleRing, mayRise, readAutoLite, readAutoState, shadowDue, writeAutoLite } from '../arena/perf.mjs';
+import { AUTO_QUALITY_KEY, LITE_STEPS, MAX_LITE, autoQuality, clampedCores, frameAction, idleInterval, makeFrameGovernor, makeLru, makeSampleRing, mayRise, readAutoLite, readAutoState, shadowDue, writeAutoLite } from '../arena/perf.mjs';
 
 const feed = (governor, ms, seconds) => {
   const changes = [];
@@ -207,6 +207,16 @@ test('Auto picks a graphics level from the device', () => {
   assert.equal(autoQuality({ cores: 12, lite: 1 }), 'low');
   // Browsers that hide the core count are not treated as slow.
   assert.equal(autoQuality({ cores: 0 }), 'high');
+  // iPhone and iPad report a capped core count, so it says nothing about speed.
+  assert.equal(autoQuality({ cores: 4, clamped: true }), 'balanced');
+  assert.equal(autoQuality({ cores: 2, clamped: true, lite: 1 }), 'low');
+});
+
+test('iPhone and iPad are known to hide their core count', () => {
+  assert.equal(clampedCores({ userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)' }), true);
+  assert.equal(clampedCores({ userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)', maxTouchPoints: 5 }), true);
+  assert.equal(clampedCores({ userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)', maxTouchPoints: 0 }), false);
+  assert.equal(clampedCores({ userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel 8)', maxTouchPoints: 5 }), false);
 });
 
 test('the sample ring reports percentiles of its latest samples', () => {

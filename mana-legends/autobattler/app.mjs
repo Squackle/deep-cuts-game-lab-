@@ -36,7 +36,7 @@ import { flipShop, flyCard, introSteps, playBanner, pulseClass, resultStep } fro
 import { teamTraits } from './traits.mjs';
 import { SHORTCUTS, boardCount, damageReport, shortcutFor, spellCharge } from './view.mjs';
 import { arenaById, ARENAS } from '../arena/arena-list.mjs';
-import { QUALITIES, autoQuality, mayRise, readAutoState, writeAutoLite } from '../arena/perf.mjs';
+import { QUALITIES, autoQuality, clampedCores, mayRise, readAutoState, writeAutoLite } from '../arena/perf.mjs';
 import { icon } from './icons.mjs';
 
 const sound = makeSound();
@@ -267,17 +267,21 @@ function currentArena() {
 // The screen band the field is framed in: below the HUD, above the tray.
 // Phones held upright: matches portrait.css.
 const uprightQuery = window.matchMedia('(orientation: portrait) and (max-width: 600px)');
+// The band is in the canvas's own coordinates, as the camera frames it. The
+// window's innerHeight can differ from the canvas on iPhone Safari (toolbars,
+// right after a turn), which pushed the field up and shrank it.
 function frameBand() {
-  const height = innerHeight || 1;
+  const box = canvas.getBoundingClientRect();
+  const height = box.height || innerHeight || 1, top0 = box.height ? box.top : 0;
   const hud = $('.hud').getBoundingClientRect();
   const tray = $('#tray');
   let bottomPx = height;
   // Leave the front row accessible even on short phones.
   // Upright, the bench sits on the scene beside your commander's dais, so the
   // field reaches down to the shop cards.
-  if (screen === 'game' && !playing && state.phase === 'shop' && !tray.hidden) bottomPx = (uprightQuery.matches ? $('.shop-row').getBoundingClientRect().top : tray.getBoundingClientRect().top) + (height < 520 ? -1 : 4);
-  else if (screen === 'game' && playing) bottomPx = battleBar.getBoundingClientRect().top || height - 60;
-  const topPx = screen === 'game' ? hud.bottom + (height < 520 ? 5 : 2) : 8;
+  if (screen === 'game' && !playing && state.phase === 'shop' && !tray.hidden) bottomPx = (uprightQuery.matches ? $('.shop-row').getBoundingClientRect().top : tray.getBoundingClientRect().top) - top0 + (height < 520 ? -1 : 4);
+  else if (screen === 'game' && playing) { const bar = battleBar.getBoundingClientRect(); bottomPx = bar.height ? bar.top - top0 : height - 60; }
+  const topPx = screen === 'game' ? hud.bottom - top0 + (height < 520 ? 5 : 2) : 8;
   return { top: Math.min(.95, 1 - 2 * topPx / height), bottom: Math.max(-.97, 1 - 2 * bottomPx / height) };
 }
 // Where a menu wants its posing commander: the [data-showcase] box of the
@@ -312,7 +316,7 @@ const batching = devParams.get('batch') !== '0';
 // Auto (no choice saved) picks a level from the device (arena/perf.mjs).
 function graphics() {
   if (QUALITIES.includes(state.settings.quality)) return state.settings.quality;
-  return autoQuality({ lite: readAutoState(localStore()).lite, cores: navigator.hardwareConcurrency || 0, memory: navigator.deviceMemory || 0 });
+  return autoQuality({ lite: readAutoState(localStore()).lite, cores: navigator.hardwareConcurrency || 0, memory: navigator.deviceMemory || 0, clamped: clampedCores(navigator) });
 }
 async function createArena() {
   try {
@@ -517,7 +521,8 @@ let bandKey = '';
 function refreshBand() {
   // Held upright, your commander's panel sits just above the tray.
   const trayBox = $('#tray').getBoundingClientRect();
-  if (trayBox.height > 0) document.documentElement.style.setProperty('--tray-h', Math.round(innerHeight - trayBox.top) + 'px');
+  const bottom = canvas.getBoundingClientRect().bottom || innerHeight;
+  if (trayBox.height > 0) document.documentElement.style.setProperty('--tray-h', Math.round(bottom - trayBox.top) + 'px');
   if (!arena) return;
   const band = frameBand();
   const key = band.top.toFixed(3) + ':' + band.bottom.toFixed(3) + ':' + screen;

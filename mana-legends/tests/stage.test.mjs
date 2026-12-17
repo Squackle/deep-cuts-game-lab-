@@ -200,3 +200,51 @@ test('a fight\'s damage and heal numbers are listed once, in order, for the intr
   assert.deepEqual(fightLabels(events).map(label => label[0]), ['12', '45!', '+8', '+8 all']);
   assert.equal(fightLabels(simulate(a, b, 99).events, 5).length, 5);
 });
+
+test('on a short phone screen the fog moves back with the camera, so the field stays clear', () => {
+  const arena = makeArena(host.canvas, { quality: () => 'balanced', autoQuality: () => false, frame: () => ({ top: .75, bottom: -.35 }) });
+  try {
+    arena.setScene({ units: shopUnits(), commanders, shop: true });
+    for (const [width, height] of [[1440, 900], [844, 390], [956, 330]]) {
+      host.canvas.rect = { width, height };
+      arena.resize();
+      host.frame();
+      const { cameraDistance, fogNear } = arena.stats();
+      // The fog starts about 20 units past the field however far back the lens is.
+      assert.ok(fogNear - cameraDistance >= 19, width + 'x' + height + ': camera ' + cameraDistance + ', fog from ' + fogNear);
+    }
+  } finally { host.canvas.rect = { width: 390, height: 844 }; arena.dispose(); }
+});
+
+test('the Planar Gate is drawn near the screen\'s density on a phone', () => {
+  for (const quality of ['high', 'low']) {
+    const arena = makeArena(host.canvas, { quality: () => quality, autoQuality: () => false });
+    try {
+      arena.setGate(true);
+      host.frame();
+      // 390x844 at 3x: High draws above 2.5x, Low at 2x (was 1.8x and 1.2x).
+      assert.ok(arena.stats().pixelRatio >= (quality === 'high' ? 2.5 : 2), quality + ' gate pixel ratio ' + arena.stats().pixelRatio);
+    } finally { arena.dispose(); }
+  }
+});
+
+test('a gate pull clears the reward of the pull before it', async () => {
+  const THREE = await import('../vendor/three.mjs');
+  const { makeGate } = await import('../arena/gate.mjs');
+  const scene = new THREE.Scene();
+  const gate = makeGate({ scene, sparks: { burst() {} }, dot: new THREE.DataTexture(new Uint8Array(4), 1, 1), star: new THREE.DataTexture(new Uint8Array(4), 1, 1), high: false, motion: () => true, lowFx: () => true, light() {} });
+  gate.group.visible = true;
+  const count = () => { let n = 0; gate.group.traverse(() => { n += 1; }); return n; };
+  const empty = count();
+  let t = 0;
+  const play = item => { const until = gate.open({ rarity: 'rare', item, clock: t }); for (const end = t + until + 1; t < end; t += 1 / 30) gate.update(t, 1 / 30); };
+  play({ kind: 'rim', color: '#3fbf6f' });
+  assert.ok(count() > empty, 'the reward is shown');
+  gate.open({ rarity: 'common', item: { kind: 'rim', color: '#4aa8ff' }, clock: t });
+  assert.equal(count(), empty, 'nothing of the last reward is left while the portal rolls');
+  for (const end = t + 6; t < end; t += 1 / 30) gate.update(t, 1 / 30);
+  play({ kind: 'title', rarity: 'rare' });
+  gate.reset();
+  assert.equal(count(), empty);
+  gate.dispose();
+});
