@@ -1,6 +1,9 @@
 export const outline="#1e2528";
 
-export function canvasPainter(ctx) {
+// pose (all optional, -1..1): stride swings the legs, swing turns the weapon arm (wind-up < 0 < strike), flap folds wings.
+export function canvasPainter(ctx,pose={}) {
+ const stride=pose.stride||0,swing=pose.swing||0,flap=pose.flap||0;
+ let legs=0,armOpen=0;
  function stroke(color,width) {
   ctx.strokeStyle=color;ctx.lineWidth=width;ctx.lineCap="round";ctx.lineJoin="round";ctx.stroke();
  }
@@ -44,14 +47,30 @@ export function canvasPainter(ctx) {
  function spark(x,y,s,color) {
   form([[x-s,y],[x-1,y-1],[x,y-s],[x+1,y-1],[x+s,y],[x+1,y+1],[x,y+s],[x-1,y+1]],color,null);
  }
- return {ctx,form,trace,oval,gradient,limb,plate,eye,spark};
+ // Limb rig: models wrap a leg, weapon arm or wing in these so the cached animation frames can move them.
+ function leg(x,y) {
+  const sign=legs++%2?-1:1;ctx.save();ctx.translate(x,y);ctx.rotate(stride*.42*sign);ctx.translate(-x,-y);
+ }
+ function arm(x,y,reach=1) {
+  if(armOpen)endArm();armOpen=1;ctx.save();ctx.translate(x,y);ctx.rotate(swing*(swing<0?.75:.95)*reach);ctx.translate(-x,-y);
+ }
+ function endArm() {
+  if(armOpen){armOpen=0;ctx.restore();}
+ }
+ function wing(x,y,fn) {
+  ctx.save();ctx.translate(x,y);ctx.scale(1-Math.abs(flap)*.08,1-flap*.42);ctx.translate(-x,-y);fn();ctx.restore();
+ }
+ return {ctx,pose:{stride,swing,flap},form,trace,oval,gradient,limb,plate,eye,spark,leg,arm,endArm,wing,
+  done(){endArm();}};
 }
 
 export function boot(p,points,color="#685149",edge="#b59879",width=4) {
  const {limb,oval}=p;
+ if(p.leg)p.leg(...points[0]);
  limb(points,color,width,edge);
  const [x,y]=points.at(-1);
  oval(x+1,y,3.3,1.9,color);
+ if(p.leg)p.ctx.restore();
 }
 
 export function blade(p,x,y,length,color,wide=4) {

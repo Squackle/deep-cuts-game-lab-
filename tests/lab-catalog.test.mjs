@@ -7,17 +7,18 @@ const hub=read("lab/index.html");
 const root=read("index.html");
 const hive=read("hive-run/index.html");
 
-test("Game Lab preserves five playable games and a redirect for GRAFTBOUNDs former route",()=>{
+test("Game Lab has six playable games and a redirect for GRAFTBOUNDs former route",()=>{
  for(const [name,route,file] of [
   ["Hive Run","/hive-run/","hive-run/index.html"],
   ["Stackbreaker","/stackbreaker/","stackbreaker/index.html"],
-  ["Mana Heist","/mana-heist/","mana-heist/index.html"]
+  ["Mana Heist","/mana-heist/","mana-heist/index.html"],
+  ["Mana Legends","/mana-legends/","mana-legends/index.html"]
  ]){
   assert.ok(fs.existsSync(file),name+" static game entry missing");
   assert.ok(hub.includes('href="'+route+'"'),name+" route missing");
   assert.ok(hub.includes(name.split(" ")[0]),name+" title not shown");
  }
- assert.equal((hub.match(/class="game-card game-/g)||[]).length,5,"Four existing games plus ARCHEMANCY");
+ assert.equal((hub.match(/class="game-card game-/g)||[]).length,6,"Five existing games plus Mana Legends");
  assert.ok(fs.existsSync("graftbound/index.html"),"GRAFTBOUND playable entry must exist");
  assert.match(hub,/href="\/graftbound\/"/);
  assert.match(hub,/aria-label="Playtest GRAFTBOUND"/);
@@ -40,7 +41,7 @@ test("Game Lab is the actual root homepage, while Hive Run remains playable with
  assert.match(root,/Choose a <em>game\.<\/em>/);
  assert.match(root,/href="\/archemancy\/"/);
  assert.match(root,/href="\/hive-run\/"/);
- assert.equal((root.match(/class="game-card game-/g)||[]).length,5);
+ assert.equal((root.match(/class="game-card game-/g)||[]).length,6);
  assert.doesNotMatch(root,/id="gameCanvas"/);
  assert.doesNotMatch(root,/src="\.\/src\/main\.js"/);
  assert.match(hive,/id="gameCanvas"/);
@@ -84,12 +85,12 @@ test("Shared Lab hub cannot silently create identities, scores, APIs or remote s
  assert.ok(!stylesheet.includes("url(http"));
 });
 
-test("Game Lab menu fits on one screen: a compact header, five game tiles and a one-line footer",()=>{
+test("Game Lab menu fits on one screen: a compact header, six game tiles and a one-line footer",()=>{
  const css=read("lab/lab.css");
  assert.match(css,/\.lab-shell\{[^}]*height:100dvh/);
- assert.match(css,/\.game-grid\{[^}]*grid-template-columns:repeat\(6,/);
- assert.equal((hub.match(/<a class="game-card game-/g)||[]).length,5,"Each whole tile is one link");
- assert.equal((hub.match(/class="game-line"/g)||[]).length,5,"One short line per game");
+ assert.match(css,/\.game-grid\{[^}]*grid-template-columns:repeat\(3,/);
+ assert.equal((hub.match(/<a class="game-card game-/g)||[]).length,6,"Each whole tile is one link");
+ assert.equal((hub.match(/class="game-line"/g)||[]).length,6,"One short line per game");
  assert.doesNotMatch(hub,/lab-footer-note|lab-note/,"No extra explainer panels");
 });
 
@@ -114,7 +115,7 @@ test("Unified catalog paths are local, existing and free from traversal",()=>{
  }
 });
 
-test("five playable game covers remain first-party, meaningful, and without external images",()=>{
+test("Six playable game covers remain first-party, meaningful, and without external images",()=>{
  const cards=[
   ["hive-run","alien","game-hive"],
   ["stackbreaker","spellcaster","game-stack"],
@@ -123,7 +124,7 @@ test("five playable game covers remain first-party, meaningful, and without exte
   ["archamancy","Five magical towers","game-archamancy"]
  ];
  const css=read("lab/lab.css");
- assert.equal((hub.match(/class="game-cover"/g)||[]).length,5);
+ assert.equal((hub.match(/class="game-cover"/g)||[]).length,6);
  for(const [name,subject,card] of cards){
   assert.match(hub,new RegExp('class="game-card '+card+'"'));
   assert.ok(hub.includes('src="./covers/'+name+'.svg"'),name+" image path");
@@ -133,6 +134,10 @@ test("five playable game covers remain first-party, meaningful, and without exte
   assert.match(svg,/role="img" aria-label=/);
   assert.doesNotMatch(svg,/<script|<foreignObject|onload=|<image|href="https?:/i);
  }
+ assert.match(hub,/<a class="game-card game-legends" href="\/mana-legends\/" aria-label="Playtest Mana Legends">/);
+ const legendsCover = '/mana-legends/assets/firstlight-cover.webp';
+ assert.match(hub,/<img class="game-cover" src="\/mana-legends\/assets\/firstlight-cover\.webp"[^>]+alt="An armored adventurer[^"]*">/);
+ assert.equal(fs.readFileSync(legendsCover.slice(1)).subarray(8,12).toString(),"WEBP");
  assert.match(hub,/GRAFT<em>BOUND<\/em>/);
  assert.match(hub,/real Magic cards/);
  assert.doesNotMatch(hub,/v0\.6/);

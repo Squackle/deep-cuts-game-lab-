@@ -6,10 +6,16 @@ const COLOR_NAMES={W:"White",U:"Blue",B:"Black",R:"Red",G:"Green"};
 export function monoTowerColor(game,state){const history=[...Object.values(state.towers),...(state.towerHistory||[])];const colors=new Set(history.map(t=>game.roster[t.kind]?.color));return colors.size===1&&COLOR_NAMES[[...colors][0]]?[...colors][0]:null;}
 function airAdvice(game,state,color){const unlocked=k=>!state.locked?.includes(k);const choice={W:["judgment","Judgment Spire; reserve Crown of Arrows for air"],U:["arcanum","Arcanum or Deep Freeze"],B:["hex","Hex Sanctum; use curses against flyers"],R:["storm","Storm Engine; Chain Tempest handles groups"],G:["beast","Beast Pack at Tier III (Reach); fund it before more Groves and rally on the road"]}[color];return choice&&unlocked(choice[0])?choice[1]:color==="U"&&unlocked("mirror")?"Mirrorworks":"available air-capable allies or ground-targeted damage spells";}
 const airReady=(game,t)=>FLIGHT_CAPABLE.includes(game.roster[t.kind]?.kind)&&t.flightTarget!=="ground"||t.kind==="beast"&&t.tier>=3&&t.branch==="A";
+const flies=(game,n)=>game.waveSpec(n).some(x=>game.types[x.split(":")[0]]?.flying);
+export function firstFlyingWave(game){for(let n=1;n<=(game.waveLimit||25);n++)if(flies(game,n))return n;return 0;}
 export function firstFlyerWarning(game,state,nextWave,{trials=true}={}){
- if(state.mode!=="campaign"||nextWave!==4||!game.waveSpec(nextWave).some(x=>game.types[x.split(":")[0]]?.flying))return "";
+ if(state.mode!=="campaign")return "";
+ const first=firstFlyingWave(game);if(!first||nextWave>first||nextWave<first-1)return "";
  const towers=Object.values(state.towers);
  const ready=towers.filter(t=>airReady(game,t));
+ // 13.92: one wave of notice. Onslaught calls waves on a timer, so the warning has to land before the flyers are next in line.
+ if(nextWave===first-1){if(ready.length)return "";const unlocked=k=>!state.locked?.includes(k);const build=unlocked("arcanum")?"an Arcanum (100 mana)":unlocked("storm")?"a Storm Engine":unlocked("judgment")?"a Judgment Spire":"an anti-air tower";
+  return "Heads up: flying enemies arrive in wave "+first+". None of your towers can hit them yet. Build "+build+" near the road before then.";}
  if(ready.length)return "Wave 4 brings flying enemies. "+ready.length+" tower"+(ready.length===1?" can":"s can")+" hit flyers. Check their road coverage before calling.";
  if(towers.some(t=>FLIGHT_CAPABLE.includes(game.roster[t.kind]?.kind)&&t.flightTarget==="ground"))
   return "Wave 4 brings flying enemies! Your anti-air towers prioritize ground enemies but can still hit flyers. Switch to Both or Flying first for stronger air coverage.";

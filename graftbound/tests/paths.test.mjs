@@ -6,7 +6,7 @@ const ROOT = new URL('..', import.meta.url).pathname;
 const walk = d => readdirSync(d).flatMap(f => { const p = join(d, f); return statSync(p).isDirectory() ? walk(p) : [p]; });
 test('game lives in graftbound/: entry point, metadata and canonical route', () => {
   const html = readFileSync(join(ROOT, 'index.html'), 'utf8');
-  assert.match(html, /<title>GRAFTBOUND/); assert.match(html, /canonical" href="https:\/\/deep-cuts-game-lab\.pages\.dev\/graftbound\/"/); assert.match(html, /src="src\/main\.js"/);
+  assert.match(html, /<title>GRAFTBOUND/); assert.match(html, /canonical" href="https:\/\/deep-cuts-game-lab\.pages\.dev\/graftbound\/"/); assert.match(html, /src\/main\.js/); assert.match(html, /\.\/client\/game\.[0-9a-f]+\.js/);
   assert.equal(JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).name, 'deep-cuts-graftbound');
 });
 test('old /living-card/ is a tiny redirect that preserves query and hash (no second copy of the game)', () => {

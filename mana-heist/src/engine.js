@@ -6,6 +6,14 @@ export const VERSION="mh-landfall-0.2.0";
 // Opt-in preview rules only; existing campaign definitions retain VERSION.
 export const PHYSICAL_LIBRARY_VERSION="mh-landfall-0.2.1-physical-preview";
 const physical=level=>level.version===PHYSICAL_LIBRARY_VERSION;
+// Issue #342: live play applies physical-library rules to any board with a fetch land, so a fetched
+// card leaves the reserve and cannot be fetched again. Board IDs, definitions and saved stars are
+// unchanged; every historical reference route replays under these rules (physical-library-version test).
+export function playable(level){
+ if(!level||level.version!==VERSION||!Array.isArray(level.library)||!level.library.length)return level;
+ const hasFetch=[...(level.field||[]),...(level.hand||[])].some(c=>CARDS[c.card]?.kind==="fetch");
+ return hasFetch?{...level,version:PHYSICAL_LIBRARY_VERSION}:level;
+}
 export const COLORS=["W","U","B","R","G","C"];
 const zero=()=>Object.fromEntries(COLORS.map(c=>[c,0]));
 const sum=v=>Object.values(v).reduce((a,b)=>a+b,0);

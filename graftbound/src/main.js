@@ -3,7 +3,7 @@ import { Scene } from './rendering/scene.js';
 import { graphicsQuality, adaptiveEnabled, lowerQuality } from './rendering/quality-policy.js';
 import { cameraFacingDirection } from './rendering/hd2d-art-pack.js';
 import { duplicatePreview } from './cards/graft-levels.js';
-import { loadAssets } from './rendering/sprites.js';
+import { loadCoreAssets, beginExtendedArt } from './rendering/sprites.js';
 import { composePlayerSheet } from './rendering/evolution-visuals.js';
 import { composeEquippedSheet } from './rendering/equipment-visuals.js';
 import { Audio } from './audio/audio.js';
@@ -14,7 +14,10 @@ import { createStore } from './engine/save.js';
 import { newRun, enterNode, concludeBattle, chooseReward, skipReward, shrineChoice, eventChoice } from './engine/run.js';
 import { startRanked, replayRun, verifiedAchievements } from './engine/ranked.js';
 import { expeditionTotals } from './engine/scoring.js';
-import { evaluateAchievements, recordRunEnd } from './engine/progression.js';
+import { evaluateAchievements, recordRunEnd, recordDaily, recordDepthWin, depthBook } from './engine/progression.js';
+import { dailySetup, dailyDate, prevDate, keepsakeUnlocked } from './engine/mods.js';
+import { HEROES, HERO_ORDER, heroUnlocked, isHero, heroOf } from './data/heroes.js';
+import { heroSelectScreen, heroPreview } from './ui/hero-select.js';
 import { deriveAppearance } from './engine/appearance.js';
 import { visualForRun } from './engine/visual-identity.js';
 import { newEvolution } from './engine/evolution.js';
@@ -55,8 +58,10 @@ class App {
     const loaded = this.store.loadRun(); this.run = loaded.run; this.loadInfo = loaded;
     this.audio = new Audio();
     this.live = CONFIG.LIVE_SCRYFALL && new URLSearchParams(location.search).get('live') !== '0' ? createLiveCards({ storage }) : null;
-    try { this.assets = await loadAssets(p => { $('loadbar').style.width = Math.round(p * 100) + '%'; }); }
+    try { this.assets = await loadCoreAssets(p => { $('loadbar').style.width = Math.round(p * 100) + '%'; }); }
     catch (err) { $('loading').innerHTML = `<p>Could not load game art: ${esc(err.message)}</p>`; throw err; }
+    // Painted creature sheets are most of the download. The title Blank does not need them.
+    this.extendedArt = beginExtendedArt(this.assets);
     try { this.scene = new Scene($('gl'), this.assets); } catch (err) { $('loading').hidden = true; $('nogl').hidden = false; throw err; }
     this.scene.reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
     $('loading').classList.add('done'); setTimeout(() => ($('loading').hidden = true), 600);
@@ -68,10 +73,10 @@ class App {
     const loop = now => {
       const dt = Math.max(0, Math.min(0.1, (now - last) / 1000)); last = now;
 
-      if (this.mode === 'title' || this.mode === 'intro') {
+      if (this.mode === 'title' || this.mode === 'intro' || this.mode === 'heroes') {
         this.scene.yawTarget += dt * 0.1;
         // The title camera slowly orbits; keep only the showcase hero facing the viewer.
-        if (this.mode === 'title') {
+        if (this.mode === 'title' || this.mode === 'heroes') {
           const titleHero = this.scene.units.get(1);
           if (titleHero?.side === 'player') titleHero.dir = cameraFacingDirection(this.scene.yaw);
         }
@@ -122,11 +127,11 @@ class App {
     const clean = Object.fromEntries(Object.entries(d).filter(([, v]) => v !== undefined));
     (r.ranked.log = r.ranked.log || []).push({ seq: r.ranked.seq, ...clean }); r.ranked.seq++;
   }
-  recordKey(run = this.run) { return run && run.ranked ? `ranked:${run.ranked.challengeId}:${run.ranked.revision}:${run.ranked.rulesVersion}` : 'adventure:v0.8'; }
+  recordKey(run = this.run) { return run && run.ranked ? `ranked:${run.ranked.challengeId}:${run.ranked.revision}:${run.ranked.rulesVersion}` : run && run.daily ? 'daily' : 'adventure:v0.8'; }
   /** LOCAL personal records only (never uploaded). Returns whether this is a new best. */
   saveRecords(run) {
     const t = expeditionTotals(run); const k = this.recordKey(run); const recs = this.meta.records = this.meta.records || {};
-    const r = recs[k] = recs[k] || { label: run.ranked ? `Ranked preview · ${run.ranked.challengeId}` : 'Adventure (v0.8 rules)', completions: 0 };
+    const r = recs[k] = recs[k] || { label: run.ranked ? `Ranked preview · ${run.ranked.challengeId}` : run.daily ? 'Daily Graft (best day)' : 'Adventure (v0.8 rules)', completions: 0 };
     const better = !r.best || t.total > r.best.total || (t.total === r.best.total && t.actions < r.best.actions);
     if (better) r.best = { total: t.total, actions: t.actions, damage: t.damage, turns: t.turns, acts: t.actsCompleted, completed: t.completed };
     if (t.completed) { r.completions++; r.lowestDamage = r.lowestDamage == null ? t.damage : Math.min(r.lowestDamage, t.damage); }
@@ -266,15 +271,57 @@ class App {
     this.scene.zoom = 1.75; this.scene.focusTarget = [0.5, 0.2, 0.5]; this.scene.dof = 1.4;
   }
   toTitle() { this.setMode('title'); this.showcase(); UI.titleScreen(this); }
+  /** v1.15 hero select: the composed sprite sheet a hero starts with (cached per hero). */
+  heroSheet(id) {
+    this._heroSheets = this._heroSheets || new Map();
+    if (!this._heroSheets.has(id)) { const p = heroPreview(id); this._heroSheets.set(id, composeEquippedSheet(this.assets, deriveAppearance(p.evo, visualForRun(p.run)), (p.run.equippedEquipment || []).filter(Boolean))); }
+    return this._heroSheets.get(id);
+  }
+  /** Swap the title showcase to a hero (locked heroes stand as a dark silhouette). */
+  previewHero(id, locked = false) {
+    this.setMode('heroes');
+    if (!this.scene.units.get(1)) this.showcase();
+    const p = heroPreview(id), ap = deriveAppearance(p.evo, visualForRun(p.run));
+    let sheet = this.heroSheet(id);
+    if (locked) {
+      const c = document.createElement('canvas'); c.width = sheet.width; c.height = sheet.height;
+      const g = c.getContext('2d'); g.drawImage(sheet, 0, 0);
+      const img = g.getImageData(0, 0, c.width, c.height), d = img.data;   // solid silhouette: no soft edges for the floor to show through
+      for (let i = 0; i < d.length; i += 4) { const on = d[i + 3] > 40; d[i] = 6; d[i + 1] = 11; d[i + 2] = 8; d[i + 3] = on ? 255 : 0; }
+      g.putImageData(img, 0, 0); sheet = c;
+    }
+    const v = this.scene.units.get(1); if (!v) return;
+    this.scene.setUnitTexture(1, sheet, Math.min(0.94, ap.size * 0.76));
+    v.aura = !locked && id !== 'blank' ? ap.glow : null;   // each hero stands in a column of its own color
+    // Frame the hero in the open stage area: above the portrait row on phones, above roster + Embark on tablets.
+    const [zoom, y] = innerWidth <= 760 ? [2.45, -2.3] : innerWidth <= 1100 ? [1.35, -0.45] : [1.9, 0.35];
+    this.scene.zoom = zoom; this.scene.focusTarget = [0.5, y, 0.5]; this.scene.dof = 1.4;
+  }
+  heroSelect() {
+    // The very first adventure is the Blank's tutorial: go straight in. Heroes appear once the first one wakes.
+    if (!this.meta.tutorialDone && !this.run && HERO_ORDER.every(id => id === 'blank' || !heroUnlocked(this.meta, id))) return this.newRun([], { hero: 'blank' });
+    this.setMode('heroes'); this.showcase(); heroSelectScreen(this);
+  }
   async newRanked() {
     if (this.run) { recordRunEnd(this.meta, this.run, false); this.saveMeta(); }
     this.run = startRanked(); this.run.ranked.log = []; this.earnedThisRun = []; this.save();
     this.toast('<b>Ranked preview</b><small>Same seed and rules for everyone. Local and unranked in the Game Lab.</small>');
     this.goMap();
   }
-  async newRun(challenges = []) {
+  /** v1.12 Daily Graft: today's UTC date picks the seed, twist and gifted card; same for every player. */
+  async newDaily(date = dailyDate()) {
     if (this.run) { recordRunEnd(this.meta, this.run, false); this.saveMeta(); }
-    this.run = newRun({ seed: hashSeed(Date.now() + ':' + Math.random()), unlocks: this.meta.unlocks, challenges, tutorial: !this.meta.tutorialDone });
+    const d = dailySetup(date);
+    this.run = newRun({ seed: d.seed, unlocks: this.meta.unlocks, challenges: [], tutorial: false, daily: d });
+    this.earnedThisRun = []; this.meta.tutorialDone = true; this.saveMeta(); this.save();
+    this.toast(`<b>Daily Graft · ${date}</b><small>Same map, twist and gift for everyone today.</small>`);
+    this.goMap();
+  }
+  async newRun(challenges = [], { depth = 0, keepsake = null, hero = 'blank' } = {}) {
+    if (this.run) { recordRunEnd(this.meta, this.run, false); this.saveMeta(); }
+    hero = isHero(hero) && heroUnlocked(this.meta, hero) ? hero : 'blank';
+    depth = Math.min(depth, depthBook(this.meta, hero).unlocked);
+    this.run = newRun({ seed: hashSeed(Date.now() + ':' + Math.random()), unlocks: this.meta.unlocks, challenges, tutorial: !this.meta.tutorialDone && hero === 'blank', depth, keepsake: keepsakeUnlocked(this.meta, keepsake) ? keepsake : null, hero });
     this.earnedThisRun = []; this.save();
     this.setMode('intro'); this.showcase('hollow'); this.scene.zoom = 2.4; this.scene.focusTarget = [0.5, 0.3, 0.5];
     await UI.introScreen(this, { first: !this.meta.introSeen });
@@ -323,7 +370,15 @@ class App {
     if (this.run.phase === 'reward') return this.reward();
     return this.goMap();
   }
+  async ensureExtendedArt() {
+    const job = this.extendedArt;
+    if (!job) return;
+    this.extendedArt = null;
+    try { await job; }
+    catch (err) { this.toast(`<b>Some creature art did not load</b><small>${esc(err.message)}</small>`); }
+  }
   async runBattle(fresh) {
+    await this.ensureExtendedArt();
     UI.hideScreen(); this.setMode('battle');
     await this.battle.start(this.run, this.run.battle, { fresh });
     const attacks = this.run.battle.stats.attacks; const act = this.run.act;
@@ -431,14 +486,25 @@ class App {
   async endRun(won) {
     if(this.finalizing)return;this.finalizing=true;
     const run = this.run; this.battle.stop();
+    const heroesBefore = HERO_ORDER.filter(id => heroUnlocked(this.meta, id));
     const firstCompletion=recordRunEnd(this.meta, run, won);
     if(firstCompletion)this.collect(won ? evaluateAchievements(this.meta, { event: 'runWon', run, evo: run.evo }) : []);
+    this.depthOpened = 0;
+    if (firstCompletion && won && !run.daily && !run.ranked) { const before = depthBook(this.meta, heroOf(run)).unlocked; const after = recordDepthWin(this.meta, run).unlocked; if (after > before) this.depthOpened = after; }
+    if (firstCompletion && run.daily) {
+      const d = recordDaily(this.meta, { date: run.daily.date, prev: prevDate(run.daily.date), won, act: run.act, score: expeditionTotals(run).total });
+      this.dailyResult = d;
+      this.collect(evaluateAchievements(this.meta, { event: 'dailyDone', won, streak: d.streak, run, evo: run.evo }));
+    }
     const extra = { newBest: firstCompletion ? this.saveRecords(run) : false };
     if (run.ranked) {   // re-run the recorded decisions from the challenge definition, exactly as a server would
       try { const r = replayRun(run.ranked.challengeId, run.ranked.log || [], { revision: run.ranked.revision }); extra.verifiedLocally = r.totals.total === expeditionTotals(run).total && r.run.phase === run.phase; extra.achievements = verifiedAchievements(r.run); }
       catch (err) { extra.verifiedLocally = false; extra.verifyError = String(err.message || err); console.warn('Local replay verification failed:', err); }
     }
     this.meta.tutorialDone = true; this.saveMeta();
+    // v1.15: heroes unlocked by this run (stats or achievements) get a toast after the achievement toasts and a line on the end screen.
+    this.heroesAwakened = HERO_ORDER.filter(id => heroUnlocked(this.meta, id) && !heroesBefore.includes(id));
+    if (this.heroesAwakened.length) setTimeout(() => this.audio.play('achievement'), ((this.earnedThisRun || []).length) * 2200 + 400);   // shown as a banner on the end screen (no toast over its title)
     this.setMode('end'); this.showcase();
     const all = (this.earnedThisRun || []).slice();
     // Keep the completed run available on disk until the player actually leaves statistics.
@@ -448,7 +514,7 @@ class App {
     const a = await UI.endScreen(this, { won, earned: all, extra });
     this.store.saveRun(null);
     this.run = null;this.finalizing=false;
-    if (a === 'again') this.newRun([]); else this.toTitle();
+    if (a === 'again') this.heroSelect(); else if (a === 'daily') this.newDaily(); else this.toTitle();
   }
 }
 const app = new App();

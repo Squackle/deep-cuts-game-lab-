@@ -9,12 +9,24 @@ export const routes=[
  ["/stackbreaker/","Game Lab | Stackbreaker"],
  ["/mana-heist/","Game Lab | Mana Heist"],
  ["/graftbound/","GRAFTBOUND — Begin as nothing. Become everything."],
- ["/archemancy/","ARCHEMANCY | Deep Cuts Game Lab"]
+ ["/archemancy/","ARCHEMANCY | Deep Cuts Game Lab"],
+ ["/mana-legends/","Mana Legends · Deep Cuts Game Lab"]
 ];
+// The Lab sits behind Cloudflare Access (owner only). CI authenticates with an
+// Access service token passed in as secrets; without them every route is a 302.
+export function accessHeaders(env=process.env){
+ const id=env.CF_ACCESS_CLIENT_ID,secret=env.CF_ACCESS_CLIENT_SECRET;
+ return id&&secret?{"CF-Access-Client-Id":id,"CF-Access-Client-Secret":secret}:{};
+}
 export async function checkRoute(path,marker,request=fetch){
  try{
-  const response=await request(ORIGIN+path,{redirect:"manual",signal:AbortSignal.timeout(12000),headers:{"User-Agent":"DeepCutsEDH-Lab-Health/1.0","Accept":"text/html"}});
-  if(response.status!==200){await response.body?.cancel();return {path,ok:false,reason:"HTTP "+response.status,retryable:response.status===408||response.status===429||response.status>=500};}
+  const response=await request(ORIGIN+path,{redirect:"manual",signal:AbortSignal.timeout(12000),headers:{"User-Agent":"DeepCutsEDH-Lab-Health/1.0","Accept":"text/html",...accessHeaders()}});
+  if(response.status!==200){
+   await response.body?.cancel();
+   const location=response.headers.get("location")??"";
+   if(response.status===302&&/\.cloudflareaccess\.com\//i.test(location))return {path,ok:false,reason:"Cloudflare Access login (service token missing or not allowed)"};
+   return {path,ok:false,reason:"HTTP "+response.status,retryable:response.status===408||response.status===429||response.status>=500};
+  }
   if(!/^text\/html(?:;|$)/i.test(response.headers.get("content-type")??"")){await response.body?.cancel();return {path,ok:false,reason:"unexpected content type"};}
   const html=await response.text();
   const title=html.match(/<title\b[^>]*>([^<]*)<\/title>/i)?.[1]??"";
@@ -27,7 +39,7 @@ export async function checkRoute(path,marker,request=fetch){
 }
 export async function run(request=fetch,wait=()=>delay(1000)){
  const results=[];
- // Seven normal GETs, at most one retry per transient failure. Never retry a
+ // One GET per route, at most one retry per transient failure. Never retry a
  // wrong page identity, content type, unexpected redirect or other client error.
  for(const [path,marker] of routes){
   const first=await checkRoute(path,marker,request);

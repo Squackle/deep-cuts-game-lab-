@@ -34,7 +34,7 @@ function swordBearer(p,look) {
  trace([[-width+2,-14],[0,-11],[width-2,-13]],trim,1.4);
  spark(0,-19,3,trim);
  helm(p,0,-30,face,trim,{crown,horns,goblin});
- limb([[6,-22],[12,-16],[16,-18]],colors[1],4.3*bulk,colors[0]);
+ p.arm(6,-22);limb([[6,-22],[12,-16],[16,-18]],colors[1],4.3*bulk,colors[0]);
  if(weapon==="axe"||weapon==="hammer"){
   trace([[12,-9],[23,-39]],bronze[1],2.8);
   const head=weapon==="axe"?[[19,-37],[18,-44],[28,-46],[31,-39],[26,-34]]:[[17,-41],[25,-45],[30,-38],[27,-31],[19,-34]];
@@ -43,6 +43,7 @@ function swordBearer(p,look) {
  }else if(weapon==="fists"){
   oval(17,-16,4.8,4.3,colors[1]);spark(17,-16,2.7,trim);
  }else blade(p,16,-16,look.reach||15,colors[0]);
+ p.endArm();
  if(shield){
   plate([[-18,-22],[-11,-25],[-3,-21],[-4,-9],[-10,-3],[-17,-9]],shield);
   form([[-14,-19],[-10,-22],[-6,-19],[-7,-10],[-10,-7],[-14,-12]],shield[2],shield[0],.8);
@@ -57,7 +58,7 @@ function mage(p,look) {
  plate([[-10,5],[-6,-20],[-3,-27],[8,-26],[13,-17],[12,5],[4,1],[-4,4]],colors);
  trace([[-4,-18],[-6,2],[2,-1],[6,0]],trim,1.35);
  spark(5,-19,3.1,trim);
- limb([[9,-20],[14,-15],[18,-19]],colors[1],4,colors[0]);
+ p.arm(9,-20,.5);limb([[9,-20],[14,-15],[18,-19]],colors[1],4,colors[0]);p.endArm();
  plate([[-3,-39],[4,-43],[11,-37],[13,-30],[9,-24],[2,-26]],face);
  if(head==="hood"){
   form([[-8,-26],[-6,-36],[1,-45],[8,-42],[5,-36],[4,-29]],colors[1]);
@@ -70,6 +71,7 @@ function mage(p,look) {
  }else if(head==="diadem")form([[-3,-40],[1,-43],[4,-41],[8,-45],[12,-41],[10,-37]],trim);
  eye(10,-34,trim);
  const x=19;
+ p.arm(9,-20,.5);
  trace([[x-3,5],[x+2,-41]],cane==="key"?iron[1]:bronze[1],2.55);
  if(cane==="key"){
   form([[x-2,-38],[x-2,-45],[x+6,-48],[x+10,-41],[x+8,-35],[x+2,-35]],colors[1],trim);
@@ -93,6 +95,7 @@ function quadruped(p,look) {
  if(bloom)for(const [x,y] of [[-12,-22],[-6,-27],[0,-22]]){
   oval(x,y,4.4,3.5,colors[0]);spark(x,y,2.4,trim);
  }
+ p.arm(8,-20,.45);
  plate([[5,-23],[9,-31],[14,-25],[18,-31],[23,-25],[24,-20],[29,-17],[25,-12],[17,-10],[9,-14]],colors);
  if(head==="fox")form([[8,-25],[12,-29],[16,-23],[19,-29],[22,-24],[24,-20],[19,-15],[14,-18]],ivory[0]);
  eye(21,-23,trim);
@@ -106,8 +109,8 @@ function wings(p,colors,trim,feathered=false,spread=1) {
   const x=sign*spread;
   const out=feathered?[[3*x,-20],[15*x,-34],[28*x,-43],[27*x,-29],[24*x,-19],[19*x,-20],[14*x,-12],[9*x,-14]]
    :[[3*x,-19],[10*x,-29],[27*x,-40],[31*x,-27],[23*x,-29],[21*x,-17],[15*x,-22],[10*x,-10]];
-  plate(out,colors);
-  for(const [tip,dy] of [[23,-35],[18,-25],[13,-21]])trace([[4*x,-20],[tip*x,dy]],trim,1);
+  p.wing(3*x,-19,()=>{plate(out,colors);
+  for(const [tip,dy] of [[23,-35],[18,-25],[13,-21]])trace([[4*x,-20],[tip*x,dy]],trim,1);});
  }
 }
 
@@ -116,10 +119,12 @@ function dragon(p,colors,trim,{regal=false,horns=false}={}) {
  wings(p,colors,trim,false,regal?1.02:.88);
  limb([[-7,-12],[-17,-9],[-25,-13]],colors[1],5,colors[0]);
  plate([[-13,-13],[-8,-22],[4,-27],[11,-21],[11,-10],[4,-4],[-6,-6]],colors);
+ p.arm(6,-22,.4);
  plate([[4,-24],[7,-34],[16,-37],[18,-30],[23,-27],[20,-22],[12,-21]],colors);
  if(horns||regal)form([[6,-32],[4,-42],[10,-37],[13,-42],[16,-38],[19,-41],[19,-34]],trim);
  eye(16,-31,trim);
  for(let j=0;j<3;j++)trace([[2+j*2,-21+j*3],[9+j,-21+j*3]],trim,.95);
+ p.endArm();
  if(regal)for(const [x,y,c] of [[-19,-29,"#95d6f5"],[18,-29,"#f4bb6c"],[-8,-21,"#c5acdf"],[9,-15,"#c9e18c"]])spark(x,y,3.75,c);
 }
 
@@ -154,7 +159,7 @@ const designs={
  omnath:p=>{
   const {plate,trace,limb,oval,spark}=p;
   plate([[-12,5],[-15,-7],[-12,-23],[-5,-32],[7,-34],[17,-22],[15,-6],[11,5]],leaf);
-  for(const side of [-1,1])limb([[side*10,-18],[side*15,-6],[side*20,2]],leaf[1],5.8,leaf[0]);
+  limb([[-10,-18],[-15,-6],[-20,2]],leaf[1],5.8,leaf[0]);p.arm(10,-18,.6);limb([[10,-18],[15,-6],[20,2]],leaf[1],5.8,leaf[0]);p.endArm();
   oval(1,-17,8,10,"#86ad66");
   trace([[-10,-23],[-4,-20],[0,-13],[-4,-7]],"#d4f0a1",1.5);
   spark(2,-17,6.6,"#e3ff9f");spark(3,-38,5.8,"#ddf5aa");
@@ -185,6 +190,6 @@ const designs={
 
 export const allyArtKeys=Object.keys(designs);
 
-export function paintAllyModel(ctx,kind) {
- designs[kind]?.(canvasPainter(ctx));
+export function paintAllyModel(ctx,kind,pose) {
+ const p=canvasPainter(ctx,pose);designs[kind]?.(p);p.done();
 }

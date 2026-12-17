@@ -3,10 +3,11 @@
 export const TITLE_REVEAL = {
  // Proving Grounds stays visible from the start: it is the safe place to try towers (and the Lab smoke test's entry).
  playGauntlet: 1, playSandbox: 1,
- playDaily: 2, openCodex: 2, openPerks: 2, resetGameProgress: 2,
- openTrials: 3, playEndless: 3
+ playDaily: 2, openCodex: 2, openPerks: 2, resetGameProgress: 2, openTrials: 2,
+ playEndless: 3
 };
-export const TRIAL_TIPS_LEVEL = TITLE_REVEAL.openTrials;
+// Trial rules show in tips from level 3, once the player has had a level to find Achievements (where the Trials now live).
+export const TRIAL_TIPS_LEVEL = 3;
 
 export function titleRevealState(level) {
  const out = {};
@@ -26,7 +27,7 @@ export function applyTitleReveal(level, byId) {
  return hidden;
 }
 
-const REVEAL_NAMES = {playDaily: 'Daily Challenge', openCodex: 'Codex', openPerks: 'Star Upgrades', openTrials: 'Trials', playEndless: 'Endless Siege'};
+const REVEAL_NAMES = {playDaily: 'Daily Challenge', openCodex: 'Codex', openPerks: 'Star Upgrades', openTrials: 'Achievements', playEndless: 'Endless Siege'};
 // Names of the title-screen modes that first appear at exactly this level (for the level-up banner).
 export function revealedAt(level) {
  return Object.entries(TITLE_REVEAL).filter(([id, min]) => min === level && REVEAL_NAMES[id]).map(([id]) => REVEAL_NAMES[id]);
