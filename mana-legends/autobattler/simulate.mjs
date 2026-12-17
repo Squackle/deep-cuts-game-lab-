@@ -17,6 +17,7 @@ import { CAST_KINDS, KEYWORD_SET, VAMPIRE_TOKEN, commanderById, deathBonus, exal
 import { CENTER_OUT, ECONOMY, capFor } from './roster.mjs';
 import { SPAWN_TOKENS } from './tokens.mjs';
 import { artifactById, isEquipment, isRelic } from './artifacts.mjs';
+import { ARCHETYPES, activeCombo, comboAmount, comboLimit, comboOf } from './combos.mjs';
 import { planeById, planeRevive, planeStats } from './planes.mjs';
 
 export const FIELD = { cols: ECONOMY.cols, rows: ECONOMY.rows * 2 };
@@ -50,6 +51,15 @@ function spread(a, b) {
 }
 
 const REPEAT = new Set(['enter_ping', 'enter_stun', 'enter_shield', 'artifact_buff']);
+// Triggers: every effect that answers another (a death, a cast, a Treasure, a
+// combo) goes through one first-in, first-out queue. A chain of answers to
+// answers stops once it is CHAIN_DEPTH links deep (a loop), and a side resolves
+// at most TICK_TRIGGERS of them in one beat and FIGHT_TRIGGERS in a fight.
+// Combos have their own per-fight limits (combos.mjs), so a real fight stays
+// far below these; they only catch runaway loops.
+export const CHAIN_DEPTH = 12;
+export const TICK_TRIGGERS = 120;
+export const FIGHT_TRIGGERS = 2400;
 // Most mana a side can bank from Treasure in one fight (creatures and Skullclamp).
 export const TREASURE_CAP = 4;
 
@@ -104,7 +114,15 @@ export function simulate(boardA, boardB, seed) {
   // The Ur-Dragon: colors each side fields, for Dragon's Fire.
   const colorCount = side => new Set(drafted.filter(unit => unit.side === side).flatMap(unit => unit.card.colors)).size;
   const events = [];
-  let chain = 0;
+  // The trigger queue (see CHAIN_DEPTH).
+  const queue = [];
+  let draining = false;
+  let link = 0;
+  let tickNow = 0;
+  let tickUsed = 0;
+  let fightUsed = 0;
+  let loops = 0;
+  const comboStats = { A: {}, B: {} };
   // Edgar Markov: one Vampire token, plus one for each Vampire fielded, on free
   // back-row cells nearest the middle.
   for (const side of ['A', 'B']) {
@@ -123,6 +141,8 @@ export function simulate(boardA, boardB, seed) {
     B: commanders.B && units.some(unit => unit.side === 'B') ? commanderUnit('B', commanders.B, relics.B) : null,
   };
   const treasure = { A: 0, B: 0 };
+  // Treasure made in the fight, banked or not.
+  const made = { A: 0, B: 0 };
   const spawned = { A: 0, B: 0 };
 
   const sparks = { A: 0, B: 0 };
@@ -204,17 +224,165 @@ export function simulate(boardA, boardB, seed) {
       }
     }
   }
-  function onDeath(dead, tick) {
+  // ----- trigger queue -----
+  // The combo creature whose effect is resolving now: a combo never answers itself.
+  let answering = null;
+  function emit(type, data, tick) {
+    queue.push({ type, data: answering ? { ...data, from: answering } : data, tick, link: link + 1 });
+    if (!draining) drain();
+  }
+  function drain() {
+    draining = true;
+    try {
+      while (queue.length) {
+        const entry = queue.shift();
+        if (entry.tick !== tickNow) { tickNow = entry.tick; tickUsed = 0; }
+        if (entry.link > CHAIN_DEPTH || tickUsed >= TICK_TRIGGERS || fightUsed >= FIGHT_TRIGGERS) {
+          // A runaway chain: say so once, and let the rest of the queue fizzle.
+          loops += 1;
+          const dropped = queue.length + 1;
+          queue.length = 0;
+          push(entry.tick, { kind: 'ability', side: entry.data?.side || 'A', icon: '∞', loop: true, text: 'The chain of triggers loops, so it stops here (' + dropped + (dropped === 1 ? ' effect fizzles).' : ' effects fizzle).') });
+          break;
+        }
+        tickUsed += 1;
+        fightUsed += 1;
+        const outer = link;
+        link = entry.link;
+        if (entry.type === 'death') resolveDeath(entry.data.dead, entry.tick, entry.data.killer);
+        else fireCombos(entry.type, entry.data, entry.tick);
+        link = outer;
+      }
+    } finally {
+      draining = false;
+    }
+  }
+  // Combo creatures listening for `type` (combos.mjs). `data.side` is the side
+  // the event happened on; `data.unit` the creature it happened to.
+  function listeners(type, data) {
+    return units.filter(unit => {
+      const combo = unit.combo;
+      if (!combo || combo.on !== type || unit.fired >= unit.comboLimit || unit === data.from) return false;
+      if (type === 'self_dies') return unit === data.unit;
+      if (unit.hp <= 0) return false;
+      if (type === 'foe_dies') return unit.side !== data.side;
+      if (type === 'kills' || type === 'survives') return unit === data.unit;
+      if (type === 'ally_dies' || type === 'ally_casts' || type === 'ally_enters') return unit.side === data.side && unit !== data.unit;
+      return unit.side === data.side;
+    }).sort(compareId);
+  }
+  function note(unit, key, amount) {
+    const stats = comboStats[unit.side][unit.cardId] ||= { cardId: unit.cardId, name: unit.name, fires: 0, damage: 0, heal: 0, shield: 0, grow: 0, tokens: 0 };
+    if (key === 'fires') stats.fires += 1;
+    else stats[key] += Math.max(0, amount | 0);
+  }
+  function comboEvent(unit, tick, text, extra = {}) {
+    const icon = ARCHETYPES[unit.combo.archetypes[0]]?.icon || '✦';
+    push(tick, { kind: 'ability', side: unit.side, sourceId: unit.instanceId, sourceName: unit.name, icon, combo: unit.cardId, text, ...extra });
+  }
+  function fireCombos(type, data, tick) {
+    for (const unit of listeners(type, data)) {
+      if (unit.fired >= unit.comboLimit) continue;
+      const outer = answering;
+      answering = unit;
+      try {
+        fireCombo(unit, type, data, tick);
+      } finally {
+        answering = outer;
+      }
+    }
+  }
+  function fireCombo(unit, type, data, tick) {
+    const combo = unit.combo;
+    const amount = comboAmount(combo, unit.star);
+    const subject = data.unit && data.unit.hp > 0 ? data.unit : null;
+    let done = true;
+    if (combo.do === 'ping' || combo.do === 'drain_weakest') {
+      const target = combo.do === 'ping' ? randomFoe(unit) : pick(unit, 'weakest', true);
+      if (!target) return;
+      unit.fired += 1;
+      comboEvent(unit, tick, unit.name + (combo.do === 'ping' ? ' answers: ' + amount + ' damage to ' + target.name + '.' : ' drains ' + amount + ' life from ' + target.name + '.'));
+      note(unit, 'fires');
+      note(unit, 'damage', dealDamage(unit, target, amount, tick, { fromAttack: false, drain: combo.do === 'drain_weakest', combo: true }));
+      return;
+    }
+    if (combo.do === 'grow') {
+      const life = (combo.life || 0) * unit.star;
+      unit.atk += amount;
+      if (life) {
+        unit.maxHp += life;
+        unit.hp += life;
+        push(tick, { kind: 'heal', side: unit.side, sourceId: unit.instanceId, sourceName: unit.name, amount: life, hps: hpMap([unit]), icon: '▲', combo: unit.cardId, text: unit.name + ' grows: +' + amount + ' attack and +' + life + ' life.' });
+      } else comboEvent(unit, tick, unit.name + ' grows: +' + amount + ' attack.');
+      note(unit, 'grow', amount);
+    } else if (combo.do === 'grow_source') {
+      if (!subject) return;
+      subject.atk += amount;
+      push(tick, { kind: 'ability', side: unit.side, sourceId: unit.instanceId, sourceName: unit.name, allyId: subject.instanceId, allyName: subject.name, icon: '▲', combo: unit.cardId, text: unit.name + ' gives ' + subject.name + ' +' + amount + ' attack.' });
+      note(unit, 'grow', amount);
+    } else if (combo.do === 'shield_source') {
+      if (!subject) return;
+      subject.shield += amount;
+      push(tick, { kind: 'shield', side: unit.side, sourceId: unit.instanceId, targetId: subject.instanceId, sourceName: unit.name, targetName: subject.name, amount, shield: subject.shield, icon: '⛨', combo: unit.cardId, text: unit.name + ' gives ' + subject.name + ' a shield of ' + amount + '.' });
+      note(unit, 'shield', amount);
+    } else if (combo.do === 'heal_weakest') {
+      const ally = allyWeakest(unit);
+      const healed = Math.min(amount, ally.maxHp - ally.hp);
+      if (healed <= 0) return;
+      ally.hp += healed;
+      push(tick, { kind: 'heal', side: unit.side, sourceId: unit.instanceId, sourceName: unit.name, amount: healed, hps: hpMap([ally]), icon: '♥', combo: unit.cardId, text: unit.name + ' heals ' + ally.name + ' for ' + healed + '.' });
+      note(unit, 'heal', healed);
+      unit.fired += 1;
+      note(unit, 'fires');
+      gained(unit.side, healed, 0, tick, unit);
+      return;
+    } else if (combo.do === 'token') {
+      const made = spawn(unit, SPAWN_TOKENS[combo.token], unit.star, unit, tick, { id: unit.instanceId + '-c' + (unit.fired + 1), text: unit.name + ' makes a ' + SPAWN_TOKENS[combo.token].name + '.' });
+      if (!made) return;
+      note(unit, 'tokens', 1);
+    } else if (combo.do === 'haste_team' || combo.do === 'haste_self') {
+      const allies = combo.do === 'haste_self' ? [unit] : living(unit.side);
+      for (const ally of allies) ally.nextAttack = Math.max(tick + 1, ally.nextAttack - amount);
+      comboEvent(unit, tick, combo.do === 'haste_self' ? unit.name + ' readies to strike again.' : unit.name + ' hurries your creatures: they attack ' + amount + ' sooner.');
+    } else if (combo.do === 'stun_killer') {
+      const killer = data.killer;
+      if (!killer || killer.hp <= 0 || !units.includes(killer)) return;
+      stun(unit, killer, amount, tick, unit.name);
+    } else done = false;
+    if (!done) return;
+    unit.fired += 1;
+    note(unit, 'fires');
+  }
+  // Life gained on `side`: `amount` healed, `over` past full. Sets off lifegain combos.
+  function gained(side, amount, over, tick, source = null) {
+    if (amount + over <= 0) return;
+    emit('life_gained', { side, unit: source, amount }, tick);
+    if (over > 0) emit('overheal', { side, unit: source, amount: over }, tick);
+  }
+  function onDeath(dead, tick, killer = null) {
     if (dead.gone) return;
     dead.gone = true;
     dead.hp = 0;
     push(tick, { kind: 'death', side: dead.side, targetId: dead.instanceId, targetName: dead.name, text: dead.name + ' is slain.' });
-    if (chain++ > 24) return;
+    queue.push({ type: 'death', data: { dead, killer, side: dead.side }, tick, link: link + 1 });
+    if (!draining) drain();
+  }
+  function resolveDeath(dead, tick, killer) {
+    emit('self_dies', { side: dead.side, unit: dead, killer }, tick);
+    emit('ally_dies', { side: dead.side, unit: dead }, tick);
+    emit('foe_dies', { side: dead.side, unit: dead }, tick);
+    if (killer && killer.side !== dead.side && units.includes(killer)) {
+      emit('kills', { side: killer.side, unit: killer }, tick);
+      if (killer.gear) emit('equipped_kills', { side: killer.side, unit: killer }, tick);
+    }
     if (dead.ability?.onLeave) {
       const amount = dead.ability.onLeave * dead.star;
       const allies = living(dead.side);
       for (const ally of allies) ally.hp = Math.min(ally.maxHp, ally.hp + amount);
-      if (allies.length) push(tick, { kind: 'heal', side: dead.side, sourceId: dead.instanceId, sourceName: dead.name, amount, hps: hpMap(allies), text: dead.name + ' leaves the battlefield and restores ' + amount + ' life.' });
+      if (allies.length) {
+        push(tick, { kind: 'heal', side: dead.side, sourceId: dead.instanceId, sourceName: dead.name, amount, hps: hpMap(allies), text: dead.name + ' leaves the battlefield and restores ' + amount + ' life.' });
+        gained(dead.side, amount, 0, tick);
+      }
     }
     const { rally, mend } = bonus[dead.side].effects;
     if (rally || mend) {
@@ -230,6 +398,7 @@ export function simulate(boardA, boardB, seed) {
           if (!amount) continue;
           ally.hp += amount;
           push(tick, { kind: 'heal', side: dead.side, sourceId: dead.instanceId, sourceName, amount, hps: hpMap([ally]), text: sourceName + ' heals ' + ally.name + ' for ' + amount + '.' });
+          gained(dead.side, amount, 0, tick);
         }
       }
     }
@@ -272,18 +441,22 @@ export function simulate(boardA, boardB, seed) {
       }
     }
     // Eternal Witness: the first of your other creatures to die comes back.
-    const witness = units.filter(unit => unit.hp > 0 && unit.side === dead.side && unit.ability?.kind === 'regrowth' && !unit.made).sort(compareId)[0];
+    const witness = units.filter(unit => unit.hp > 0 && unit.side === dead.side && unit.ability?.kind === 'regrowth' && unit.made < (unit.star >= 3 ? 2 : 1)).sort(compareId)[0];
     if (witness) {
-      witness.made = 1;
+      witness.made += 1;
       spawn(witness, cardById(dead.cardId), dead.star, dead, tick, { id: dead.instanceId + '-r', life: witness.ability.restore, revived: true, text: witness.name + ' returns ' + dead.name + ' to the fight.' });
     }
   }
   // Mana for next round, up to TREASURE_CAP a fight for each side.
+  // Each Treasure made sets off Treasure combos, even once the bank is full.
   function bank(dead, amount, tick, what) {
+    made[dead.side] += amount;
     const gain = Math.min(amount, TREASURE_CAP - treasure[dead.side]);
-    if (gain <= 0) return;
-    treasure[dead.side] += gain;
-    push(tick, { kind: 'treasure', side: dead.side, sourceId: dead.instanceId, sourceName: dead.name, amount: gain, icon: '◆', text: what + ': +' + gain + ' mana next round.' });
+    if (gain > 0) {
+      treasure[dead.side] += gain;
+      push(tick, { kind: 'treasure', side: dead.side, sourceId: dead.instanceId, sourceName: dead.name, amount: gain, icon: '◆', text: what + ': +' + gain + ' mana next round.' });
+    } else push(tick, { kind: 'ability', side: dead.side, sourceId: dead.instanceId, sourceName: dead.name, icon: '◆', text: what + ' (the bank is full).' });
+    for (let count = 0; count < amount; count++) emit('treasure', { side: dead.side, unit: dead.hp > 0 ? dead : null }, tick);
   }
   // The free cell nearest `near`, for a creature made during the fight.
   function freeCell(near, flier) {
@@ -321,6 +494,8 @@ export function simulate(boardA, boardB, seed) {
     unit.revived = revived;
     units.push(unit);
     push(tick, { kind: 'spawn', side, sourceId: source.instanceId, sourceName: source.name, targetId: unit.instanceId, targetName: unit.name, unit: { ...snapshot(unit), maxHp: unit.maxHp }, icon: '✦', text });
+    emit(revived ? 'ally_returns' : 'token_made', { side, unit }, tick);
+    emit('ally_enters', { side, unit }, tick);
     return unit;
   }
   function dealDamage(attacker, defender, amount, tick, mode) {
@@ -333,6 +508,7 @@ export function simulate(boardA, boardB, seed) {
     }
     const absorbed = Math.min(defender.shield, dealt);
     defender.shield -= absorbed;
+    const broke = absorbed > 0 && defender.shield <= 0;
     let hpDamage = dealt - absorbed;
     const before = defender.hp;
     const threshold = Math.max(attacker.keywords.includes('deathtouch') ? BALANCE.deathtouchThreshold : 0, attacker.execute || 0);
@@ -358,10 +534,13 @@ export function simulate(boardA, boardB, seed) {
       text: attacker.name + ' deals ' + dealt + ' damage to ' + defender.name + '.',
     });
     if (absorbed) push(tick, { kind: 'absorb', side: defender.side, targetId: defender.instanceId, targetName: defender.name, amount: absorbed, text: defender.name + ' prevents ' + absorbed + ' damage.' });
+    if (broke) emit('shield_broken', { side: defender.side, unit: defender }, tick);
     hpDamage = Math.min(before, hpDamage);
     const drain = mode.fromAttack ? (bonus[attacker.side].effects.drain || 0) / 100 : 0;
     const ratio = Math.min(1.5, drain + (attacker.keywords.includes('lifelink') || mode.drain ? 1 : 0) + (attacker.lifesteal || 0));
-    const heal = attacker.hp > 0 ? Math.min(attacker.maxHp - attacker.hp, Math.round(hpDamage * ratio)) : 0;
+    const raw = attacker.hp > 0 ? Math.round(hpDamage * ratio) : 0;
+    const heal = Math.min(attacker.maxHp - attacker.hp, raw);
+    if (raw > 0 && attacker.side) gained(attacker.side, Math.max(0, heal), raw - Math.max(0, heal), tick, attacker.instanceId?.endsWith('-commander') ? null : attacker);
     if (heal > 0) {
       attacker.hp = Math.min(attacker.maxHp, attacker.hp + heal);
       const viaLink = attacker.keywords.includes('lifelink');
@@ -376,10 +555,15 @@ export function simulate(boardA, boardB, seed) {
     }
     if (survived && defender.persist) {
       push(tick, { kind: 'ability', side: defender.side, sourceId: defender.instanceId, sourceName: defender.name, icon: '↺', text: defender.name + ' persists and returns with ' + defender.hp + ' life.' });
+      emit('survives', { side: defender.side, unit: defender }, tick);
+      emit('ally_returns', { side: defender.side, unit: defender }, tick);
       // It enters again, so an ability that fires once on entering fires again.
       if (CAST_KINDS.has(defender.ability?.kind) && !defender.ability.cooldown) cast(defender, tick);
-    } else if (survived) push(tick, { kind: 'ability', side: defender.side, sourceId: defender.instanceId, sourceName: defender.name, icon: '⛨', text: defender.name + ' becomes indestructible and survives with 1 life.' });
-    if (defender.hp <= 0) onDeath(defender, tick);
+    } else if (survived) {
+      push(tick, { kind: 'ability', side: defender.side, sourceId: defender.instanceId, sourceName: defender.name, icon: '⛨', text: defender.name + ' becomes indestructible and survives with 1 life.' });
+      emit('survives', { side: defender.side, unit: defender }, tick);
+    }
+    if (defender.hp <= 0) onDeath(defender, tick, attacker);
     return hpDamage;
   }
   function cast(unit, tick) {
@@ -413,6 +597,7 @@ export function simulate(boardA, boardB, seed) {
       // Gaining life at the start of a fight raises each creature's life past full.
       for (const ally of allies) { ally.maxHp += amount; ally.hp += amount; }
       push(tick, { kind: 'heal', side: unit.side, sourceId: unit.instanceId, sourceName: unit.name, amount, hps: hpMap(allies), icon: '♥', text: unit.name + ' gives each ally +' + amount + ' life.' });
+      gained(unit.side, amount * allies.length, 0, tick, unit);
     } else if (kind === 'enter_drain') {
       const blacks = units.filter(entry => entry.side === unit.side && entry.hp > 0 && entry.colors.includes('B')).length;
       const amount = ability.mode === 'devotion' ? (ability.amount + (ability.perBlack || 1) * blacks) * unit.star : ability.amount * unit.star;
@@ -489,6 +674,7 @@ export function simulate(boardA, boardB, seed) {
       }
     }
     if (kind !== 'draw_attack') notifySphinx(unit, tick);
+    if (CAST_KINDS.has(kind)) emit('ally_casts', { side: unit.side, unit }, tick);
     const echo = bonus[unit.side].effects.echo;
     if (echo && CAST_KINDS.has(kind) && echoes[unit.side] < 3) {
       const target = pick(unit, 'weakest', true);
@@ -517,7 +703,17 @@ export function simulate(boardA, boardB, seed) {
     unit.struck = true;
     const { thorn, frost, hunt } = bonus[unit.side].effects;
     const strike = { fromAttack: true, reach: unit.reach };
-    dealDamage(unit, target, unit.atk + (first ? thorn || 0 : 0), tick, strike);
+    let hit = unit.atk + (first ? thorn || 0 : 0);
+    // Critical hits (combos.mjs): double damage on the first attack, or on a
+    // target outside its side's front line.
+    const crit = unit.crit && ((unit.crit.when === 'first' && first) || (unit.crit.when === 'back' && target.row > 0) || unit.crit.when === 'always');
+    if (crit) {
+      hit = Math.round(hit * unit.crit.amount);
+      push(tick, { kind: 'ability', side: unit.side, sourceId: unit.instanceId, sourceName: unit.name, icon: '✸', crit: true, combo: unit.cardId, text: unit.name + ' lands a critical hit on ' + target.name + '.' });
+      note(unit, 'fires');
+    }
+    const dealt = dealDamage(unit, target, hit, tick, strike);
+    if (crit) note(unit, 'damage', Math.round(dealt / 2));
     if (first && frost && target.hp > 0) stun(unit, target, frost, tick, teams[unit.side].bond.name);
     if (first && hunt) unit.atk += hunt;
     if (unit.doubleStrike) {
@@ -590,6 +786,7 @@ export function simulate(boardA, boardB, seed) {
       if (ally && ally.hp > 0 && drained > 0) {
         ally.hp = Math.min(ally.maxHp, ally.hp + drained);
         push(tick, { kind: 'heal', side: caster.side, sourceId: caster.instanceId, sourceName: commander.name, amount: drained, hps: hpMap([ally]), icon: '♥', text: ally.name + ' drinks ' + drained + ' life.' });
+        gained(caster.side, drained, 0, tick);
       }
     } else if (spell.kind === 'outburst') {
       amount = Math.round(amount * (1 + spell.perSpark * Math.min(spell.cap, charges[caster.side])));
@@ -637,6 +834,7 @@ export function simulate(boardA, boardB, seed) {
       spawn(pyro, SPAWN_TOKENS[pyro.ability.token], pyro.star, pyro, tick, { id: pyro.instanceId + '-t' + pyro.made, text: pyro.name + ' makes an Elemental.' });
     }
     notifySphinx(caster, tick);
+    emit('commander_casts', { side: caster.side, unit: null }, tick);
   }
 
   for (const side of ['A', 'B']) {
@@ -757,10 +955,18 @@ export function simulate(boardA, boardB, seed) {
     bonds: { A: teams.A.bond?.key || null, B: teams.B.bond?.key || null },
     // Mana each side banks for next round from Treasure (capped by TREASURE_CAP).
     treasure: { A: treasure.A, B: treasure.B },
+    // Combo engines that fired (combos.mjs), most active first, and how many
+    // runaway trigger chains were stopped. For the post-fight explanation.
+    combos: { A: comboList(comboStats.A), B: comboList(comboStats.B) },
+    loops,
     opening,
     events,
     log: events.map(event => event.text).filter(Boolean),
   };
+}
+
+function comboList(stats) {
+  return Object.values(stats).sort((a, b) => b.fires - a.fires || b.damage - a.damage || (a.cardId < b.cardId ? -1 : 1));
 }
 
 // True when every creature on a recorded board stands on the current field (each
@@ -847,9 +1053,12 @@ function makeCombatant(unit, bonus, commander, open = 0) {
   const gear = isEquipment(unit.gear) ? artifactById(unit.gear) : null;
   let step = stepTicks(unit.card);
   let nextAttack = stats.nextAttack;
+  const combo = comboOf(unit.card);
+  // Equipment champions (combos.mjs gear_boost) get more from what they wear.
+  const boost = combo?.do === 'gear_boost' ? 1 + combo.amount / 100 : 1;
   if (gear) {
-    stats.atk += gear.attack || 0;
-    stats.hp += gear.life || 0;
+    stats.atk += Math.round((gear.attack || 0) * boost);
+    stats.hp += Math.round((gear.life || 0) * boost);
     if (gear.lifeScale) stats.hp = Math.max(1, Math.round(stats.hp * gear.lifeScale));
     if (gear.lifelink && !keywords.includes('lifelink')) keywords = [...keywords, 'lifelink'];
     if (gear.haste) {
@@ -900,6 +1109,11 @@ function makeCombatant(unit, bonus, commander, open = 0) {
     lifesteal: bonus.lifesteal || 0,
     execute: Math.max(bonus.execute || 0, (bonus.effects.execute || 0) / 100),
     abilityHaste: Math.min(0.6, haste),
+    // Combo engines (combos.mjs): what it answers, and how often it may.
+    combo: activeCombo(unit.card),
+    fired: 0,
+    comboLimit: activeCombo(unit.card) ? comboLimit(activeCombo(unit.card), unit.star) : 0,
+    crit: combo?.do === 'crit' ? { when: combo.when, amount: combo.amount } : null,
     gone: false,
   };
 }

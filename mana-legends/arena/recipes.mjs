@@ -374,6 +374,16 @@ const R = {
     colors: { skin: '#8a9a7a', main: '#4a4a3a', second: '#2a2a22', trim: '#8a7a6a', glow: '#c78bff' },
     weapon: 'claws', offhand: 'claws',
   },
+  'beast-token': {
+    plan: 'quad', size: .82, attack: 'gore', gait: 'stomp', species: 'baloth',
+    colors: { skin: '#5a7a3a', main: '#5a7a3a', second: '#3a4a2a', trim: '#c9b88a', glow: '#c9f27a', eye: '#f2d24a' },
+    moss: true,
+  },
+  'dragon-token': {
+    plan: 'drake', size: .52, flying: true, attack: 'breath', gait: 'glide', projectile: 'fire',
+    colors: { skin: '#c8452a', main: '#c8452a', second: '#7a2a1a', trim: '#ffd23a', glow: '#ffb35c', belly: '#e8a060' },
+    horns: 'swept', wingColor: '#a8341e',
+  },
   'wurm-token': {
     plan: 'serpent', size: .8, attack: 'bite', gait: 'slither', segments: 4, girth: 1.5, plating: true,
     colors: { skin: '#8c8e88', main: '#8c8e88', second: '#4a4c48', trim: '#c9a35a', glow: '#c78bff', eye: '#ff4a3a' },

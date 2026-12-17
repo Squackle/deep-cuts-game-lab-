@@ -16,7 +16,7 @@ import { PLANES, planeById, planeFor, planeLabel } from './planes.mjs';
 import { lineupCards } from './lineup.mjs';
 import { COLOR_SHORT, COMMANDER_GUIDE, DIFFICULTY, EFFECT_LOOK, HOW_TO, ROLE_SHORT } from './guide.mjs';
 import { GUIDE_ART, WHEEL, wheelLines } from './art.mjs';
-import { fightInsights } from './insights.mjs';
+import { comboReport, fightInsights } from './insights.mjs';
 import {
   ACHIEVEMENTS, ARENA_UNLOCKS, COMMANDER_UNLOCKS, COSMETICS, GATE, MASTERY_REWARDS, RARITIES, arenaOpen, commanderItem, commanderOwned, cosmeticById, equip,
   markRevealed, masteryLevel, noteFight, noteRun, openProfile, playerLevel, pullGate, setTutorial, settleRun, titleName, titlesFromMastery, unlockProgress, writeProfile,
@@ -1090,8 +1090,8 @@ function renderShop() {
 }
 
 // ----- info sheet -----
-function rulesBlock(card, star) {
-  const info = describeCard(card, star);
+function rulesBlock(card, star, others = []) {
+  const info = describeCard(card, star, others);
   return el('div', { class: 'rules' },
     el('p', { class: 'rules-role' }, info.role),
     el('ul', { class: 'rules-lines' }, ...info.lines.map(line => el('li', {},
@@ -1134,7 +1134,7 @@ function infoCard() {
     const hints = shopHints(state, card);
     const blocked = state.bench.length >= ECONOMY.benchSize && hints[0]?.id !== 'merge';
     return [infoHead(card, card.name, role.icon + ' ' + role.name + ' · ' + card.cost + ' mana'),
-      statLine(baseStats(card, 1)), rulesBlock(card, 1),
+      statLine(baseStats(card, 1)), rulesBlock(card, 1, ownCards()),
       ...hints.map(hint => el('p', { class: 'fit-line' }, '✦ ' + hint.text)),
       blocked ? el('p', {}, 'Bench full. Make room before buying.') : null,
       el('div', { class: 'info-actions' },
@@ -1153,7 +1153,7 @@ function infoCard() {
   const card = cardById(unit.cardId);
   const onBoard = state.board.some(entry => entry.instanceId === unit.instanceId);
   return [infoHead(card, card.name + ' ' + stars(unit.star), roleOf(card).icon + ' ' + roleOf(card).name + (onBoard ? ' · on the field' : ' · on the bench')),
-    statLine(onBoard ? shownStats(unit, state.board) : baseStats(card, unit.star)), gearLine(unit), rulesBlock(card, unit.star),
+    statLine(onBoard ? shownStats(unit, state.board) : baseStats(card, unit.star)), gearLine(unit), rulesBlock(card, unit.star, ownCards(unit.instanceId)),
     ...(!onBoard && state.board.length < capFor(state.level) ? fieldChanges(state, [...state.board, unit]).map(change => el('p', { class: 'fit-line' }, '✦ ' + change.text)) : []),
     unit.star < 3 ? el('p', { class: 'note' }, (unit.star === 1 ? 'Three copies merge into 2★: +80% life and attack.' : 'Three 2★ copies merge into 3★: the strongest form.')) : null,
     el('p', { class: 'credit' }, 'Art: ' + (ARTISTS[card.id] || 'Scryfall') + ' via Scryfall · 3D figure: original'),
@@ -1186,6 +1186,18 @@ function renderInfo() {
 }
 
 // ----- after a fight -----
+// The cards a player holds (board and bench), for combo connections.
+function ownCards(except = null) {
+  return [...state.board, ...state.bench].filter(unit => unit.instanceId !== except).map(unit => cardById(unit.cardId));
+}
+// The combos that fired, for the results screen.
+function comboSummary(result) {
+  const rows = comboReport(result, 'A');
+  if (!rows.length) return null;
+  return el('details', { class: 'result-bond result-combos' }, el('summary', {}, '∞ Combos · ' + rows.reduce((sum, row) => sum + row.fires, 0) + ' triggers'),
+    el('ul', {}, ...rows.slice(0, 6).map(row => el('li', {}, row.text))),
+    result.loops ? el('p', { class: 'note' }, 'A chain of triggers looped and was stopped.') : null);
+}
 function damageSummary(result) {
   const rows = damageReport(result);
   if (!rows.length) return null;
@@ -1255,6 +1267,7 @@ function renderResults() {
         el('div', {}, el('b', {}, 'MVP'), el('strong', {}, mvp.name + ' ' + stars(mvp.star)), el('span', { class: 'note' }, [mvp.damage && mvp.damage + ' damage', mvp.kills && mvp.kills + ' kills', mvp.healing && mvp.healing + ' healing', mvp.shielding && mvp.shielding + ' shields'].filter(Boolean).join(' · ')))) : null,
       insights?.lines.length ? el('ul', { class: 'insights', 'aria-label': 'What happened' }, ...insights.lines.slice(mvp ? 1 : 0).map(line => el('li', { class: line.tone }, line.text))) : null,
       bond ? el('details', { class: 'result-bond' }, el('summary', {}, '✦ ' + bond.name + ' · ' + colorNames(bond.key)), el('p', {}, bond.text)) : null,
+      result ? comboSummary(result) : null,
       result ? damageSummary(result) : null,
       rewards,
       practice() && ended ? el('p', { class: 'note' }, 'Practice runs earn no rewards.') : null,

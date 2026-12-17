@@ -76,7 +76,8 @@ test('casting, control, first strikes and death bonds resolve through the combat
   assert.equal(spell.log.filter(line => line.includes('Izzet echoes')).length, 3);
   const charge = simulate(board([mono.R, mono.R]), foe, 5);
   const hits = charge.events.filter(event => event.kind === 'damage' && event.side === 'B' && event.sourceId === 'u1');
-  assert.equal(hits[0].amount, hits[1].amount + 12);
+  // Goblin Guide's first attack is critical (combos.mjs), so the charge bonus doubles with it.
+  assert.equal(hits[0].amount, (hits[1].amount + 12) * 2);
   const redBlack = simulate(board([mono.B, mono.R]), foe, 5);
   assert.ok(redBlack.log.some(line => line.includes('Rakdos grants')));
 });
@@ -95,7 +96,7 @@ test('six distinct passives and signatures have different tactical outcomes', ()
     switch (c.spell.kind) {
       case 'breath': assert.ok(first.filter(e => e.via === 'commander').length > 1); break;
       case 'thirst': {
-        const drain = simulate(board(['child-of-night', 'runeclaw-bear'], c.id), board(['llanowar-elves', 'thragtusk']), 2);
+        const drain = simulate(board(['bloodghast', 'runeclaw-bear'], c.id), board(['llanowar-elves', 'thragtusk']), 2);
         assert.ok(drain.log.some(line => line.includes('Blood court grants Vampires')));
         break;
       }

@@ -1271,6 +1271,16 @@
       "model": "Original low-poly procedural figure built at runtime from arena/recipes.mjs and arena/figures.mjs (shape fields in arena/sculpt.mjs), with its face painted in code, for this project. No meshes, textures or rigs from any other game or source."
     },
     {
+      "id": "beast-token",
+      "name": "Beast token",
+      "model": "Original low-poly procedural figure built at runtime from arena/recipes.mjs and arena/figures.mjs (shape fields in arena/sculpt.mjs), with its face painted in code, for this project. No meshes, textures or rigs from any other game or source."
+    },
+    {
+      "id": "dragon-token",
+      "name": "Dragon whelp token",
+      "model": "Original low-poly procedural figure built at runtime from arena/recipes.mjs and arena/figures.mjs (shape fields in arena/sculpt.mjs), with its face painted in code, for this project. No meshes, textures or rigs from any other game or source."
+    },
+    {
       "id": "wurm-token",
       "name": "Wurm token",
       "model": "Original low-poly procedural figure built at runtime from arena/recipes.mjs and arena/figures.mjs (shape fields in arena/sculpt.mjs), with its face painted in code, for this project. No meshes, textures or rigs from any other game or source."
