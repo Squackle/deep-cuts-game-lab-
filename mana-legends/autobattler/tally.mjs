@@ -1,7 +1,8 @@
 // The run's rewards flying home. Back on the main menu after a run, a small
 // banner over the commander shows the XP and shards earned; blue orbs arc
-// from it into the XP bar, which fills (levelling up on the way), then
-// violet shards arc into the Planar Gate card, whose count and gauge climb.
+// from it into the XP bar, which fills (levelling up on the way), while
+// violet shards arc into the Planar Gate card at the same time, so both
+// counts climb together and land together.
 // Plain DOM and the Web Animations API: nothing here touches the profile,
 // which was saved before the menu opened. A tap anywhere skips to the end.
 
@@ -11,6 +12,26 @@ const SHARD = 'tally-orb shard';
 function centre(node) {
   const box = node?.getBoundingClientRect?.();
   return box && box.width ? { x: box.left + box.width / 2, y: box.top + box.height / 2 } : null;
+}
+
+// When each flock of orbs leaves and lands. Both flocks leave together once the
+// banner has popped in, and the smaller one spreads its orbs out so its last
+// orb lands with the other's: the XP bar and the shard count fill side by side.
+export const FLIGHT = { start: 520, duration: 620, gap: 70, settle: 120, tail: 650 };
+export function flightPlan(gainXp, gainShards) {
+  const counts = {
+    xp: gainXp > 0 ? Math.max(5, Math.min(12, Math.round(gainXp / 15))) : 0,
+    shards: gainShards > 0 ? Math.max(4, Math.min(10, Math.round(gainShards / 6))) : 0,
+  };
+  const span = Math.max(...Object.values(counts).map(count => Math.max(0, count - 1) * FLIGHT.gap));
+  const land = FLIGHT.start + FLIGHT.duration;
+  const plan = {};
+  for (const [key, count] of Object.entries(counts)) {
+    if (!count) continue;
+    plan[key] = { count, start: FLIGHT.start, gap: count > 1 ? span / (count - 1) : 0, first: land, last: land + span + FLIGHT.settle };
+  }
+  const last = Math.max(FLIGHT.start, ...Object.values(plan).map(entry => entry.last));
+  return { ...plan, total: last + FLIGHT.tail };
 }
 
 const ease = t => (t < .5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2);
@@ -87,30 +108,25 @@ export function rewardFlight({ from, to, title = 'Run rewards', origin, xpTarget
   const start = performance.now();
   const at = (ms, fn) => timers.push(setTimeout(fn, ms));
 
-  function flock(kind, chipNode, target, count, startMs, key, a0, a1) {
+  const plan = flightPlan(gainXp, gainShards);
+  function flock(kind, chipNode, target, step, key, a0, a1) {
     const a = centre(chipNode) || here;
     const b = centre(target());
-    if (!b) { tweens.push({ key, from: a0, to: a1, t0: startMs, t1: startMs + 1 }); return startMs; }
-    const duration = 620;
-    const gap = 70;
-    for (let i = 0; i < count; i++) {
-      anims.push(arc(layer, kind, a, b, startMs + i * gap, duration, 90 + Math.random() * 90, () => {
+    tweens.push({ key, from: a0, to: a1, t0: step.first, t1: step.last });
+    if (!b) return;
+    for (let i = 0; i < step.count; i++) {
+      anims.push(arc(layer, kind, a, b, step.start + i * step.gap, FLIGHT.duration, 90 + Math.random() * 90, () => {
         const node = target();
         if (node) { node.classList.remove('tally-hit'); void node.offsetWidth; node.classList.add('tally-hit'); }
         onLand?.(key);
       }));
     }
-    const first = startMs + duration;
-    const last = first + (count - 1) * gap + 120;
-    tweens.push({ key, from: a0, to: a1, t0: first, t1: last });
-    return last;
   }
 
-  // Orbs leave once the banner has popped in.
-  let cursor = 520;
-  if (gainXp) cursor = flock(XP_ORB, xpChip, xpTarget, Math.max(5, Math.min(12, Math.round(gainXp / 15))), cursor, 'xp', from.xp, to.xp) + 120;
-  if (gainShards) cursor = flock(SHARD, shardChip, shardTarget, Math.max(4, Math.min(10, Math.round(gainShards / 6))), cursor, 'shards', from.shards, to.shards);
-  const total = cursor + 650;
+  // Orbs leave once the banner has popped in, XP and shards at the same time.
+  if (plan.xp) flock(XP_ORB, xpChip, xpTarget, plan.xp, 'xp', from.xp, to.xp);
+  if (plan.shards) flock(SHARD, shardChip, shardTarget, plan.shards, 'shards', from.shards, to.shards);
+  const total = plan.total;
   at(total - 380, () => banner.classList.add('leaving'));
 
   function frame() {
