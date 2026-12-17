@@ -98,7 +98,7 @@ The AI opponent follows an explicit curve (`OPPONENT_CURVE` in `autobattler/econ
 
 ## Performance
 
-Battery saver (Settings) lowers resolution and disables field shadows and outlines. It defaults on for devices reporting four or fewer logical cores. [docs/PERFORMANCE-2.2.md](docs/PERFORMANCE-2.2.md) lists measured draw calls and triangles and what has not yet been measured on real phones.
+Battery saver (Settings) lowers resolution and disables field shadows and outlines. It defaults on for devices reporting four or fewer logical cores. Until a Graphics option is picked in Settings, the arena also steps its own graphics down (no shadows, then lower resolution) when fights run slower than about 25 fps, and remembers that on the device. The arena renders every frame only during fights and effects; an idle shop renders at 20–35 fps and a menu over the board or a hidden tab renders nothing. Each figure draws in one call. [docs/PERFORMANCE.md](docs/PERFORMANCE.md) has the current measurements, how they were taken and what has not been measured on real phones; [docs/PERFORMANCE-2.2.md](docs/PERFORMANCE-2.2.md) has the older ones.
 
 ## Assets and rights
 
