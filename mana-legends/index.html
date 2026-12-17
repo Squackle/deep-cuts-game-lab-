@@ -74,7 +74,7 @@
       <div class="bench-row" data-drop="bench" aria-label="Bench">
         <h2 class="sr-only">Bench</h2>
         <div id="bench" class="bench"></div>
-        <button type="button" class="deploy" id="deploy" aria-label="Fill board" title="Fill board">Fill</button>
+        <button type="button" class="deploy" id="deploy" aria-label="Fill board" title="Fill board">Fill<span class="wide" aria-hidden="true"> board</span></button>
         <button type="button" class="deploy" id="undo" title="Undo the last placement" aria-label="Undo placement">↶</button>
       </div>
       <div class="shop-row" data-drop="shop">
@@ -117,7 +117,7 @@
   <section id="pick" class="screen pick" aria-labelledby="pick-title" hidden>
     <div class="pick-head">
       <button type="button" class="ghost-button" id="pick-back">‹ Back</button>
-      <div class="brand"><h2 id="pick-title" class="sr-only">Choose your commander</h2></div>
+      <div class="brand"><h2 id="pick-title" class="sr-only wide-show">Choose your commander</h2></div>
       <span id="pick-mode" class="pick-mode"></span>
     </div>
     <div class="pick-body">
@@ -135,7 +135,7 @@
   <section id="gate" class="screen gate-screen" aria-labelledby="gate-title" hidden>
     <div class="gate-head">
       <button type="button" class="ghost-button" id="gate-back">‹ Back</button>
-      <div class="brand"><h2 id="gate-title" class="sr-only">Planar Gate</h2></div>
+      <div class="brand"><h2 id="gate-title" class="sr-only wide-show">Planar Gate</h2></div>
       <span class="pill shards" id="gate-shards" title="Shards, earned by playing"></span>
     </div>
     <div class="gate-wrap" id="gate-wrap">
@@ -162,7 +162,7 @@
   <p id="sr-status" class="sr-only" role="status" aria-live="polite"></p>
   <div id="update-banner" class="update-banner" role="region" aria-label="Update available" hidden>
     <span class="update-icon" aria-hidden="true">✦</span>
-    <p><b id="update-title">Update ready</b><small class="sr-only">Reload to get the latest update. Your run is saved.</small></p>
+    <p><b id="update-title">Update ready</b><small class="sr-only wide-show">Your run is saved.</small><span class="sr-only">Reload to get the latest update.</span></p>
     <button type="button" class="primary" id="update-reload">Reload</button>
     <button type="button" class="ghost-button" id="update-later">Later</button>
   </div>

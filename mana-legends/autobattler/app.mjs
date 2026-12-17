@@ -97,6 +97,12 @@ function el(tag, attrs = {}, ...kids) {
   return node;
 }
 
+// Short words that show only where there is room (PC, tablet on its side);
+// phones keep 2.13.2's icons and numbers. Screen readers already hear these
+// words through each control's label, so the copies stay aria-hidden.
+// The breakpoint is WIDE in features.css.
+function wide(tag, ...kids) { return el(tag, { class: 'wide', 'aria-hidden': 'true' }, ...kids); }
+
 // ----- mana flask -----
 // The HUD flask fills with your mana. When mana is gained, blue blips fly from
 // where it came from (a sold creature, your commander for round income) and
@@ -141,7 +147,7 @@ function solRingShare(before, after, gained) {
   return point ? { from: screenPoint(point), amount } : null;
 }
 // The HUD's mana: the number shows; " mana" is read aloud (the flask is the icon).
-function showMana(amount) { fill($('#hud-mana'), String(amount), el('span', { class: 'sr-only' }, ' mana')); }
+function showMana(amount) { fill($('#hud-mana'), String(amount), el('span', { class: 'sr-only wide-show' }, ' mana')); }
 function settleMana() {
   manaFlight += 1;
   for (const node of manaBlips) node.remove();
@@ -660,7 +666,7 @@ function renderHud() {
   }));
   const life = lifeShown ?? state.health;
   const lifeNode = $('#hud-life');
-  fill(lifeNode, el('b', {}, String(life)), el('span', { class: 'sr-only' }, ' life'));
+  fill(lifeNode, el('b', {}, String(life)), el('span', { class: 'sr-only wide-show' }, ' life'));
   // Upright, life shows as a bar in your player card.
   lifeNode.style.setProperty('--life', Math.max(0, Math.min(1, life / ECONOMY.startHealth)).toFixed(3));
   $('.hud-round').dataset.phase = playing ? 'Battle' : state.phase === 'shop' ? 'Shop phase' : 'Result';
@@ -845,7 +851,7 @@ function commanderChip(id, side) {
     'aria-label': (side === 'A' ? 'Your commander: ' : 'Enemy commander: ') + commander.name + '. Plan: ' + commander.plan.name + (status ? ', ' + status : '') + '. Spell: ' + commander.spell.name,
     onClick: () => { inspected = 'commander:' + commander.id + ':' + side; selected = null; render(); },
   }, el('span', { class: 'art' }, withFigureFallback(el('img', { src: commander.art, alt: '', loading: 'lazy', draggable: 'false' }), commander)),
-  el('span', {}, el('b', {}, shortName(commander.name) + evolvedMarks(side)), status ? el('small', { title: commander.plan.name }, status) : null));
+  el('span', {}, el('b', {}, shortName(commander.name) + evolvedMarks(side)), status ? el('small', { title: commander.plan.name }, status) : wide('small', commander.plan.name)));
 }
 // The evolutions a side's commander fights with, for its chip and info sheet.
 function evolutionsOf(side) {
@@ -860,13 +866,13 @@ function renderSides() {
   const { used, cap } = boardCount(state);
   const count = el('span', { class: 'board-count' + (used >= cap ? ' full' : ''), 'aria-label': used + ' of ' + cap + ' creatures fielded' }, used + '/' + cap);
   // Each side's label is a count or a tag; "Your board" and "Opponent" are read aloud only.
-  fill($('#side-a'), el('span', { class: 'board-label', title: 'Your board' }, el('span', { class: 'sr-only' }, 'Your board '), count), commanderChip(state.commander, 'A'), artifactRack(), traitChips(state.board, 'Your colors', state.commander));
+  fill($('#side-a'), el('span', { class: 'board-label', title: 'Your board' }, el('span', { class: 'sr-only wide-show' }, 'Your board '), count), commanderChip(state.commander, 'A'), artifactRack(), traitChips(state.board, 'Your colors', state.commander));
   const recorded = state.match?.source === 'player' && !state.opponent?.boss;
   const caption = state.opponent?.boss ? 'Boss' : 'Opponent';
   fill($('#side-b'), el('span', {
-    class: 'board-label' + (state.opponent?.boss || recorded ? '' : ' sr-only'),
+    class: 'board-label' + (state.opponent?.boss || recorded ? '' : ' sr-only wide-show'),
     title: recorded ? 'A board another player saved earlier. Not a live match.' : null,
-  }, state.opponent?.boss ? caption : el('span', { class: 'sr-only' }, caption), recorded ? el('span', { 'aria-hidden': 'true' }, ' ⟲') : null, recorded ? el('span', { class: 'sr-only' }, ' Saved board, not a live match.') : null),
+  }, state.opponent?.boss ? caption : el('span', { class: 'sr-only wide-show' }, caption), recorded ? el('span', { 'aria-hidden': 'true' }, ' ⟲') : null, recorded ? el('span', { class: 'sr-only' }, ' Saved board, not a live match.') : null),
     commanderChip(state.opponent?.commander, 'B'), enemyRack(), traitChips(state.opponent?.units || [], 'Enemy colors', state.opponent?.commander));
 }
 
@@ -975,7 +981,7 @@ function openCache() {
   const held = (state.artifacts || []).length;
   openPanel('Artifact Cache',
     el('p', { class: 'cache-lead', title: 'Pick one to keep for this run. Equipment goes on one creature (drag it, or tap it and then a creature) and follows merges. Relics just work. The shop never sells artifacts.' },
-      'Free · ', el('b', {}, held + '/' + MAX_ARTIFACTS), el('span', { class: 'sr-only' }, ' artifacts held. Pick one to keep for this run.')),
+      'Free · ', el('b', {}, held + '/' + MAX_ARTIFACTS), el('span', { class: 'sr-only' }, ' artifacts held. Pick one to keep for this run.'), wide('span', ' · Pick one to keep for this run')),
     el('div', { class: 'cache-offer' }, ...state.cache.offer.map(id => {
       const artifact = artifactById(id);
       const equipment = isEquipment(id);
@@ -986,6 +992,7 @@ function openCache() {
       el('span', { class: 'cache-kind', 'aria-hidden': 'true' }, artifact.icon + ' ' + (equipment ? 'Equipment' : 'Relic')),
       el('b', { class: 'cache-name' }, artifact.name),
       el('span', { class: 'cache-short', title: artifact.text }, artifact.short),
+      el('span', { class: 'cache-text wide', 'aria-hidden': 'true' }, artifact.text),
       el('span', { class: 'credit' }, 'Art: ' + artifact.artist));
     })),
   );
@@ -1067,7 +1074,7 @@ function renderBench() {
     gear ? el('span', { class: 'gear-badge', 'aria-hidden': 'true', title: gear.name }, gear.icon) : null,
     hint ? el('span', { class: 'merge-badge pair', 'aria-hidden': 'true' }, hint.text) : null));
   }
-  fill(benchNode, el('p', { class: 'bench-count', 'aria-label': state.bench.length + ' of ' + ECONOMY.benchSize + ' bench slots used' }, el('b', {}, state.bench.length + '/' + ECONOMY.benchSize)), ...slots);
+  fill(benchNode, el('p', { class: 'bench-count', 'aria-label': state.bench.length + ' of ' + ECONOMY.benchSize + ' bench slots used' }, wide('span', 'Bench '), el('b', {}, state.bench.length + '/' + ECONOMY.benchSize)), ...slots);
 }
 
 // ----- shop -----
@@ -1082,7 +1089,7 @@ function levelButton() {
   return el('button', {
     type: 'button', class: 'tool level-up' + (space ? ' opens-slot' : ''), 'aria-label': label + (space ? ', opens a field slot now' : oddsOnly ? ', better shop odds' : ''), 'aria-keyshortcuts': 'F', title: 'Buy ' + ECONOMY.xpBuyAmount + ' XP (F). Field up to five recruits. Higher levels improve shop odds.',
     disabled: state.mana < cost, onClick: doLevel,
-  }, el('span', { 'aria-hidden': 'true' }, el('i', { class: 'tool-glyph' }, space ? '+▦' : oddsOnly ? '🎲' : '⬆'), el('b', { class: cost < ECONOMY.xpBuyCost ? 'plane-price' : null }, '◆' + cost)), el('span', { class: 'xp-bar', 'aria-hidden': 'true' }, el('span', { style: 'width:' + pct(progress.have, progress.need) + '%' })));
+  }, el('span', { 'aria-hidden': 'true' }, el('i', { class: 'tool-glyph' }, space ? '+▦' : oddsOnly ? '🎲' : '⬆'), wide('span', space ? '+1 slot ' : oddsOnly ? 'Odds ' : 'Level '), el('b', { class: cost < ECONOMY.xpBuyCost ? 'plane-price' : null }, '◆' + cost)), el('span', { class: 'xp-bar', 'aria-hidden': 'true' }, el('span', { style: 'width:' + pct(progress.have, progress.need) + '%' })));
 }
 function doReroll() { if (state.phase === 'shop' && !playing && act(() => reroll(state))) { sound.play('reroll'); flipShop($('#shop'), feelNow()); } }
 function doLevel() {
@@ -1101,17 +1108,18 @@ function renderShop() {
     el('button', {
       type: 'button', class: 'tool reroll', 'aria-label': 'Reroll shop for ' + rerollPrice + ' mana', 'aria-keyshortcuts': 'D', title: 'New offers (D)',
       disabled: state.mana < rerollPrice, onClick: doReroll,
-    }, el('i', { class: 'tool-glyph', 'aria-hidden': 'true' }, '↻'), el('b', { class: rerollPrice < ECONOMY.rerollCost ? 'plane-price' : null, 'aria-hidden': 'true' }, '◆' + rerollPrice)),
+    }, el('i', { class: 'tool-glyph', 'aria-hidden': 'true' }, '↻'), wide('span', 'Reroll '), el('b', { class: rerollPrice < ECONOMY.rerollCost ? 'plane-price' : null, 'aria-hidden': 'true' }, '◆' + rerollPrice)),
     el('button', {
       type: 'button', class: 'tool lock' + (state.shopLocked ? ' on' : ''), 'aria-pressed': state.shopLocked ? 'true' : 'false',
       'aria-label': 'Lock shop for next round', 'aria-keyshortcuts': 'L', title: 'Keep these offers next round (L)', onClick: doLock,
-    }, el('i', { class: 'tool-glyph', 'aria-hidden': 'true' }, state.shopLocked ? '🔒' : '🔓')));
+    }, el('i', { class: 'tool-glyph', 'aria-hidden': 'true' }, state.shopLocked ? '🔒' : '🔓'), wide('span', state.shopLocked ? 'Locked' : 'Lock')));
   fill($('#shop'), ...state.shop.map((offer, index) => {
     if (!offer.cardId || offer.sold) return el('div', { class: 'offer-slot' }, el('div', { class: 'offer sold', 'aria-hidden': 'true' }, 'Sold'));
     const card = cardById(offer.cardId);
     const hints = shopHints(state, card);
     const top = hints.find(hint => hint.id !== 'swap');
     const base = baseStats(card, 1);
+    const text = describeCard(card, 1);
     const role = roleOf(card);
     const blocked = state.bench.length >= ECONOMY.benchSize && top?.id !== 'merge';
     const buyButton = el('button', {
@@ -1132,6 +1140,7 @@ function renderShop() {
     el('span', { class: 'offer-colors', 'aria-hidden': 'true' }, ...pips(card.colors)),
     top ? el('span', { class: 'hint ' + top.id, 'aria-hidden': 'true', title: top.text }, top.label || HINT_LABEL[top.id] || top.text) : null,
     el('span', { class: 'cell-name' }, card.name),
+    el('span', { class: 'offer-text wide', 'aria-hidden': 'true' }, text.short),
     el('span', { class: 'offer-meta', 'aria-hidden': 'true' }, role.name + ' · ♥' + base.hp + ' ⚔' + base.atk));
     const about = el('button', {
       type: 'button', class: 'offer-about', 'aria-label': 'What does ' + card.name + ' do?',
@@ -1151,8 +1160,9 @@ function renderShop() {
       : el('button', { type: 'button', class: 'primary big', disabled: empty && !state.bench.length, 'aria-keyshortcuts': 'Space', onClick: onFight }, 'Fight'),
     // Interest as a number: "+2" earned next round, or "3→+1" mana still to bank for the next point.
     el('p', { class: 'mana-line' }, pay.interest
-      ? el('span', { class: 'interest on', title: '+1 mana next round for every ' + ECONOMY.interestStep + ' you hold, up to ' + ECONOMY.interestMax }, '+' + pay.interest, el('span', { class: 'sr-only' }, ' interest next round'))
-      : el('span', { class: 'interest', title: 'Bank ' + short + ' more mana for +1 next round' }, short + '→+1', el('span', { class: 'sr-only' }, ' mana to interest'))));
+      ? el('span', { class: 'interest on', title: '+1 mana next round for every ' + ECONOMY.interestStep + ' you hold, up to ' + ECONOMY.interestMax }, '+' + pay.interest, wide('span', ' interest'), el('span', { class: 'sr-only' }, ' interest next round'))
+      : el('span', { class: 'interest', title: 'Bank ' + short + ' more mana for +1 next round' }, short + '→+1', wide('span', ' interest'), el('span', { class: 'sr-only' }, ' mana to interest'))),
+    empty ? el('p', { class: 'fight-hint wide', 'aria-hidden': 'true' }, state.bench.length ? 'Place or fill board' : 'Recruit a creature') : null);
 }
 
 // ----- info sheet -----
@@ -1175,8 +1185,8 @@ function commanderInfo(commander, held = null) {
   const chosen = new Set((held || []).map(option => option.id));
   return [
     // Passive and spell: a glyph, the name and what it does; the timing as numbers.
-    el('div', { class: 'power-line passive' }, el('b', {}, el('span', { 'aria-hidden': 'true', title: 'Passive' }, '✦ '), el('span', { class: 'sr-only' }, 'Passive: '), commander.passive.name), el('p', {}, commander.passive.text)),
-    el('div', { class: 'power-line spell' }, el('b', {}, el('span', { 'aria-hidden': 'true', title: 'Spell' }, '⚡ '), el('span', { class: 'sr-only' }, 'Spell: '), commander.spell.name,
+    el('div', { class: 'power-line passive' }, el('b', {}, el('span', { 'aria-hidden': 'true', title: 'Passive' }, '✦ '), el('span', { class: 'sr-only wide-show' }, 'Passive: '), commander.passive.name), el('p', {}, commander.passive.text)),
+    el('div', { class: 'power-line spell' }, el('b', {}, el('span', { 'aria-hidden': 'true', title: 'Spell' }, '⚡ '), el('span', { class: 'sr-only wide-show' }, 'Spell: '), commander.spell.name,
       el('small', { class: 'spell-time', title: 'First at beat ' + commander.spell.first + ', then every ' + commander.spell.every + ' beats' }, ' ⏱' + commander.spell.first + ' ↻' + commander.spell.every)), el('p', {}, commander.spell.text)),
     // Its evolutions: what it has, or the choices ahead after fights 3 and 6.
     ...tiers.map((options, index) => {
@@ -1278,7 +1288,7 @@ function comboSummary(result) {
   const rows = comboReport(result, 'A');
   const evolved = evolutionReport(result, 'A');
   if (!rows.length && !evolved.length) return null;
-  return el('details', { class: 'result-bond result-combos' }, el('summary', { title: 'Combo triggers' }, '∞ ' + rows.reduce((sum, row) => sum + row.fires, 0), el('span', { class: 'sr-only' }, ' combo triggers')),
+  return el('details', { class: 'result-bond result-combos' }, el('summary', { title: 'Combo triggers' }, '∞ ' + rows.reduce((sum, row) => sum + row.fires, 0), el('span', { class: 'sr-only wide-show' }, ' combo triggers')),
     el('ul', {}, ...rows.slice(0, 6).map(row => el('li', {}, row.text))),
     evolved.length ? el('p', { class: 'note' }, 'Commander evolutions: ' + evolved.map(row => row.text).join(' ')) : null,
     result.loops ? el('p', { class: 'note' }, 'A chain of triggers looped and was stopped.') : null);
@@ -1296,7 +1306,7 @@ function damageSummary(result) {
         el('span', { class: 'dmg-num' }, String(row.damage)))))
         : el('p', { class: 'note' }, '0'));
   };
-  return el('section', { class: 'damage-summary', 'aria-label': 'Damage dealt' }, el('h2', { class: 'sr-only' }, 'Damage dealt'),
+  return el('section', { class: 'damage-summary', 'aria-label': 'Damage dealt' }, el('h2', { class: 'sr-only wide-show' }, 'Damage dealt'),
     el('div', { class: 'dmg-cols' }, column('A', 'Yours'), column('B', 'Theirs')));
 }
 function outcomeOf(result) {
@@ -1322,7 +1332,7 @@ function logSection(lines) {
       button.setAttribute('aria-label', open ? 'Hide combat log' : 'Combat log');
     },
     'aria-label': 'Combat log', title: 'Combat log',
-  }, 'Log');
+  }, el('span', { class: 'narrow' }, 'Log'), wide('span', 'Combat log'));
   return { list, button };
 }
 function renderResults() {
@@ -1342,18 +1352,18 @@ function renderResults() {
     ? el('button', { type: 'button', class: 'primary big', onClick: goNext }, 'Next round')
     : el('button', { type: 'button', class: 'primary big', onClick: () => openPick(state.mode) }, 'New run');
   const rewards = ended && lastRewards ? el('div', { class: 'rewards', 'aria-label': 'Rewards' },
-    el('span', { title: 'Shards' }, '+' + lastRewards.shards, icon('shard'), el('span', { class: 'sr-only' }, ' shards')), el('span', {}, '+' + lastRewards.xp + ' XP'),
+    el('span', { title: 'Shards' }, '+' + lastRewards.shards, icon('shard'), el('span', { class: 'sr-only wide-show' }, ' shards')), el('span', {}, '+' + lastRewards.xp + ' XP'),
     ...lastRewards.gained.map(entry => el('span', {}, '🏆 ' + entry.name))) : null;
   const log = logSection(result?.log || state.lastLog || []);
   fill(resultsNode, el('div', { class: 'results-card' },
     outcome ? el('div', { class: 'results-hero' },
       el('h2', { class: 'results-title ' + outcome.tone }, outcome.title),
-      el('p', { class: 'result results-sub ' + outcome.tone, title: outcome.text }, el('span', { 'aria-hidden': 'true' }, outcome.short), el('span', { class: 'sr-only' }, outcome.text))) : null,
+      el('p', { class: 'result results-sub ' + outcome.tone, title: outcome.text }, el('span', { class: 'narrow', 'aria-hidden': 'true' }, outcome.short), el('span', { class: 'sr-only wide-show' }, outcome.text))) : null,
     el('div', { class: 'results-body' },
       mvp ? el('div', { class: 'mvp' }, mvpCard ? el('span', { class: 'portrait' }, portrait(mvpCard, false)) : null,
         el('div', {}, el('b', {}, 'MVP'), el('strong', {}, mvp.name + ' ' + stars(mvp.star)),
           el('span', { class: 'note mvp-stats' }, ...[[mvp.damage, '⚔', 'damage'], [mvp.kills, '☠', 'kills'], [mvp.healing, '✚', 'healing'], [mvp.shielding, '⛨', 'shields']].filter(([n]) => n)
-            .map(([n, glyph, word]) => el('span', { title: word }, el('i', { 'aria-hidden': 'true' }, glyph), String(n), el('span', { class: 'sr-only' }, ' ' + word)))))) : null,
+            .map(([n, glyph, word]) => el('span', { title: word }, el('i', { 'aria-hidden': 'true' }, glyph), String(n), el('span', { class: 'sr-only wide-show' }, ' ' + word)))))) : null,
       // Two lessons at most; the rest of the fight is in the log.
       insights?.lines.length ? el('ul', { class: 'insights', 'aria-label': 'What happened' }, ...insights.lines.slice(mvp ? 1 : 0, (mvp ? 1 : 0) + 2).map(line => el('li', { class: line.tone }, line.text))) : null,
       bond ? el('details', { class: 'result-bond' }, el('summary', { title: colorNames(bond.key) }, '✦ ' + bond.name), el('p', {}, bond.text)) : null,
@@ -1364,7 +1374,7 @@ function renderResults() {
       state.match?.source === 'player' ? el('p', { class: 'unranked', title: 'A board another player recorded earlier. It is not live play, and nothing here is ranked.' }, 'Recorded board · unranked') : null),
     log.list,
     el('div', { class: 'results-actions' }, next,
-      result && arena ? el('button', { type: 'button', class: 'tool', 'aria-label': 'Watch again', title: 'Watch again', onClick: replayFight }, '↺') : null,
+      result && arena ? el('button', { type: 'button', class: 'tool', 'aria-label': 'Watch again', title: 'Watch again', onClick: replayFight }, '↺', wide('span', ' Watch again')) : null,
       ended ? el('button', { type: 'button', class: 'tool', onClick: () => showScreen('home') }, 'Home') : null,
       log.button)));
 }
@@ -1375,8 +1385,8 @@ function renderBattleBar() {
   if (!playing) { overlay.replaceChildren(); return; }
   fill(battleBar,
     el('h2', { class: state.round >= BOSS_ROUND ? 'boss-tag' : 'sr-only' }, state.round >= BOSS_ROUND ? 'Boss' : 'Battle'),
-    el('button', { type: 'button', class: 'tool', 'aria-label': 'Speed ' + (state.settings.speed || 1) + '×', title: 'Fight speed', onClick: toggleSpeed }, (state.settings.speed || 1) + '×'),
-    el('button', { type: 'button', class: 'tool', 'aria-label': 'Skip to result', title: 'Skip (Space)', 'aria-keyshortcuts': 'Space', onClick: skipFight }, '⏭'));
+    el('button', { type: 'button', class: 'tool', 'aria-label': 'Speed ' + (state.settings.speed || 1) + '×', title: 'Fight speed', onClick: toggleSpeed }, wide('span', 'Speed '), (state.settings.speed || 1) + '×'),
+    el('button', { type: 'button', class: 'tool', 'aria-label': 'Skip to result', title: 'Skip (Space)', 'aria-keyshortcuts': 'Space', onClick: skipFight }, '⏭', wide('span', ' Skip')));
 }
 function makeMeters(result) {
   overlay.replaceChildren();
@@ -1586,7 +1596,7 @@ let lifeBefore = null;
 function lifeStruck(amount) {
   lifeShown = null;
   const pill = $('#hud-life');
-  fill(pill, el('b', {}, String(state.health)), el('span', { class: 'sr-only' }, ' life'));
+  fill(pill, el('b', {}, String(state.health)), el('span', { class: 'sr-only wide-show' }, ' life'));
   pill.style.setProperty('--life', Math.max(0, Math.min(1, state.health / ECONOMY.startHealth)).toFixed(3));
   pill.classList.remove('struck');
   void pill.offsetWidth;
@@ -1799,7 +1809,7 @@ function applyTally(view) {
       if (rose) { shield.classList.remove('level-pop'); void shield.offsetWidth; shield.classList.add('level-pop'); }
     }
     const name = home.querySelector('.player-text strong');
-    if (name?.firstChild) name.firstChild.textContent = 'Player level ' + level.level;
+    if (name?.firstChild) name.firstChild.textContent = 'Level ' + level.level;
     if (rose && flight) { say('⬆ Player level ' + level.level + '!', 'good'); sound.play('upgrade'); }
   }
   const pill = home.querySelector('.pill.shards b');
@@ -1811,6 +1821,8 @@ function applyTally(view) {
     if (count?.firstChild) count.firstChild.textContent = String(view.shards);
     card.querySelector('.gauge i').style.width = gate.pct + '%';
     card.setAttribute('aria-label', 'Planar Gate ' + view.shards + ' of ' + GATE.cost + ' shards. ' + gate.note);
+    const note = card.querySelector('.gate-note');
+    if (note) note.textContent = gate.note;
     if (gate.ready && !card.classList.contains('ready')) { card.classList.add('ready', 'tally-ready'); if (flight) sound.play('reward'); }
   }
 }
@@ -1851,7 +1863,7 @@ function renderHome() {
     el('div', { class: 'player-badge' },
       el('span', { class: 'level-shield', 'aria-hidden': 'true' }, el('b', {}, String(level.level))),
       el('span', { class: 'player-text' },
-        el('strong', { class: 'sr-only' }, 'Player level ' + level.level, title ? ' · ' + title : ''),
+        el('strong', { class: 'sr-only wide-show' }, 'Level ' + level.level, title ? el('small', {}, ' · ' + title) : null),
         el('span', { class: 'lobby-xp', role: 'img', 'aria-label': xp.aria },
           el('i', { style: 'width:' + xp.pct + '%' }), el('em', { 'aria-hidden': 'true' }, xp.label)))),
     el('div', { class: 'wallet' },
@@ -1869,13 +1881,16 @@ function renderHome() {
   const masteryNote = 'Mastery ' + mastery.level + ' with ' + shortName(featured.name) + '. ' + (nextReward ? 'Level ' + nextReward[0] + ': ' + nextReward[1] : 'Every mastery reward earned');
   fill($('#home-rail-left'),
     el('div', { class: 'rail-card mastery-card trim', role: 'img', 'aria-label': masteryNote, title: masteryNote },
-      el('div', { class: 'rail-head' }, gem('flame', 'gold'), el('span', { class: 'gate-count' }, String(mastery.level))),
-      el('span', { class: 'gauge', 'aria-hidden': 'true' }, el('i', { style: 'width:' + masteryPct + '%' }))),
+      el('div', { class: 'rail-head' }, gem('flame', 'gold'), wide('b', 'Mastery', el('small', {}, ' ' + shortName(featured.name))), el('span', { class: 'gate-count' }, String(mastery.level))),
+      el('span', { class: 'gauge', 'aria-hidden': 'true' }, el('i', { style: 'width:' + masteryPct + '%' })),
+      wide('p', nextReward ? el('b', {}, 'Lv ' + nextReward[0] + ': ') : null, nextReward ? nextReward[1] : 'Every reward earned')),
     el('div', { class: 'rail-card road-card trim' },
       el('div', { class: 'rail-head', title: ahead ? 'Next arena at level ' + ahead.at : 'All arenas open' }, gem('ladder', 'teal'),
+        wide('b', ahead ? 'Next arena' : 'Arenas'),
         el('span', { class: 'gate-count' }, ahead ? el('small', {}, 'Lv ') : null, ahead ? String(ahead.at) : icon('check'))),
       el('ol', { class: 'road', 'aria-label': 'Arena unlocks' }, ...road.map(stop => el('li', { class: stop.open ? 'open' : level.level + 1 >= stop.at ? 'near' : '', title: stop.def.name },
         el('span', { class: 'stop', 'aria-hidden': 'true' }, stop.open ? icon('check') : el('b', {}, String(stop.at))),
+        wide('span', stop.def.name),
         el('span', { class: 'sr-only' }, stop.def.name + (stop.open ? ', open' : ', unlocks at level ' + stop.at)))))));
   // Centre: the featured commander's nameplate, carousel and the figure itself.
   const at = Math.max(0, COMMANDERS.findIndex(commander => commander.id === featured.id));
@@ -1883,13 +1898,13 @@ function renderHome() {
   const featuredGoal = unlockProgress(profile, featured.id);
   fill($('#home-stage'),
     featuredOpen ? null : el('div', { class: 'lock-plate trim', role: 'img', 'aria-label': 'Locked. ' + unlockLabel(featured.id) + ': ' + featuredGoal.have + ' of ' + featuredGoal.need, title: unlockLabel(featured.id) },
-      icon('lock'), el('b', { 'aria-hidden': 'true' }, featuredGoal.have + '/' + featuredGoal.need),
+      icon('lock'), el('b', { 'aria-hidden': 'true' }, featuredGoal.have + '/' + featuredGoal.need), wide('small', unlockLabel(featured.id)),
       el('span', { class: 'gauge', 'aria-hidden': 'true' }, el('i', { style: 'width:' + pct(featuredGoal.have, featuredGoal.need) + '%' }))),
     el('div', { class: 'nameplate' + (featuredOpen ? '' : ' locked') },
       el('span', { class: 'mastery-badge', title: 'Mastery ' + mastery.level, 'aria-hidden': 'true' }, String(mastery.level)),
       el('span', { class: 'nameplate-text' },
         el('strong', {}, shortName(featured.name)),
-        el('span', { class: 'commander-meta', title: featured.plan.name }, ...pips(featured.colors)))),
+        el('span', { class: 'commander-meta', title: featured.plan.name }, ...pips(featured.colors), el('span', { class: 'style-name wide', 'aria-hidden': 'true' }, featured.plan.name)))),
     el('div', { class: 'stage-figure', 'data-showcase': '', 'aria-hidden': 'true', onClick: () => { if (arena?.cheerShowcase?.()) sound.play('merge'); } }),
     el('button', { type: 'button', class: 'feature-step prev', 'aria-label': 'Previous commander', onClick: () => featureCommander(-1) }, icon('play')),
     el('button', { type: 'button', class: 'feature-step next', 'aria-label': 'Next commander', onClick: () => featureCommander(1) }, icon('play')),
@@ -1909,23 +1924,24 @@ function renderHome() {
       (state.record?.wins || 0) + '–' + (state.record?.losses || 0) + (planeById(state.plane) ? ' · ' + planeById(state.plane).name : '');
     actions.push(el('button', { type: 'button', class: 'play-big', 'aria-label': runLabel, title: runLabel, onClick: () => showScreen('game') },
       el('span', { class: 'play-icon', 'aria-hidden': 'true' }, icon('swords')),
-      el('span', { class: 'play-text', 'aria-hidden': 'true' }, el('b', {}, 'Continue')),
+      el('span', { class: 'play-text', 'aria-hidden': 'true' }, el('b', {}, 'Continue'),
+        wide('small', 'Round ' + state.round + '/' + BOSS_ROUND + (practice() ? ' · Practice' : '') + (planeById(state.plane) ? ' · ' + planeById(state.plane).name : ''))),
       el('span', { class: 'play-chips', 'aria-hidden': 'true' },
         el('span', { class: 'play-chip life' }, '♥', el('b', {}, String(state.health))),
         el('span', { class: 'play-chip' }, el('b', {}, (state.record?.wins || 0) + '–' + (state.record?.losses || 0))))));
   } else if (!featuredOpen) {
     actions.push(el('button', { type: 'button', class: 'play-big locked', 'aria-label': 'Try ' + shortName(featured.name) + ' in practice · ' + featuredGoal.have + ' / ' + featuredGoal.need + ' to unlock', onClick: () => openPick('practice') },
       el('span', { class: 'play-icon', 'aria-hidden': 'true' }, icon('lock')),
-      el('span', { class: 'play-text', 'aria-hidden': 'true' }, el('b', {}, 'Try'))));
+      el('span', { class: 'play-text', 'aria-hidden': 'true' }, el('b', {}, 'Try'), wide('small', 'In practice · ' + featuredGoal.have + '/' + featuredGoal.need + ' to unlock'))));
   } else {
     actions.push(el('button', { type: 'button', class: 'play-big', 'aria-label': 'Play expedition', title: 'Expedition as ' + shortName(featured.name) + ' · ' + BOSS_ROUND + ' fights', onClick: () => openPick('expedition') },
       el('span', { class: 'play-icon', 'aria-hidden': 'true' }, icon('swords')),
-      el('span', { class: 'play-text', 'aria-hidden': 'true' }, el('b', {}, 'Play'))));
+      el('span', { class: 'play-text', 'aria-hidden': 'true' }, el('b', {}, 'Play'), wide('small', 'Expedition · ' + BOSS_ROUND + ' fights'))));
   }
   actions.push(el('div', { class: 'play-row' },
-    el('button', { type: 'button', class: 'play-side practice', 'aria-label': 'Practice: easier AI, no rewards', title: 'Easier AI · no rewards', onClick: () => openPick('practice') }, gem('leaf'), el('span', { 'aria-hidden': 'true' }, el('b', {}, 'Practice'))),
+    el('button', { type: 'button', class: 'play-side practice', 'aria-label': 'Practice: easier AI, no rewards', title: 'Easier AI · no rewards', onClick: () => openPick('practice') }, gem('leaf'), el('span', { 'aria-hidden': 'true' }, el('b', {}, 'Practice'), wide('small', 'No rewards'))),
     dailyButton(),
-    runInProgress() ? el('button', { type: 'button', class: 'play-side fresh', 'aria-label': 'New expedition: abandon this run', title: 'Abandon this run', onClick: () => openPick('expedition') }, gem('play'), el('span', { 'aria-hidden': 'true' }, el('b', {}, 'New'))) : null));
+    runInProgress() ? el('button', { type: 'button', class: 'play-side fresh', 'aria-label': 'New expedition: abandon this run', title: 'Abandon this run', onClick: () => openPick('expedition') }, gem('play'), el('span', { 'aria-hidden': 'true' }, el('b', {}, 'New'), wide('small', 'Ends this run'))) : null));
   fill($('#home-actions'), ...actions);
   // Right rail: the Planar Gate and the next achievement.
   const gate = gateText(view.shards);
@@ -1935,14 +1951,17 @@ function renderHome() {
   fill($('#home-rail-right'),
     el('button', { type: 'button', class: 'rail-card gate-card trim' + (gate.ready ? ' ready' : ''), 'aria-label': 'Planar Gate ' + view.shards + ' of ' + GATE.cost + ' shards. ' + gate.note, title: 'Planar Gate', onClick: () => openGate() },
       el('div', { class: 'rail-head', 'aria-hidden': 'true' }, el('span', { class: 'css-gate mini' }, el('i'), el('i')),
+        wide('b', 'Planar Gate'),
         el('span', { class: 'gate-count' }, String(view.shards), el('small', {}, '/' + GATE.cost)),
         el('span', { class: 'ready-dot' }, '!')),
-      el('span', { class: 'gauge violet', 'aria-hidden': 'true' }, el('i', { style: 'width:' + gate.pct + '%' }))),
+      el('span', { class: 'gauge violet', 'aria-hidden': 'true' }, el('i', { style: 'width:' + gate.pct + '%' })),
+      el('p', { class: 'wide gate-note', 'aria-hidden': 'true' }, gate.note)),
     el('button', { type: 'button', class: 'rail-card goal-card trim', 'aria-label': 'Achievements ' + done + ' of ' + ACHIEVEMENTS.length + '. ' + goalNote, title: goalNote, onClick: openAchievements },
-      el('div', { class: 'rail-head', 'aria-hidden': 'true' }, gem('star', 'gold'), el('span', { class: 'gate-count' }, String(done), el('small', {}, '/' + ACHIEVEMENTS.length))),
-      el('span', { class: 'gauge gold', 'aria-hidden': 'true' }, el('i', { style: 'width:' + pct(done, ACHIEVEMENTS.length) + '%' }))));
+      el('div', { class: 'rail-head', 'aria-hidden': 'true' }, gem('star', 'gold'), wide('b', 'Achievements'), el('span', { class: 'gate-count' }, String(done), el('small', {}, '/' + ACHIEVEMENTS.length))),
+      el('span', { class: 'gauge gold', 'aria-hidden': 'true' }, el('i', { style: 'width:' + pct(done, ACHIEVEMENTS.length) + '%' })),
+      wide('p', goal ? el('b', {}, goal.name + ': ') : null, goal ? goal.text : 'Every achievement earned')));
   const tab = (name, label, onClick, badge, tone = '') => el('button', { type: 'button', class: 'nav-tab ' + tone, title: label, onClick },
-    gem(name, tone), el('span', { class: 'tab-label sr-only' }, label), badge === undefined ? null : el('span', { class: 'count' }, badge));
+    gem(name, tone), el('span', { class: 'tab-label sr-only wide-show' }, label), badge === undefined ? null : el('span', { class: 'count' }, badge));
   fill($('#home-menu'),
     tab('crown', 'Commanders', () => openPick(null), profile.heroes.owned.length + '/' + COMMANDERS.length, 'gold'),
     tab('cards', 'Collection', () => openCollection(), undefined, 'blue'),
@@ -1962,7 +1981,7 @@ function dailyButton() {
     title: plane.name + ' · same for all',
     onClick: () => (today ? showScreen('game') : openPick('daily')) },
   el('span', { class: 'plane-sigil daily-sigil', 'aria-hidden': 'true' }, plane.icon),
-  el('span', { 'aria-hidden': 'true' }, el('b', {}, 'Daily')), today ? el('span', { class: 'side-badge', 'aria-hidden': 'true' }, '▶') : null);
+  el('span', { 'aria-hidden': 'true' }, el('b', {}, 'Daily'), wide('small', plane.name + (today ? ' · continue' : ' · same for all'))), today ? el('span', { class: 'side-badge', 'aria-hidden': 'true' }, '▶') : null);
 }
 
 // ----- commander screen -----
@@ -1981,7 +2000,7 @@ function renderPick() {
       : pickMode === 'daily' ? ['star', dailyPlane.name, 'Daily expedition · ' + dailyPlane.name]
         : ['crown', profile.heroes.owned.length + '/' + COMMANDERS.length, 'Commanders · ' + profile.heroes.owned.length + ' of ' + COMMANDERS.length + ' unlocked'];
   $('#pick-mode').title = modeFull;
-  fill($('#pick-mode'), icon(modeIcon), el('span', { 'aria-hidden': 'true' }, ' ' + modeShort), el('span', { class: 'sr-only' }, modeFull));
+  fill($('#pick-mode'), icon(modeIcon), el('span', { class: 'narrow', 'aria-hidden': 'true' }, ' ' + modeShort), el('span', { class: 'sr-only wide-show' }, ' ' + modeFull));
   fill($('#commander-list'), ...COMMANDERS.map(commander => {
     const open = commanderOwned(profile, commander.id);
     return el('label', { class: 'commander-option' + (pickId === commander.id ? ' picked' : '') + (open ? '' : ' locked') },
@@ -1991,7 +2010,7 @@ function renderPick() {
       withFigureFallback(el('img', { src: commander.art, alt: '', loading: 'eager', draggable: 'false' }), commander),
       el('span', {},
         el('b', { class: 'commander-name' }, shortName(commander.name)),
-        el('span', { class: 'commander-meta' }, ...pips(commander.colors))),
+        el('span', { class: 'commander-meta' }, ...pips(commander.colors), el('span', { class: 'style-name wide', 'aria-hidden': 'true' }, open ? commander.plan.name : 'Locked'))),
       open ? null : el('span', { class: 'lock-badge', 'aria-hidden': 'true' }, icon('lock')),
       open ? null : el('span', { class: 'sr-only' }, ', locked'));
   }));
@@ -1999,10 +2018,14 @@ function renderPick() {
   const guide = COMMANDER_GUIDE[pickId];
   const mastery = masteryLevel(profile.mastery[pickId] || 0);
   const names = ids => el('div', { class: 'chips' }, ...ids.map(id => el('span', {}, cardById(id).name)));
-  fill($('#hero-label'), el('strong', {}, shortName(chosen.name)));
+  fill($('#hero-label'), wide('small', chosen.plan.name), el('strong', {}, shortName(chosen.name)));
   $('#commander-detail').scrollTop = 0;
   const chosenOpen = commanderOwned(profile, pickId);
   const goal = unlockProgress(profile, pickId);
+  const planLine = () => el('p', { class: 'plan-line' }, el('b', {}, chosen.plan.name + '. '), chosen.plan.text);
+  const quickGuide = () => el('div', { class: 'quick-guide' },
+    el('h4', {}, 'Strengths'), el('p', {}, guide.strengths[0]),
+    el('h4', {}, 'Weaknesses'), el('p', {}, guide.weaknesses[0]));
   fill($('#commander-detail'),
     // Locked: the one rule to unlock it, a bar and a count. A legendary gate pull also unlocks one (tooltip).
     chosenOpen ? null : el('div', { class: 'unlock-box trim', title: 'Or a legendary pull from the Planar Gate. You can try it in practice now.' },
@@ -2011,16 +2034,15 @@ function renderPick() {
     el('h3', {}, chosen.name),
     el('p', { class: 'commander-meta', title: guide.style + ' · ' + DIFFICULTY[guide.difficulty] }, ...pips(chosen.colors),
       el('span', { class: 'difficulty d' + guide.difficulty, 'aria-hidden': 'true' }, '★'.repeat(guide.difficulty)),
-      el('span', { class: 'sr-only' }, ' ' + DIFFICULTY[guide.difficulty])),
-    el('div', { class: 'mastery-line', title: 'Mastery ' + mastery.level }, el('span', { class: 'sr-only' }, 'Mastery '), el('b', {}, String(mastery.level)),
+      el('span', { class: 'sr-only wide-show' }, ' ' + DIFFICULTY[guide.difficulty]), wide('span', ' · ' + guide.style)),
+    el('div', { class: 'mastery-line', title: 'Mastery ' + mastery.level }, el('span', { class: 'sr-only wide-show' }, 'Mastery '), el('b', {}, String(mastery.level)),
       el('span', { class: 'bar' }, el('i', { style: 'width:' + (mastery.next ? pct(mastery.xp - mastery.prev, mastery.next - mastery.prev) : 100) + '%' }))),
     ...commanderInfo(chosen),
-    // Everything else, one tap away.
+    // With room, the plan and the top strength and weakness sit in view;
+    // on a phone they are under More with the rest.
+    el('div', { class: 'wide pick-quick' }, planLine(), quickGuide()),
     el('details', { class: 'strategy more' }, el('summary', {}, 'More'),
-      el('p', { class: 'plan-line' }, el('b', {}, chosen.plan.name + '. '), chosen.plan.text),
-      el('div', { class: 'quick-guide' },
-        el('h4', {}, 'Strengths'), el('p', {}, guide.strengths[0]),
-        el('h4', {}, 'Weaknesses'), el('p', {}, guide.weaknesses[0])),
+      el('div', { class: 'narrow' }, planLine(), quickGuide()),
       el('h4', {}, 'Example team'), names(guide.team),
       el('p', {}, guide.tip), el('ul', { class: 'pros' }, ...guide.strengths.slice(1).map(text => el('li', {}, text))),
       el('ul', { class: 'cons' }, ...guide.weaknesses.slice(1).map(text => el('li', {}, text))),
@@ -2032,7 +2054,7 @@ function renderPick() {
       type: 'button', class: 'arena-option' + (currentArena() === def.id ? ' picked' : ''), role: 'radio', 'aria-checked': currentArena() === def.id ? 'true' : 'false', disabled: !open,
       title: open ? def.blurb : 'Unlocks at player level ' + ARENA_UNLOCKS[def.id] + ', or from the Planar Gate.',
       onClick: () => { saveProfile(equip(profile, { arena: def.id })); sceneKey = ''; render(); },
-    }, def.name, open ? null : el('small', {}, ' 🔒 ' + ARENA_UNLOCKS[def.id]));
+    }, def.name, open ? wide('small', ' ' + def.place) : el('small', {}, ' 🔒 ' + ARENA_UNLOCKS[def.id]));
   }));
   // One word on the button; the full action is its accessible name and tooltip.
   const start = $('#start-run');
@@ -2041,7 +2063,7 @@ function renderPick() {
       : ['Start', 'Start the run as ' + shortName(chosen.name)];
   start.setAttribute('aria-label', startLabel);
   start.title = startLabel;
-  fill(start, el('span', { 'aria-hidden': 'true' }, startWord));
+  fill(start, el('span', { 'aria-hidden': 'true' }, startWord), startWord === 'Continue' ? null : wide('small', ' as ' + shortName(chosen.name)));
   start.classList.toggle('locked', !chosenOpen);
 }
 function startRun() {
@@ -2093,9 +2115,9 @@ function lockerItem(item, owned, on, use, lockedNote) {
   return el('div', { class: 'locker-item rarity-' + item.rarity + (owned ? '' : ' locked') + (on ? ' on' : '') },
     swatch(item),
     el('b', {}, item.name.replace('Title: ', '')),
-    el('small', { class: 'sr-only' }, RARITY_NAME[item.rarity]),
+    el('small', { class: 'sr-only wide-show' }, RARITY_NAME[item.rarity]),
     owned ? el('button', { type: 'button', class: on ? 'equipped' : '', 'aria-pressed': on ? 'true' : 'false', onClick: use }, on ? 'Equipped' : 'Use')
-      : el('span', { class: 'locker-lock', title: lockedNote }, icon('lock'), el('span', { class: 'sr-only' }, lockedNote)));
+      : el('span', { class: 'locker-lock', title: lockedNote }, icon('lock'), el('span', { class: 'sr-only wide-show' }, lockedNote)));
 }
 function openCollection(tab = collectionTab) {
   collectionTab = tab;
@@ -2108,9 +2130,9 @@ function openCollection(tab = collectionTab) {
   if (tab === 'cosmetics') {
     const count = COSMETICS.filter(item => owned(item.id)).length;
     body = [
-      el('p', { class: 'note count-line', title: 'From the Planar Gate. Nothing here changes a fight.' }, el('b', {}, count + '/' + COSMETICS.length), el('span', { class: 'sr-only' }, ' cosmetics owned')),
+      el('p', { class: 'note count-line', title: 'From the Planar Gate. Nothing here changes a fight.' }, el('b', {}, count + '/' + COSMETICS.length), el('span', { class: 'sr-only wide-show' }, ' cosmetics owned')),
       ...LOCKER_KINDS.map(([kind, title, text]) => el('section', { class: 'locker-group' },
-        el('h3', { title: text }, title),
+        el('h3', { title: text }, title), el('p', { class: 'note wide', 'aria-hidden': 'true' }, text),
         el('div', { class: 'locker-grid' }, ...COSMETICS.filter(item => item.kind === kind).map(item => lockerItem(item, owned(item.id), cosmeticOn(item),
           () => { useCosmetic(item); refresh(); }, 'Planar Gate'))))),
       el('section', { class: 'locker-group' }, el('h3', {}, 'Battlefields'),
@@ -2123,7 +2145,7 @@ function openCollection(tab = collectionTab) {
     ];
   } else if (tab === 'commanders') {
     body = [
-      el('p', { class: 'note count-line', title: 'A locked commander can still lead practice runs.' }, el('b', {}, profile.heroes.owned.length + '/' + COMMANDERS.length), el('span', { class: 'sr-only' }, ' commanders unlocked')),
+      el('p', { class: 'note count-line', title: 'A locked commander can still lead practice runs.' }, el('b', {}, profile.heroes.owned.length + '/' + COMMANDERS.length), el('span', { class: 'sr-only wide-show' }, ' commanders unlocked')),
       el('div', { class: 'locker-heroes' }, ...COMMANDERS.map(commander => {
         const open = commanderOwned(profile, commander.id);
         const goal = unlockProgress(profile, commander.id);
@@ -2138,7 +2160,7 @@ function openCollection(tab = collectionTab) {
   } else {
     const cards = [...UNITS].sort((a, b) => a.cost - b.cost || a.name.localeCompare(b.name));
     body = [
-      el('p', { class: 'note count-line' }, el('b', {}, String(cards.length)), el('span', { class: 'sr-only' }, ' creatures'), el('small', {}, ' · Card art via Scryfall · original 3D figures')),
+      el('p', { class: 'note count-line' }, el('b', {}, String(cards.length)), el('span', { class: 'sr-only wide-show' }, ' creatures'), el('small', {}, ' · Card art via Scryfall · original 3D figures')),
       el('div', { class: 'grid' }, ...cards.map(card => {
         const role = roleOf(card);
         return el('div', { class: 'tile', 'data-color': card.colors[0] || 'C' },
@@ -2291,7 +2313,7 @@ function renderGate() {
     rolling || gateReveal?.shown ? null : el('div', { class: 'gate-meta' },
       el('span', { class: 'pity', title: pity <= 1 ? 'Next pull is rare or better' : 'Rare or better within ' + pity }, el('span', { class: 'pity-pips', 'aria-hidden': 'true' },
         ...Array.from({ length: GATE.pity }, (_, i) => el('i', { class: i < profile.gate.sinceRare ? 'on' : '' }))),
-        el('span', { class: 'sr-only' }, pity <= 1 ? 'Next pull is rare or better' : 'Rare or better within ' + pity)),
+        el('span', { class: 'sr-only wide-show' }, pity <= 1 ? 'Next pull is rare or better' : 'Rare or better within ' + pity)),
       el('button', { type: 'button', class: 'ghost-button', onClick: gateOddsPanel }, 'Odds')));
 }
 $('#gate-back').addEventListener('click', () => { if (gateReveal && !gateReveal.shown) return; gateReveal = null; showScreen('home'); });
@@ -2322,9 +2344,10 @@ function openProgress() {
     el('div', { class: 'level-hero' },
       el('span', { class: 'level-shield big', 'aria-hidden': 'true' }, el('b', {}, String(level.level))),
       el('div', {},
-        el('h3', { class: 'sr-only' }, 'Player level ' + level.level),
+        el('h3', { class: 'sr-only wide-show' }, 'Player level ' + level.level),
         el('span', { class: 'gauge', role: 'img', title: 'Fights and expeditions give XP. Practice gives none.', 'aria-label': (level.xp - level.prev) + ' of ' + (level.next - level.prev) + ' XP' }, el('i', { style: 'width:' + pct(level.xp - level.prev, level.next - level.prev) + '%' }),
-          el('em', {}, (level.xp - level.prev) + '/' + (level.next - level.prev))))),
+          el('em', {}, (level.xp - level.prev) + '/' + (level.next - level.prev))),
+        el('p', { class: 'note wide', 'aria-hidden': 'true' }, 'Fights and expeditions give XP. Practice gives none.'))),
     road,
     el('div', { class: 'stat-tiles' },
       stat('swords', profile.stats.wins + '/' + profile.stats.fights, 'fights'),
@@ -2347,6 +2370,7 @@ function openProgress() {
           : el('small', { class: 'unlock-how', title: unlockLabel(commander.id) }, icon('lock'), goal.have + '/' + goal.need),
         el('span', { class: 'sr-only' }, open ? 'Mastery ' + mastery.level : 'Locked. ' + unlockLabel(commander.id)));
     })),
+    el('p', { class: 'note wide', 'aria-hidden': 'true' }, 'Mastery rewards: ' + Object.entries(MASTERY_REWARDS).map(([at, text]) => 'Lv ' + at + ' ' + text.charAt(0).toLowerCase() + text.slice(1)).join(' · ')),
     el('h3', {}, 'Title'),
     el('div', { class: 'chips' }, ...[null, ...profile.cosmetics.owned.filter(id => cosmeticById(id).kind === 'title'), ...titlesFromMastery(profile).map(entry => entry.id)].map(id => el('button', {
       type: 'button', class: 'tool' + (profile.cosmetics.title === id ? ' on' : ''), 'aria-pressed': profile.cosmetics.title === id ? 'true' : 'false',
@@ -2378,7 +2402,7 @@ function openLeaderboard(tab = leaderTab) {
         return el('li', { class: commanderOwned(profile, commander.id) ? '' : 'locked' },
           el('span', { class: 'board-rank' }, String(i + 1)),
           el('span', { class: 'board-face' }, withFigureFallback(el('img', { src: commander.art, alt: '', loading: 'lazy', draggable: 'false' }), commander)),
-          el('b', {}, shortName(commander.name)), el('span', { class: 'board-score', title: (profile.mastery[commander.id] || 0) + ' XP' }, el('span', { class: 'sr-only' }, 'Mastery '), String(mastery.level)));
+          el('b', {}, shortName(commander.name)), el('span', { class: 'board-score', title: (profile.mastery[commander.id] || 0) + ' XP' }, el('span', { class: 'sr-only wide-show' }, 'Mastery '), String(mastery.level)));
       }))));
     return;
   }
@@ -2416,7 +2440,7 @@ function openAchievements() {
     el('div', { class: 'grid' }, ...ACHIEVEMENTS.map(entry => {
       const at = profile.achievements[entry.id];
       return el('div', { class: 'tile' + (at ? ' on' : ' locked') }, el('b', {}, (at ? '🏆 ' : '🔒 ') + entry.name), el('span', {}, entry.text),
-        el('span', { class: 'note reward-shards' }, '+' + entry.shards, icon('shard'), el('span', { class: 'sr-only' }, ' shards')));
+        el('span', { class: 'note reward-shards' }, '+' + entry.shards, icon('shard'), el('span', { class: 'sr-only wide-show' }, ' shards')));
     })));
 }
 // How to play: six picture cards, then the roles as icons.

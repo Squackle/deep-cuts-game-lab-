@@ -199,3 +199,44 @@ body.no-motion .plane-reveal { animation: none; }
   .offer img.figure-art, .offer img { height: 66%; }
 }
 .unlock-how .icon { width: 13px; height: 13px; vertical-align: -2px; margin-right: 2px; }
+
+/* ===== Room for words (2.13.4): PC and tablets on their side get short labels back ===== */
+/* WIDE is (min-width: 1000px) and (min-height: 600px). Below it, phones keep
+   2.13.2's icons and numbers: .wide is hidden there and .sr-only.wide-show
+   stays read aloud only. At WIDE, .narrow (the short form) steps aside. */
+@media (max-width: 999.98px), (max-height: 599.98px) {
+  .wide { display: none !important; }
+}
+@media (min-width: 1000px) and (min-height: 600px) {
+  .narrow { display: none !important; }
+  .sr-only.wide-show { position: static; width: auto; height: auto; margin: 0; overflow: visible; clip: auto; white-space: normal; }
+  span.sr-only.wide-show, small.sr-only.wide-show { display: inline; }
+  /* Home: the player's level over the XP bar. */
+  .player-text strong.wide-show { white-space: nowrap; }
+  /* Rail cards: icon, name, count; a short line under the bar. */
+  .rail-card.trim .rail-head { grid-template-columns: auto minmax(0, 1fr) auto auto; }
+  .rail-card.trim .rail-head .gate-count { justify-self: end; }
+  .rail-card.trim .rail-head b small { font: 800 12px system-ui, sans-serif; color: var(--gold); }
+  .rail-card.trim p.wide { margin: 0; font-size: 12.5px; line-height: 1.35; color: #cfdaf0; text-align: left;
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .rail-card.trim p.wide b { color: #fff; }
+  .road-card.trim .road li { font-size: 11px; }
+  /* Locked commander: the unlock rule under the count. */
+  .lock-plate.trim { width: min(300px, 80%); }
+  .lock-plate.trim small.wide { display: block; grid-column: 1 / -1; }
+  /* Play buttons: a short second line. */
+  .play-text small.wide, .play-side small.wide { display: block; }
+  /* The dock shows each tab's name. */
+  .nav-tab { width: clamp(80px, 8.4vw, 108px); }
+  .nav-tab .tab-label { display: block; }
+  /* Commander select and Planar Gate headings come back. */
+  .pick-head h2.wide-show, .gate-head h2.wide-show { white-space: nowrap; }
+  .pick-quick { margin-top: 8px; }
+  .pick-quick .plan-line { margin: 0 0 6px; }
+  #hero-label small.wide { display: block; }
+  /* Results: the full outcome line. */
+  .results-sub .wide-show { white-space: normal; }
+  /* Fight tray: tool names beside their glyphs. */
+  .shop-tools .tool .wide { margin-right: 3px; }
+  .cache-text.wide { display: block; }
+}
