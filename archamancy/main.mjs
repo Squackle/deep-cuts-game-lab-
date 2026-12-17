@@ -34,6 +34,7 @@ import {BY_ID,LAND_MAX} from './pool.mjs';
 import {packEl,openShow,rarityOf,RARITY_LABEL,sparks} from './packfx.mjs';
 import {cardData,drawRunCard,shareText,CARD_W,CARD_H} from './runcard.mjs';
 import {createFrameStats} from './frame-stats.mjs';
+import {bindFullscreen} from './fullscreen.mjs';
 function boot(createEngine){
  const $=id=>document.getElementById(id), canvas=$("field"), ctx=canvas.getContext("2d"),art=createArt(ctx,{portrait:k=>enemyPortrait(k)}),fx=createFx(ctx);let bannerTimer=0;
  // Isu's frost: an icy shell over a frozen troop or commander.
@@ -1055,6 +1056,7 @@ function manaBump(tier){const el=$("mana").parentElement;el.classList.remove("ga
  // Music plays on the title screen and once a run has started; switching it on elsewhere waits until then.
  const toggleMusic=()=>{sfx.unlock();sfx.setMusic(!sfx.prefs.music);if(sfx.prefs.music&&(!$("titleScreen").hidden||game.state.wave>0))sfx.music(true);renderSound();};
  for(const id of ["soundToggle","titleSound","soundMenuToggle"])$(id).addEventListener("click",toggleSound);
+ bindFullscreen([$("fullscreenHud"),$("fullscreenTitle")]);
  for(const id of ["musicToggle","musicHud","titleMusic"])$(id).addEventListener("click",toggleMusic);
  let lastStars=0,cardBlob=null,cardUrl="";
  function battlefieldImage(){

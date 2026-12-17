@@ -101,6 +101,12 @@ export const ICONS = {
     ['M12 3.5l9 8h-2.6V20H5.6v-8.5H3z', 1],
     ['M10 14h4v6h-4z', 3],
   ],
+  expand: [
+    ['M3 3h7v3H6v4H3zM14 3h7v7h-3V6h-4zM21 14v7h-7v-3h4v-4zM10 21H3v-7h3v4h4z', 1],
+  ],
+  collapse: [
+    ['M7 3h3v7H3V7h4zM14 3h3v4h4v3h-7zM17 21h-3v-7h7v3h-4zM3 14h7v7H7v-4H3z', 1],
+  ],
 };
 
 const TONES = { 1: 'currentColor', 2: '#ffffffb8', 3: '#00000052' };

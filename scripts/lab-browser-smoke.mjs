@@ -8,6 +8,19 @@ import {resolve,extname,sep,join} from "node:path";
 import {fileURLToPath,pathToFileURL} from "node:url";
 
 const root=await realpath(fileURLToPath(new URL("../",import.meta.url)));
+// Full screen buttons: hidden where the browser can't go full screen, otherwise a tap enters and a second tap leaves.
+async function fullscreenRoundTrip(page,selector){
+ const button=page.locator(selector);
+ if(!await page.evaluate(()=>!!document.fullscreenEnabled)){assert.ok(await button.isHidden(),selector+" should hide without the Fullscreen API");return;}
+ // The change event can land a frame after fullscreenElement flips, so wait on the label.
+ const label=name=>page.waitForFunction(([sel,n])=>document.querySelector(sel)?.getAttribute("aria-label")===n,[selector,name],{timeout:5000});
+ await button.click();
+ await page.waitForFunction(()=>!!document.fullscreenElement,null,{timeout:5000});
+ await label("Exit full screen");
+ await button.click();
+ await page.waitForFunction(()=>!document.fullscreenElement,null,{timeout:5000});
+ await label("Full screen");
+}
 const routes=[
  ["/hive-run/","Hive Run","Game Lab | Hive Run",async page=>{
   await page.locator("#primaryButton").click();
@@ -29,6 +42,7 @@ const routes=[
  }],
  ["/graftbound/","GRAFTBOUND","GRAFTBOUND",async page=>{
   await page.locator("#loading").waitFor({state:"hidden"});
+  await fullscreenRoundTrip(page,"#btn-fullscreen");
   await page.getByRole("button",{name:"Begin Adventure",exact:true}).click();
   await page.getByRole("button",{name:"Enter the Hollow",exact:true}).click();
   await page.locator('.map-svg [data-node][tabindex="0"]').first().waitFor();
@@ -50,6 +64,7 @@ const routes=[
   await welcome.waitFor({state:"visible"});
   await welcome.getByRole("button",{name:"No thanks",exact:true}).click();
   await welcome.waitFor({state:"hidden"});
+  await fullscreenRoundTrip(page,"#fullscreenTitle");
   await page.getByRole("button",{name:"Proving Grounds",exact:true}).click();
   await page.locator("#pads button").first().waitFor();
   await page.locator("#start").click();
