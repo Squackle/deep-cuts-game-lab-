@@ -1,6 +1,7 @@
 // Campaign deck, shop and drafts (pure data; main.mjs draws it, engine.mjs plays the kit). Saved in the profile as profile.camp.
 // You start with a small singleton deck. Each Gauntlet battle pays Treasure and offers a spell draft; between battles the world map
 // has a Shop (relics, boons, rituals, lands, forbidden cards and spells) and a Deck view (upgrade or exile spells).
+import { omenGold } from "./feats.mjs";
 import { POOL, BY_ID, RELICS, BOONS, RITUALS, FORBIDDEN, LANDS, RARITY, spellKind, LAND_MAX, LAND_STEP, SPELL_DAMAGE_STEP, spellManaCost, DAMAGE_UPGRADE_SPELLS } from "./pool.mjs";
 
 export const STARTER_DECK = ["meteor", "flame", "legion", "ward", "inquiry", "freeze", "root", "offering"];
@@ -20,7 +21,10 @@ export const PACKS = {
 };
 export const PACK_SLOTS = 2;
 
-export function newCampaign(seed = 1) { return { v: 1, deck: STARTER_DECK.slice(), up: {}, relics: [], boons: [], marks: [], lands: {}, treasure: 4, shop: null, pack: null, draft: null, battles: 0, wins: 0, seed: seed >>> 0 || 1 }; }
+// Relics that can show up in this campaign's shop, packs and free picks: feat relics only once their feat is earned (c.open).
+export const relicPool = c => RELICS.filter(r => !r.feat || (c.open || []).includes(r.id));
+export function openRelics(c, ids) { const fresh = ids.filter(id => BY_ID[id]?.kind === "relic" && BY_ID[id].feat && !(c.open || []).includes(id)); if (fresh.length) c.open = [...(c.open || []), ...fresh]; return fresh; }
+export function newCampaign(seed = 1) { return { v: 1, open: [], deck: STARTER_DECK.slice(), up: {}, relics: [], boons: [], marks: [], lands: {}, treasure: 4, shop: null, pack: null, draft: null, battles: 0, wins: 0, seed: seed >>> 0 || 1 }; }
 
 // Saved collections are browser-controlled data. Inspect a bounded prefix while retaining
 // every ordinary campaign deck, relic slot, boon and shop offer across save upgrades.
@@ -33,6 +37,7 @@ export function sanitize(raw, cards) {
  for (const k of c.deck) { const n = raw.up?.[k]; if (Number.isInteger(n) && n > 0) c.up[k] = Math.min(2, n); }
  c.boons = ids(raw.boons, k => BY_ID[k]?.kind === "boon");
  c.marks = Array.isArray(raw.marks) ? raw.marks.slice(0,64).filter(k => BY_ID[k]?.kind === "forbidden").slice(0, 6) : [];
+ c.open = ids(raw.open, k => BY_ID[k]?.kind === "relic" && !!BY_ID[k].feat);
  c.relics = ids(raw.relics, k => BY_ID[k]?.kind === "relic").slice(0, slots(c));
  for (const k of "WUBRG") { const n = raw.lands?.[k]; if (Number.isInteger(n) && n > 0) c.lands[k] = Math.min(LAND_MAX, n); }
  for (const k of ["treasure", "battles", "wins"]) if (Number.isInteger(raw[k]) && raw[k] >= 0) c[k] = Math.min(raw[k], 1e6);
@@ -73,7 +78,7 @@ export function rollShop(c, cards, keepPacks = false) {
  for (let attempts = 0; items.length < n && attempts < 64; attempts++) {
   const kind = weighted(c, Object.keys(SHOP_WEIGHTS), k => SHOP_WEIGHTS[k]);
   let pick = null;
-  if (kind === "relic") pick = weighted(c, RELICS.filter(r => !c.relics.includes(r.id) && !taken.has(r.id)), r => RARITY[r.rarity].weight);
+  if (kind === "relic") pick = weighted(c, relicPool(c).filter(r => !c.relics.includes(r.id) && !taken.has(r.id)), r => RARITY[r.rarity].weight);
   else if (kind === "land") pick = weighted(c, LANDS.filter(l => (c.lands[l.color] || 0) < LAND_MAX && !taken.has(l.id)), () => 1);
   else pick = weighted(c, (kind === "ritual" ? RITUALS : FORBIDDEN).filter(r => !taken.has(r.id) && !(r.fx.cloneRelic && c.marks.includes(r.id))), () => 1);
   if (!pick) continue;
@@ -93,7 +98,7 @@ function rollPacks(c) { const out = []; for (let i = 0; i < PACK_SLOTS; i++) { c
 // What could be inside a pack of this kind right now.
 function packPool(c, kind, cards) {
  if (kind === "spell") return Object.keys(cards).filter(k => !c.deck.includes(k));
- if (kind === "relic") return RELICS.filter(r => !c.relics.includes(r.id)).map(r => r.id);
+ if (kind === "relic") return relicPool(c).filter(r => !c.relics.includes(r.id)).map(r => r.id);
  if (kind === "land") return LANDS.filter(l => (c.lands[l.color] || 0) < LAND_MAX).map(l => l.id);
  if (kind === "ritual") return RITUALS.filter(r => { const t = ritualTargets(c, r.id, cards); return !t || t.length; }).map(r => r.id);
  return FORBIDDEN.map(f => f.id);
@@ -189,7 +194,7 @@ function exile(c, id) { c.deck = c.deck.filter(k => k !== id); delete c.up[id]; 
 function forbidden(c, id, cards) {
  const fx = BY_ID[id].fx, name = BY_ID[id].name;
  if (fx.reroll) { const keep = c.deck.length, ups = Object.values(c.up); const pool = Object.keys(cards).filter(k => !c.deck.includes(k)); const next = []; while (next.length < keep && pool.length) next.push(pool.splice(Math.floor(rnd(c) * pool.length), 1)[0]); if (next.length < keep) next.push(...c.deck.slice(0, keep - next.length)); c.deck = next; c.up = {}; ups.forEach((n, i) => { if (next[i]) c.up[next[i]] = n; }); return name + ": your deck was reshuffled into " + keep + " new spells."; }
- if (fx.freeRelic) { const r = weighted(c, RELICS.filter(r => r.rarity === "rare" && !c.relics.includes(r.id)), () => 1); if (!r) return null; c.relics.push(r.id); return name + ": " + r.name + " joins your relics."; }
+ if (fx.freeRelic) { const r = weighted(c, relicPool(c).filter(r => r.rarity === "rare" && !c.relics.includes(r.id)), () => 1); if (!r) return null; c.relics.push(r.id); return name + ": " + r.name + " joins your relics."; }
  if (fx.cloneRelic) { const first = c.relics[0]; c.relics = [first]; c.marks.push(id); return name + ": every relic but " + BY_ID[first].name + " is gone, and it now counts twice."; }
  if (fx.allLands) { for (const k of "WUBRG") c.lands[k] = Math.min(LAND_MAX, (c.lands[k] || 0) + 1); return name + ": every color gains a level."; }
  if (fx.burn) { const n = Math.min(fx.burn, c.deck.length - MIN_DECK); for (let i = 0; i < n; i++) exile(c, c.deck[Math.floor(rnd(c) * c.deck.length)]); c.treasure += fx.gold; return name + ": " + n + " spells exiled, +" + fx.gold + " Treasure."; }
@@ -207,7 +212,8 @@ export function sellRelic(c, id) { if (!c.relics.includes(id)) return false; c.r
 // After a Gauntlet battle: Treasure, a fresh shop and (if you cleared 5 or more waves) a spell draft.
 export function finishBattle(c, run, cards) {
  const won = !!run.won, stars = won ? Math.max(1, Math.min(3, run.stars | 0)) : 0, waves = Math.max(0, run.wave | 0);
- const gold = (won ? 8 + 2 * stars : Math.floor(waves / 5)) + (metaFx(c).payout || 0);
+ // run.omens: active omens this battle; each adds 25% (feats.mjs OMEN_BONUS).
+ const gold = omenGold((won ? 8 + 2 * stars : Math.floor(waves / 5)) + (metaFx(c).payout || 0), run.omens | 0);
  c.treasure += gold; c.battles++; if (won && run.advanceAnte !== false) c.wins++;
  rollShop(c, cards); c.shop.fresh = true; c.pack = null;
  c.draft = won || waves >= 5 ? draftOffer(c, cards) : null;

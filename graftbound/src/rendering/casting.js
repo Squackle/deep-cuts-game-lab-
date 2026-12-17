@@ -9,6 +9,10 @@ const R = () => Math.random() - 0.5;
 
 /** Per-spell charge identity. tier: 0 quick, 1 normal, 2 powerful. Times are ms at normal speed. */
 export const CAST_PROFILE = {
+  pilotOpt: {col:[.25,.8,1],gather:85,build:50,tier:0,motes:18,cue:'castArcane',origin:'head',self:true},
+  pilotRites: {col:[.72,.2,.55],gather:145,build:75,tier:1,motes:25,cue:'castDark',origin:'hands'},
+  pilotSleep: {col:[.66,.77,1],gather:210,build:120,tier:1,motes:34,cue:'castFrost',origin:'chest',self:true},
+  pilotHarmonize: {col:[.4,.94,.58],gather:205,build:110,tier:1,motes:34,cue:'castNature',origin:'chest',self:true},
   shock:         { col: [0.55, 0.84, 1], gather: 62, build: 50, tier: 0, motes: 22, arcs: 4, cue: 'crackle', origin: 'hands' },
   lightningBolt: { col: [0.62, 0.82, 1], gather: 300, build: 220, tier: 2, motes: 60, arcs: 4, cue: 'charge',     origin: 'chest', core: true },
   flameSlash:    { col: [1, 0.5, 0.15],  gather: 200, build: 120, tier: 1, motes: 34, embers: true, cue: 'castFire', origin: 'hands' },
@@ -32,6 +36,23 @@ export const CAST_PROFILE = {
   infest:        { col:[0.45,1,0.3],gather:200,build:100,tier:1,motes:30,cue:'castNature',origin:'hands' },   // v1.7.0 toxic orb
   revitalize:    { col:[0.85,1,0.65],gather:200,build:115,tier:1,motes:30,cue:'castHoly',origin:'hands',self:true },
   divination:    { col:[0.45,0.65,1],gather:180,build:120,tier:1,motes:28,cue:'castArcane',origin:'chest',self:true },
+  // r34 batch 2
+  b2SearingSpear: {col:[1,.55,.2],gather:190,build:100,tier:1,motes:30,embers:true,cue:'castFire',origin:'hands'},
+  b2VolcanicHammer: {col:[.95,.32,.1],gather:215,build:115,tier:1,motes:34,embers:true,cue:'castFire',origin:'hands'},
+  b2Incinerate: {col:[1,.4,.08],gather:195,build:105,tier:1,motes:32,embers:true,cue:'castFire',origin:'mouth'},
+  b2ChandrasOutrage: {col:[1,.28,.14],gather:235,build:125,tier:1,motes:38,embers:true,cue:'castFire',origin:'chest'},
+  b2StokeTheFlames: {col:[1,.62,.12],gather:240,build:125,tier:1,motes:40,embers:true,cue:'castFire',origin:'hands'},
+  b2HerosDownfall: {col:[.35,.1,.4],gather:225,build:115,tier:1,motes:34,cue:'castDark',origin:'chest'},
+  b2Eviscerate: {col:[.5,.05,.12],gather:230,build:120,tier:1,motes:34,cue:'castDark',origin:'hands'},
+  b2Terminate: {col:[.7,.12,.2],gather:200,build:105,tier:1,motes:30,cue:'castDark',origin:'hands'},
+  b2Dreadbore: {col:[.55,.18,.1],gather:215,build:110,tier:1,motes:32,cue:'castDark',origin:'mouth'},
+  b2Putrefy: {col:[.42,.55,.15],gather:220,build:115,tier:1,motes:34,cue:'castDark',origin:'hands'},
+  b2Mortify: {col:[.9,.88,.75],gather:220,build:115,tier:1,motes:32,cue:'castHoly',origin:'hands'},
+  b2LastGasp: {col:[.3,.22,.42],gather:150,build:85,tier:0,motes:22,cue:'castDark',origin:'hands'},
+  b2BruteForce: {col:[1,.45,.18],gather:95,build:45,tier:0,motes:16,fromGround:true,cue:'castFire',origin:'chest',self:true},
+  b2Inspiration: {col:[.35,.6,1],gather:190,build:120,tier:1,motes:28,cue:'castArcane',origin:'head',self:true},
+  b2Counsel: {col:[.3,.5,.9],gather:175,build:115,tier:1,motes:26,cue:'castArcane',origin:'chest',self:true},
+  b2RevivingDose: {col:[.95,.95,.7],gather:195,build:110,tier:1,motes:28,cue:'castHoly',origin:'hands',self:true},
   pyroclasm:     { col: [1, 0.42, 0.1],   gather: 320, build: 260, tier: 2, motes: 60, embers: true, fromGround: true, cue: 'castFire', origin: 'chest', self: true, core: true },
 };
 /** v0.8 pacing: normal-speed casts are deliberately slower and more readable than v0.7 (the brief: "too fast"),
@@ -84,12 +105,14 @@ const secs = (sc, ms) => ms / 1000 / Math.max(0.01, sc.speed);
 /** A distinct cast signature for every curated spell. Purely cosmetic: no rules, saves or RNG state read.
  *  Spokes alter the light geometry, while pulse tempo shifts the charging silhouette. */
 export const CAST_SIGNATURES = Object.freeze({
+  pilotOpt:[3,2],pilotRites:[5,-2],pilotSleep:[6,.5],pilotHarmonize:[5,1],
   shock: [3,0.3], lightningBolt: [7,1.0], chain: [5,0.7],
   fire: [5,0.7], fireball: [9,1.1], flameSlash: [2,0.5], pyroclasm: [12,1.3],
   growth: [6,0.7], titanic: [8,1], snakeskin: [4,0.45],
   frost: [6,0.85], drain: [5,-0.7], disfigure: [3,-0.35], poison: [9,-0.3],
   strikeBolt: [6,0.8], murder: [5,-0.8], infest: [9,-0.3], revitalize: [7,0.5], divination: [6,0.7],
   summon: [8,0.6], heal: [10,0.5], salve: [4,0.35], shield: [6,0.2], wind: [4,1.5],
+  b2SearingSpear:[3,.6],b2VolcanicHammer:[8,.4],b2Incinerate:[6,1.2],b2ChandrasOutrage:[10,.9],b2StokeTheFlames:[11,-.9],b2HerosDownfall:[4,-.5],b2Eviscerate:[7,-1.1],b2Terminate:[2,-.2],b2Dreadbore:[9,-.6],b2Putrefy:[6,-.45],b2Mortify:[5,.25],b2LastGasp:[3,-.9],b2BruteForce:[4,1.3],b2Inspiration:[7,.75],b2Counsel:[2,.4],b2RevivingDose:[6,.3],
 });
 export function castSignature(sc, kind, at, power, manaTier = profileFor(kind).tier + 1) {
   if (sc.reduced || sc.speed >= 50 || !sc.addRing || !at || manaTier < 2) return;
@@ -169,7 +192,7 @@ export async function castSpellVisual(sc, { kind, uid, to, target = null, tiles 
       const center=to||from; const n=Math.min(7,2+Math.max(0,Math.min(3,level))*2);
       for(let i=0;i<n;i++){const a=i*Math.PI*2/n;sc.addBolt({a:[center[0]+Math.cos(a)*0.32,center[1]+0.5+Math.sin(a*2)*0.22,center[2]+Math.sin(a)*0.32],b:[center[0],center[1]+0.15,center[2]],life:0.16,width:0.032,col:[0.72,0.9,1],segs:4});}
     }
-    if (!instant) {
+    if (!instant && kind !== 'pyroclasm') {
       impactAmplifier(sc, P, to || from, power, manaTier, spellLevel);
       aftermathSigil(sc, kind, to || from, power, manaTier, spellLevel);
     }
@@ -194,12 +217,14 @@ export function impactAmplifier(sc, P, at, power, manaTier = P.tier + 1, level =
  *  object, no collision state, no rule changes. Reduced motion/instant modes skip it.
  *  Each spell identity has an authored silhouette, not just a recolored explosion. */
 export const AFTERMATH_SIGILS = Object.freeze({
+  pilotOpt:'ward',pilotRites:'void',pilotSleep:'snowflake',pilotHarmonize:'roots',
   shock: 'spark', lightningBolt: 'storm', chain: 'storm',
   fire: 'embers', fireball: 'inferno', flameSlash: 'embers', pyroclasm: 'inferno',
   growth: 'roots', titanic: 'roots', snakeskin: 'roots',
   frost: 'snowflake', drain: 'void', disfigure: 'void', poison: 'spores',
   summon: 'sunburst', heal: 'sunburst', salve: 'sunburst', shield: 'ward', wind: 'wind',
   strikeBolt:'storm',murder:'void',infest:'spores',revitalize:'sunburst',divination:'ward',
+  b2SearingSpear:'embers',b2VolcanicHammer:'inferno',b2Incinerate:'embers',b2ChandrasOutrage:'inferno',b2StokeTheFlames:'embers',b2HerosDownfall:'void',b2Eviscerate:'void',b2Terminate:'void',b2Dreadbore:'embers',b2Putrefy:'spores',b2Mortify:'ward',b2LastGasp:'void',b2BruteForce:'embers',b2Inspiration:'ward',b2Counsel:'ward',b2RevivingDose:'sunburst',
 });
 const RESIDUE = Object.freeze({
   spark: { spokes: 3, seg: 8, spin: 0, radius: 0.42 },

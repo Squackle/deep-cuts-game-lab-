@@ -142,7 +142,7 @@ export class BattleUI {
       v.castAt = ap.slots.head ? 'head' : 'chest';
     } else {
       const friend = u.side === 'player' && u.defId === 'sproutling';
-      const comboModels={spider:'mtg_friendlySpider',birdIllusion:'mtg_friendlyBirdIllusion',tentacle:'mtg_friendlyTentacle',skeleton:'mtg_friendlySkeleton',snake:'mtg_friendlySnake',goblin:'mtg_friendlyGoblin',hornet:'mtg_friendlyHornet',squirrel:'mtg_friendlySquirrel'};
+      const comboModels={saproling:'mtg_friendlySaproling',spider:'mtg_friendlySpider',birdIllusion:'mtg_friendlyBirdIllusion',tentacle:'mtg_friendlyTentacle',skeleton:'mtg_friendlySkeleton',snake:'mtg_friendlySnake',goblin:'mtg_friendlyGoblin',hornet:'mtg_friendlyHornet',squirrel:'mtg_friendlySquirrel'};
       const tokenKey = comboModels[u.traitToken] || (u.traitToken === 'elemental' ? 'mtg_friendlyElemental' :
         u.traitToken === 'drake' ? 'mtg_friendlyDrake' :
         u.traitToken === 'catsoldier' ? 'mtg_friendlyCatSoldier' :
@@ -277,7 +277,7 @@ export class BattleUI {
     if(s.deck){$('tray').setAttribute('aria-label',`Spell hand · ${s.deck.hand.length} cards · library ${s.deck.library.length} · graveyard ${s.deck.graveyard.length}`);}
     this.renderStances(s);
     const skill=$('graftPowers'), options=comboActiveOptions(s);
-    if(skill){skill.hidden=!options.length&&!s.traits?.includes('skeleton');skill.disabled=this.busy||s.phase!=='player'||hasComboChoices(s)||!options.length;skill.textContent='✦';skill.setAttribute('aria-label',`Open ${options.length} available Graft Powers`);skill.title=`Graft Powers (${options.length})`;  if(!options.length&&s.traits?.includes('skeleton'))skill.title=reassembleReason(s)||'Reassemble available';}
+    if(skill){skill.hidden=!options.length&&!s.traits?.includes('skeleton')&&!s.equipmentInventory?.includes('mtg:shadowspear');skill.disabled=this.busy||s.phase!=='player'||hasComboChoices(s)||!options.length;skill.textContent='◇';skill.classList.toggle('gb-ability-ready',!skill.disabled);skill.setAttribute('aria-label',`Open ${options.length} available abilities`);skill.title=`Abilities (${options.length})`;  if(!options.length&&s.traits?.includes('skeleton'))skill.title=reassembleReason(s)||'Reassemble available';}
     this.renderCoach(s);
     $('endTurn').title = slimeWarning;
     $('endTurn').setAttribute('aria-label', slimeWarning ? 'End turn. ' + slimeWarning : 'End turn');
@@ -687,7 +687,10 @@ export class BattleUI {
     $('endTurn').addEventListener('click', () => this.doEndTurn());
     $('plate').addEventListener('click', () => this.app.openSheet());
     window.addEventListener('keydown', e => {
-      if (!this.s || this.app.modalOpen() || this.app.mode !== 'battle') return;
+      if (e.defaultPrevented || !this.s || this.app.modalOpen() || this.app.mode !== 'battle') return;
+      const k = e.key.toLowerCase();
+      // Focused controls need their native activation before board shortcuts.
+      if ((k === 'enter' || k === ' ') && e.target?.closest?.('button, a[href], summary')) return;
       const focusedHand = document.activeElement?.closest?.('#tray');
       if (focusedHand && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
         e.preventDefault();
@@ -697,7 +700,6 @@ export class BattleUI {
         return;
       }
       if (document.activeElement?.matches?.('input,textarea,select,[contenteditable="true"]')) return;
-      const k = e.key.toLowerCase();
       if (this.tileInspectLatch?.locked && /^(arrowup|arrowdown|arrowleft|arrowright|w|a|s|d|enter| |g|h|[1-9])$/.test(k))
         this.releasePinnedTileForAction();
       const mv = { arrowup: [0, -1], w: [0, -1], arrowdown: [0, 1], s: [0, 1], arrowleft: [-1, 0], a: [-1, 0], arrowright: [1, 0], d: [1, 0] }[k];
@@ -836,7 +838,7 @@ export class BattleUI {
     this._comboShowing=true;
     const options=choice.choices.map(x=>`<button type="button" class="btn gb-combo-option" data-combo-arg="${esc(String(x.arg))}">${esc(x.label)}</button>`).join('');
     // v1.7.0: locked — backdrop/Escape cannot dismiss an unresolved trigger; closeModal() re-prompts as a safety net.
-    const modal=this.app.openModal(`<div class="gb-combo-modal" role="alertdialog" aria-modal="true"><small class="sh-brand">Graftbound · Combo Engine</small><h2>${esc(choice.kind==='mentor'?'Mentor of the Meek':choice.kind.replace(/([A-Z])/g,' $1'))}</h2><p class="gb-combo-note">${esc(choice.subtitle)}${choice.reason?' · '+esc(choice.reason):''}</p><div class="gb-combo-options">${options}</div></div>`,'',{locked:true});
+    const modal=this.app.openModal(`<div class="gb-combo-modal gb-pilot-choice" role="alertdialog" aria-modal="true"><small class="sh-brand">Graftbound · Combo Engine</small><h2>${esc(choice.kind==='scry'?'Opt · Scry 1':choice.kind==='mentor'?'Mentor of the Meek':choice.kind.replace(/([A-Z])/g,' $1'))}</h2><p class="gb-combo-note">${esc(choice.subtitle)}${choice.reason?' · '+esc(choice.reason):''}</p>${choice.kind==='scry'&&choice.cardId?`<div class="gb-scry-card">${cardHTML(choice.cardId,{small:false})}</div>`:''}<div class="gb-combo-options gb-pilot-actions">${options}</div></div>`,'',{locked:true});
     for(const btn of modal.querySelectorAll('[data-combo-arg]'))btn.onclick=async()=>{
       if(!this._comboShowing)return;this._comboShowing=false;
       const argText=btn.dataset.comboArg;const arg=/^\d+$/.test(argText)?Number(argText):argText;
@@ -847,7 +849,7 @@ export class BattleUI {
   openGraftSkills(){
     if(!this.s||this.busy||hasComboChoices(this.s)||this.s.phase!=='player')return;
     const options=comboActiveOptions(this.s);if(!options.length)return;
-    const modal=this.app.openModal(`<div class="gb-combo-modal"><small class="sh-brand">Graftbound · Activated Abilities</small><h2>Graft Powers</h2><p>Choose a power. Every sacrifice, mana payment and card return is a real, replayable action.</p><div class="gb-combo-options">${options.map((o,i)=>`<button type="button" class="btn gb-combo-option" data-graft-index="${i}">${esc(o.label)}</button>`).join('')}</div><button type="button" class="btn" data-close>Cancel</button></div>`);
+    const modal=this.app.openModal(`<div class="gb-combo-modal gb-pilot-choice"><small class="sh-brand">Graftbound · Activated Abilities</small><h2>Abilities</h2><p>Graft and Equipment abilities share this menu. Choose a power. Every sacrifice, mana payment and card return is a real, replayable action.</p><div class="gb-combo-options">${options.map((o,i)=>`<button type="button" class="btn gb-combo-option" data-graft-index="${i}">${esc(o.label)}</button>`).join('')}</div><button type="button" class="btn" data-close>Cancel</button></div>`);
     for(const btn of modal.querySelectorAll('[data-graft-index]'))btn.onclick=async()=>{
       const option=options[Number(btn.dataset.graftIndex)];this.app.closeModal();
       await this.act(()=>this.exec({type:'graft',kind:option.kind,arg:option.arg}));
@@ -1033,11 +1035,12 @@ export class BattleUI {
     const tgtView = e.target != null && sc.units.get(e.target) ? e.target : null;
     const tiles = []; for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const w = this.tile(e.x + dx, e.y + dy); tiles.push([w[0], 0, w[2]]); }
     if (kind === 'lightningBolt' || kind === 'chain') setTimeout(() => this.audio.play('crackle'), 120 / this.app.animFactor());
-    await withTimeout(castSpellVisual(sc, { kind, uid: e.uid, to, target: tgtView, tiles, audio: this.audio, magnitude: e.magnitude, level: e.level || 1, manaCost: e.manaCost ?? c.cost }), 9000 / Math.min(this.app.animFactor(), 6));
+    await withTimeout(castSpellVisual(sc, { kind, uid: e.uid, to, target: tgtView, tiles, audio: this.audio, magnitude: e.magnitude, level: e.level || 1, manaCost: e.manaCost ?? c.cost }), kind==='pyroclasm' ? Math.max(6000,9000 / Math.min(this.app.animFactor(),6)) : 9000 / Math.min(this.app.animFactor(), 6));
     this.audio.play(SPELL_SFX[kind] || 'spell');
   }
   async play(events) {
     const sc = this.scene, au = this.audio; let actor = null;
+    let pyroSource=null, pyroBatch=false; const pyroHits=new Map();
     for (let idx = 0; idx < events.length; idx++) {
       const e = events[idx];
       const d = e.uid != null ? this.disp.get(e.uid) : null;
@@ -1065,23 +1068,26 @@ export class BattleUI {
         case 'counter': await this.wait(e.first ? 40 : 110); await sc.lunge(e.uid, e.target); this.float(e.uid, e.first ? 'First Strike!' : 'Strikes back', 'note'); break;
         case 'noCounter': this.float(e.uid, esc(NO_COUNTER[e.reason] || 'No strike back'), 'note'); break;
         case 'capped': this.float(e.uid, `Unyielding: ${e.from} → ${e.to}`, 'note'); break;
+        case 'legendaryResistance': this.float(e.uid,'Legendary Resistance · Sleep','blocked'); au.play('armor'); break;
         case 'deathtouchResisted': this.float(e.uid, this.s && this.s.units.find(u => u.uid === e.uid && u.hero) ? 'Deathtouch: +2 damage' : 'Legendary: resists Deathtouch', 'blocked'); au.play('armor'); break;
         case 'armored': au.play('armor'); this.float(e.uid, `▣ −${e.amount}`, 'blocked'); break;
         case 'damage': {
+          const pyroHit=pyroBatch&&e.kind==='spell'&&e.src===pyroSource;
+          if(pyroHit&&e.amount>0&&d&&d.hp-e.amount<=0)pyroHits.set(e.uid,e.element);
           if (e.kind === 'strike2') { const atk = events.slice(0, idx).reverse().find(x => x.t === 'attack'); if (atk) { this.float(atk.uid, 'Double Strike!', 'note'); await sc.lunge(atk.uid, e.uid); } }
           if (d) { d.hp = e.deathtouch ? 0 : Math.max(0, d.hp - e.amount); d.shield = Math.max(0, d.shield - e.blocked); }
           const big = e.amount >= 4 || e.deathtouch;
           const already = e.kind === 'spell' && events[idx - 1] && (events[idx - 1].t === 'spell' || events[idx - 1].t === 'chain');
-          if (e.amount > 0 && !already) sc.hit(e.uid, e.kind === 'poison' ? [0.6, 1, 0.3] : e.kind === 'spell' ? [0.8, 0.6, 1] : e.kind === 'lava' || e.kind === 'burst' ? [1, 0.5, 0.15] : e.kind === 'rift' ? [0.75, 0.4, 1] : e.deathtouch ? [0.75, 0.4, 1] : [1, 0.55, 0.3], big);
+          if (e.amount > 0 && (!already||pyroHit)) sc.hit(e.uid, e.kind === 'poison' ? [0.6, 1, 0.3] : pyroHit ? [1,0.4,0.12] : e.kind === 'spell' ? [0.8, 0.6, 1] : e.kind === 'lava' || e.kind === 'burst' ? [1, 0.5, 0.15] : e.kind === 'rift' ? [0.75, 0.4, 1] : e.deathtouch ? [0.75, 0.4, 1] : [1, 0.55, 0.3], big);
           if (e.deathtouch) sc.screenFlash([0.55, 0.3, 0.8], 0.25);
           au.play(e.deathtouch ? 'deathtouch' : e.amount > 0 ? (big ? 'bigHit' : 'hit') : 'block');
           if (e.blocked) this.float(e.uid, `${ICON.shield}${e.blocked}`, 'blocked');
           if (e.amount > 0 || !e.blocked) this.float(e.uid, e.deathtouch ? '☠ Deathtouch' : `−${e.amount}`, e.deathtouch ? 'dt' : e.kind === 'poison' ? 'poison' : 'dmg');
           const lbl = { bramble: 'Brambles', spines: 'Spines', lava: 'Lava', rift: 'Rift', burst: 'Burst', harpoon: 'Harpoon' }[e.kind]; if (lbl) this.float(e.uid, lbl, 'note');
           this.renderLabel(e.uid); if (this.isHero(e.uid)) this.renderHUD();
-          await this.wait(big ? 230 : 140); break;
+          if(!pyroHit)await this.wait(big ? 230 : 140); break;
         }
-        case 'lifeLoss': if (d) d.hp = Math.max(0, d.hp - e.amount); this.float(e.uid, `−${e.amount} life (Vito)`, 'dmg'); this.renderLabel(e.uid); this.renderHUD(); await this.wait(110); break;
+        case 'lifeLoss': if (d) d.hp = Math.max(0, d.hp - e.amount); this.float(e.uid, `−${e.amount} life (${e.kind==='blightPriest'?'Blight-Priest':'Vito'})`, 'dmg'); this.renderLabel(e.uid); this.renderHUD(); await this.wait(110); break;
         case 'heal': if (d) d.hp += e.amount; au.play('heal'); if (e.kind === 'lifelink') { const atk = events.slice(0, idx).reverse().find(x => x.t === 'attack' && x.uid === e.uid); if (atk && sc.units.get(atk.target)) sc.fx.swirl(sc.centerPos(atk.target), () => sc.centerPos(e.uid), [1, 0.45, 0.5], 22, 0.6); } this.float(e.uid, `+${e.amount}${e.kind === 'lifelink' ? ' Lifelink' : e.kind === 'regenerate' ? ' Regenerate' : ''}`, 'heal'); sc.fx.burst(sc.centerPos(e.uid), [0.5, 1, 0.5], 14, { speed: 0.8, up: 1.5, grav: 1 }); this.renderLabel(e.uid); this.renderHUD(); await this.wait(140); break;
         case 'shield': if (d) { d.shield = e.total; if (e.kind === 'guard') d.guardShield = (d.guardShield || 0) + e.amount; if (e.kind === 'guardExpire') d.guardShield = 0; } if (e.kind !== 'barkskin' && e.amount > 0) au.play('block'); if (e.amount > 0) this.float(e.uid, `${ICON.shield}+${e.amount}${e.kind === 'guard' ? ' Guard' : e.kind === 'ward' ? ' Bulwark' : ''}`, 'shieldf'); this.renderLabel(e.uid); this.renderHUD(); if (e.amount > 0) await this.wait(120); break;
         case 'status': {
@@ -1090,11 +1096,13 @@ export class BattleUI {
           if (e.value && lbl) this.float(e.uid, lbl, e.status === 'empowered' ? 'heal' : 'poison');
           this.renderLabel(e.uid); this.renderHUD(); await this.wait(120); break;
         }
-        case 'death': au.play('death'); { const lb = this.labels.get(e.uid); if (lb) { lb.remove(); this.labels.delete(e.uid); } } await sc.death(e.uid, e.element); break;
+        case 'death': au.play('death'); { const lb = this.labels.get(e.uid); if (lb) { lb.remove(); this.labels.delete(e.uid); } } await sc.death(e.uid, e.element, pyroBatch&&e.kind!=='gift'&&pyroHits.has(e.uid)&&pyroHits.get(e.uid)===e.element); break;
         case 'burst': { const w = this.tile(e.x, e.y); sc.fx.burst([w[0], 0.3, w[2]], [1, 0.55, 0.15], 40, { speed: 2.8, up: 2 }); sc.addRing({ pos: [w[0], 0.03, w[2]], r0: 0.1, r1: 1.3, life: 0.35, col: [1, 0.5, 0.1], width: 0.12 }); sc.light([w[0], 0.4, w[2]], [1, 0.5, 0.15], 3, 0.4, 2.4); au.play('fireboom'); if (!sc.reduced) sc.shake(0.1); await this.wait(160); break; }
         case 'mana': this.dispMana = e.to; this.renderHUD(); break;
-        case 'spell': await this.playSpell(e); break;
-        case 'area': break;
+        case 'spell': pyroSource=e.id==='mtg:pyroclasm'&&e.vfx==='pyroclasm'?e.uid:null; pyroBatch=false; pyroHits.clear(); await this.playSpell(e); break;
+        case 'area': if(e.kind!=='firestorm')pyroSource=null; break;
+        case 'batch': pyroBatch=pyroSource!==null&&e.kind==='spell'; break;
+        case 'batchEnd': pyroBatch=false; pyroSource=null; pyroHits.clear(); break;
         case 'chain': { const a = [...this.tile(e.from.x, e.from.y)], b = e.target != null && sc.units.get(e.target) ? sc.centerPos(e.target) : [...this.tile(e.x, e.y)]; a[1] = 0.4; au.play('zap'); await chainHop(sc, a, b, e.target); break; }
         case 'trample': this.float(e.uid, 'Trample!', 'note'); await this.wait(100); break;
         case 'spines': break;

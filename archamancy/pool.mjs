@@ -85,7 +85,21 @@ export const RELICS = [
  R("greaves", "Lightning Greaves", "", "Equipment", "haste and shroud", "utility", "common", { respawn: .5 }, "Your commander returns twice as fast after falling."),
  R("mother", "Mother of Runes", "W", "Creature", "protection from the color", "utility", "common", { ward: 15 }, "New troops arrive with a 15-point ward."),
  R("warden", "Soul Warden", "W", "Creature", "you gain 1 life", "utility", "common", { mend: 5 }, "Every 5th wave, regain 1 fortress (up to 20)."),
- R("sylvan", "Sylvan Library", "G", "Enchantment", "draw two additional cards", "utility", "uncommon", { openDraw: 1, hand: 1 }, "Hold 6 spells in hand instead of 5, and start each battle with 1 extra card.")
+ R("sylvan", "Sylvan Library", "G", "Enchantment", "draw two additional cards", "utility", "uncommon", { openDraw: 1, hand: 1 }, "Hold 6 spells in hand instead of 5, and start each battle with 1 extra card."),
+ // Feat relics (feats.mjs): they only appear in shops and packs after their feat is earned.
+ { ...R("bloodartist", "Blood Artist", "B", "Creature", "another creature dies", "chips", "common", { deathZap: 20, deathMana: 1 }, "Whenever a troop dies, it drains the nearest enemy for 20 and you get 1 mana (up to 30 a wave)."), feat: "graveyard" },
+ { ...R("guttersnipe", "Guttersnipe", "R", "Creature", "deals 2 damage to each opponent", "chips", "uncommon", { spellFlat: { U: 20, R: 20 } }, "Blue and red spells deal +20 damage to each enemy they hit."), feat: "spellslinger" },
+ { ...R("cryptolith", "Cryptolith Rite", "G", "Enchantment", "Add one mana of any color", "econ", "uncommon", { waveMana: 15 }, "+15 mana whenever a wave starts (grows in later waves)."), feat: "devotee" },
+ { ...R("purphoros", "Purphoros, God of the Forge", "R", "Enchantment Creature", "deals 2 damage to each opponent", "chips", "rare", { summonZap: 35 }, "Whenever a troop is summoned, it zaps the leading enemy in reach for 35."), feat: "frontier" },
+ { ...R("procession", "Anointed Procession", "W", "Enchantment", "twice that many", "retrigger", "rare", { tokenTwice: true, troopHp: .1 }, "Your commander's token makers create two tokens instead of one, and troops have +10% health."), feat: "untouched" },
+ { ...R("feastfamine", "Sword of Feast and Famine", "", "Equipment", "+2/+2", "chips", "rare", { towerFlat: { B: 4, G: 4 } }, "Black and green towers deal +4 damage per hit (more as they level up)."), feat: "arsenal" },
+ // Achievement relics (achievements.mjs): `feat` names the achievement that opens them in shops and packs.
+ { ...R("marshal", "Benalish Marshal", "W", "Creature", "Other creatures you control get +1/+1", "chips", "uncommon", { troopFlat: 4, troopHp: .15 }, "Troops deal +4 damage per hit and have +15% health."), feat: "challengesall" },
+ { ...R("warpeace", "Sword of War and Peace", "", "Equipment", "+2/+2", "chips", "rare", { towerFlat: { R: 4, W: 4 } }, "Red and white towers deal +4 damage per hit (more as they level up)."), feat: "branches" },
+ { ...R("lightshadow", "Sword of Light and Shadow", "", "Equipment", "+2/+2", "chips", "rare", { towerFlat: { W: 4, B: 4 } }, "White and black towers deal +4 damage per hit (more as they level up)."), feat: "hardmono" },
+ { ...R("leng", "Library of Leng", "", "Artifact", "no maximum hand size", "utility", "uncommon", { hand: 2 }, "Hold 7 spells in hand instead of 5."), feat: "spells" },
+ { ...R("wurm", "Massacre Wurm", "B", "Creature", "that player loses 2 life", "econ", "rare", { killMana: 1, perKill: .002 }, "+1 mana for every enemy defeated (up to 40 a wave), and troops deal +1% damage for every 5 enemies defeated (up to +30%)."), feat: "kills25k" },
+ { ...R("plate", "Commander's Plate", "", "Equipment", "+3/+3", "xmult", "rare", { cmdHp: .5, xCommander: 1.5 }, "Your commander has +50% health and deals x1.5 damage."), feat: "cmdwinsall" }
 ];
 
 const B = (id, name, ci, type, has, fx, text) => ({ id, name, ci, type, has, kind: "boon", rarity: "uncommon", fx, text });
@@ -138,8 +152,9 @@ export function spellManaCost(card,level=0,spellcraft=0,off={}){
 export const DAMAGE_UPGRADE_SPELLS=Object.freeze(["meteor","cascade","lightning"]);
 
 // Share of each category in the pool, for the in-game breakdown and the tests.
-export function poolShares(pool = POOL) { const out = {}; for (const x of pool) out[x.kind] = (out[x.kind] || 0) + 1; for (const k of Object.keys(out)) out[k] = { count: out[k], pct: Math.round(out[k] / pool.length * 1000) / 10 }; return out; }
-export function relicShares() { const out = {}; for (const x of RELICS) out[x.sub] = (out[x.sub] || 0) + 1; return out; }
+// Shares follow Balatro for the base pool; feat relics are extra unlocks on top.
+export function poolShares(pool = POOL.filter(x => !x.feat)) { const out = {}; for (const x of pool) out[x.kind] = (out[x.kind] || 0) + 1; for (const k of Object.keys(out)) out[k] = { count: out[k], pct: Math.round(out[k] / pool.length * 1000) / 10 }; return out; }
+export function relicShares() { const out = {}; for (const x of RELICS.filter(r => !r.feat)) out[x.sub] = (out[x.sub] || 0) + 1; return out; }
 
 // Spell types, for tutors and cost discounts. TYPES lives in the engine; this reads game.cards[id].type.
 export function spellKind(type = "") { return /Instant|Sorcery/.test(type) ? "instant" : /Creature/.test(type) ? "creature" : "permanent"; }

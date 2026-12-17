@@ -28,3 +28,7 @@ Keep all 14 trial IDs unranked. Pilot with consent, measuring first-attempt succ
 ## Owner decision D — Stackbreaker final acceptance
 
 Issue #96 checkpoint 10 requires authenticated isolated staging with two accounts, actual server replay, guest/auth boundaries, no cross-account reads/writes, physical mobile and assistive-tech review, daily/editorial review and website developer coordination. No public promotion in this package.
+
+## Activated (2026-12-01, issue #342)
+
+Live play now runs every board that has a fetch land under `mh-landfall-0.2.1-physical-preview` through `playable()` in `src/engine.js`. Board IDs, stored definitions, save keys and earned stars are unchanged, and the stored definitions keep `mh-landfall-0.2.0` so historical traces still replay under their original rules. All 43 affected campaign boards' reference routes replay under the new rules, and the two fetch boards outside the campaign remain solvable (`tests/physical-library-live.test.mjs`). Rollback: drop the `playable()` wrapper in `src/main.js`.

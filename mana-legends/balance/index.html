@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <meta name="theme-color" content="#101820">
+  <title>Mana Legends balance · Deep Cuts Game Lab</title>
+  <link rel="icon" type="image/svg+xml" href="/lab/favicon.svg">
+  <link rel="stylesheet" href="../styles.css">
+  <style>
+    main { width: min(960px, calc(100% - 16px)); margin: 16px auto 32px; }
+    table { width: 100%; border-collapse: collapse; font-size: 14px; }
+    th, td { text-align: left; padding: 6px 4px; border-bottom: 1px solid var(--line); }
+    .good { color: #b7e0c2; }
+    .warn { color: #f0b4a0; }
+  </style>
+</head>
+<body>
+  <main id="balance">
+    <h1>Balance</h1>
+    <p id="placement"></p>
+    <p id="status">Loading aggregates…</p>
+    <div id="tables"></div>
+  </main>
+  <script type="module" src="./main.mjs"></script>
+</body>
+</html>

@@ -10,6 +10,8 @@ on:
       - 'styles.css'
       - 'stackbreaker/**'
       - 'mana-heist/**'
+      - 'mana-legends/**'
+      - 'scripts/lab-catalog-browser.mjs'
       - 'graftbound/**'
       - 'archemancy/**'
       - 'archamancy/**'
@@ -42,7 +44,13 @@ jobs:
           export PLAYWRIGHT_MODULE="$RUNNER_TEMP/lab-smoke/node_modules/playwright-core/index.mjs"
           export LAB_SMOKE_ARTIFACT_DIR="$RUNNER_TEMP/lab-smoke-evidence"
           export LAB_SMOKE_SHA="$(git rev-parse HEAD)"
-          node --test scripts/lab-browser-smoke.mjs
+          # Keep existing game acceptance checks while catalog coverage runs against the current menu.
+          node --test --test-skip-pattern='^(desktop|mobile) catalog: covers, accessible tiles, keyboard and layout$' scripts/lab-browser-smoke.mjs
+          python3 -m http.server 4173 --bind 127.0.0.1 > "$RUNNER_TEMP/catalog-server.log" 2>&1 &
+          catalog_server_pid=$!
+          trap 'kill "$catalog_server_pid"' EXIT
+          curl --fail --silent --show-error --retry 5 --retry-connrefused http://127.0.0.1:4173/ > /dev/null
+          node --test scripts/lab-catalog-browser.mjs
       - name: Upload exact-head screenshots and failure evidence
         if: always()
         uses: actions/upload-artifact@v7

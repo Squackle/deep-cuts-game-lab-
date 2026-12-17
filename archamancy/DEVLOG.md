@@ -723,3 +723,78 @@ Balance: the 25-wave benchmark finishes at 12 health (was 11). Engine only compu
 ## 2026-11-30 — 13.82 campaign briefing and difficulty
 
 Region-themed mission briefs use atlas art, wave counts, clear marks, and terrain and enemy intel. Choose Easy, Normal, or Hard in the atlas before deploying. The selected difficulty carries into commander selection, the battle, and its save. A matching save resumes at its recorded difficulty. Replacing it requires confirmation and leaves it available until the new run launches.
+
+## 2026-12-01 — 13.83 living models
+
+Logan: "the models are a bit lacking". Before this, every tower, troop and enemy was one frozen picture that only bobbed and slid. Now:
+- Rigged animation frames (art.mjs frameOf, actor-paint.mjs leg/arm/wing): legs step through a 4-beat walk cycle, weapon arms wind up and strike (swords, axes, hammers, staffs, claws, bites), and wings beat on fliers (Carrion Crow, Oona, Iona, drakes, angels, demons, dragons). Frames are cached per model and shared by every unit of that kind, so a crowd costs no more than one unit.
+- Sculpted shading: every model gets a warm rim light on its top-left edges and a cool core shadow on the bottom-right, on top of the existing key light and ink outline.
+- Crowds read as crowds: each unit is up to ±6% in size and steps on its own beat, so a wave of Goblin Raiders no longer looks like one stamp repeated.
+- Towers are drawn 10% larger and kick when they fire: a squash, a spring back and a flash of their school color at the crystal or flame. Reduced-motion players get no kick.
+Visual only: no stats, targeting or saves change.
+
+## 2026-12-02 — 13.84 separate Sound and Music, calmer score
+
+Logan: "we need a seperate sound and music button, also will need a rework of the music its quite annoying".
+- Two switches: the HUD has a speaker button (sound effects and voices) and a new note button (music); the title screen has a Sound tile and a Music tile. Each is saved on its own, so muting effects keeps the music and muting music keeps the effects. Players who had muted everything before keep silence until they turn music back on.
+- Calmer music (sfx.mjs): the score now uses its own softer instruments (rounder waves, lower filters, slower attacks, less vibrato) instead of the bright effect instruments. Music sits lower in the mix (0.24, was 0.40) and tempos are slower (title 72, build 84, battle 116, boss 96 bpm). The 16th-note snare roll, cymbal crashes and boss tremolo are gone.
+- Less repetition: each theme now loops through 32 bars instead of 8 — the main tune, a second slower tune, a rest pass with no tune, and the main tune on another instrument — and notes vary slightly in loudness. Changing mood crossfades over about a second and a half, and each theme resumes where it left off, so the build theme does not restart from the top after every wave.
+Audio only: no stats, saves or rules change.
+- Logan, same day: "the switches need to be on main menu not just battle". The title screen has the Sound and Music tiles, and the in-game Game menu now has Sound, Music and Voices buttons side by side.
+
+## 2026-12-03 — 13.85 Daily Challenge: lent relics and Treasure
+
+First of the replay-hook updates (Logan asked for ways to make each run feel different and give reasons to come back).
+- From Dec 4 every Daily Challenge lends two relics on top of its commander and twist: one common/uncommon relic and one rare, the same for everyone that day. Relics that only help a color the twist bans are skipped. The run plays with the full 30-spell book plus those relics (engine `kit` command, ante 0).
+- From Dec 4 the rotation also includes the Ember Wastes and Heliod, Wilhelt and Kaalia. Earlier dates keep the old pools (`V2_FROM`), so today's challenge and past results never change after a release. Relic lists are fixed in daily.mjs, so new shop relics do not reshuffle future days.
+- The first finished try of each day pays campaign Treasure: 2 for finishing, +2 for a win, +1 on a 3-day streak or longer. Retries never pay again.
+
+## 2026-12-03 — 13.86 Endless Frontier
+
+Second replay-hook update: an endless mode after the campaign.
+- Winning the Ember Wastes Gauntlet (the last region) opens **Endless Frontier** on the title screen. It is an Endless Siege on the chosen battlefield that plays with your campaign deck, relics, boons, lands and spell upgrades (engine `kit` now also accepts runs that start in endless mode; a Gauntlet that rolls into endless still can't swap kits).
+- Every 5th wave cleared pays campaign Treasure: 1 at wave 5, 2 at waves 10-15, 3 from wave 20 on, each wave paid once even across save/continue (`state.frontier.paidTo`). A banner shows each payout.
+- The best Frontier wave per battlefield is saved (`profile.frontier`) and shown on the title button and the end screen, with the Treasure earned that run.
+- New `frontier.mjs` holds the rules; tests in `tests/frontier.test.mjs`.
+
+## 2026-12-03 — 13.87 Feats unlock new relics
+
+Third replay-hook update: run-based unlocks.
+- Six Feats (feats.mjs), listed under Trials: Daily Devotee (dailies on 3 days), Spellslinger (40 spells in one battle), Graveyard Shift (100 troops lost and wave 15 cleared), Untouched (Gauntlet win with no leaks), Full Arsenal (Gauntlet win holding 5 relics), Frontier Warden (wave 30 in Endless Frontier). Checked after each cleared wave and at the end of every battle (never in the Proving Grounds); saved as `profile.feats`.
+- Each feat opens a new relic for campaign shops, Relic Packs and free rare picks (`camp.open`, `campaign.relicPool`): Cryptolith Rite, Guttersnipe, Blood Artist, Anointed Procession, Sword of Feast and Famine, Purphoros, God of the Forge. Names, color identity, type line and rules phrase checked against Scryfall (and by the archemancy-cards CI check). They only use existing relic effects.
+- Feat relics are extras on top of the Balatro-weighted base pool, so the pool-share check counts the base pool only. Daily relic lists are unchanged.
+
+## 2026-12-03 — 13.88 Omens
+
+Fourth replay-hook update: opt-in run modifiers, unlocked by feats.
+- Three more feats, each unlocking an Omen: Stampede (win an Onslaught Gauntlet) → Concordant Crossroads, enemies move 15% faster; The Hard Road (win on Hard) → Unnatural Growth, enemies have 25% more health; Last Stand (win with 5 fortress or less) → Sulfuric Vortex, fortress starts 5 lower. Omens are named after real cards and checked by verify-cards.mjs (134 cards, 0 problems).
+- Turn Omens on under Onslaught in Gauntlet setup (`profile.omens`; only unlocked ones apply). They apply to Gauntlet battles and Endless Frontier, never missions, dailies or the Proving Grounds. Gauntlet setup shows the active count.
+- Each active Omen adds 25% to the Gauntlet Treasure payout (rounded up) and +1 Treasure to each Endless Frontier payout.
+- Engine: `OMENS` and the `omens` command (once, before wave 1); state.omens is saved with the run and listed in the playtest report.
+
+
+## 2026-12-03 — Beta 13.89 Achievements
+
+- `achievements.mjs`: 84 achievements in six categories (Campaign 16, Towers & Spells 18, Commanders 12, Challenges 21, Daily & Endless 9, Secrets 8). The old Trials badges and the nine Feats are now part of the list (same saves, same rewards).
+- Every achievement is worked out from the profile plus `profile.life` (lifetime sums, single-battle bests, sets and secret flags banked after each cleared wave and at the end of each battle; Proving Grounds never counts). Old saves back-fill whatever their data proves on first load, with one summary toast.
+- Rewards: Treasure paid into the campaign, six new achievement relics (Benalish Marshal, Sword of War and Peace, Sword of Light and Shadow, Library of Leng, Massacre Wurm, Commander's Plate; gated with `feat` like the feat relics), and wearable titles shown under the level on the title screen.
+- `achievements-ui.mjs` + `achievements.css`: the menu (category tabs with counts, badge tiles with drawn medallions, progress bars, locked/secret states with hints, NEW markers until viewed, detail panel with relic card art and credit, Wear title), reachable from the title screen (row under the level) and the game menu. Toasts slide in at the top edge one at a time from a queue and never take input.
+- The Trials dialog is gone; its entry moved to level 2 and is now Achievements.
+
+## 2026-12-03 — Beta 13.90: mana lands with its gem, endless without a ceiling, level 50
+
+- Mana Grove harvests now fly as a gem and the engine adds the mana only when the gem lands (`MANA_FLIGHT` = 12 ticks). The gem is driven by the game clock, so pause, menus and 1×/2×/3× keep gem and counter in step. A wave ends only once every gem in the air has landed. Grove harvests are the only source that uses the gem.
+- Endless Siege past wave 25 has no ceiling: enemy health +6%/wave to 50 then +5%/wave forever (old curve was +18%/wave with a 1e8 cap), counts grow with `endlessCrowd`, enemies speed up with `endlessPace`, boss waves go from every 5th to every 4th (51+) and every 3rd (101+) with more bosses per boss wave, titans keep adding up.
+- Player level cap 6 → 50. Levels 1-6 cost the same; level 7+ costs 250 XP + 15 per level past 6 (~26k XP for 50). Every level from 7 pays campaign Treasure (3 on every 5th, 5 on every 10th), every 5th level from 10 gives a mastery star for Star Upgrades, titles at 25 (Battlemage) and 50 (Archmancer) via new achievements level10/level25/level50. Older saves keep their XP, land on the new curve and are paid once for the levels they now hold (`levelPaid`).
+
+## 2026-12-04 — Beta 13.91 balance audit and parity pass
+
+Logan asked for a review of an outside balance report (v13.89 Hard Onslaught Confluence run). See BALANCE-13.91.md for the method, evidence and what was not shipped. Inferno Cannon burn 88%; Endless Reflections reflects the copied attack, 66% reflection and +20% damage; Doom Sigil +50% damage and +80% against bosses; Fireball 55 mana; Make a Stand scales with the wave; commanders step back before a lethal boss smash; a final boss leak caps a win at 2 stars. New tools/parity-bench.mjs and tests/balance-13-91.test.mjs.
+
+## 2026-12-04 — Beta 13.92 early flyer counterplay and Balance Center metrics
+
+Second half of the 13.91 balance review. In Logan's v13.89 Hard Onslaught run, 8 of 15 leaks were flyers in waves 4–5 that arrived before any anti-air tower. Every color can build an Arcanum (Blue, 100 mana, level 1) before wave 4, so the counter exists; the warning came too late under Onslaught's timer.
+- The first-flyers warning now also shows one wave earlier, but only while no tower can hit flyers, and pops a notice once per battle (it was missed with the preview collapsed).
+- Build menu: anti-air towers carry a "✈ Anti-air" badge.
+- Easy only: wave 4 sends 4 Carrion Crows instead of 7 (`EASY_FIRST_FLYERS`). Normal and Hard wave 4 are unchanged.
+- Telemetry: tier damage, debuff-enabled damage (curse, Deathmark), overkill, crowd-control time, boss ability activations, Mana Grove payback seconds, frame-time percentiles, a deterministic action log (last 1,500 commands), and a label separating enemy-origin wave stats from completion snapshots. See telemetry/README.md. The groups are created lazily, so old saves restore and old reports still validate. The same-seed bot runs gave identical results with and without the metrics, and the per-tick cost was unchanged (about 56 µs per tick).

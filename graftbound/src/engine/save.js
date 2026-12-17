@@ -5,7 +5,7 @@ import { resolveCard } from '../cards/catalog.js';
 import { KEYWORDS } from '../data/keywords.js';
 import { RUN_VERSION } from './run.js';
 import { RULES_VERSION } from './ranked.js';
-import { META_VERSION, newMeta, DEFAULT_SETTINGS } from './progression.js';
+import { META_VERSION, newMeta, DEFAULT_SETTINGS, newHeroBook, normHeroBook } from './progression.js';
 import { STARTING_NAME, deriveStats } from './evolution.js';
 import { rollShrine } from './shrines.js';
 import { newScoring } from './scoring.js';
@@ -129,6 +129,10 @@ export const META_MIGRATIONS = {
   5: m => { m.v = 6; m.settings = { ...DEFAULT_SETTINGS, ...(m.settings || {}) };
     if (!m.settings.animSpeedChosen && (m.settings.animSpeed === 'normal' || !m.settings.animSpeed)) m.settings.animSpeed = 'cinematic';
     return m; },
+  // v1.15 starting heroes. Every earlier run was a Blank run, so a first victory there opened the Blank's Depth 1.
+  6: m => { m.v = 7; const d = m.depth || {};
+    m.depth = { unlocked: Math.min(10, Math.max(d.unlocked || 0, m.unlocks?.firstVictory ? 1 : 0)), best: d.best || 0 };
+    m.heroes = newHeroBook(); return m; },
 };
 export function migrate(data, from, to, table) {
   let v = from;
@@ -205,7 +209,7 @@ export function createStore(storage) {
       const raw = storage.getItem(KEYS.meta); if (!raw) return newMeta();
       try {
         const { v, data } = unwrap(raw); const m = migrate(data, v, META_VERSION, META_MIGRATIONS); const d = newMeta();
-        return { ...d, ...m, stats: { ...d.stats, ...m.stats }, settings: { ...d.settings, ...m.settings } };
+        return { ...d, ...m, stats: { ...d.stats, ...m.stats }, settings: { ...d.settings, ...m.settings }, heroes: normHeroBook(m.heroes) };
       } catch { storage.setItem(KEYS.meta + BAD, raw); return newMeta(); }
     },
   };

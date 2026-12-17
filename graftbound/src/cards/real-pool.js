@@ -12,7 +12,20 @@ const C = (name, mana_cost, cmc, type_line, power, toughness, keywords, color_id
 import { traitOf } from './trait-registry.js';
 const S = (name, mana_cost, cmc, type_line, color_identity, rarity) => ({ name, mana_cost, cmc, type_line, keywords: [], color_identity, rarity, spell: true });
 
+// Owner-approved r32 development pilot. Live printing verification remains a release gate.
 export const REAL_CREATURES = [
+  C('Inspiring Overseer','{2}{W}',3,'Creature — Angel Cleric',2,1,['Flying'],['W'],'common'),
+  C('Cloudkin Seer','{2}{U}',3,'Creature — Elemental Wizard',2,1,['Flying'],['U'],'common'),
+  C('Pitiless Plunderer','{3}{B}',4,'Creature — Human Pirate',1,4,['Treasure'],['B'],'uncommon'),
+  C('Vindictive Vampire','{3}{B}',4,'Creature — Vampire',2,3,[],['B'],'uncommon'),
+  C('Monastery Swiftspear','{R}',1,'Creature — Human Monk',1,2,['Haste','Prowess'],['R'],'uncommon'),
+  C('Krenko, Tin Street Kingpin','{2}{R}',3,'Legendary Creature — Goblin',1,2,[],['R'],'rare'),
+  C('Essence Warden','{G}',1,'Creature — Elf Shaman',1,1,[],['G'],'common'),
+  C('Bloodthirsty Aerialist','{1}{B}{B}',3,'Creature — Vampire Rogue',2,3,['Flying'],['B'],'uncommon'),
+  C('Marauding Blight-Priest','{2}{B}',3,'Creature — Vampire Cleric',3,2,[],['B'],'common'),
+  C('Kessig Flamebreather','{1}{R}',2,'Creature — Human Shaman',1,3,[],['R'],'common'),
+  C('Welcoming Vampire','{2}{W}',3,'Creature — Vampire',2,3,['Flying'],['W'],'rare'),
+  C('Verdant Force','{5}{G}{G}{G}',8,'Creature — Elemental',7,7,[],['G'],'rare'),
   // White
   C('Savannah Lions', '{W}', 1, 'Creature — Cat', 2, 1, [], ['W'], 'common'),
   C('Elite Vanguard', '{W}', 1, 'Creature — Human Soldier', 2, 1, [], ['W'], 'uncommon'),
@@ -126,8 +139,41 @@ export const REAL_CREATURES = [
   C('Wurmcoil Engine', '{6}', 6, 'Artifact Creature — Phyrexian Wurm', 6, 6, ['Deathtouch', 'Lifelink'], [], 'mythic'),
   C('Ornithopter', '{0}', 0, 'Artifact Creature — Thopter', 0, 2, ['Flying'], [], 'common'),
   C('Bronze Sable', '{2}', 2, 'Artifact Creature — Sable', 2, 1, [], [], 'common'),
+  // r34 expansion batch 2: printed keyword-only creatures, every keyword already modeled (Scryfall-checked 2026-12-01).
+  C('Segovian Angel','{W}',1,'Creature — Angel',1,1,['Flying', 'Vigilance'],['W'],'common'),
+  C('Shrike Force','{2}{W}',3,'Creature — Bird Knight',1,3,['Flying', 'Vigilance', 'Double strike'],['W'],'uncommon'),
+  C('Battlefield Raptor','{W}',1,'Creature — Bird',1,2,['Flying', 'First strike'],['W'],'common'),
+  C('Aerial Responder','{1}{W}{W}',3,'Creature — Dwarf Soldier',2,3,['Flying', 'Lifelink', 'Vigilance'],['W'],'uncommon'),
+  C('Seraph of Dawn','{2}{W}{W}',4,'Creature — Angel',2,4,['Flying', 'Lifelink'],['W'],'common'),
+  C('Sunblade Angel','{5}{W}',6,'Creature — Angel',3,3,['Flying', 'Lifelink', 'Vigilance', 'First strike'],['W'],'common'),
+  C('Brightblade Stoat','{1}{W}',2,'Creature — Weasel Soldier',2,2,['Lifelink', 'First strike'],['W'],'uncommon'),
+  C('Zephyr Sprite','{U}',1,'Creature — Faerie',1,1,['Flying'],['U'],'common'),
+  C('Goliath Sphinx','{5}{U}{U}',7,'Creature — Sphinx',8,7,['Flying'],['U'],'common'),
+  C('Vampire of the Dire Moon','{B}',1,'Creature — Vampire',1,1,['Lifelink', 'Deathtouch'],['B'],'uncommon'),
+  C('Gurmag Swiftwing','{1}{B}',2,'Creature — Bat',1,2,['Flying', 'First strike', 'Haste'],['B'],'uncommon'),
+  C('Midnight Assassin','{2}{B}',3,'Creature — Vampire Assassin',1,2,['Deathtouch', 'Flying'],['B'],'common'),
+  C('Raging Redcap','{2}{R}',3,'Creature — Goblin Knight',1,2,['Double strike'],['R'],'common'),
+  C('Hulking Bugbear','{1}{R}{R}',3,'Creature — Goblin',3,3,['Haste'],['R'],'uncommon'),
+  C('Ankle Biter','{G}',1,'Creature — Snake',1,1,['Deathtouch'],['G'],'common'),
+  C('Elfhame Wurm','{4}{G}',5,'Creature — Wurm',5,4,['Vigilance', 'Trample'],['G'],'common'),
+  C('Swiftblade Vindicator','{R}{W}',2,'Creature — Human Soldier',1,1,['Vigilance', 'Trample', 'Double strike'],['W', 'R'],'rare'),
+  C('Adult Gold Dragon','{3}{R}{W}',5,'Creature — Dragon',4,3,['Flying', 'Lifelink', 'Haste'],['W', 'R'],'rare'),
+  C('Two-Headed Cerberus','{1}{R}{R}',3,'Creature — Dog',1,2,['Double strike'],['R'],'common'),
+  C('Kraul Stinger','{2}{G}',3,'Creature — Insect Assassin',2,2,['Deathtouch'],['G'],'common'),
+  C('Mantis Rider','{U}{R}{W}',3,'Creature — Human Monk',3,3,['Flying', 'Vigilance', 'Haste'],['W', 'U', 'R'],'rare'),
+  C('Lightning Stormkin','{U}{R}',2,'Creature — Elemental Wizard',2,2,['Flying', 'Haste'],['U', 'R'],'uncommon'),
+  C('Needlethorn Drake','{G}{U}',2,'Creature — Drake',1,1,['Deathtouch', 'Flying'],['U', 'G'],'common'),
+  C('Tidehollow Strix','{U}{B}',2,'Artifact Creature — Bird',2,1,['Deathtouch', 'Flying'],['U', 'B'],'common'),
+  C('Moldering Karok','{2}{B}{G}',4,'Creature — Zombie Crocodile',3,3,['Lifelink', 'Trample'],['B', 'G'],'common'),
+  C('Breakneck Berserker','{2}{R}',3,'Creature — Dwarf Berserker',3,2,['Haste'],['R'],'common'),
+  C('Duskdale Wurm','{5}{G}{G}',7,'Creature — Wurm',7,7,['Trample'],['G'],'common'),
+  C('Tajuru Pathwarden','{4}{G}',5,'Creature — Elf Warrior Ally',5,4,['Vigilance', 'Trample'],['G'],'common'),
 ];
 export const REAL_SPELLS = [
+  {...S('Opt','{U}',1,'Instant',['U'],'common'),keywords:['Scry']},
+  S('Village Rites','{B}',1,'Instant',['B'],'common'),
+  S('Sleep','{2}{U}{U}',4,'Sorcery',['U'],'uncommon'),
+  S('Harmonize','{2}{G}{G}',4,'Sorcery',['G'],'uncommon'),
   S('Shock', '{R}', 1, 'Instant', ['R'], 'common'),
   S('Lightning Bolt', '{R}', 1, 'Instant', ['R'], 'uncommon'),
   S('Flame Slash', '{R}', 1, 'Sorcery', ['R'], 'common'),
@@ -150,6 +196,23 @@ export const REAL_SPELLS = [
   S('Murder', '{1}{B}{B}', 3, 'Instant', ['B'], 'common'),
   S('Revitalize', '{1}{W}', 2, 'Instant', ['W'], 'common'),
   S('Divination', '{2}{U}', 3, 'Sorcery', ['U'], 'common'),
+  // r34 expansion batch 2 (Scryfall-checked 2026-12-01)
+  S('Searing Spear','{1}{R}',2,'Instant',['R'],'common'),
+  S('Volcanic Hammer','{1}{R}',2,'Sorcery',['R'],'common'),
+  S('Incinerate','{1}{R}',2,'Instant',['R'],'common'),
+  S('Hero\'s Downfall','{1}{B}{B}',3,'Instant',['B'],'uncommon'),
+  S('Eviscerate','{3}{B}',4,'Sorcery',['B'],'common'),
+  S('Terminate','{B}{R}',2,'Instant',['B', 'R'],'common'),
+  S('Dreadbore','{B}{R}',2,'Sorcery',['B', 'R'],'rare'),
+  S('Putrefy','{1}{B}{G}',3,'Instant',['B', 'G'],'uncommon'),
+  S('Mortify','{1}{W}{B}',3,'Instant',['W', 'B'],'uncommon'),
+  S('Brute Force','{R}',1,'Instant',['R'],'common'),
+  S('Inspiration','{3}{U}',4,'Instant',['U'],'common'),
+  S('Counsel of the Soratami','{2}{U}',3,'Sorcery',['U'],'common'),
+  S('Reviving Dose','{2}{W}',3,'Instant',['W'],'common'),
+  S('Last Gasp','{1}{B}',2,'Instant',['B'],'common'),
+  {...S('Stoke the Flames','{2}{R}{R}',4,'Instant',['R'],'uncommon'),keywords:['Convoke']},
+  S('Chandra\'s Outrage','{2}{R}{R}',4,'Instant',['R'],'common'),
 ];
 
 /** Turn a pool entry into the same normalized record shape scryfall-adapter.normalizeCard() produces. */
@@ -157,6 +220,6 @@ export function poolRecord(e) {
   const keywordLine = e.spell ? '' : e.keywords.join(', ').replace(/(^|, )([A-Z])/g, (m, a, b) => a + (a ? b.toLowerCase() : b));
   return { source: 'scryfall', bundled: true, id: '', oracleId: '', name: e.name, manaCost: e.mana_cost, cmc: e.cmc, colors: e.color_identity.slice(),
     typeLine: e.type_line, power: e.spell ? null : e.power, toughness: e.spell ? null : e.toughness, keywords: e.kind ? [] : e.keywords.slice(),
-    oracleText: e.spell ? null : (traitOf(e.name)?.note || keywordLine), set: '', setName: '', rarity: e.rarity, artist: '', image: { normal: null, artCrop: null },
+    oracleText: e.oracle || (e.spell ? null : (traitOf(e.name)?.note || keywordLine)), set: '', setName: '', rarity: e.rarity, artist: '', image: { normal: null, artCrop: null },
     scryfallUri: null, rulingsUri: null };
 }

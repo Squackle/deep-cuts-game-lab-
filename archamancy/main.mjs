@@ -25,10 +25,15 @@ import {advance,clockRunning} from './clock.mjs';
 import {createRoadMotion} from "./road-motion.mjs";
 import {animationLoop} from './loop.mjs';
 import * as daily from './daily.mjs';
+import * as frontier from './frontier.mjs';
+import * as feats from './feats.mjs';
+import * as achievements from './achievements.mjs';
+import {mountAchievements,createToasts} from './achievements-ui.mjs';
 import * as campaignLib from './campaign.mjs';
 import {BY_ID,LAND_MAX} from './pool.mjs';
 import {packEl,openShow,rarityOf,RARITY_LABEL,sparks} from './packfx.mjs';
 import {cardData,drawRunCard,shareText,CARD_W,CARD_H} from './runcard.mjs';
+import {createFrameStats} from './frame-stats.mjs';
 function boot(createEngine){
  const $=id=>document.getElementById(id), canvas=$("field"), ctx=canvas.getContext("2d"),art=createArt(ctx,{portrait:k=>enemyPortrait(k)}),fx=createFx(ctx);let bannerTimer=0;
  // Isu's frost: an icy shell over a frozen troop or commander.
@@ -43,7 +48,7 @@ function boot(createEngine){
  const labels={returns:"Troops returned",sacrifices:"Troops sacrificed",damage:"Damage dealt",towerDamage:"Direct tower damage",troopDamage:"Troop damage",deathDamage:"Death-trigger damage",spellDamage:"Spell damage",manaEarned:"Mana earned",farmMana:"Farm income",killMana:"Kill income",waveMana:"Wave rewards",earlyMana:"Early-call mana",earlyCalls:"Early calls",spent:"Mana spent",refunds:"Resale refunds",kills:"Enemies defeated",leaks:"Enemies escaped",summoned:"Troops summoned",fallen:"Troops fallen",casts:"Spells cast",draws:"Cards drawn",triggers:"Combo triggers",healing:"Healing restored",control:"Control applications",soulMana:"Soul income",spellMana:"Spell income",sandboxMana:"Sandbox grants",commanderMana:"Commander mana",commanderDamage:"Commander damage",commanderArmyDamage:"Commander token damage",blockedEnemyTicks:"Enemy delay (enemy-seconds)",bossBlockedTicks:"Boss delay (enemy-seconds)",commanderBlockedTicks:"Commander delay (enemy-seconds)",commanderArmyBlockedTicks:"Commander token delay (enemy-seconds)",immuneHits:"Immune hits",immuneDamage:"Damage stopped by immunity",resistedDamage:"Damage resisted"};
  const text=(el,value)=>{const s=String(value);if(el.textContent!==s)el.textContent=s;};
  // Drawn icons (SVG) so they look the same in every font.
- const ICONS={pause:'<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1.5"/><rect x="14" y="5" width="4" height="14" rx="1.5"/></svg>',play:'<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13a1 1 0 0 0 1.5.9l10-6.5a1 1 0 0 0 0-1.7l-10-6.6A1 1 0 0 0 8 5.5z"/></svg>',sound:'<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5h3.2L12 5.5v13l-4.8-4H4z"/><path d="M15 9a4.2 4.2 0 0 1 0 6M17.6 6.6a7.6 7.6 0 0 1 0 10.8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',mute:'<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5h3.2L12 5.5v13l-4.8-4H4z"/><path d="M15.5 9.5l5 5M20.5 9.5l-5 5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>'};
+ const ICONS={pause:'<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1.5"/><rect x="14" y="5" width="4" height="14" rx="1.5"/></svg>',play:'<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13a1 1 0 0 0 1.5.9l10-6.5a1 1 0 0 0 0-1.7l-10-6.6A1 1 0 0 0 8 5.5z"/></svg>',sound:'<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5h3.2L12 5.5v13l-4.8-4H4z"/><path d="M15 9a4.2 4.2 0 0 1 0 6M17.6 6.6a7.6 7.6 0 0 1 0 10.8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',mute:'<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5h3.2L12 5.5v13l-4.8-4H4z"/><path d="M15.5 9.5l5 5M20.5 9.5l-5 5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',music:'<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 17.5V6.2l10-2.2v11.3" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><circle cx="6.6" cy="17.6" r="2.6"/><circle cx="16.6" cy="15.4" r="2.6"/></svg>',musicOff:'<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 17.5V6.2l10-2.2v11.3" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" opacity=".55"/><circle cx="6.6" cy="17.6" r="2.6" opacity=".55"/><circle cx="16.6" cy="15.4" r="2.6" opacity=".55"/><path d="M3.5 3.5l17 17" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>'};
  let toastTimer=0;
  const notice=(s,hold=false)=>{const el=$("notice");text(el,s);el.title=s;el.classList.add("show");clearTimeout(toastTimer);if(!hold)toastTimer=setTimeout(()=>el.classList.remove("show"),2600);};
  function showDialog(id){for(const d of document.querySelectorAll("dialog[open]"))d.close();$(id).showModal();accumulator=0;}
@@ -54,10 +59,10 @@ function boot(createEngine){
  $("copyStats").addEventListener("click",async()=>{const field=$("statsReport");const report=JSON.stringify(fullReport());field.value=report;const button=$("copyStats");button.disabled=true;try{if(!navigator.clipboard?.writeText)throw Error("Clipboard unavailable");await navigator.clipboard.writeText(report);field.hidden=true;text($("copyStatus"),"Stats copied. Paste the report into ChatGPT.");}catch{field.hidden=false;field.focus();field.select();try{field.setSelectionRange(0,report.length);}catch{}text($("copyStatus"),"Automatic copying unavailable. Select and copy the report below.");}finally{button.disabled=false;}});
  $("sandboxOpen").addEventListener("click",()=>showDialog("sandboxDialog"));
  const allCommanders=Object.keys(game.commanders);let storage=null;try{storage=window.localStorage;}catch{}
- let profile=progress.load(storage,allCommanders),seenWaves=0,runXp=0;
+ let profile=progress.load(storage,allCommanders),seenWaves=0,runXp=0;achievements.sanitize(profile,{...profile});
  const session={time:{},errors:[],started:Date.now()};
  const telemetry=createTelemetry({storage});
- const newTelemetryRun=()=>({id:globalThis.crypto?.randomUUID?.()??null,started:Date.now(),rulesVersion:VERSION});
+ const newTelemetryRun=()=>({id:globalThis.crypto?.randomUUID?.()??null,started:Date.now(),rulesVersion:VERSION,frames:createFrameStats()});
  let telemetryRun=newTelemetryRun();
  addEventListener("online",()=>void telemetry.flush());
  void telemetry.flush();
@@ -72,7 +77,7 @@ function boot(createEngine){
    report.telemetry={...report.telemetry,occurredAt:new Date().toISOString(),realSeconds:Math.max(0,Math.floor((Date.now()-run.started)/1000)),
     device:navigator.maxTouchPoints>0&&Math.min(screen.width,screen.height)<600?"phone":navigator.maxTouchPoints>0?"touch":"desktop",
     speedSeconds:Object.fromEntries(Object.entries(time).map(([k,v])=>[k,Math.round(v/1000)])),
-    ...(run.continuationWave?{continuationWave:run.continuationWave}:{})};
+    ...(run.continuationWave?{continuationWave:run.continuationWave}:{}),...(run.frames?.count?{frameMs:run.frames.summary()}:{})};
    telemetry.record(run.id,outcome,report);
   }catch{/* Telemetry must not interrupt gameplay. */}
  }
@@ -90,12 +95,12 @@ function boot(createEngine){
 
  // Player level chip in the battle HUD: ring shows progress to the next level; tap for details; "+XP" floats up when a wave clears.
  function levelInfo(){const lv=progress.level(profile),max=lv>=progress.MAX_LEVEL,from=progress.xpToReach(lv),to=progress.xpToReach(lv+1),next=max?null:progress.LEVEL_UNLOCKS[lv+1]||{};
-  const names=next?[...(next.towers||[]).map(k=>game.roster[k]?.name||k),...(next.maps||[]).map(m=>MAPS[m]?.name||m),...(next.modes||[]).map(m=>({endless:"Endless Siege",onslaught:"Onslaught"})[m]||m)]:[];
+  const names=next?[...(next.towers||[]).map(k=>game.roster[k]?.name||k),...(next.maps||[]).map(m=>MAPS[m]?.name||m),...(next.modes||[]).map(m=>({endless:"Endless Siege",onslaught:"Onslaught"})[m]||m),...(progress.levelReward(lv+1)?[progress.rewardText(progress.levelReward(lv+1))]:[])]:[];
   return {lv,max,have:profile.xp-from,need:to-from,pct:max?100:Math.max(0,Math.min(100,(profile.xp-from)/(to-from)*100)),names};}
  function renderHudLevel(){const i=levelInfo(),b=$("hudLevel");text($("hudLv"),String(i.lv));$("hudRing").style.setProperty("--p",i.pct.toFixed(1)+"%");b.setAttribute("aria-label","Level "+i.lv+(i.max?", max level":", "+i.have+" of "+i.need+" XP to level "+(i.lv+1)));b.classList.toggle("max",i.max);}
  function xpPop(n){const b=$("hudLevel"),el=document.createElement("span");el.className="xp-pop";el.textContent="+"+n+" XP";b.append(el);setTimeout(()=>el.remove(),1700);renderHudLevel();}
  let bossArtKey="",legendGallery=null;
- const cardArt=createCardArt({storage,onUpdate:name=>{legendGallery?.refreshArt(name);handKey="";bossArtKey="";if($("campDeckDialog").open)renderCampDeck();if($("battleDeckDialog").open)renderBattleDeck();if($("campShopDialog").open)renderCampShop();if($("draftDialog").open)renderDraft();if($("packDialog").open)renderPack();if($("codexDialog").open)renderCodex();}});
+ const cardArt=createCardArt({storage,onUpdate:name=>{legendGallery?.refreshArt(name);achMenu?.artUpdated();handKey="";bossArtKey="";if($("campDeckDialog").open)renderCampDeck();if($("battleDeckDialog").open)renderBattleDeck();if($("campShopDialog").open)renderCampShop();if($("draftDialog").open)renderDraft();if($("packDialog").open)renderPack();if($("codexDialog").open)renderCodex();}});
  // On-map enemies show their card's art crop once it has loaded (CORS-enabled so icons can still be exported).
  const portraits={};function enemyPortrait(k){const t=game?.types?.[k];if(!t)return null;let p=portraits[k];if(!p){const a=cardArt.get(t.name);if(!a)return null;const img=new Image();img.crossOrigin="anonymous";p=portraits[k]={img,ok:false};img.onload=()=>{p.ok=true;delete enemyIcons[k];peekKey="";};img.onerror=()=>{};img.src=a.art;}return p.ok?p.img:null;}
  const modelFaces={};
@@ -136,7 +141,7 @@ function boot(createEngine){
    onConfirm:id=>{rememberCommander(id,mode,starter);launch(id);},onCancel
   });
  }
- function checkUnlocks(){if(game.mission)return;const s=game.state;if(s.waveHistory.length===seenWaves)return;const lastWave=s.waveHistory.at(-1);if(!lastWave){seenWaves=0;return;}const cleared=s.waveHistory.slice(seenWaves).map(w=>w.wave);seenWaves=s.waveHistory.length;if(s.mode!=="sandbox"&&s.mana>=500&&Object.values(s.towers).some(t=>{const c=game.upgradeCost(t);return c!==null&&c<=s.mana;}))notice("Spare mana: towers with a gold ▲ can be upgraded. Tap one.");const xp0=profile.xp,ups=progress.gainXp(profile,cleared,s.mode),gained=profile.xp-xp0;if(gained>0){runXp+=gained;xpPop(gained);}if(!s.daily)for(const u of ups)for(const k of u.towers||[])game.command({type:"unlock",kind:k});if(ups.length){const top=ups.at(-1),opened=ups.flatMap(u=>[...(u.towers||[]).map(k=>game.roster[k].name),...(u.maps||[]).map(m=>MAPS[m].name),...(u.modes||[]).map(m=>({endless:"Endless Siege",onslaught:"Onslaught"})[m]),...revealedAt(u.level)]).filter((x,i,a)=>a.indexOf(x)===i);setTimeout(()=>{banner("Level "+top.level+"!",opened.length?"Unlocked: "+opened.join(", "):"","win");notice("Level "+top.level+"! "+(opened.length?"Unlocked: "+opened.join(", ")+".":""),true);$("hudLevel").classList.add("leveled");setTimeout(()=>$("hudLevel").classList.remove("leveled"),2600);},900);sfx.play("star");}const fresh=progress.recordRun(profile,{wave:lastWave.wave,mode:s.mode,difficulty:s.difficulty,fallen:s.stats.fallen,returns:s.stats.returns,sacrifices:s.stats.sacrifices,won:s.phase==="won",colors:Object.values(s.towers).map(t=>game.roster[t.kind].color)});progress.save(storage,profile);if(fresh.length)notice("New commander unlocked: "+fresh.map(id=>game.commanders[id].name).join(", ")+". Choose them before wave 1 of your next run.");}
+ function checkUnlocks(){if(game.mission){if(game.state.waveHistory.length!==achWaves){achWaves=game.state.waveHistory.length;achTick(false);}return;}const s=game.state;if(s.waveHistory.length===seenWaves)return;const lastWave=s.waveHistory.at(-1);if(!lastWave){seenWaves=0;return;}const cleared=s.waveHistory.slice(seenWaves).map(w=>w.wave);seenWaves=s.waveHistory.length;if(s.mode!=="sandbox"&&s.mana>=500&&Object.values(s.towers).some(t=>{const c=game.upgradeCost(t);return c!==null&&c<=s.mana;}))notice("Spare mana: towers with a gold ▲ can be upgraded. Tap one.");const xp0=profile.xp,ups=progress.gainXp(profile,cleared,s.mode),gained=profile.xp-xp0;if(gained>0){runXp+=gained;xpPop(gained);}if(!s.daily)for(const u of ups)for(const k of u.towers||[])game.command({type:"unlock",kind:k});const lvPay=ups.length?payLevels():null;if(ups.length){const top=ups.at(-1),opened=ups.flatMap(u=>[...(u.towers||[]).map(k=>game.roster[k].name),...(u.maps||[]).map(m=>MAPS[m].name),...(u.modes||[]).map(m=>({endless:"Endless Siege",onslaught:"Onslaught"})[m]),...revealedAt(u.level)]).filter((x,i,a)=>a.indexOf(x)===i);const paid=lvPay?.levels.length?levelPayText(lvPay):"";setTimeout(()=>{banner("Level "+top.level+"!",opened.length?"Unlocked: "+opened.join(", "):paid,"win");notice("Level "+top.level+"! "+(opened.length?"Unlocked: "+opened.join(", ")+". ":"")+(paid?"Rewards: "+paid+".":""),true);$("hudLevel").classList.add("leveled");setTimeout(()=>$("hudLevel").classList.remove("leveled"),2600);},900);sfx.play("star");}if(s.frontier){const f=frontier.payout(cleared,s.frontier.paidTo,s.omens?.length||0);s.frontier.paidTo=f.paidTo;if(f.gold>0){s.frontier.gold+=f.gold;camp.treasure+=f.gold;saveCamp();renderCampBar();banner("Frontier wave "+f.paidTo,"+"+f.gold+" ◆ Treasure for your campaign","win");sfx.play("coin");}if(frontier.recordBest(profile,game.map.id,lastWave.wave))progress.save(storage,profile);}checkFeats();achWaves=s.waveHistory.length;achTick(false);const fresh=progress.recordRun(profile,{wave:lastWave.wave,mode:s.mode,difficulty:s.difficulty,fallen:s.stats.fallen,returns:s.stats.returns,sacrifices:s.stats.sacrifices,won:s.phase==="won",colors:Object.values(s.towers).map(t=>game.roster[t.kind].color)});progress.save(storage,profile);if(fresh.length)notice("New commander unlocked: "+fresh.map(id=>game.commanders[id].name).join(", ")+". Choose them before wave 1 of your next run.");}
  $("commanderOpen").setAttribute("aria-haspopup","dialog");
  $("commanderOpen").addEventListener("click",openBattleCommanders);
 // Voice barks: towers speak in their school's voice (deeper as they rank up); commanders have their own.
@@ -216,7 +221,9 @@ document.addEventListener("keydown",e=>{if(!portrait.matches&&e.key==="Escape"&&
   const b=document.createElement("button");b.type="button";b.className="tower-choice";b.style.setProperty("--school",colors[def.color]);b.title=def.role+" "+towerTargetHint(key);b.setAttribute("aria-label",def.name+", "+def.cost+" mana. "+def.role+" "+towerTargetHint(key));
   const stripe=document.createElement("span");stripe.className="stripe";stripe.style.background=colors[def.color];
   const body=document.createElement("span"),name=document.createElement("strong"),desc=document.createElement("small"),price=document.createElement("span");
-  name.textContent=def.name;desc.textContent=def.role+" "+towerTargetHint(key);body.append(name,desc);price.className="price";price.textContent=def.cost;b.append(stripe,body,price);
+  name.textContent=def.name;desc.textContent=def.role+" "+towerTargetHint(key);body.append(name,desc);
+  // 13.92: anti-air towers carry a badge in the build menu.
+  if(FLIGHT_CAPABLE.includes(def.kind)){const air=document.createElement("em");air.className="air-badge";air.textContent="✈";air.title="Anti-air: can hit flying enemies";air.setAttribute("aria-hidden","true");b.append(air);b.setAttribute("aria-label",b.getAttribute("aria-label")+" Anti-air.");}price.className="price";price.textContent=def.cost;b.append(stripe,body,price);
   if(towerIcons[key])b.style.backgroundImage="url("+towerIcons[key]+")";
   b.addEventListener("click",()=>{if(game.atTowerLimit()){notice("Tower limit reached. Sell a tower to build another.");return;}if(game.state.locked?.includes(key)){notice(def.name+" opens at player level "+progress.unlockLevel("towers",key)+". Clear waves to earn XP.");return;}if(preview!==key){preview=key;renderHud();return;}if(game.command({type:"build",pad:selected,kind:key})){towerSay(selected,"build");notice(def.name+" built.");selected=null;preview=null;schoolOpen=false;renderHud();}else notice("Not enough mana.");});
   $("buildMenu").append(b);choices[key]=b;
@@ -257,24 +264,27 @@ document.addEventListener("keydown",e=>{if(!portrait.matches&&e.key==="Escape"&&
  const mapLook=()=>game.map.id+":"+game.map.season;
  let mapKey=mapLook();
  function useMap(){if(mapLook()===mapKey)return;mapKey=mapLook();buildPads();paintTerrain();placeStart();}
- function restart(mode,dc=null,from=null,mission=null,commanderId,difficulty=profile.difficulty){
+ function restart(mode,dc=null,from=null,mission=null,commanderId,difficulty=profile.difficulty,isFrontier=false){
   recordReplacement(mission?MISSION_RUN_KEY:RUN_KEY);
   clearRun(mission?MISSION_RUN_KEY:RUN_KEY);
   telemetryRun=newTelemetryRun();
   game=dc?createEngine(dc.seed,"campaign",dc.map):createEngine(from?.seed??1,mode,mission?.mapId||from?.mapId||mapPick(),mission?.id);
   if(dc){mode="campaign";game.state.daily={date:dc.date,commander:dc.commander,twist:dc.twist};}
+  if(!dc&&!mission&&mode==="endless"&&(isFrontier||from?.frontier))game.state.frontier={paidTo:0,gold:0};
   game.command({type:"season",season:dc?dc.season:from?.season||(mission?thumbSeason(mission.mapId):seasonPick())});
   useMap();fx.reset();$("waveBanner").hidden=true;$("endScreen").hidden=true;
-  seenWaves=0;runXp=0;renderHudLevel();session.time={};
+  seenWaves=0;runXp=0;achBank={};achWaves=0;achPeak={};renderHudLevel();session.time={};
   if(dc){
    game.command({type:"difficulty",level:dc.difficulty});
    if(dc.onslaught)game.command({type:"onslaught",on:true});
    game.command({type:"locks",towers:daily.dailyLocks(dc,game.roster)});
    game.command({type:"commander",id:dc.commander});
+   const dk=daily.dailyKit(dc,game.state.deck);if(dk)game.command({type:"kit",...dk});
   }else if(mode!=="sandbox"){
    game.command({type:"difficulty",level:from?.difficulty||difficulty});
    if(!mission?.category)game.command({type:"perks",perks:from?.perks||profile.perks});
    if(!mission&&mode==="campaign"&&(from?!!from.onslaught:profile.onslaught&&progress.isOpen(profile,"modes","onslaught")))game.command({type:"onslaught",on:true});
+   {const om=from?(from.omens||[]):feats.activeOmens(profile);if(!mission&&(mode==="campaign"||game.state.frontier)&&om.length)game.command({type:"omens",omens:om});}
    if(!mission?.category)game.command({type:"locks",towers:Array.isArray(from?.locked)?from.locked:progress.lockedTowers(profile)});
   }
   if(!dc&&!mission?.commander){
@@ -282,7 +292,7 @@ document.addEventListener("keydown",e=>{if(!portrait.matches&&e.key==="Escape"&&
    else if(from)game.command({type:"commander",id:from.commander?.id??null});
    else applyDefaultCommander();
   }
-  if(!dc&&mode==="campaign"&&!mission?.deck){
+  if(!dc&&(mode==="campaign"||game.state.frontier)&&!mission?.deck){
    const kit=from?.kit&&Array.isArray(from.deck)?{deck:from.deck,relics:from.kit.relics,boons:from.kit.boons,lands:from.kit.lands,up:from.kit.up,ante:from.kit.ante}:campaignLib.kitFor(camp);
    game.command({type:"kit",...kit});
   }
@@ -316,7 +326,7 @@ document.addEventListener("keydown",e=>{if(!portrait.matches&&e.key==="Escape"&&
   const run=source==="title"?loadRun()?.state:game.state;
   restartSource=null;
   if(!run){$("restartConfirmDialog").close();return;}
-  const challenge=run.daily?daily.dailyFor(run.daily.date,MAPS):null;
+  const challenge=run.daily?dailyOf(run.daily.date):null;
   const mission=source==="menu"?game.mission:null;
   restart(run.mode,challenge,run,mission);
   if(source==="title"){$("titleScreen").hidden=true;sfx.unlock();sfx.music(true);}
@@ -358,7 +368,7 @@ document.addEventListener("keydown",e=>{if(!portrait.matches&&e.key==="Escape"&&
   }
   const hp=c?(c.dead?0:c.hp/c.maxHp):0;$("heroHp").style.width=Math.round(hp*100)+"%";$("commanderOpen").classList.toggle("fallen",!!c&&c.dead);{const btn=$("commanderOpen"),down=!!c&&c.dead;if(down&&moving)moving=false;const left=down?Math.max(0,c.respawnAt-s.tick):0;btn.style.setProperty("--respawn",down?(1-left/game.commanderRespawn).toFixed(3):"0");const tm=$("heroTimer"),txt=down?String(Math.ceil(left/10)):"";if(tm.textContent!==txt)tm.textContent=txt;tm.hidden=!down;}$("commanderOpen").classList.toggle("selected",moving);$("commanderOpen").setAttribute("aria-label",c?"Commander library · "+game.commanders[c.id].name+(c.dead?", fallen, returns in "+Math.ceil(Math.max(0,c.respawnAt-s.tick)/10)+" seconds":", health "+c.hp+" of "+c.maxHp):"Open commander library");}
  // Next-wave preview beside the wave button: who is coming, how many, and what each one shrugs off.
- const enemyIcons={},PEEK="archemancy.peek.v1";let peekKey="",peekOpen=true;const smallScreen=()=>matchMedia("(max-width:900px),(max-height:500px)").matches;try{const v=storage?.getItem(PEEK);peekOpen=v==null?!smallScreen():v!=="0";}catch{peekOpen=!smallScreen();}
+ const enemyIcons={},PEEK="archemancy.peek.v1";let peekKey="",peekOpen=true,airNotice=null;const smallScreen=()=>matchMedia("(max-width:900px),(max-height:500px)").matches;try{const v=storage?.getItem(PEEK);peekOpen=v==null?!smallScreen():v!=="0";}catch{peekOpen=!smallScreen();}
 
  function enemyIcon(k,plain){if(enemyIcons[k]!==undefined)return enemyIcons[k];try{const c=document.createElement("canvas"),r=2;c.width=c.height=40*r;const a=c.getContext("2d");a.scale(r,r);createArt(a,{res:r,portrait:plain?null:enemyPortrait}).unit(k,20,game.types[k].flying?40:31,{hp:1,time:0,id:1});enemyIcons[k]=c.toDataURL();}catch{enemyIcons[k]=plain?"":enemyIcon(k,true);}return enemyIcons[k];}
  const HIDDEN_HINT="Hidden: towers can only shoot her inside a Judgment Spire, Hex Sanctum or Deep Freeze Arcanum range, within reach of your troops or commander, for 3 s after any damage, and for 3 s each time she births Stalkers.";let warnedBoss=null;
@@ -369,9 +379,11 @@ document.addEventListener("keydown",e=>{if(!portrait.matches&&e.key==="Escape"&&
  const BREAKTHROUGH_HINT="Physical-immune bosses warn after 4 seconds of being held and shove past blockers after 6 seconds for a brief window. This is their existing movement behavior.";
  function bossHint(e){const hint=e.shroud?HIDDEN_HINT:e.cracked?"Cracked below 40% health: every tower and troop can hurt it now.":e.armor>=100?"Only magic hurts it: "+towerNames(true).join(", ")+". Below 40% health it cracks and everything can hurt it.":e.resist>=100?"Only physical hurts it: "+towerNames(false).join(", ")+", troops, Endless Reflections Mirrorworks. Below 40% health it cracks and everything can hurt it.":"";return [hint,e.boss&&e.baseArmor>=100?BREAKTHROUGH_HINT:""].filter(Boolean).join(" ");}
  function enemyTags(d){const tags=[];if(d.boss)tags.push(["Boss","boss"]);if(d.flying)tags.push(["Flying","fly"]);if(d.armor>=100)tags.push(["Physical immune","armor"]);else if(d.armor>=40)tags.push(["Armored","armor"]);if(d.resist>=100)tags.push(["Magic immune","magic"]);else if(d.resist>=40)tags.push(["Magic resist","magic"]);if(d.shroud)tags.push(["Shrouded","shroud"]);if(d.regen)tags.push(["Regenerates","regen"]);return tags;}
- function renderPeek(s,early){const peek=$("wavePeek"),n=s.wave+1,overlap=bossOverlapWarning(game,s,n),counter=counterplayWarning(game,s,n),show=$("titleScreen").hidden&&selected===null&&selectedCard===null&&(s.phase==="ready"||(s.phase==="active"&&(early||s.mode==="campaign"&&n===4||!!overlap||!!counter)))&&(s.mode!=="campaign"||n<=game.waveLimit);peek.hidden=!show;if(!show)return;
+ function renderPeek(s,early){const peek=$("wavePeek"),n=s.wave+1,overlap=bossOverlapWarning(game,s,n),counter=counterplayWarning(game,s,n),show=$("titleScreen").hidden&&selected===null&&selectedCard===null&&(s.phase==="ready"||(s.phase==="active"&&(early||s.mode==="campaign"&&n===4||!!firstFlyerWarning(game,s,n)||!!overlap||!!counter)))&&(s.mode!=="campaign"||n<=game.waveLimit);peek.hidden=!show;if(!show)return;
   peek.classList.toggle("closed",!peekOpen);$("wavePeekToggle").setAttribute("aria-expanded",String(peekOpen));const hint=[firstFlyerWarning(game,s,n)||overlap,counter,overlap?"":earlyOverlapWarning(game,s,n)].filter(Boolean).join(" "),key=n+"|"+s.phase+"|"+peekOpen+"|"+hint;if(key===peekKey)return;peekKey=key;
   text($("waveCounterHint"),hint);$("waveCounterHint").hidden=!hint;
+  // 13.92: the first no-anti-air warning also pops a notice once per battle, so it is seen with the preview collapsed or in Onslaught.
+  {const fly=firstFlyerWarning(game,s,n);if(fly&&/None of your towers|cannot hit them/.test(fly)&&airNotice!==game){airNotice=game;notice(fly);}}
   text($("wavePeekTitle"),(s.phase==="active"?"Next: wave ":"Wave ")+n);
   $("wavePeekList").replaceChildren(...game.waveSpec(n).map(x=>{const [k,c]=x.split(":"),d=game.types[k],li=document.createElement("li"),img=document.createElement("img"),name=document.createElement("span"),count=document.createElement("b"),tags=document.createElement("span");
    img.src=enemyIcon(k);img.alt="";name.className="peek-name";name.textContent=d.name;count.textContent="×"+c;tags.className="peek-tags";for(const [t,cls] of enemyTags(d)){const i=document.createElement("i");i.className="tag-"+cls;i.textContent=t;tags.append(i);}
@@ -653,13 +665,20 @@ function drawBonds(s,pads){const sel=selected,pv=preview&&game.roster[preview]&&
 function drawVeteran(t,p){const r=vetRank(t.kills);if(!r)return;ctx.save();const y=p.y-46,x=p.x+24;ctx.fillStyle="#0f1c16cc";ctx.beginPath();ctx.roundRect(x-9,y-4-r*4,18,10+r*5,5);ctx.fill();ctx.strokeStyle=r>=3?"#ffe27a":r===2?"#f2cf6b":"#d8b46a";ctx.lineWidth=2.4;ctx.lineJoin="round";for(let i=0;i<r;i++){const yy=y+2-i*5;ctx.beginPath();ctx.moveTo(x-6,yy-3);ctx.lineTo(x,yy+2);ctx.lineTo(x+6,yy-3);ctx.stroke();}ctx.restore();}
 function drawHarvest(t,p){const budget=game.farmBudget(t);if(!budget)return;const f=Math.min(1,(game.state.farmPaid[t.id]||0)/budget),w=44,x=p.x-w/2,y=p.y+22;ctx.fillStyle="#0b1a0ccc";ctx.fillRect(x-1,y-1,w+2,6);ctx.fillStyle=f>=1?"#f2db6b":"#8ee07a";ctx.fillRect(x,y,w*f,4);}
 function manaBump(tier){const el=$("mana").parentElement;el.classList.remove("gain","gain-big");void el.offsetWidth;el.classList.add(tier>=3?"gain-big":"gain");sfx.play(tier>=3?"harvestBig":"harvest");}
- function flyGem(c){if(!$("titleScreen").hidden)return;if(calmMotion||gemsInFlight>=8||!document.body.animate){manaBump(c.tier);return;}
-  const cv=$("field").getBoundingClientRect(),to=$("mana").parentElement.getBoundingClientRect();if(!cv.width||!to.width){manaBump(c.tier);return;}
-  const x=cv.left+c.x*cv.width/game.map.width,y=cv.top+c.y*cv.height/game.map.height,tx=to.left+16,ty=to.top+to.height/2,dx=tx-x,dy=ty-y;
-  const g=document.createElement("span");g.className="mana-gem"+(c.tier>=3?" big":"");g.style.left=x+"px";g.style.top=y+"px";document.body.append(g);gemsInFlight++;
-  const lift=-26-c.tier*4,side=(Math.random()-.5)*30;
-  const a=g.animate([{transform:"translate(-50%,-50%) translate(0,0) scale(.3) rotate(45deg)",opacity:0},{offset:.22,transform:"translate(-50%,-50%) translate("+side+"px,"+lift+"px) scale(1.15) rotate(45deg)",opacity:1},{offset:.38,transform:"translate(-50%,-50%) translate("+side*1.2+"px,"+(lift-6)+"px) scale(1) rotate(45deg)",opacity:1},{transform:"translate(-50%,-50%) translate("+dx+"px,"+dy+"px) scale(.45) rotate(45deg)",opacity:.9}],{duration:900+Math.min(400,Math.hypot(dx,dy)*.25),easing:"cubic-bezier(.45,0,.4,1)"});
-  a.onfinish=a.oncancel=()=>{g.remove();gemsInFlight--;manaBump(c.tier);};}
+ // Harvest gems ride the game clock: a gem launched at tick L-T reaches the mana counter at tick L, the same tick the engine
+ // adds its mana, so the number only goes up when the gem arrives. Pausing, menus and game speed move gems and mana together.
+ const gems=[];
+ function flyGem(c){const g=calmMotion||gemsInFlight>=8||!$("titleScreen").hidden?null:document.createElement("span");
+  if(g){g.className="mana-gem"+(c.tier>=3?" big":"");g.style.opacity="0";document.body.append(g);gemsInFlight++;}
+  gems.push({el:g,state:game.state,x:c.x,y:c.y,tier:c.tier,land:c.land??game.state.tick,ticks:c.ticks||1,lift:-26-c.tier*4,side:(Math.random()-.5)*30});}
+ const ease=t=>t<.5?4*t*t*t:1-Math.pow(-2*t+2,3)/2;
+ function moveGems(){if(!gems.length)return;const s=game.state,cv=$("field").getBoundingClientRect(),to=$("mana").parentElement.getBoundingClientRect(),now=s.tick+(clockRunning(game)?Math.min(1,accumulator/game.tickMs):0);
+  for(let i=gems.length-1;i>=0;i--){const m=gems[i],gone=m.state!==s||s.phase==="lost";
+   if(gone||s.tick>=m.land){if(m.el){m.el.remove();gemsInFlight--;}gems.splice(i,1);if(!gone)manaBump(m.tier);continue;}
+   if(!m.el||!cv.width||!to.width)continue;
+   const p=Math.max(0,Math.min(1,(now-(m.land-m.ticks))/m.ticks)),x=cv.left+m.x*cv.width/game.map.width,y=cv.top+m.y*cv.height/game.map.height,dx=to.left+16-x,dy=to.top+to.height/2-y;
+   let tx,ty,sc,op;if(p<.22){const k=p/.22;tx=m.side*k;ty=m.lift*k;sc=.3+.85*k;op=k;}else if(p<.38){const k=(p-.22)/.16;tx=m.side*(1+.2*k);ty=m.lift-6*k;sc=1.15-.15*k;op=1;}else{const k=ease((p-.38)/.62);tx=m.side*1.2+(dx-m.side*1.2)*k;ty=m.lift-6+(dy-m.lift+6)*k;sc=1-.55*k;op=1-.1*k;}
+   m.el.style.left=x+"px";m.el.style.top=y+"px";m.el.style.opacity=op.toFixed(2);m.el.style.transform="translate(-50%,-50%) translate("+tx.toFixed(1)+"px,"+ty.toFixed(1)+"px) scale("+sc.toFixed(2)+") rotate(45deg)";}}
  function handleCues(cues){for(const c of cues){if(c.type==="sound"){sfx.play(c.name,c.x!=null?{pan:(c.x/game.map.width*2-1)*.7}:undefined);if(c.name.startsWith("shot_")&&c.x!=null&&sfx.attackDue()){const pad=game.map.pads.findIndex((p,i)=>p.x===c.x&&game.state.towers[i]);if(pad>=0)towerSay(pad,"attack");}}else if(c.type==="harvest")flyGem(c);else if(c.type==="gameOver"){recordTelemetry(c.won?"victory":game.state.mode==="endless"?"endless-complete":"defeat");clearRun(game.mission?MISSION_RUN_KEY:RUN_KEY);}if(c.type==="gameOver")setTimeout(()=>showEnd(c.won,c.stars),c.won?900:600);else if(c.type==="banner")banner(c.title,c.sub,c.tone);else if(c.type==="toast")notice(c.text);else if(c.type==="leak"){const el=$("health").parentElement;el.classList.remove("hit");void el.offsetWidth;el.classList.add("hit");}}}
  // Copied battle stats: the engine report plus the device, game speed and pause time, and any errors this session.
  const noteError=m=>{if(session.errors.length<12)session.errors.push(String(m).slice(0,240));};
@@ -671,12 +690,13 @@ function manaBump(tier){const el=$("mana").parentElement;el.classList.remove("ga
  function frame(now){
   if(portrait.matches)return;
   const elapsed=last===null?0:Math.min(250,Math.max(0,now-last));last=now;
-  if(speed&&game.state.phase==="active")governor.sample(elapsed);
+  if(speed&&game.state.phase==="active"){governor.sample(elapsed);telemetryRun.frames?.sample(elapsed);}
   if(game.state.phase==="active"&&$("titleScreen").hidden){const k=document.querySelector("dialog[open]")?"menu":speed?"x"+speed:"paused";session.time[k]=(session.time[k]||0)+elapsed;}
   // Between Onslaught waves the clock keeps running too (clock.mjs), so the next wave arrives on time.
   if(speed&&clockRunning(game)&&!document.querySelector("dialog[open]")){accumulator=advance(game,accumulator+elapsed*speed);if(!clockRunning(game)){notice(game.state.phase==="won"?game.mission?"Victory! "+game.mission.name+" is clear.":"Victory! All 25 Gauntlet waves completed. Continue into endless survival.":game.state.phase==="lost"?"Defeat. Open the menu to restart.":"Wave complete. Prepare your next defense.",game.state.phase!=="ready");}}
   else accumulator=0;
-  handleCues(fx.update(game,now));const sh=fx.offset(now);$("map").style.transform=sh.x||sh.y?"translate("+sh.x.toFixed(1)+"px,"+sh.y.toFixed(1)+"px)":"";
+  if(now-achPeekAt>1000){achPeekAt=now;achPeek();}
+  handleCues(fx.update(game,now));moveGems();const sh=fx.offset(now);$("map").style.transform=sh.x||sh.y?"translate("+sh.x.toFixed(1)+"px,"+sh.y.toFixed(1)+"px)":"";
   checkUnlocks();renderField();
   const state=game.state;
   if(hudPaintState!==state||hudPaintTick!==state.tick||hudPaintSeq!==state.sequence||now-hudPaintAt>=80){
@@ -691,11 +711,11 @@ function manaBump(tier){const el=$("mana").parentElement;el.classList.remove("ga
  // Continue: the current run is saved in this browser every few seconds, when the tab is hidden or closed, and when leaving to the menu.
  const RUN_KEY="archemancy.run.v1";let lastSave=0,resettingGame=false;
  function runLive(){const s=game.state;return s.mode!=="sandbox"&&(s.phase==="ready"||s.phase==="active")&&(!!game.mission||s.wave>0||Object.keys(s.towers).length>0);}
- function saveRun(){if(resettingGame||!runLive())return;try{storage?.setItem(game.mission?MISSION_RUN_KEY:RUN_KEY,JSON.stringify({...game.snapshot(),telemetryContext:{...telemetryRun,speed:{...session.time}}}));lastSave=performance.now();}catch{}}
+ function saveRun(){if(resettingGame||!runLive())return;try{storage?.setItem(game.mission?MISSION_RUN_KEY:RUN_KEY,JSON.stringify({...game.snapshot(),telemetryContext:{...telemetryRun,frames:undefined,speed:{...session.time}}}));lastSave=performance.now();}catch{}}
  function clearRun(key=RUN_KEY){try{storage?.removeItem(key);}catch{}}
  function loadRun(key=RUN_KEY){try{const raw=storage?.getItem(key);if(!raw||raw.length>4*1024*1024)return null;const save=JSON.parse(raw);if(!save||(key===MISSION_RUN_KEY)!==!!save.missionId||!createEngine(1,save.state?.initialMode,save.state?.mapId,save.missionId).restore(save))return null;return save;}catch{return null;}}
  window.addEventListener("pagehide",saveRun);
- function continueRun(key=RUN_KEY){const save=loadRun(key);if(!save){renderTitle();return;}const resumed=createEngine(1,save.state.initialMode,save.state.mapId,save.missionId);if(!resumed.restore(save)){notice("Saved battle could not be restored. Your saved data was retained.",true);renderTitle();return;}sfx.unlock();game=resumed;telemetryRun=save.telemetryContext?.id?{...save.telemetryContext}:newTelemetryRun();telemetryRun.rulesVersion||=VERSION;if(save.version!==VERSION&&!telemetryRun.rulesVersion.includes("-mixed-"))telemetryRun.rulesVersion=save.version+"-mixed-"+VERSION;session.time={...telemetryRun.speed};useMap();fx.reset();fx.sync(game);$("waveBanner").hidden=true;$("endScreen").hidden=true;seenWaves=game.state.waveHistory.length;runXp=0;renderHudLevel();selected=null;selectedCard=null;rallying=false;moving=false;schoolOpen=false;preview=null;heroKey="";lastEvent=-1;handKey="";contributionKey="";$("padSelect").value="";$("mode").value=game.state.mode;closeDialogs();$("titleScreen").hidden=true;sfx.music(true);const mid=game.state.phase==="active";setSpeed(mid?0:1);notice(mid?"Run restored, paused mid-wave. Press play to resume.":"Run restored. Send the next wave when ready.",true);renderHud();}
+ function continueRun(key=RUN_KEY){const save=loadRun(key);if(!save){renderTitle();return;}const resumed=createEngine(1,save.state.initialMode,save.state.mapId,save.missionId);if(!resumed.restore(save)){notice("Saved battle could not be restored. Your saved data was retained.",true);renderTitle();return;}sfx.unlock();game=resumed;telemetryRun=save.telemetryContext?.id?{...save.telemetryContext,frames:createFrameStats()}:newTelemetryRun();telemetryRun.rulesVersion||=VERSION;if(save.version!==VERSION&&!telemetryRun.rulesVersion.includes("-mixed-"))telemetryRun.rulesVersion=save.version+"-mixed-"+VERSION;session.time={...telemetryRun.speed};useMap();fx.reset();fx.sync(game);$("waveBanner").hidden=true;$("endScreen").hidden=true;seenWaves=game.state.waveHistory.length;achPrime();runXp=0;renderHudLevel();selected=null;selectedCard=null;rallying=false;moving=false;schoolOpen=false;preview=null;heroKey="";lastEvent=-1;handKey="";contributionKey="";$("padSelect").value="";$("mode").value=game.state.mode;closeDialogs();$("titleScreen").hidden=true;sfx.music(true);const mid=game.state.phase==="active";setSpeed(mid?0:1);notice(mid?"Run restored, paused mid-wave. Press play to resume.":"Run restored. Send the next wave when ready.",true);renderHud();}
  // Players can keep a tab open across releases. Check for a newer build and offer a reload.
  const label=v=>"Beta "+String(v).replace(/^0\.1\.0-beta\./,"");text($("buildVersion"),label(VERSION));
  $("updateReload").addEventListener("click",()=>location.reload());
@@ -716,11 +736,47 @@ function manaBump(tier){const el=$("mana").parentElement;el.classList.remove("ga
  const worldNodes=progress.REGIONS.map((r,i)=>{const b=document.createElement("button");b.type="button";b.className="world-node";b.style.left=NODES[i][0]*100+"%";b.style.top=NODES[i][1]*100+"%";
   b.innerHTML='<span class="node-num">'+(i+1)+'</span><span class="node-name"></span><span class="node-stars" aria-hidden="true"></span>';b.querySelector(".node-name").textContent=r.name;
   b.addEventListener("click",()=>openAtlas(r.map));world.append(b);return b;});
- $("mapChoices").before(world);try{paintWorld(world.querySelector("canvas").getContext("2d"),1000,300);}catch{}
+ $("mapChoices").before(world);
  // Campaign deckbuilding (campaign.mjs): Treasure, Shop and Deck on the world map; a spell draft after each Gauntlet battle.
  // Gauntlet runs (not the Daily) play the campaign deck; Endless, Daily and the Proving Grounds keep the 30-spell list.
  let camp=campaignLib.sanitize(profile.camp,game.cards);
+ if(campaignLib.openRelics(camp,feats.relicsFor(profile)).length){profile.camp=camp;progress.save(storage,profile);}
+ // Feats: checked after every cleared wave and at the end of each battle. Each one opens a relic for campaign shops and packs.
+ function featRun(extra={}){const s=game.state;return {mode:s.mode,won:s.phase==="won",gauntlet:s.mode==="campaign"&&!game.mission&&!s.daily,frontier:!!s.frontier,wave:s.wave,leaks:s.stats.leaks,casts:s.stats.casts,fallen:s.stats.fallen,relics:s.kit?.relics?.length||0,onslaught:!!s.onslaught,difficulty:s.difficulty,health:s.health,...extra};}
+ function checkFeats(extra){const fresh=feats.earn(profile,featRun(extra));if(!fresh.length)return;campaignLib.openRelics(camp,fresh.map(f=>f.relic).filter(Boolean));profile.camp=camp;progress.save(storage,profile);achTick(null);}
  function saveCamp(){profile.camp=camp;progress.save(storage,profile);}
+ // Level milestones (levels 7-50): Treasure goes into the campaign; mastery stars and titles are read from the level itself.
+ function payLevels(){const r=progress.claimLevelRewards(profile);if(r.gold)camp.treasure+=r.gold;saveCamp();if(r.gold)try{renderCampBar();}catch{}return r;}
+ function levelPayText(r){const stars=r.levels.reduce((a,l)=>a+l.star,0),titles=r.levels.map(l=>l.title).filter(Boolean);return [r.gold?"+"+r.gold+" ◆ Treasure":"",stars?"+"+stars+" mastery ★":"",...titles.map(t=>"title “"+t+"”")].filter(Boolean).join(", ");}
+ {const r=payLevels();if(r.levels.length)setTimeout(()=>notice("Level rewards for levels "+r.levels[0].level+(r.levels.length>1?"-"+r.levels.at(-1).level:"")+": "+levelPayText(r)+".",true),1200);}
+ // Achievements (achievements.mjs): a lifetime record banked from each battle, checked after every cleared wave and at the end.
+ // New ones pay their reward at once (Treasure into the campaign, a relic opened in shops and packs) and slide in as a toast.
+ let achBank={},achWaves=0,achPeak={},achPeekAt=0,achMenu=null;
+ const levelTitle=document.createElement("span");levelTitle.className="level-title";levelTitle.hidden=true;$("xpText").after(levelTitle);
+ const achToasts=createToasts(document,{avoid:()=>$("notice"),corner:()=>!$("titleScreen").hidden,relicName:id=>BY_ID[id]?.name||id,sound:()=>sfx.play("star"),reduced:()=>matchMedia("(prefers-reduced-motion: reduce)").matches});
+ function achCat(){return {towers:Object.keys(game.roster).length,branches:Object.keys(game.roster).length*2,spells:Object.keys(game.cards).length,enemies:Object.keys(game.types).length,codex:Object.keys(game.types).length+Object.keys(game.roster).length+Object.keys(game.cards).length,commanders:Object.keys(game.commanders).length};}
+ function achCtx(){return achievements.context(profile,{camp,dailyBook:daily.load(storage),cat:achCat()});}
+ function achPeek(){const s=game.state;if(s.mode==="sandbox"||s.phase!=="active")return;const troops=s.troops.filter(u=>u.hp>0).length,pending=(s.pendingWaves||[]).length;achPeak.troops=Math.max(achPeak.troops||0,troops);achPeak.pending=Math.max(achPeak.pending||0,pending);achPeak.storm=Math.max(achPeak.storm||0,s.storm||0);if(troops>=40||pending>=3)achTick(false);}
+ function runFacts(over){const s=game.state,all=[...s.towerHistory,...Object.values(s.towers)],cm=s.commander,kills=s.enemyKills||{},sum=f=>Object.entries(kills).filter(([k])=>game.types[k]&&f(game.types[k])).reduce((a,[,n])=>a+n,0);
+  return {mode:s.mode,won:s.phase==="won",over:!!over,gauntlet:s.mode==="campaign"&&!game.mission&&!s.daily,kills:s.stats.kills,casts:s.stats.casts,built:all.length,waves:s.waveHistory.length,wave:s.waveHistory.at(-1)?.wave||0,mana:s.stats.manaEarned,farm:s.stats.farmMana,early:s.stats.earlyCalls,
+   bosses:sum(t=>t.boss),fliers:sum(t=>t.flying),cmdKills:cm?.kills||0,tokens:s.cmdOwner?.summons||0,storm:Math.max(achPeak.storm||0,s.storm||0),troops:Math.max(achPeak.troops||0,s.troops.filter(u=>u.hp>0).length),sold:s.towerHistory.length,vet:Math.max(0,...all.map(t=>t.kills||0)),
+   kinds:[...new Set(all.map(t=>t.kind))],branches:[...new Set(all.filter(t=>t.tier>=4&&t.branch).map(t=>t.kind+":"+t.branch))],spells:Object.keys(s.cardCasts||{}).filter(k=>s.cardCasts[k]>0),
+   commander:cm?.id||null,commanderFell:!!(cm&&cm.deaths>0),season:s.season||"summer",health:s.health,difficulty:s.difficulty,omens:s.omens?.length||0,colors:new Set(all.map(t=>game.roster[t.kind]?.color)).size,pending:Math.max(achPeak.pending||0,(s.pendingWaves||[]).length),hour:new Date().getHours()};}
+ // A resumed battle was banked up to its last save, so its counts so far are not added again.
+ function achPrime(){const f=runFacts(false);achBank={};for(const k of ["kills","casts","built","waves","bosses","fliers","cmdKills","mana"])achBank[k]=f[k]||0;achWaves=game.state.waveHistory.length;achPeak={};}
+ function achGrant(fresh,quiet=false){if(!fresh.length)return;let gold=0;for(const a of fresh){gold+=a.reward.gold||0;if(a.reward.relic)campaignLib.openRelics(camp,[a.reward.relic]);}camp.treasure+=gold;saveCamp();renderCampBar();if(!quiet)achToasts.push(fresh);achMenu?.refresh();return gold;}
+ // over: true at the end of a battle, false after a cleared wave, null when only the profile changed (a feat, a badge).
+ function achTick(over){if(game.state.mode==="sandbox")return;if(over!==null)achBank=achievements.bank(profile.life||(profile.life=achievements.newLife()),runFacts(over),achBank);const fresh=achievements.check(profile,achCtx());progress.save(storage,profile);achGrant(fresh);}
+ function achBoot(){
+  achMenu=mountAchievements({doc:document,dialog:$("achDialog"),trigger:$("openTrials"),read:achCtx,
+   relic:{name:id=>BY_ID[id]?.name||id,card:id=>BY_ID[id],omen:id=>feats.OMEN_CARDS[id]},cardArt,
+   onWear:t=>{profile.title=t;progress.save(storage,profile);renderLevel();},onSeen:ids=>{if(achievements.seen(profile,ids))progress.save(storage,profile);},
+   beforeOpen:()=>{closeDialogs();sfx.unlock();achToasts.clearNotes();},sound:()=>sfx.play("click")});
+  // Old saves: earn whatever the profile already proves, pay it out once, and say so in one line instead of a toast per achievement.
+  const fresh=achievements.check(profile,achCtx());
+  if(fresh.length){progress.save(storage,profile);const gold=achGrant(fresh,true);setTimeout(()=>achToasts.note("Achievements are here",fresh.length+" earned from past battles",gold?"+"+gold+" ◆ Treasure for your campaign":"Open Achievements under your level"),1200);}
+ }
+
  const KIND_NAMES={relic:"Relic",boon:"Boon",ritual:"Ritual",forbidden:"Forbidden",land:"Land",spell:"Spell"};
  const SUB_NAMES={chips:"Flat damage",mult:"Percent damage",xmult:"Multiplier",econ:"Economy",retrigger:"Double up",utility:"Utility"};
  const tColor=x=>x.kind==="spell"?game.cards[x.id].color:(BY_ID[x.id]?.ci||"C")[0]||"C";
@@ -823,14 +879,14 @@ function manaBump(tier){const el=$("mana").parentElement;el.classList.remove("ga
  $("draftSkip").addEventListener("click",()=>{if(campaignLib.pickDraft(camp,null)){saveCamp();sfx.play("coin");notice("+2 Treasure.");closeDialogs();renderWorld();$("endCamp").querySelector(".reward-draft")?.remove();}});
  $("campReroll").addEventListener("click",()=>{if(campaignLib.reroll(camp,game.cards)){saveCamp();sfx.play("coin");renderCampShop();renderWorld();}});
  $("pickCancel").addEventListener("click",()=>{if(camp.pack){renderPack();showDialog("packDialog");return;}showDialog("campShopDialog");renderCampShop();});
- const campBar=document.createElement("div");campBar.className="camp-bar";campBar.innerHTML='<span class="camp-gold" aria-label="Treasure"></span><button type="button" class="stone-btn camp-deck">🂠 Deck</button><button type="button" class="stone-btn camp-shop">⚖ Shop</button><button type="button" class="stone-btn camp-draft" hidden>✦ Pick a spell</button>';
- world.after(campBar);
+ const campBar=document.querySelector(".field-orders .camp-bar")||document.createElement("div");
+ if(!campBar.isConnected){campBar.className="camp-bar";campBar.innerHTML='<span class="camp-gold" aria-label="Treasure"></span><button type="button" class="stone-btn camp-deck">🂠 Deck</button><button type="button" class="stone-btn camp-shop">Shop</button><button type="button" class="stone-btn camp-draft" hidden>✦ Pick a spell</button>';world.after(campBar);}
  campBar.querySelector(".camp-deck").addEventListener("click",()=>{sfx.unlock();sfx.play("click");renderCampDeck();showDialog("campDeckDialog");});
  campBar.querySelector(".camp-shop").addEventListener("click",()=>{sfx.unlock();sfx.play("click");if(camp.pack){renderPack();showDialog("packDialog");return;}renderCampShop();showDialog("campShopDialog");});
  campBar.querySelector(".camp-draft").addEventListener("click",()=>{sfx.unlock();sfx.play("click");renderDraft();showDialog("draftDialog");});
- function renderCampBar(){campBar.querySelector(".camp-gold").textContent="◆ "+camp.treasure;campBar.querySelector(".camp-deck").textContent="🂠 Deck · "+camp.deck.length;campBar.querySelector(".camp-draft").hidden=!camp.draft;const shop=campBar.querySelector(".camp-shop"),fresh=!!(camp.shop?.fresh||camp.pack);shop.classList.toggle("camp-new",fresh);shop.textContent=camp.pack?"⚖ Shop · open pack":fresh?"⚖ Shop · new stock":"⚖ Shop";const balance=$("endCamp").querySelector(".reward-balance");if(balance)text(balance,camp.treasure+" available in the Shop");}
+ function renderCampBar(){campBar.querySelector(".camp-gold").textContent="◆ "+camp.treasure;campBar.querySelector(".camp-deck").textContent="🂠 Deck · "+camp.deck.length;campBar.querySelector(".camp-draft").hidden=!camp.draft;const shop=campBar.querySelector(".camp-shop"),fresh=!!(camp.shop?.fresh||camp.pack);shop.classList.toggle("camp-new",fresh);shop.textContent=camp.pack?"Shop · open pack":fresh?"Shop · new stock":"Shop";const balance=$("endCamp").querySelector(".reward-balance");if(balance)text(balance,camp.treasure+" available in the Shop");}
  // After a Gauntlet battle with the campaign deck: pay Treasure once, restock the Shop and offer a draft.
- function campaignPayout(won,stars,firstMissionWin){const s=game.state;if((game.mission&&(!firstMissionWin||game.mission.category))||!s.kit||s.daily||s.mode!=="campaign"&&s.initialMode!=="campaign"||s.campPaid)return null;s.campPaid=true;const r=campaignLib.finishBattle(camp,{won,stars,wave:s.wave,advanceAnte:!game.mission},game.cards);saveCamp();return r;}
+ function campaignPayout(won,stars,firstMissionWin){const s=game.state;if((game.mission&&(!firstMissionWin||game.mission.category))||!s.kit||s.daily||s.mode!=="campaign"&&s.initialMode!=="campaign"||s.campPaid)return null;s.campPaid=true;const r=campaignLib.finishBattle(camp,{won,stars,wave:s.wave,advanceAnte:!game.mission,omens:s.omens?.length||0},game.cards);saveCamp();return r;}
  function renderWorld(){renderCampBar();progress.REGIONS.forEach((r,i)=>{const b=worldNodes[i],open=!!r.map&&progress.mapOpen(profile,r.map),st=r.map?progress.mapStars(profile,r.map):0;b.classList.toggle("locked",!open);b.classList.toggle("current",r.map===mapPick());
   b.querySelector(".node-stars").textContent=r.map?"★".repeat(st)+"☆".repeat(3-st):"Soon";b.setAttribute("aria-label","Explore "+r.name+(open?"":", locked"));});}
  const thumbDone={},thumbScratch=document.createElement("canvas");thumbScratch.width=1000;thumbScratch.height=600;
@@ -844,7 +900,7 @@ function manaBump(tier){const el=$("mana").parentElement;el.classList.remove("ga
  function previewMap(){if(runLive()||game.map.id===mapPick())return;game=createEngine(1,"campaign",mapPick());useMap();fx.reset();fx.sync(game);}
  previewMap();
  // Star upgrades: spend best-run stars on permanent perks. They apply when a new Gauntlet or Endless run starts.
- function renderPerks(){const free=progress.freeStars(profile),total=progress.totalStars(profile);text($("perksStatus"),total?"You have "+free+" of "+total+" ★ to spend. Earn more by beating the Gauntlet on each map and difficulty. Upgrades apply to new Gauntlet and Endless runs. Refund any time.":"Win a Gauntlet to earn your first stars (up to 3 per map and difficulty). Spend them here on permanent upgrades.");
+ function renderPerks(){const free=progress.freeStars(profile),total=progress.totalStars(profile);const mastery=progress.levelStars(profile);text($("perksStatus"),total+mastery?"You have "+free+" of "+(total+mastery)+" ★ to spend"+(mastery?" ("+mastery+" mastery ★ from player levels)":"")+". Earn more by beating the Gauntlet on each map and difficulty, and every 5th player level from 10. Upgrades apply to new Gauntlet and Endless runs. Refund any time.":"Win a Gauntlet to earn your first stars (up to 3 per map and difficulty). Spend them here on permanent upgrades.");
   $("perkList").replaceChildren(...Object.entries(PERKS).map(([k,d])=>{const n=profile.perks[k]||0,row=document.createElement("div"),info=document.createElement("div"),name=document.createElement("strong"),desc=document.createElement("small"),pips=document.createElement("span"),b=document.createElement("button");
    row.className="perk";if(d.color)row.style.setProperty("--school",colors[d.color]);name.textContent=d.name;desc.textContent=d.text;pips.className="pips";pips.setAttribute("aria-label","Rank "+n+" of 3");for(let i=0;i<3;i++){const dot=document.createElement("i");if(i<n)dot.className="on";pips.append(dot);}info.append(name,desc,pips);
    const cost=PERK_COSTS[n];b.type="button";b.textContent=n>=3?"Maxed":"Upgrade · "+cost+" ★";b.disabled=n>=3||free<cost;b.addEventListener("click",()=>{if(progress.buyPerk(profile,k)){progress.save(storage,profile);sfx.play("upgrade");renderPerks();renderTitle();}});row.append(info,b);return row;}));
@@ -852,10 +908,10 @@ function manaBump(tier){const el=$("mana").parentElement;el.classList.remove("ga
  $("openPerks").addEventListener("click",()=>{sfx.unlock();sfx.play("click");renderPerks();showDialog("perksDialog");});
  $("perksReset").addEventListener("click",()=>{if(progress.resetPerks(profile)){progress.save(storage,profile);sfx.play("sell");renderPerks();renderTitle();}});
  const ONS_TEXT="Waves arrive every 30 s, cleared road or not";
+ // Omen toggles sit under the Onslaught toggle in Gauntlet setup; they only show once a feat has unlocked one.
+ const omenBox=document.createElement("div");omenBox.className="omen-toggles";$("onslaughtToggle").after(omenBox);
+ function renderOmens(){const open=feats.omensFor(profile),on=feats.activeOmens(profile);omenBox.hidden=!open.length;omenBox.replaceChildren(...open.map(k=>{const o=feats.OMEN_CARDS[k],b=document.createElement("button"),sm=document.createElement("small");b.type="button";b.className="onslaught-toggle omen-toggle";b.dataset.omen=k;b.setAttribute("aria-pressed",String(on.includes(k)));b.textContent="Omen · "+o.name+": "+(on.includes(k)?"on":"off");sm.textContent=o.text+" +25% Treasure. Gauntlet and Endless Frontier.";b.append(sm);b.addEventListener("click",()=>{const cur=feats.activeOmens(profile);profile.omens=cur.includes(k)?cur.filter(x=>x!==k):[...cur,k];progress.save(storage,profile);sfx.unlock();sfx.play("click");renderTitle();});return b;}));}
  $("onslaughtToggle").addEventListener("click",()=>{profile.onslaught=!profile.onslaught;progress.save(storage,profile);sfx.unlock();sfx.play("click");renderTitle();});
- const TRIALS=[..."WUBRG"].map(c=>["mono:"+c,"Mono-"+({W:"White",U:"Blue",B:"Black",R:"Red",G:"Green"})[c],"Win a Gauntlet building only "+({W:"white",U:"blue",B:"black",R:"red",G:"green"})[c]+" towers.",c]);
- function trialRows(){return [...TRIALS,...Object.entries(MAPS).map(([id,m])=>["onslaught:"+id,"Onslaught: "+m.name,"Win an Onslaught Gauntlet on "+m.name+".",null])];}
- function renderTrials(){$("trialList").replaceChildren(...trialRows().map(([k,name,desc,c])=>{const row=document.createElement("div"),info=document.createElement("div"),n=document.createElement("strong"),d=document.createElement("small"),badge=document.createElement("span");row.className="perk trial"+(profile.badges[k]?" earned":"");if(c)row.style.setProperty("--school",colors[c]);n.textContent=name;d.textContent=desc;badge.className="trial-badge";badge.textContent=profile.badges[k]?"✓ Earned":"Not yet";info.append(n,d);row.append(info,badge);return row;}));}
  // Codex: every enemy, tower and spell met so far, recorded the first time it appears in a run.
  let codexTab="e",seenKey="";
  function noteSeen(s){if(!$("titleScreen").hidden)return;const e=[...new Set(s.enemies.map(x=>x.kind))],t=[...new Set(Object.values(s.towers).map(x=>x.kind))],c=[...new Set(s.hand)],key=e.join()+"|"+t.join()+"|"+c.join();if(key===seenKey)return;seenKey=key;if(progress.see(profile,"e",e)|progress.see(profile,"t",t)|progress.see(profile,"c",c))progress.save(storage,profile);}
@@ -869,20 +925,27 @@ function manaBump(tier){const el=$("mana").parentElement;el.classList.remove("ga
  function renderCodex(){const ids={e:Object.keys(game.types),t:Object.keys(game.roster),c:Object.keys(game.cards)}[codexTab];for(const b of document.querySelectorAll("[data-codex]"))b.setAttribute("aria-pressed",String(b.dataset.codex===codexTab));const got=ids.filter(id=>profile.seen[codexTab].includes(id)).length;text($("codexStatus"),got+" of "+ids.length+" discovered. Entries fill in the first time you meet them in a run.");$("codexList").replaceChildren(...ids.map(id=>codexEntry(codexTab,id)));}
  for(const b of document.querySelectorAll("[data-codex]"))b.addEventListener("click",()=>{codexTab=b.dataset.codex;sfx.play("click");renderCodex();});
  $("openCodex").addEventListener("click",()=>{sfx.unlock();sfx.play("click");renderCodex();showDialog("codexDialog");});
- $("openTrials").addEventListener("click",()=>{sfx.unlock();sfx.play("click");renderTrials();showDialog("trialsDialog");});
+ $("achMenuOpen").addEventListener("click",()=>achMenu.open());
  $("hudLevel").addEventListener("click",()=>{const i=levelInfo();notice(game.state.mode==="sandbox"?"Level "+i.lv+". The Proving Grounds give no XP.":i.max?"Level "+i.lv+" (max). Everything is open.":"Level "+i.lv+": "+i.have+" / "+i.need+" XP to level "+(i.lv+1)+(i.names.length?", which opens "+i.names.join(", "):"")+". Each wave you clear gives 10 + its number in XP.",true);});
  $("bossHint").addEventListener("click",()=>{const e=game.state.enemies.find(x=>x.kind===$("bossHint").dataset.kind&&x.hp>0);if(e)notice(game.types[e.kind].name+": "+bossHint(e),true);});
- function renderLevel(){renderHudLevel();const lv=progress.level(profile),max=lv>=progress.MAX_LEVEL,from=progress.xpToReach(lv),to=progress.xpToReach(lv+1);text($("levelText"),"Level "+lv);$("xpFill").style.width=(max?100:Math.min(100,(profile.xp-from)/(to-from)*100)).toFixed(1)+"%";text($("xpText"),max?"Max level · "+profile.xp+" XP":(profile.xp-from)+" / "+(to-from)+" XP to level "+(lv+1));
+ function renderLevel(){renderHudLevel();const lv=progress.level(profile),max=lv>=progress.MAX_LEVEL,from=progress.xpToReach(lv),to=progress.xpToReach(lv+1);text($("levelText"),"Level "+lv);{const t=achievements.wornTitle(profile);levelTitle.hidden=!t;levelTitle.textContent=t?"“"+t+"”":"";}$("xpFill").style.width=(max?100:Math.min(100,(profile.xp-from)/(to-from)*100)).toFixed(1)+"%";text($("xpText"),max?"Max level · "+profile.xp+" XP":(profile.xp-from)+" / "+(to-from)+" XP to level "+(lv+1));
   for(const b of document.querySelectorAll("[data-map]")){const id=b.dataset.map,need=progress.unlockLevel("maps",id),open=progress.mapOpen(profile,id);b.classList.toggle("locked",!open);b.setAttribute("aria-disabled",String(!open));b.querySelector(".map-lock").hidden=open;b.querySelector(".lock-text").textContent="Level "+need;b.querySelector(".map-sub").textContent=open?MAPS[id].blurb:"Reach level "+need+lockHint(id)+" to open. You are level "+lv+".";
    const n=progress.bestStars(profile,profile.difficulty||"normal",id),st=b.querySelector(".map-stars");st.textContent="★".repeat(n)+"☆".repeat(3-n);st.title=n+" of 3 stars on "+(levelName[profile.difficulty]||"Normal");}
-  const eOpen=progress.isOpen(profile,"modes","endless");$("playEndless").disabled=!eOpen;$("playEndless").textContent=eOpen?"Endless Siege":"Endless · Level "+progress.unlockLevel("modes","endless");
+  {const fOpen=frontier.isOpen(profile),fb=$("playFrontier");fb.hidden=!fOpen;if(fOpen){const top=Math.max(0,...Object.values(profile.frontier||{}));fb.textContent=top?"Frontier · best "+top:"Endless Frontier";fb.title="Endless with your campaign deck and relics. Every 5th wave pays Treasure.";}}const eOpen=progress.isOpen(profile,"modes","endless");$("playEndless").disabled=!eOpen;$("playEndless").textContent=eOpen?"Endless Siege":"Endless · Level "+progress.unlockLevel("modes","endless");
   const oOpen=progress.isOpen(profile,"modes","onslaught");$("onslaughtToggle").disabled=!oOpen;$("onslaughtToggle").lastChild.textContent=oOpen?ONS_TEXT:"Opens at level "+progress.unlockLevel("modes","onslaught");}
- function renderTitle(){applyTitleReveal(progress.level(profile),$);document.querySelector('.title-screen')?.classList.toggle('first-steps',progress.level(profile)<2);renderLevel();renderWorld();renderDaily();titleMenu.render();legendGallery?.updateBadge();{const b=$("onslaughtToggle");b.setAttribute("aria-pressed",String(!!profile.onslaught));b.firstChild.textContent="Onslaught: "+(profile.onslaught&&progress.isOpen(profile,"modes","onslaught")?"on":"off");b.setAttribute("aria-pressed",String(!!profile.onslaught&&progress.isOpen(profile,"modes","onslaught")));const got=trialRows().filter(r=>profile.badges[r[0]]).length;text($("trialsBadge"),got+" of "+trialRows().length);{const all=Object.keys(game.types).length+Object.keys(game.roster).length+Object.keys(game.cards).length,seen=profile.seen.e.length+profile.seen.t.length+profile.seen.c.length;text($("codexBadge"),Math.min(seen,all)+" of "+all);}}{const free=progress.freeStars(profile);text($("perksBadge"),free>0?free+" to spend":"");}for(const b of document.querySelectorAll("[data-map]"))b.setAttribute("aria-pressed",String(b.dataset.map===mapPick()));for(const b of document.querySelectorAll("[data-difficulty]"))b.setAttribute("aria-pressed",String(b.dataset.difficulty===profile.difficulty));{const row=$("seasonChoices");const ok=mapSeasons();row.hidden=ok.length<2;for(const b of row.children){b.hidden=!ok.includes(b.dataset.season);b.setAttribute("aria-pressed",String(b.dataset.season===seasonPick()));}}text($("titleStars"),"Best Gauntlet on "+MAPS[mapPick()].name+": "+["easy","normal","hard"].map(l=>{const n=progress.bestStars(profile,l,mapPick());return levelName[l]+" "+(n?"★".repeat(n)+"☆".repeat(3-n):"—");}).join(" · "));text($("titleVersion"),label(VERSION));{const save=loadRun(),b=$("continueRun");b.hidden=!save;$("titleRestart").hidden=!save;if(save){const st=save.state;text($("continueLabel"),(MAPS[st.mapId]&&st.mapId!=="hollow"?MAPS[st.mapId].name+" · ":"")+(st.mode==="endless"?"Endless Siege":"Gauntlet")+" · Wave "+Math.max(1,st.phase==="active"?st.wave:st.wave+1)+(st.mode==="endless"?"":" of 25")+" · "+(levelName[st.difficulty]||"Normal"));}$("playGauntlet").classList.toggle("primary",!save);}renderSound();paintThumbs();{const row=$("mapChoices"),c=row.querySelector(".map-card[aria-pressed=true]");if(c&&row.scrollWidth>row.clientWidth){const cr=c.getBoundingClientRect(),rr=row.getBoundingClientRect();row.scrollLeft+=cr.left-rr.left-(rr.width-cr.width)/2;}}}
- function renderSound(){const p=sfx.prefs;$("soundToggle").innerHTML=p.sound?ICONS.sound:ICONS.mute;$("soundToggle").setAttribute("aria-label",p.sound?"Sound on":"Sound off");text($("titleSound").querySelector(".tile-label"),"Sound: "+(p.sound?"on":"off"));text($("musicToggle"),"Music: "+(p.music?"on":"off"));text($("voiceToggle"),"Voices: "+(p.voice?"on":"off"));}
+ function renderTitle(){applyTitleReveal(progress.level(profile),$);renderOmens();document.querySelector('.title-screen')?.classList.toggle('first-steps',progress.level(profile)<2);renderLevel();renderWorld();renderDaily();titleMenu.render();legendGallery?.updateBadge();{const b=$("onslaughtToggle");b.setAttribute("aria-pressed",String(!!profile.onslaught));b.firstChild.textContent="Onslaught: "+(profile.onslaught&&progress.isOpen(profile,"modes","onslaught")?"on":"off");b.setAttribute("aria-pressed",String(!!profile.onslaught&&progress.isOpen(profile,"modes","onslaught")));achMenu?.updateBadge();{const all=Object.keys(game.types).length+Object.keys(game.roster).length+Object.keys(game.cards).length,seen=profile.seen.e.length+profile.seen.t.length+profile.seen.c.length;text($("codexBadge"),Math.min(seen,all)+" of "+all);}}{const free=progress.freeStars(profile);text($("perksBadge"),free>0?free+" to spend":"");}for(const b of document.querySelectorAll("[data-map]"))b.setAttribute("aria-pressed",String(b.dataset.map===mapPick()));for(const b of document.querySelectorAll("[data-difficulty]"))b.setAttribute("aria-pressed",String(b.dataset.difficulty===profile.difficulty));{const row=$("seasonChoices");const ok=mapSeasons();row.hidden=ok.length<2;for(const b of row.children){b.hidden=!ok.includes(b.dataset.season);b.setAttribute("aria-pressed",String(b.dataset.season===seasonPick()));}}text($("titleStars"),"Best Gauntlet on "+MAPS[mapPick()].name+": "+["easy","normal","hard"].map(l=>{const n=progress.bestStars(profile,l,mapPick());return levelName[l]+" "+(n?"★".repeat(n)+"☆".repeat(3-n):"—");}).join(" · "));text($("titleVersion"),label(VERSION));{const save=loadRun(),b=$("continueRun");b.hidden=!save;$("titleRestart").hidden=!save;if(save){const st=save.state;text($("continueLabel"),(MAPS[st.mapId]&&st.mapId!=="hollow"?MAPS[st.mapId].name+" · ":"")+(st.mode==="endless"?"Endless Siege":"Gauntlet")+" · Wave "+Math.max(1,st.phase==="active"?st.wave:st.wave+1)+(st.mode==="endless"?"":" of 25")+" · "+(levelName[st.difficulty]||"Normal"));}$("playGauntlet").classList.toggle("primary",!save);}renderSound();paintThumbs();{const row=$("mapChoices"),c=row.querySelector(".map-card[aria-pressed=true]");if(c&&row.scrollWidth>row.clientWidth){const cr=c.getBoundingClientRect(),rr=row.getBoundingClientRect();row.scrollLeft+=cr.left-rr.left-(rr.width-cr.width)/2;}}}
+ // Sound effects and music are separate switches: the HUD has an icon for each, the title screen a tile for each.
+ function renderSound(){const p=sfx.prefs;$("soundToggle").innerHTML=p.sound?ICONS.sound:ICONS.mute;$("soundToggle").setAttribute("aria-label",p.sound?"Sound effects on":"Sound effects off");$("soundToggle").title=p.sound?"Sound effects: on":"Sound effects: off";
+  $("musicHud").innerHTML=p.music?ICONS.music:ICONS.musicOff;$("musicHud").setAttribute("aria-label",p.music?"Music on":"Music off");$("musicHud").title=p.music?"Music: on":"Music: off";
+  text($("titleSound").querySelector(".tile-label"),"Sound: "+(p.sound?"on":"off"));text($("titleMusic").querySelector(".tile-label"),"Music: "+(p.music?"on":"off"));
+  $("titleSound").classList.toggle("off",!p.sound);$("titleMusic").classList.toggle("off",!p.music);
+  text($("soundMenuToggle"),"Sound: "+(p.sound?"on":"off"));text($("musicToggle"),"Music: "+(p.music?"on":"off"));text($("voiceToggle"),"Voices: "+(p.voice?"on":"off"));}
  function showTitle(){saveRun();if(updateSeen){location.reload();return;}closeDialogs();$("endScreen").hidden=true;$("titleScreen").hidden=false;setSpeed(0);renderTitle();}
- function todayDaily(){return daily.dailyFor(daily.dateKey(),MAPS);}
- function startDaily(){const dc=todayDaily();sfx.unlock();restart("campaign",dc);$("titleScreen").hidden=true;sfx.music(true);notice("Daily Challenge · "+game.commanders[dc.commander].name.split(",")[0]+" leads today. "+dc.detail,true);}
- function renderDaily(){const dc=todayDaily(),book=daily.load(storage),day=book.days[dc.date],st=daily.streak(book,dc.date),best=day?.best;text($("dailyLabel"),daily.prettyDate(dc.date)+" · "+MAPS[dc.map].name+" · "+game.commanders[dc.commander].name.split(",")[0]+" · "+dc.twistName+(best?" · Best: "+(best.won?"★".repeat(best.stars):"wave "+best.wave):"")+(st>1?" · "+st+"-day streak":""));}
+ function dailyOf(date){return daily.dailyFor(date,MAPS,BY_ID);}
+ function todayDaily(){return dailyOf(daily.dateKey());}
+ const relicNames=dc=>(dc.relics||[]).map(id=>BY_ID[id]?.name).filter(Boolean);
+ function startDaily(){const dc=todayDaily();sfx.unlock();restart("campaign",dc);$("titleScreen").hidden=true;sfx.music(true);notice("Daily Challenge · "+game.commanders[dc.commander].name.split(",")[0]+" leads today. "+dc.detail+(dc.relics?.length?" Lent relics: "+relicNames(dc).join(" and ")+".":""),true);}
+ function renderDaily(){const dc=todayDaily(),book=daily.load(storage),day=book.days[dc.date],st=daily.streak(book,dc.date),best=day?.best;text($("dailyLabel"),daily.prettyDate(dc.date)+" · "+MAPS[dc.map].name+" · "+game.commanders[dc.commander].name.split(",")[0]+" · "+dc.twistName+(dc.relics?.length?" · Relics: "+relicNames(dc).join(" & "):"")+(best?" · Best: "+(best.won?"★".repeat(best.stars):"wave "+best.wave):"")+(st>1?" · "+st+"-day streak":""));}
  const atlas=createCampaignAtlas({
   profile,
   paintRegion:(ctx,map)=>{const region=createEngine(1,"campaign",map);region.state.season=thumbSeason(map);paintMapArt(ctx,region,{still:true});},
@@ -895,21 +958,24 @@ function manaBump(tier){const el=$("mana").parentElement;el.classList.remove("ga
   onNavigate:()=>{sfx.unlock();sfx.play("click");}
  });
  document.querySelector(".game-shell").append(atlas.dialog);
- const atlasButton=btn("Campaign Map",()=>openAtlas());
- atlasButton.className="stone-btn campaign-map-btn";
- $("playGauntlet").before(atlasButton);
+ const atlasButton=document.getElementById("campaignMapButton")||btn("Campaign Map",()=>openAtlas());
+ if(!atlasButton.isConnected){atlasButton.className="stone-btn campaign-map-btn";$("playGauntlet").before(atlasButton);}
+ else atlasButton.addEventListener("click",()=>openAtlas());
  const titleMenu=createTitleMenu({
   title:$("titleScreen"),
   campaignBar:campBar,
   openBattlefields:()=>{
    sfx.unlock();sfx.play("click");
+   const plate=document.querySelector("#battlefieldDialog .world-map canvas");
+   if(plate&&!plate.dataset.atlasArt){try{paintWorld(plate.getContext("2d"),1000,300);}catch{}}
    showDialog("battlefieldDialog");titleMenu.revealSelected();
   },
   orders:()=>({
    name:MAPS[mapPick()].name,
    difficulty:levelName[profile.difficulty],
    season:({summer:"Summer",autumn:"Autumn",winter:"Winter"})[seasonPick()],
-   onslaught:profile.onslaught&&progress.isOpen(profile,"modes","onslaught")
+   onslaught:profile.onslaught&&progress.isOpen(profile,"modes","onslaught"),
+   omens:feats.activeOmens(profile).length
   })
  });
 
@@ -953,14 +1019,14 @@ function manaBump(tier){const el=$("mana").parentElement;el.classList.remove("ga
   if(mission.commander){sfx.unlock();launch();}
   else chooseBeforeBattle("campaign",mission.name+" · "+levelName[difficulty],launch,onCancel,!mission.category);
  }
- function startRun(mode,{map,difficulty=profile.difficulty,onCancel}={}){
+ function startRun(mode,{map,difficulty=profile.difficulty,onCancel,isFrontier=false}={}){
   const launch=id=>{
    if(map){profile.map=map;progress.save(storage,profile);}
-   restart(mode,null,null,null,id,difficulty);$("titleScreen").hidden=true;sfx.music(true);
-   notice(mode==="sandbox"?"Proving Grounds: open the menu for sandbox tools.":"Tap a building spot to build your first tower.");
+   restart(mode,null,null,null,id,difficulty,isFrontier);$("titleScreen").hidden=true;sfx.music(true);
+   notice(isFrontier?"Endless Frontier: your campaign deck and relics hold the road. Every 5th wave pays Treasure.":mode==="sandbox"?"Proving Grounds: open the menu for sandbox tools.":"Tap a building spot to build your first tower.");
   };
   if(mode==="sandbox"){sfx.unlock();launch();}
-  else chooseBeforeBattle(mode,(mode==="endless"?"Endless Siege":"Gauntlet")+" · "+MAPS[map||mapPick()].name+" · "+levelName[difficulty],launch,onCancel);
+  else chooseBeforeBattle(mode,(isFrontier?"Endless Frontier":mode==="endless"?"Endless Siege":"Gauntlet")+" · "+MAPS[map||mapPick()].name+" · "+levelName[difficulty],launch,onCancel);
  }
  for(const b of document.querySelectorAll("[data-season]"))b.addEventListener("click",()=>{profile.season=b.dataset.season;progress.save(storage,profile);sfx.unlock();sfx.play("click");renderTitle();});
  for(const b of document.querySelectorAll("[data-difficulty]"))b.addEventListener("click",()=>{profile.difficulty=b.dataset.difficulty;progress.save(storage,profile);sfx.unlock();sfx.play("click");renderTitle();});
@@ -975,19 +1041,21 @@ function manaBump(tier){const el=$("mana").parentElement;el.classList.remove("ga
   if(!resetGameProgress(storage)){resettingGame=false;text($("fullResetError"),"The browser could not erase all saved progress. Check storage permissions and try again.");$("fullResetError").hidden=false;return;}
   location.reload(); // Reconstruct level 1, starter selection, fresh campaign deck and tutorial.
  });
- $("continueRun").addEventListener("click",()=>continueRun());$("playDaily").addEventListener("click",startDaily);$("playGauntlet").addEventListener("click",()=>startRun("campaign"));$("playEndless").addEventListener("click",()=>startRun("endless"));$("playSandbox").addEventListener("click",()=>startRun("sandbox"));
+ $("continueRun").addEventListener("click",()=>continueRun());$("playDaily").addEventListener("click",startDaily);$("playGauntlet").addEventListener("click",()=>startRun("campaign"));$("playEndless").addEventListener("click",()=>startRun("endless"));$("playFrontier").addEventListener("click",()=>{if(frontier.isOpen(profile))startRun("endless",{isFrontier:true});});$("playSandbox").addEventListener("click",()=>startRun("sandbox"));
  $("mainMenu").addEventListener("click",showTitle);$("endMenu").addEventListener("click",()=>{
   const mission=game.mission;
   if(mission)profile.map=mission.mapId;
   showTitle();
   if(mission&&!updateSeen)openAtlas(mission.mapId);
  });
- $("endRetry").addEventListener("click",()=>{const {difficulty}=game.state;if(game.mission){startMission(game.mission,{difficulty});return;}if(game.state.daily){const dc=todayDaily();if(dc.date===game.state.daily.date){restart("campaign",dc);return;}}startRun(game.state.daily?"campaign":game.state.mode,{difficulty});});
+ $("endRetry").addEventListener("click",()=>{const {difficulty}=game.state;if(game.mission){startMission(game.mission,{difficulty});return;}if(game.state.daily){const dc=todayDaily();if(dc.date===game.state.daily.date){restart("campaign",dc);return;}}startRun(game.state.daily?"campaign":game.state.mode,{difficulty,isFrontier:!!game.state.frontier});});
  $("endContinue").addEventListener("click",()=>{if(game.command({type:"continue"})){telemetryRun={...newTelemetryRun(),continuationWave:game.state.wave};session.time={};$("endScreen").hidden=true;notice("Endless continues. Start the next wave when ready.");renderHud();}});
  $("endCopy").addEventListener("click",async()=>{try{await navigator.clipboard.writeText(JSON.stringify(fullReport()));text($("endCopy"),"Copied ✓");sfx.play("coin");}catch{$("endScreen").hidden=true;$("statsOpen").click();$("copyStats").click();}});
- const toggleSound=()=>{sfx.setSound(!sfx.prefs.sound);if(sfx.prefs.sound){sfx.play("click");if(!$("titleScreen").hidden||game.state.wave>0)sfx.music(true);}renderSound();};
- $("soundToggle").addEventListener("click",toggleSound);$("titleSound").addEventListener("click",toggleSound);
- $("musicToggle").addEventListener("click",()=>{sfx.setMusic(!sfx.prefs.music);sfx.music(sfx.prefs.music);renderSound();});
+ const toggleSound=()=>{sfx.unlock();sfx.setSound(!sfx.prefs.sound);if(sfx.prefs.sound)sfx.play("click");renderSound();};
+ // Music plays on the title screen and once a run has started; switching it on elsewhere waits until then.
+ const toggleMusic=()=>{sfx.unlock();sfx.setMusic(!sfx.prefs.music);if(sfx.prefs.music&&(!$("titleScreen").hidden||game.state.wave>0))sfx.music(true);renderSound();};
+ for(const id of ["soundToggle","titleSound","soundMenuToggle"])$(id).addEventListener("click",toggleSound);
+ for(const id of ["musicToggle","musicHud","titleMusic"])$(id).addEventListener("click",toggleMusic);
  let lastStars=0,cardBlob=null,cardUrl="";
  function battlefieldImage(){
   const picture=document.createElement("canvas");
@@ -1000,7 +1068,7 @@ function manaBump(tier){const el=$("mana").parentElement;el.classList.remove("ga
   }catch{}
   return picture;
  }
- function cardInfo(){const s=game.state,dc=s.daily?daily.dailyFor(s.daily.date,MAPS):null;return cardData(game,{daily:dc&&{...dc,pretty:daily.prettyDate(dc.date)},levelName,stars:lastStars,url:location.origin+"/archemancy/"});}
+ function cardInfo(){const s=game.state,dc=s.daily?dailyOf(s.daily.date):null;return cardData(game,{daily:dc&&{...dc,pretty:daily.prettyDate(dc.date)},levelName,stars:lastStars,url:location.origin+"/archemancy/"});}
  function openRunCard(){const c=document.createElement("canvas");c.width=CARD_W;c.height=CARD_H;const d=cardInfo();drawRunCard(c.getContext("2d"),d,battlefieldImage());$("cardStatus").textContent="";if(cardUrl)URL.revokeObjectURL(cardUrl);cardBlob=null;cardUrl="";
   c.toBlob(b=>{if(!b){$("cardStatus").textContent="This browser could not make the picture.";return;}cardBlob=b;cardUrl=URL.createObjectURL(b);$("runCardImg").src=cardUrl;},"image/png");$("runCardImg").alt=shareText(d);showDialog("cardDialog");}
  function cardFile(){return new File([cardBlob],"archemancy-run.png",{type:"image/png"});}
@@ -1016,21 +1084,24 @@ function manaBump(tier){const el=$("mana").parentElement;el.classList.remove("ga
    if(firstMissionWin&&!mission.category){
     const before=profile.xp;
     progress.gainXp(profile,s.waveHistory.map(w=>w.wave),"campaign");
-    runXp=profile.xp-before;
+    runXp=profile.xp-before;payLevels();
    }
    progress.save(storage,profile);
   }
   $("endScreen").scrollTop=0;
   text($("endTitle"),won?"Victory!":campaign?"Defeat":"The siege broke through");$("endScreen").dataset.result=won?"win":"loss";
-  text($("endSummary"),game.mission?(won?game.mission.name+" cleared with "+s.health+" fortress left.":"The fortress fell on wave "+s.wave+" of "+game.waveLimit+"."):won?(levelName[s.difficulty]||"Normal")+" Gauntlet cleared with "+s.health+" fortress left.":campaign?"The fortress fell on wave "+s.wave+" of 25 ("+(levelName[s.difficulty]||"Normal")+").":"You held until wave "+s.wave+".");
-  const spans=[...$("endStars").children];$("endStars").hidden=!won;spans.forEach(sp=>sp.classList.remove("on"));if(won){confetti($("endScreen"));spans.forEach((sp,i)=>{if(i<stars)setTimeout(()=>{sp.classList.add("on");starBurst(sp,i+1);sfx.play("star");},500+i*350);});if(!game.mission&&progress.recordStars(profile,s.difficulty,stars,game.map.id)){progress.save(storage,profile);}{const colors=[...s.towerHistory,...Object.values(s.towers)].map(t=>game.roster[t.kind].color),fresh=game.mission?[]:progress.trialBadges({won,mode:s.mode,onslaught:s.onslaught,map:game.map.id,colors}).filter(k=>progress.awardBadge(profile,k));if(fresh.length){progress.save(storage,profile);const names=Object.fromEntries(trialRows().map(r=>[r[0],r[1]]));setTimeout(()=>notice("Trial complete: "+fresh.map(k=>names[k]).join(", ")+"!",true),1800);}}}
+  text($("endSummary"),game.mission?(won?game.mission.name+" cleared with "+s.health+" fortress left.":"The fortress fell on wave "+s.wave+" of "+game.waveLimit+"."):won?(levelName[s.difficulty]||"Normal")+" Gauntlet cleared with "+s.health+" fortress left."+(s.finalBossLeaked?" The final boss escaped, so this win tops out at 2 stars.":""):campaign?"The fortress fell on wave "+s.wave+" of 25 ("+(levelName[s.difficulty]||"Normal")+").":"You held until wave "+s.wave+".");
+  const spans=[...$("endStars").children];$("endStars").hidden=!won;spans.forEach(sp=>sp.classList.remove("on"));if(won){confetti($("endScreen"));spans.forEach((sp,i)=>{if(i<stars)setTimeout(()=>{sp.classList.add("on");starBurst(sp,i+1);sfx.play("star");},500+i*350);});if(!game.mission&&progress.recordStars(profile,s.difficulty,stars,game.map.id)){progress.save(storage,profile);}{const colors=[...s.towerHistory,...Object.values(s.towers)].map(t=>game.roster[t.kind].color),fresh=game.mission?[]:progress.trialBadges({won,mode:s.mode,onslaught:s.onslaught,map:game.map.id,colors}).filter(k=>progress.awardBadge(profile,k));if(fresh.length)progress.save(storage,profile);}}
   const towers=[...s.towerHistory,...Object.values(s.towers)].sort((a,b)=>b.damage-a.damage),best=towers[0];
   const rows=[["Wave reached",s.wave],["Enemies defeated",s.stats.kills.toLocaleString("en-US")],["Damage",s.stats.damage.toLocaleString("en-US")],["Mana earned",s.stats.manaEarned.toLocaleString("en-US")],["Time",Math.floor(s.tick/600)+"m "+Math.floor(s.tick/10)%60+"s"],["Best tower",best?game.branchName(best):"—"]];
   if(s.commander)rows.push([game.commanders[s.commander.id].name.split(",")[0],(s.commander.damage+(s.stats.commanderArmyDamage||0)).toLocaleString("en-US")+" damage"]);
   $("endStats").replaceChildren(...rows.map(([k,v])=>{const d=document.createElement("div"),a=document.createElement("span"),b=document.createElement("strong");a.textContent=k;b.textContent=v;d.append(a,b);return d;}));
   {const i=levelInfo(),x=$("endXp");x.hidden=s.mode==="sandbox"||!!game.mission?.category;if(!x.hidden){text($("endXpLine"),"+"+runXp+" XP this run · Level "+i.lv);$("endXpFill").style.width=i.pct.toFixed(1)+"%";text($("endXpNext"),i.max?"Max level: everything is open.":(i.need-i.have)+" XP to level "+(i.lv+1)+(i.names.length?": "+i.names.join(", "):""));}}
-  $("endContinue").hidden=!won||!!game.mission;text($("endCopy"),"Copy battle stats");text($("endKicker"),game.map.name+" · "+(game.mission?game.mission.name:campaign?(s.onslaught?"Onslaught ":"")+"Gauntlet":"Endless Siege")+" · "+(levelName[s.difficulty]||"Normal"));lastStars=won?stars:0;$("endShare").hidden=s.mode==="sandbox"||!!game.mission;$("endDaily").hidden=true;
-  if(s.daily&&campaign){const dc=daily.dailyFor(s.daily.date,MAPS),book=daily.load(storage),r=daily.record(book,s.daily.date,{won,stars:won?stars:0,health:s.health,wave:s.wave,kills:s.stats.kills});daily.save(storage,book);text($("endKicker"),"Daily Challenge · "+daily.prettyDate(dc.date)+" · "+dc.twistName);const st=daily.streak(book,dc.date);text($("endDaily"),(r.improved&&r.tries>1?"New best for today! ":r.improved?"":"Today's best: "+(r.best.won?"★".repeat(r.best.stars)+" with "+r.best.health+" fortress left":"wave "+r.best.wave)+". ")+(st>1?st+"-day streak. ":"")+"A new challenge arrives tomorrow.");$("endDaily").hidden=false;}
+  $("endContinue").hidden=!won||!!game.mission;text($("endCopy"),"Copy battle stats");text($("endKicker"),game.map.name+" · "+(game.mission?game.mission.name:campaign?(s.onslaught?"Onslaught ":"")+"Gauntlet":s.frontier?"Endless Frontier":"Endless Siege")+" · "+(levelName[s.difficulty]||"Normal"));lastStars=won?stars:0;$("endShare").hidden=s.mode==="sandbox"||!!game.mission;$("endDaily").hidden=true;
+  if(s.frontier&&!campaign){text($("endDaily"),"Frontier best on "+game.map.name+": wave "+frontier.best(profile,game.map.id)+". Treasure earned this run: "+s.frontier.gold+" ◆.");$("endDaily").hidden=false;}
+  if(s.daily&&campaign){const dc=dailyOf(s.daily.date),book=daily.load(storage),r=daily.record(book,s.daily.date,{won,stars:won?stars:0,health:s.health,wave:s.wave,kills:s.stats.kills});daily.save(storage,book);text($("endKicker"),"Daily Challenge · "+daily.prettyDate(dc.date)+" · "+dc.twistName);const st=daily.streak(book,dc.date);text($("endDaily"),(r.improved&&r.tries>1?"New best for today! ":r.improved?"":"Today's best: "+(r.best.won?"★".repeat(r.best.stars)+" with "+r.best.health+" fortress left":"wave "+r.best.wave)+". ")+(st>1?st+"-day streak. ":"")+(r.first?"+"+daily.dailyPay(won,st)+" ◆ Treasure sent to your campaign. ":"")+"A new challenge arrives tomorrow.");if(r.first){camp.treasure+=daily.dailyPay(won,st);saveCamp();renderCampBar();}$("endDaily").hidden=false;}
+  checkFeats(s.daily?{dailyDays:Object.values(daily.load(storage).days).filter(d=>d.tries>0).length}:{});
+  achTick(true);
   const pay=campaignPayout(won,stars,firstMissionWin),reward=$("endCamp");
   reward.hidden=!pay;
   text($("endMenu"),mission?"Mission road":s.kit&&!s.daily?"World map":"Main menu");
@@ -1118,6 +1189,7 @@ function manaBump(tier){const el=$("mana").parentElement;el.classList.remove("ga
  }
  {const hub=hubFor(location.hostname,document.querySelector('meta[name="archemancy-hub"]')?.content);for(const a of document.querySelectorAll(".hub-link")){a.href=hub.href;a.textContent="‹ "+hub.label;}}
  legendGallery=mountLegendGallery({doc:document,dialog:$("commanderDialog"),abilities:ABILITIES,tiles:document.querySelector(".title-icons"),read:()=>({definitions:game.commanders,unlocked:profile.unlocked,starter:profile.starter,last:profile.last,starterIds:progress.STARTERS,requirement:id=>progress.requirement(profile,id)}),getArt:name=>cardArt.get(name),colors,beforeOpen:()=>{closeDialogs();sfx.unlock();sfx.play("click");}});
+ achBoot();
  renderTitle();
  document.querySelector(".game-shell").addEventListener("pointerdown",()=>{sfx.unlock();sfx.music(true);},{once:true});
  let rotatedDialog=null,resumeMusic=false;

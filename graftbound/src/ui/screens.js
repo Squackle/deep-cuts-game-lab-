@@ -1,3 +1,4 @@
+import { maxSpellLevel } from '../engine/rewards.js';
 // Menu, intro, act interludes, map, booster, Wayshrine, sheet, settings and summary screens (DOM).
 import { RARITY } from '../data/cards.js';
 import { resolveCard as getCard, rewardCards } from '../cards/catalog.js';
@@ -17,7 +18,9 @@ import { affinityPreview, affinityState } from '../engine/affinity.js';
 import { AFFINITIES } from '../data/affinities.js';
 import { deriveAppearance } from '../engine/appearance.js';
 import { visualForRun } from '../engine/visual-identity.js';
-import { ACHIEVEMENTS } from '../engine/progression.js';
+import { ACHIEVEMENTS, liveStreak, depthBook, heroRecord, newlyUnlockedHeroes } from '../engine/progression.js';
+import { HEROES, HERO_ORDER, heroUnlockProgress, heroOf } from '../data/heroes.js';
+import { TWISTS, DEPTHS, KEEPSAKES, keepsakeUnlocked, clampDepth, dailySetup, dailyDate, prevDate } from '../engine/mods.js';
 import { formatSpellText, rangeLabel } from '../engine/spells.js';
 import { availableMana } from '../engine/mana.js';
 import { rarityWeights } from '../engine/rewards.js';
@@ -54,7 +57,7 @@ export function showScreen(html, cls = '') { const el = $('screen'); el.classNam
 export function hideScreen() { const el = $('screen'); el.className = 'screen'; el.innerHTML = ''; }
 
 export function titleScreen(app) {
-  const { meta } = app; const hasRun = !!app.run;
+  const { meta } = app; const hasRun = !!app.run; const newHeroes = newlyUnlockedHeroes(meta).length;
   const el = showScreen(`
     <div class="title-wrap">
       <a class="lab-home-link" href="/lab/" aria-label="Back to Game Lab home">← Back to Game Lab</a>
@@ -63,16 +66,16 @@ export function titleScreen(app) {
       <p class="tagline">${GAME.tagline}</p>
       <nav class="menu">
         ${hasRun ? `<button type="button" class="btn primary" data-a="continue">Continue Adventure${app.run.act ? ` <small>· Act ${ACT_ROMAN[app.run.act]}</small>` : ''}</button>` : ''}
-        <button type="button" class="btn ${hasRun ? '' : 'primary'}" data-a="new">${hasRun ? 'Begin a New Adventure' : 'Begin Adventure'}</button>
+        <button type="button" class="btn ${hasRun ? '' : 'primary'}" data-a="new">${hasRun ? 'Begin a New Adventure' : 'Begin Adventure'}${newHeroes ? ` <small class="gb-new-chip">${newHeroes} new hero${newHeroes > 1 ? 'es' : ''}</small>` : ''}</button>
+        ${dailyButtonHTML(app)}
         <button type="button" class="btn" data-a="ranked">Ranked Expedition <small>· preview</small></button>
-        <button type="button" class="btn" data-a="challenges">Challenges${meta.unlocks.firstVictory ? '' : ' <small>· locked</small>'}</button>
         <div class="menu-row"><button type="button" class="btn small" data-a="codex">Codex</button><button type="button" class="btn small" data-a="ach">Achievements</button><button type="button" class="btn small" data-a="stats">Records</button><button type="button" class="btn small" data-a="settings">Settings</button></div>
       </nav>
       <p class="fine">Rewards are real Magic: The Gathering cards (data via Scryfall), adapted to GRAFTBOUND's own rules. ${GAME.title} is unofficial fan content — not approved or endorsed by Wizards of the Coast. v${GAME.version}</p>
     </div>`, 'title');
   el.querySelector('.menu').addEventListener('click', e => {
     const a = e.target.closest('[data-a]'); if (!a) return; app.audio.unlock(); app.audio.play('click');
-    ({ ranked: () => rankedModal(app), continue: () => app.resume(), new: () => (hasRun ? app.confirm('Abandon your current adventure? It will count as a loss.', 'Abandon', () => app.newRun([])) : app.newRun([])), challenges: () => challengesModal(app), codex: () => codexModal(app), ach: () => achievementsModal(app), stats: () => statsModal(app), settings: () => settingsModal(app) })[a.dataset.a]();
+    ({ daily: () => dailyModal(app), ranked: () => rankedModal(app), continue: () => app.resume(), new: () => app.heroSelect(), codex: () => codexModal(app), ach: () => achievementsModal(app), stats: () => statsModal(app), settings: () => settingsModal(app) })[a.dataset.a]();
   });
 }
 function revealLines(el, app) {
@@ -87,12 +90,29 @@ function waitGo(el, timers) {
   });
 }
 export function introScreen(app, { first }) {
+  const run = app.run, hero = run && run.hero && HEROES[run.hero];
+  if (hero) return heroIntro(app, run, hero);
   const lines = first ? [ACT_LORE[0], 'You are <b>The Blank</b> — a 1/1 scrap of living parchment. No claws. No wings. No name.',
     'Win a battle and three real cards are offered. <b>Graft</b> a creature into yourself and take its strength and gifts. Inscribe a spell and it is yours to cast.',
-    'Three acts lie ahead. Your body can hold only so many grafts — choose what you become.', 'Begin as nothing.'] : ['The Hollow stirs. A new Blank wakes in the moss.'];
+    'Three acts lie ahead. Your body can hold only so many grafts — choose what you become.', 'Finish this adventure, win or lose, and another hero wakes.', 'Begin as nothing.'] : ['The Hollow stirs. A new Blank wakes in the moss.'];
   const el = showScreen(`<div class="intro ${first ? 'first' : ''}">${LOGO}
       <div class="intro-text">${lines.map((l, i) => `<p class="pending" data-d="${i}">${l}</p>`).join('')}<p class="intro-last pending" data-d="${lines.length}">${first ? 'Become everything.' : GAME.tagline}</p></div>
       <div class="intro-pt"><span>1/1</span><small>The Blank · no abilities · empty spellbook</small></div>
+      <button type="button" class="btn primary big" data-go>Enter the Hollow</button></div>`, 'introscr' + (app.animFactor() > 1.5 ? ' fast' : ''));
+  app.audio.play('intro');
+  return waitGo(el, revealLines(el, app));
+}
+/** v1.15 a hero's wake-up card: who they are, their real starting graft and kit, and their two rules. */
+function heroIntro(app, run, h) {
+  const kw = Object.keys(run.evo.keywords).map(k => KEYWORDS[k]?.name || k);
+  const kit = (run.heroKit || []).map(id => esc(getCard(id)?.name || id));
+  const lines = [ACT_LORE[0], `You are <b>${esc(h.name)}</b>, ${esc(h.epithet.toLowerCase())}. ${esc(h.flavor)}`,
+    `<b>${esc(getCard(h.graft)?.name || '')}</b> is already grafted into you.${kit.length ? ` You carry <b>${kit.join('</b> and <b>')}</b>.` : ''}`,
+    `<b>${esc(h.signature.name)}</b>: ${esc(h.signature.text)}${h.weakness ? ` <b>${esc(h.weakness.name)}</b>: ${esc(h.weakness.text)}` : ''}`];
+  const st = runStats(run);
+  const el = showScreen(`<div class="intro hero-intro">${LOGO}
+      <div class="intro-text">${lines.map((l, i) => `<p class="pending" data-d="${i}">${l}</p>`).join('')}<p class="intro-last pending" data-d="${lines.length}">${GAME.tagline}</p></div>
+      <div class="intro-pt"><span>${st.power}/${run.evo.toughness}</span><small>${esc(h.name)}${kw.length ? ' · ' + esc(kw.join(', ')) : ''} · ${st.maxHealth} health</small></div>
       <button type="button" class="btn primary big" data-go>Enter the Hollow</button></div>`, 'introscr' + (app.animFactor() > 1.5 ? ' fast' : ''));
   app.audio.play('intro');
   return waitGo(el, revealLines(el, app));
@@ -107,12 +127,56 @@ export function actScreen(app, act) {
   app.audio.play('intro');
   return waitGo(el, revealLines(el, app));
 }
-function challengesModal(app) {
-  const unlocked = !!app.meta.unlocks.firstVictory;
-  const m = app.openModal(`<h2>Challenges</h2>${unlocked ? '' : '<p class="muted">Finish an adventure (defeat the final legendary boss) to unlock challenges.</p>'}
-    <div class="chal">${Object.entries(CHALLENGES).map(([id, c]) => `<label class="${unlocked ? '' : 'locked'}"><input type="checkbox" value="${id}" ${unlocked ? '' : 'disabled'}><b>${c.name}</b><span>${c.text}</span></label>`).join('')}</div>
-    <div class="modal-actions"><button type="button" class="btn" data-close>Back</button><button type="button" class="btn primary" data-go ${unlocked ? '' : 'disabled'}>Begin Challenge Run</button></div>`);
-  m.querySelector('[data-go]').addEventListener('click', () => { const ch = [...m.querySelectorAll('input:checked')].map(i => i.value); app.closeModal(); app.newRun(ch); });
+/** v1.12 Daily Graft: title button + details. Everything shown is derived from today's UTC date. */
+const giftName = id => getCard(id)?.name || id;
+function dailyToday(app) {
+  const today = dailyDate(), d = dailySetup(today), book = app.meta.daily || {};
+  return { today, d, day: (book.days || {})[today] || null, streak: liveStreak(app.meta, today, prevDate(today)), best: book.bestStreak || 0 };
+}
+function dailyButtonHTML(app) {
+  const { d, day, streak } = dailyToday(app);
+  const status = day ? (day.won ? '✓ won today' : '✓ played today') : TWISTS[d.twist].name;
+  return `<button type="button" class="btn gb-daily-btn ${day ? 'done' : ''}" data-a="daily">Daily Graft <small>· ${esc(status)}${streak ? ` · 🔥${streak}` : ''}</small></button>`;
+}
+export function dailyModal(app) {
+  const { today, d, day, streak, best } = dailyToday(app), t = TWISTS[d.twist];
+  const m = app.openModal(`<div class="parch-record gb-daily"><small class="sh-brand">${GAME.title} · Daily Graft · ${esc(today)}</small><h2>Today's Graft</h2>
+    <p>One adventure a day with the same map, foes and boosters for every player. A new one starts at midnight UTC.</p>
+    <dl class="gb-daily-facts">
+      <dt>Twist</dt><dd><b>${esc(t.name)}</b> · ${esc(t.text)}</dd>
+      <dt>Gift</dt><dd>You begin with <b>${esc(giftName(d.gift))}</b>, a real Magic card.</dd>
+      <dt>Streak</dt><dd>${streak ? `🔥 ${streak} day${streak === 1 ? '' : 's'}` : 'No streak yet'}${best ? ` · best ${best}` : ''}</dd>
+      ${day ? `<dt>Today</dt><dd>${day.won ? 'Won' : `Fell in Act ${ACT_ROMAN[day.act] || 'I'}`} · score ${(day.score || 0).toLocaleString()}${day.best > day.score ? ` · best try ${day.best.toLocaleString()}` : ''}</dd>` : ''}
+    </dl>
+    <p class="small muted">${day ? 'Your first finish today is locked in for your streak. Play again to chase a better score.' : 'Your first finish today (win or lose) counts for your streak.'} Results stay in this browser.</p>
+    <div class="modal-actions"><button type="button" class="btn" data-close>Back</button><button type="button" class="btn primary" data-go>${day ? 'Play Again' : 'Begin Daily Graft'}</button></div></div>`, 'wide');
+  m.querySelector('[data-go]').addEventListener('click', () => { app.closeModal(); const go = () => app.newDaily(today); if (app.run) app.confirm('Starting the Daily Graft ends your current adventure (it counts as a loss).', 'Begin', go); else go(); });
+}
+/** v1.14 Keepsakes: pick one unlocked starting perk (or none). Skipped entirely until one is unlocked. */
+const unlockedKeepsakes = app => Object.keys(KEEPSAKES).filter(id => keepsakeUnlocked(app.meta, id));
+function keepsakeListHTML(app) {
+  const ach = Object.fromEntries(ACHIEVEMENTS.map(a => [a.id, a.name]));
+  return `<ul class="gb-keepsakes">${Object.entries(KEEPSAKES).map(([id, k]) => { const on = keepsakeUnlocked(app.meta, id);
+    return `<li class="${on ? '' : 'locked'}"><label><input type="radio" name="ks" value="${id}" ${on ? '' : 'disabled'} ${on && app.meta.lastKeepsake === id ? 'checked' : ''}><b>${esc(k.name)}</b><span>${on ? esc(k.text) : 'Locked: earn the achievement ' + esc(ach[k.unlock] || k.unlock) + '.'}</span></label></li>`; }).join('')}
+    <li><label><input type="radio" name="ks" value="" ${app.meta.lastKeepsake ? '' : 'checked'}><b>None</b><span>Begin as a plain Blank.</span></label></li></ul>`;
+}
+export function pickKeepsake(app, go, { confirm = 'Begin Adventure' } = {}) {
+  if (!unlockedKeepsakes(app).length) return go(null);
+  const m = app.openModal(`<h2>Choose a Keepsake</h2><p class="small muted">One small perk you carry into this adventure. Earn achievements to unlock more.</p>${keepsakeListHTML(app)}
+    <div class="modal-actions"><button type="button" class="btn" data-close>Back</button><button type="button" class="btn primary" data-go>${esc(confirm)}</button></div>`, 'wide');
+  if (!m.querySelector('input[name=ks]:checked')) m.querySelector('input[name=ks][value=""]').checked = true;
+  m.querySelector('[data-go]').addEventListener('click', () => { const v = m.querySelector('input[name=ks]:checked')?.value || null; app.meta.lastKeepsake = v || ''; app.saveMeta(); app.closeModal(); go(v); });
+}
+/** Character sheet line for any active run rules (Daily twist and gift). */
+function runRulesHTML(run) {
+  const parts = [];
+  if (run.hero && HEROES[run.hero]) { const h = HEROES[run.hero]; parts.push(`Hero: <b>${esc(h.name)}</b> · ${esc(h.signature.name)}: ${esc(h.signature.text)}${h.weakness ? ` ${esc(h.weakness.name)}: ${esc(h.weakness.text)}` : ''}`); }
+  if (run.daily) parts.push(`Daily Graft ${esc(run.daily.date)}`);
+  if (run.twist && TWISTS[run.twist]) parts.push(`<b>${esc(TWISTS[run.twist].name)}</b>: ${esc(TWISTS[run.twist].text)}`);
+  if (run.gift) parts.push(`Gift: ${esc(giftName(run.gift))}`);
+  if (run.keepsake && KEEPSAKES[run.keepsake]) parts.push(`Keepsake: <b>${esc(KEEPSAKES[run.keepsake].name)}</b>${run.keepsakeCard ? ' (' + esc(giftName(run.keepsakeCard)) + ')' : ''}`);
+  if (run.depth) parts.push(`<b>Depth ${run.depth}</b>: ${DEPTHS.slice(0, run.depth).map(d => esc(d.text)).join(' ')}`);
+  return parts.length ? `<dt>☼ Run rules</dt><dd>${parts.join(' · ')}</dd>` : '';
 }
 function codexModal(app) {
   const seen = app.meta.seen; const all = rewardCards();
@@ -154,13 +218,15 @@ export function inspectCard(app, id, { evo = null, level = 1, arcane = 0, back =
 function achievementsModal(app) {
   const a = app.meta.achievements;
   app.openModal(`<h2>Achievements <small>${Object.keys(a).length} / ${ACHIEVEMENTS.length}</small></h2>
-    <ul class="ach">${ACHIEVEMENTS.map(x => `<li class="${a[x.id] ? 'got' : ''}"><b>${x.name}</b><span>${x.text}</span></li>`).join('')}</ul>
+    <ul class="ach">${ACHIEVEMENTS.map(x => { const k = Object.values(KEEPSAKES).find(k => k.unlock === x.id); return `<li class="${a[x.id] ? 'got' : ''}"><b>${x.name}</b><span>${x.text}${k ? ` <em>Unlocks the ${esc(k.name)} keepsake.</em>` : ''}</span></li>`; }).join('')}</ul>
     <div class="modal-actions"><button type="button" class="btn" data-close>Close</button></div>`);
 }
 function statsModal(app) {
   const s = app.meta.stats;
   const rows = [['Adventures begun', s.runs], ['Adventures completed', s.wins], ['Grafts unraveled', s.losses], ['Furthest act reached', ACT_ROMAN[s.bestAct || 0]], ['Battles won', s.battlesWon], ['Creatures grafted', s.cardsAbsorbed], ['Spells cast', s.spellsCast], ['Foes defeated', s.kills], ['Greatest power', s.highestPower], ['Greatest toughness', s.highestToughness]];
+  const heroRows = HERO_ORDER.filter(id => heroUnlockProgress(app.meta, id).unlocked).map(id => { const r = heroRecord(app.meta, id), b = depthBook(app.meta, id); return `<tr><td>${esc(HEROES[id].name)}</td><td>${r.runs}</td><td>${r.wins}</td><td>${b.best || '—'}</td><td>${b.unlocked}</td></tr>`; }).join('');
   app.openModal(`<h2>Records</h2><table class="stats">${rows.map(r => `<tr><td>${r[0]}</td><td>${r[1]}</td></tr>`).join('')}</table>
+    <h3>Heroes <small>since v1.15</small></h3><table class="stats lb"><tr><th>Hero</th><th>Runs</th><th>Wins</th><th>Best Depth won</th><th>Depth open</th></tr>${heroRows}</table>
     ${recordsHTML(app)}
     <div class="modal-actions"><button type="button" class="btn" data-close>Close</button></div>`, 'wide');
 }
@@ -542,7 +608,7 @@ export function shrineScreen(app) {
       m.addEventListener('click', ev => { const s = ev.target.closest('[data-sev]'); if (s) { app.closeModal(); res({ choice: c, arg: +s.dataset.sev }); } });
     } else if (c === 'inscribe') {
       const m = app.openModal(`<h2>Inscription Altar</h2><p>Empower one spell by a level.</p>
-        <div class="release">${run.spellbook.filter(s => s.level < 3).map(s => `<button type="button" class="btn" data-sp="${esc(s.id)}">${esc(getCard(s.id).name)} <small>Lv ${s.level} → ${s.level + 1}</small><span class="upgrade-sub">${esc(formatSpellText(s.id, s.level, runStats(run).arcane))} → ${esc(formatSpellText(s.id, s.level + 1, runStats(run).arcane))}</span></button>`).join('')}</div>
+        <div class="release">${run.spellbook.filter(s => s.level < maxSpellLevel(s.id)).map(s => `<button type="button" class="btn" data-sp="${esc(s.id)}">${esc(getCard(s.id).name)} <small>Lv ${s.level} → ${s.level + 1}</small><span class="upgrade-sub">${esc(formatSpellText(s.id, s.level, runStats(run).arcane))} → ${esc(formatSpellText(s.id, s.level + 1, runStats(run).arcane))}</span></button>`).join('')}</div>
         <div class="modal-actions"><button type="button" class="btn" data-close>Back</button></div>`);
       m.addEventListener('click', ev => { const s = ev.target.closest('[data-sp]'); if (s) { app.closeModal(); res({ choice: c, arg: s.dataset.sp }); } });
     } else res({ choice: c });
@@ -579,6 +645,7 @@ export function sheetModal(app) {
           <dt>${ICON.move} Movement</dt><dd>${st.move}</dd>
           <dt>${ICON.gem} Mana</dt><dd>${st.startMana} at start · +${st.manaRegen}/turn · max ${st.maxMana}</dd>
           <dt>⧉ Grafts</dt><dd>${run.evo.absorbed.length} of ${graftCapacity(run)} this act</dd>
+          ${runRulesHTML(run)}
           ${st.arcane ? `<dt>✦ Arcane</dt><dd>Spells +${st.arcane}</dd>` : ''}
           ${spellFocus(run.spellbook.length) ? `<dt>✦ Spellward</dt><dd>+${FOCUS_WARD * spellFocus(run.spellbook.length)} Maximum Health, +${spellFocus(run.spellbook.length)} Arcane, +${spellFocus(run.spellbook.length)} mana/turn <small>(every 3 spells in your spellbook)</small></dd>` : ''}
           ${run.evo.resonance ? `<dt>◎ Resonance</dt><dd>+${run.evo.resonance * 2} Maximum Health from repeated abilities</dd>` : ''}
@@ -658,7 +725,12 @@ function combatInventoryModal(app) {
    try{
      const id=b.dataset.equipId;
      if(app.battle?.busy)throw Error('Wait for the current action');
-     await app.battle.act(()=>app.battle.exec({type:'equip',id,uid:targetUid,slot}));
+     const bearer=s.units.find(u=>u.uid===targetUid),prev=bearer.hero?(s.heroEquipmentSlots||[])[slot]:bearer.equipment?.[0];
+     const nextT=bearer.toughness+(getCard(id)?.toughnessBonus||0)-(getCard(prev)?.toughnessBonus||0);
+     const nextHp=bearer.hp+nextT-bearer.toughness;
+     const decision={type:'equip',id,uid:targetUid,slot};
+     if(bearer.hero&&(nextT<=0||nextHp<=0)){app.confirm('This Equipment would kill your hero and end the expedition. Equip anyway?','Equip and lose',()=>app.battle.act(()=>app.battle.exec(decision)));return;}
+     await app.battle.act(()=>app.battle.exec(decision));
      render();
    }catch(error){m.querySelector('[data-gear-error]').textContent=String(error.message||error);}
  });
@@ -726,7 +798,7 @@ export function spellbookModal(app) {
       const entry = pages[page], c = getCard(entry.id);
       m.querySelector('#book-left').innerHTML = `<small>Folio ${page + 1}</small><h3>${esc(c.name)}</h3><div class="book-art">${cardHTML(entry.id, { level:entry.level,arcane:st.arcane,uid:'folio'+page })}</div>`;
       m.querySelector('#book-right').innerHTML = `<small>${esc(c.color)} magic · Level ${entry.level}</small><h3>${esc(c.name)}</h3><p class="book-cost">${ICON.gem}${c.cost} GRAFTBOUND mana · ${esc(rangeLabel(entry.id,entry.level))} · ${esc(TARGET[c.target])}</p>
-        <p class="book-effect">${esc(formatSpellText(entry.id,entry.level,st.arcane))}</p><h4>Inscription level</h4><p>Level ${entry.level} ${entry.level < 3 ? `· Next level: ${esc(formatSpellText(entry.id,entry.level+1,st.arcane))}` : '· Mastered'}</p>
+        <p class="book-effect">${esc(formatSpellText(entry.id,entry.level,st.arcane))}</p><h4>Inscription level</h4><p>Level ${entry.level} ${entry.level < maxSpellLevel(entry.id) ? `· Next level: ${esc(formatSpellText(entry.id,entry.level+1,st.arcane))}` : '· Mastered'}</p>
         <p class="book-rule">${esc(c.adaptationNote || 'GRAFTBOUND adaptation, not official Magic rules.')}</p><p class="small book-equip-message">${c.kind==='aura'?'One-level Aura · expires after the next completed encounter':'Persistent learned spell · shuffled into each encounter deck'}</p><p class="book-equip-message" aria-live="polite"></p>`;
     }
     m.querySelector('#book-loadout-count').textContent = `Combat library: ${run.spellbook.length} cards · maximum hand size ${handCapacity(run)} · draw 3 initially then 1 each turn. Every learned spell enters the encounter library; Auras expire after one encounter.`;
@@ -887,12 +959,20 @@ export function balanceMetricsHTML(run) {
     <dt>Turns per encounter</dt><dd>${d.turnsPerEncounter ?? '—'}</dd>
     ${d.threatPath ? `<dt>Threat by encounter</dt><dd>${esc(d.threatPath.join(' · '))}</dd>` : ''}</dl></details>`;
 }
+function dailyEndHTML(app, run) {
+  const r = app.dailyResult, day = (app.meta.daily?.days || {})[run.daily.date];
+  const lead = r && !r.first ? 'Practice try · your first result today stands' : 'Result locked in for today';
+  return `<p class="gb-daily-end"><b>Daily Graft · ${esc(run.daily.date)}</b> · ${lead}${day ? ` · best ${(day.best || 0).toLocaleString()}` : ''}${r?.streak ? ` · 🔥 ${r.streak}-day streak` : ''}</p>`;
+}
 export function endScreen(app, { won, earned = [], extra = {} }) {
   const run = app.run; const s = run.stats;
   const el = showScreen(`<div class="end ${won ? 'won' : 'lost'}">
     <small class="presents">${GAME.title}</small>
     <h1>${won ? 'The Last Page Turns' : 'The Graft Unravels'}</h1>
     <div class="gb-copy-row"><button type="button" class="btn primary gb-copy-stats" data-a="copy" aria-describedby="gb-copy-status">Copy Run Stats</button><span id="gb-copy-status" class="gb-copy-status" role="status" aria-live="polite"></span></div>
+    ${run.daily ? dailyEndHTML(app, run) : ''}
+    ${run.depth ? `<p class="gb-daily-end"><b>Depth ${run.depth}</b>${won && app.depthOpened ? ` · Depth ${app.depthOpened} is now open` : ''}</p>` : won && app.depthOpened ? `<p class="gb-daily-end"><b>Depth 1 is open</b> for ${esc(HEROES[heroOf(run)].name)} · choose it beside Embark</p>` : ''}
+    ${(app.heroesAwakened || []).map(id => `<p class="gb-daily-end gb-hero-awake"><b>New hero awakened</b> · ${esc(HEROES[id].name)}: ${esc(HEROES[id].line)}</p>`).join('')}
     <p class="rw-sub">${won ? 'You began as nothing. The final guardian could not stop what you became.' : `You fell in Act ${ACT_ROMAN[run.act]} · ${esc(ACTS[run.act].name)}. Every card you held is remembered in the Codex.`}</p>
     <header class="end-head">
       <div class="end-high"><span><b>${run.evo.power}/${run.evo.toughness}</b><small>Final form</small></span><span><b>${run.worldThreat?.level ?? 0}/24</b><small>Global Threat</small></span><span><b>${expeditionTotals(run).total.toLocaleString()}</b><small>Score</small></span></div>
@@ -908,7 +988,7 @@ export function endScreen(app, { won, earned = [], extra = {} }) {
       </section>
     </div>
     <div class="end-full">${scoreBreakdownHTML(run, extra)}</div>
-    <div class="modal-actions center"><button type="button" class="btn" data-a="journal">Evolution Journal</button><button type="button" class="btn primary" data-a="again">New Adventure</button><button type="button" class="btn" data-a="title">Home</button></div></div>`, 'endscr');
+    <div class="modal-actions center"><button type="button" class="btn" data-a="journal">Evolution Journal</button>${run.daily ? '<button type="button" class="btn" data-a="daily">Daily Again</button>' : ''}<button type="button" class="btn primary" data-a="again">New Adventure</button><button type="button" class="btn" data-a="title">Home</button></div></div>`, 'endscr');
   const copy = async () => {
     const text = runStatsMarkdown(run, { won, earned, newBest: !!extra.newBest, verifiedLocally: !!extra.verifiedLocally });
     const status = el.querySelector('#gb-copy-status'), ok = await copyText(text);

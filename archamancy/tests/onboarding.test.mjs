@@ -21,8 +21,8 @@ test('applying the reveal sets hidden on existing buttons and ignores missing on
 });
 
 test('the level-up banner names modes that appear at that level', () => {
- assert.deepEqual(revealedAt(2).sort(), ['Codex', 'Daily Challenge', 'Star Upgrades']);
- assert.ok(revealedAt(3).includes('Trials'));
+ assert.deepEqual(revealedAt(2).sort(), ['Achievements', 'Codex', 'Daily Challenge', 'Star Upgrades']);
+ assert.ok(revealedAt(2).includes('Achievements'));
  assert.deepEqual(revealedAt(1), []);
 });
 

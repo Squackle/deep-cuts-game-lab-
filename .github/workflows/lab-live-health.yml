@@ -21,3 +21,6 @@ jobs:
           node-version: '24'
       - run: node --test tests/lab-live-health.test.mjs
       - run: node scripts/lab-live-health.mjs
+        env:
+          CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}

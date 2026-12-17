@@ -1,0 +1,10 @@
+# Cloudflare Pages applies these to static responses. Function responses set their own headers.
+/*
+  X-Robots-Tag: noindex, nofollow
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  Cache-Control: public, max-age=0, must-revalidate
+
+# Content-hashed GRAFTBOUND client. The HTML entry stays max-age=0 and points at the current name.
+/graftbound/client/*
+  Cache-Control: public, max-age=31536000, immutable

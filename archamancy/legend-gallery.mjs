@@ -14,9 +14,17 @@ export function legendRows({definitions,unlocked=[],starter,last,starterIds=[],r
 export function mountLegendGallery({doc,dialog,tiles,read,getArt,colors,abilities,beforeOpen}){
  const el=(tag,cls="",value="")=>{const n=doc.createElement(tag);if(cls)n.className=cls;if(value)n.textContent=value;return n;};
  const btn=(cls,value,action)=>{const b=el("button",cls,value);b.type="button";b.addEventListener("click",action);return b;};
- const trigger=btn("icon-tile legend-tile","",()=>open());
- const icon=el("span","tile-ico","♜");icon.setAttribute("aria-hidden","true");
- const count=el("small");trigger.append(icon,doc.createTextNode("Legends"),count);tiles.append(trigger);
+ let trigger=tiles.querySelector(".legend-tile");
+ let count;
+ if(trigger){
+  count=trigger.querySelector("small")||el("small");
+  if(!count.parentElement)trigger.append(count);
+  trigger.addEventListener("click",()=>open());
+ }else{
+  trigger=btn("icon-tile legend-tile","",()=>open());
+  const icon=el("span","tile-ico","♜");icon.setAttribute("aria-hidden","true");
+  count=el("small");trigger.append(icon,doc.createTextNode("Legends"),count);tiles.append(trigger);
+ }
  dialog.classList.add("commander-library");
  const title=el("h2");title.id="commanderTitle";
  const context=el("p","cl-context");
