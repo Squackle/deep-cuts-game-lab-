@@ -1,4 +1,4 @@
-import { freshRun, restart, nextRound, buildOpponent, runBoard, emptyPool } from './economy.mjs';
+import { freshRun, restart, nextRound, buildOpponent, runBoard, emptyPool, isDailyKey } from './economy.mjs';
 import { ARTIFACTS, CACHE_SIZE, MAX_ARTIFACTS, isEquipment } from './artifacts.mjs';
 import { simulate } from './simulate.mjs';
 import { PLAYER_ID } from './online.mjs';
@@ -87,6 +87,8 @@ export function validSave(save) {
   if (save.mode !== 'expedition' && save.mode !== 'practice') return false;
   // A run from before planes has none; it plays by the plain rules to the end.
   if (save.plane !== undefined && save.plane !== null && !isPlane(save.plane)) return false;
+  // A daily expedition names its day; any other run has no such field.
+  if (save.daily !== undefined && !isDailyKey(save.daily)) return false;
   if (!validCounts(save.ledger.buys, 0, 400) || !validCounts(save.ledger.sells, 0, 400) || !validCounts(save.ledger.stars, 1, 3)) return false;
   try {
     for (const unit of save.opponent.units) cardById(unit.cardId);

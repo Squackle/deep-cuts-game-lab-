@@ -672,6 +672,32 @@ export function applyOpponent(previous, offer) {
   return state;
 }
 
+// ----- daily expedition -----
+// One seed a day, the same for every player: the UTC date picks it, so the day's
+// plane, shops and rivals match for everyone. Played offline; nothing is posted.
+const DAILY_KEY = /^(\d{4})-(\d{2})-(\d{2})$/;
+const DAILY_SALT = 0x4441494c; // 'DAIL'
+export function isDailyKey(key) {
+  const match = typeof key === 'string' && DAILY_KEY.exec(key);
+  if (!match) return false;
+  const date = new Date(Date.UTC(+match[1], +match[2] - 1, +match[3]));
+  return date.toISOString().slice(0, 10) === key;
+}
+export function dailyKey(date = new Date()) {
+  return date.toISOString().slice(0, 10);
+}
+export function dailySeed(key) {
+  if (!isDailyKey(key)) throw new Error('A daily key is a date like 2026-12-17.');
+  return mixSeed(Number(key.replaceAll('-', '')), DAILY_SALT) || 1;
+}
+// A fresh daily run: the day's seed, an expedition's rules, and its date.
+export function dailyRun(previous, key) {
+  const next = restart(previous, dailySeed(key), 'expedition');
+  next.mode = 'expedition';
+  next.daily = key;
+  return next;
+}
+
 export function restart(previous, seed, mode = previous?.mode) {
   const next = freshRun(seed);
   if (mode === 'practice') next.mode = 'practice';
