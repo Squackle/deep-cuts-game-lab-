@@ -10,6 +10,7 @@ import { ARTIFACT_LOOK, artifactBlueprint } from './artifact-models.mjs';
 import { STAR_METAL, abilityCue, placeCastLabel } from './cues.mjs';
 import { paintMaterial } from './paint.mjs';
 import { installBoardMergeBadgeHider, pairedUnitIds } from './board-badge.mjs';
+import { FEEL, deathSquash, flashOn, hitStopFor, numberBoost, numberPop, particles, shakeAmount, shardColors } from '../autobattler/feel.mjs';
 
 // Figure portraits outlive one stage (a new stage is built when settings change).
 const PORTRAIT_SIZE = 192;
@@ -786,6 +787,13 @@ export function makeArena(canvas, options = {}) {
       flashStar(at, '#fff3c0', 1.6);
       sparks.burst(at, '#ffd36a', 30, { up: 1.4, speed: 2, life: .8, gravity: -.6 });
       ring(actor.holder.position, '#ffe58a', 1.4, .6);
+      // Feel: a pillar of light, a second shockwave, shards in its colors and a small thump.
+      // (particles() thins for Battery saver; the spark pool's own scale thins again for Low effects.)
+      const feel = feelNow(), top = actor.star >= 3, shards = particles(FEEL.merge.shards / 2, feel);
+      if (flashOn(feel)) beam(actor.holder.position.clone().setY(FEEL.merge.beamHeight), actor.holder.position.clone().setY(.2), top ? '#ffe08a' : '#fff3c0');
+      after(.1, () => ring(actor.holder.position, top ? '#ffd36a' : '#fff3c0', top ? 2.4 : 1.9, .55));
+      if (shards) for (const color of shardColors(actor.colors)) sparks.burst(at, color, shards, { up: 2, speed: 2.4, life: .7, gravity: -2.4, spread: .5 });
+      feelShake(top ? 'upgrade' : 'merge');
     });
   }
 
@@ -1080,7 +1088,7 @@ export function makeArena(canvas, options = {}) {
   // whole field at most 14.
   const numberLane = new Map();
   let numbersLive = 0;
-  function number(actor, text, color, { big = false, heal = false } = {}) {
+  function number(actor, text, color, { big = false, heal = false, boost = 1 } = {}) {
     if (!actor) return;
     const busy = numberLane.get(actor.key) || 0;
     if (!big && (busy >= 3 || numbersLive >= 14)) return;
@@ -1089,7 +1097,8 @@ export function makeArena(canvas, options = {}) {
     const lane = busy + 1;
     numberLane.set(actor.key, lane);
     after(.5, () => numberLane.set(actor.key, Math.max(0, (numberLane.get(actor.key) || 1) - 1)));
-    const scale = big ? .78 : .55;
+    const scale = (big ? .78 : .55) * boost; // feel: bigger hits draw bigger
+    const feel = feelNow();
     const grow = big ? 1.3 : 1;
     const t = now();
     pruneFloaters(t);
@@ -1106,7 +1115,7 @@ export function makeArena(canvas, options = {}) {
     const sprite = textSprite(text, color, { size: big ? 60 : 46, scale, outline: heal ? '#0c2a14' : '#1b0f12' });
     sprite.position.copy(at);
     addFx(sprite, big ? 1.1 : .9, p => {
-      const s = big ? (p < .15 ? .6 + p / .15 * .7 : Math.max(1, 1.3 - (p - .15))) : 1;
+      const s = big ? (p < .15 ? .6 + p / .15 * .7 : Math.max(1, 1.3 - (p - .15))) : numberPop(p, feel);
       sprite.scale.set(scale * 2.4 * s, scale * s, 1);
       sprite.position.y = at.y + ease(p) * .55;
       sprite.material.opacity = p < .65 ? 1 : 1 - (p - .65) / .35;
@@ -1128,6 +1137,22 @@ export function makeArena(canvas, options = {}) {
     if (!motion()) return;
     focus = point.clone();
     focusUntil = clock + seconds;
+  }
+  // ----- game feel (numbers in autobattler/feel.mjs) -----
+  // Settings-aware: reduced motion turns these off, Low effects tones them down.
+  const feelNow = () => ({ motion: motion(), effects: options.effects?.() || 'full', quality: high ? 'high' : 'low' });
+  function feelShake(kind) { shake = Math.max(shake, shakeAmount(kind, feelNow())); }
+  let stopReady = 0;
+  // Hit-stop: the fight clock nearly freezes for a few frames on a heavy blow.
+  // It never interrupts a slow-motion beat and waits out a cooldown between stops.
+  function hitStop(kind) {
+    const real = performance.now();
+    if (real < slowUntil || real < stopReady) return;
+    const stop = hitStopFor(kind, feelNow(), fight?.speed?.() || 1);
+    if (!stop) return;
+    timeScale = Math.min(timeScale, stop.scale);
+    slowUntil = real + stop.seconds * 1000;
+    stopReady = real + FEEL.hitStopCooldown * 1000;
   }
 
   const actorFor = (side, id) => id ? actors.get(side + ':' + id) : null;
@@ -1151,9 +1176,9 @@ export function makeArena(canvas, options = {}) {
       paintBar(target);
       knockback(target, source, event.amount);
       const big = event.amount >= 40;
-      number(target, String(event.amount) + (big ? '!' : ''), big ? '#ffd35c' : '#ffffff', { big });
+      number(target, String(event.amount) + (big ? '!' : ''), big ? '#ffd35c' : '#ffffff', { big, boost: numberBoost(event.amount) });
       if (!magic) { flashStar(chestOf(target), '#fff6e0', big ? 1.2 : .8); sparks.burst(chestOf(target), '#ffd8b0', big ? 16 : 9, { speed: 1.6, life: .45 }); }
-      if (big && motion()) shake = Math.max(shake, .16);
+      if (big) { feelShake('big'); hitStop('big'); }
     });
   }
 
@@ -1276,7 +1301,7 @@ export function makeArena(canvas, options = {}) {
         if (spell.slow) { slowmo(.5, .4); if (target || ally) lookAt((target || ally).holder.position, .9); }
         if (event.spellKind === 'breath' && caster && target) {
           after(.25, () => breath(caster, target, 'prism', .6));
-          if (motion()) shake = Math.max(shake, .12);
+          feelShake('spell');
         } else if (event.spellKind === 'thirst' && caster && target) {
           after(.2, () => projectile(chestOf(caster), chestOf(target), 'shadow', { size: 1.3, dur: .35 }));
           after(.6, () => { for (let i = 0; i < 6; i++) after(i * .05, () => sparks.stream(chestOf(target), chestOf(caster).sub(chestOf(target)).normalize(), '#ff3d5e', 3, { speed: 5, life: .5 })); });
@@ -1284,13 +1309,13 @@ export function makeArena(canvas, options = {}) {
           lightning(headOf(caster), chestOf(target), '#7fd4ff');
         } else if (event.spellKind === 'outburst' && target) {
           const top = chestOf(target).add(new THREE.Vector3(event.side === 'A' ? -1.5 : 1.5, 5, 0));
-          after(.15, () => projectile(top, chestOf(target), 'fire', { size: 2.2, dur: .4, arc: 0, onHit: () => { ring(target.holder.position, '#ff6a2a', 2.2, .6); if (motion()) shake = Math.max(shake, .18); } }));
+          after(.15, () => projectile(top, chestOf(target), 'fire', { size: 2.2, dur: .4, arc: 0, onHit: () => { ring(target.holder.position, '#ff6a2a', 2.2, .6); feelShake('heavySpell'); } }));
         } else if (event.spellKind === 'courage' && ally) {
           beam(ally.holder.position.clone().setY(6), ally.holder.position.clone().setY(.2), '#ffe08a');
           ring(ally.holder.position, '#ffe08a', 1.6, .8);
           after(.3, () => number(ally, '+' + event.amount + ' ⚔', '#ffe08a', { big: true }));
         } else if (event.spellKind === 'fling' && ally && target) {
-          after(.1, () => projectile(chestOf(ally), chestOf(target), 'fire', { size: 1.8, arc: 2.5, dur: .55, onHit: () => { ring(target.holder.position, '#e08a3a', 2, .6); if (motion()) shake = Math.max(shake, .18); } }));
+          after(.1, () => projectile(chestOf(ally), chestOf(target), 'fire', { size: 1.8, arc: 2.5, dur: .55, onHit: () => { ring(target.holder.position, '#e08a3a', 2, .6); feelShake('heavySpell'); } }));
         } else if (event.spellKind === 'proliferate') {
           for (const actor of actors.values()) {
             if (actor.side !== event.side || actor.commander || actor.dead) continue;
@@ -1323,6 +1348,12 @@ export function makeArena(canvas, options = {}) {
           sparks.burst(chestOf(actor), '#fff3d8', 16, { speed: 1.2, up: 1.2, life: .8, gravity: -.4 });
           puffs.burst(actor.holder.position.clone().setY(.3), '#b8aaa0', 6, { speed: .6, up: .4, life: .8, spread: .7, gravity: .2 });
           const left = [...actors.values()].filter(a => a.side === actor.side && !a.dead && !a.dying && !a.commander).length;
+          // Feel: shards in the creature's colors, a white pop, a thump and a beat of hit-stop.
+          const feel = feelNow(), colors = shardColors(actor.colors), shards = particles(FEEL.death.shards, feel);
+          if (shards) for (const color of colors) sparks.burst(chestOf(actor), color, Math.max(1, Math.round(shards / colors.length)), { speed: 2.6, up: 1.8, life: .65, gravity: -3, spread: .35 });
+          if (flashOn(feel)) flashStar(chestOf(actor), '#ffffff', 1.1);
+          feelShake(left ? 'kill' : 'lastKill');
+          if (left) hitStop('kill');
           if (!left) { slowmo(.7, .3); lookAt(actor.holder.position, 1.0); }
         });
         break;
@@ -1429,7 +1460,7 @@ export function makeArena(canvas, options = {}) {
           if (caster) knockback(target, caster, 120);
           lifeNumber(target, amount);
         }
-        if (motion()) shake = Math.max(shake, .22);
+        feelShake('strike');
         slowmo(.35, .45);
         fight?.onStrike?.({ phase: 'hit', from: fromSide, to: toSide, amount });
         canvas.dataset.strikes = String((Number(canvas.dataset.strikes) || 0) + 1);
@@ -1937,6 +1968,8 @@ export function makeArena(canvas, options = {}) {
     actor.lift.position.set(kx * c - kz * s, 0, kx * s + kz * c + lunge);
     if (actor.dead) {
       const age = Math.min(1, (t - actor.deadAt) / 1.0);
+      const squash = t - actor.deadAt < .5 ? deathSquash(t - actor.deadAt, feelNow()) : 0; // feel: a quick squash as it falls
+      actor.lift.scale.set(1 + squash * .6, 1 - squash, 1 + squash * .6);
       actor.lift.rotation.z = -ease(age * 1.4) * 1.45;
       actor.lift.position.y = -ease(Math.max(0, age - .4) / .6) * .5;
       setRigOpacity(actor.rig, Math.max(0, 1 - age));
@@ -2150,6 +2183,21 @@ export function makeArena(canvas, options = {}) {
       return true;
     },
     setView(next) { dirty = true; view = { ...view, ...next }; },
+    // Feel: confetti over the winning side's figures (the run's last win).
+    victoryBurst(side = 'A') {
+      const feel = feelNow();
+      const count = particles(FEEL.victory.confetti, feel);
+      if (!count) return false;
+      const colors = Object.values(MAGIC_COLOR);
+      const standing = [...actors.values()].filter(actor => actor.side === side && !actor.dead && actor.holder.visible);
+      standing.forEach((actor, index) => after(index * .08, () => {
+        sparks.burst(headOf(actor), colors[index % colors.length], count, { up: 2.6, speed: 2.4, life: 1.3, gravity: -1.6, spread: 1 });
+        ring(actor.holder.position, '#ffe08a', actor.commander ? 2.4 : 1.4, .8);
+      }));
+      feelShake('upgrade');
+      dirty = true;
+      return true;
+    },
     get layout() { return layout; },
     get sideView() { return layout === 'diorama'; },
     play,

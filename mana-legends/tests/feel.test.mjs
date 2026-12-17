@@ -48,7 +48,7 @@ test('hit-stop is short, nearly frozen, and shorter at higher fight speeds', () 
     assert.ok(stop.scale > 0 && stop.scale < .2, kind);
     assert.ok(hitStopFor(kind, full, 3).seconds < stop.seconds, kind);
   }
-  assert.ok(hitStopFor('lastKill', full).seconds >= hitStopFor('big', full).seconds);
+  assert.ok(hitStopFor('kill', full).seconds >= hitStopFor('big', full).seconds);
 });
 
 test('damage numbers grow with the hit and pop in, then settle at 1', () => {

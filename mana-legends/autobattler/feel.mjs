@@ -17,10 +17,11 @@ export const FEEL = Object.freeze({
   shake: Object.freeze({ big: .16, kill: .07, lastKill: .12, spell: .12, heavySpell: .18, strike: .22, merge: .06, upgrade: .1 }),
   lowShake: .5,
   // Hit-stop: real seconds the fight clock nearly freezes, and how slow it runs.
-  hitStop: Object.freeze({ big: { seconds: .055, scale: .08 }, kill: { seconds: .07, scale: .06 }, lastKill: { seconds: .1, scale: .05 } }),
+  // (The last kill of a side already gets the arena's longer slow-motion beat instead.)
+  hitStop: Object.freeze({ big: { seconds: .055, scale: .08 }, kill: { seconds: .07, scale: .06 } }),
   hitStopCooldown: .35, // real seconds between two hit-stops, so a busy fight never stutters
   // Damage numbers grow with the hit, then pop in and settle.
-  number: Object.freeze({ from: 10, fullAt: 120, maxBoost: 1.45, popIn: .12, popPeak: 1.22, popStart: .6, settle: .3 }),
+  number: Object.freeze({ from: 10, fullAt: 120, maxBoost: 1.3, popIn: .12, popPeak: 1.22, popStart: .6, settle: .3 }),
   // A dying creature squashes flat for a moment before it tips over.
   death: Object.freeze({ squash: .3, time: .16, shards: 12 }),
   // Extra particles, as a share of the full count, under Low effects or Battery saver.
