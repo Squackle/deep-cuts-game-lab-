@@ -17,7 +17,7 @@ function memory(initial = {}) {
 }
 
 test('roster is a swappable file of real creature cards', () => {
-  assert.equal(RULES_VERSION, 'mana-legends-2.9.4-planes');
+  assert.equal(RULES_VERSION, 'mana-legends-2.10.0-lineups');
   assert.ok(UNITS.length >= 45 && UNITS.length <= 55);
   const names = new Set();
   const colors = new Set();
@@ -91,7 +91,7 @@ test('three copies merge into the next star and nine become one 3-star', () => {
   const card = cardById('llanowar-elves');
   const one = baseStats(card, 1);
   const two = baseStats(card, 2);
-  assert.equal(two.hp, Math.round(card.toughness * BALANCE.hpPerToughness * BALANCE.starScale[1]));
+  assert.equal(two.hp, Math.round(card.toughness * BALANCE.hpPerToughness * BALANCE.starScale[1] * (card.tune?.hp ?? 1)));
   assert.ok(two.hp > one.hp && two.atk > one.atk);
   const pile = freshRun(1);
   pile.nextId = 20;
@@ -264,7 +264,7 @@ test('2.7.0 saves keep Ornithopter and its equipment after the Escort upgrade', 
   const storage = memory({ [SAVE_KEY]: JSON.stringify(legacy) });
   for (const seed of [7, 9]) {
     const loaded = openSave(storage, () => seed);
-    assert.equal(loaded.version, 'mana-legends-2.9.4-planes');
+    assert.equal(loaded.version, RULES_VERSION);
     assert.deepEqual(loaded.board, legacy.board.map(unit => ({ ...unit, col: unit.col + 1 })));
     assert.deepEqual(loaded.artifacts, legacy.artifacts);
     assert.equal(loaded.commander, legacy.commander);

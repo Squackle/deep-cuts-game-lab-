@@ -17,7 +17,7 @@ const board = (cards, commander, extra = {}) => ({ round: 3, level: 4, units: ca
 function runOn(plane, seed = 7) {
   const run = freshRun(seed);
   run.plane = plane;
-  run.opponent = buildOpponent(run.seed, run.round, run.mode, plane);
+  run.opponent = buildOpponent(run.seed, run.round, run.mode, plane, run.lineup);
   return run;
 }
 

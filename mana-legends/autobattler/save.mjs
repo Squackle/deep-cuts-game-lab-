@@ -4,6 +4,7 @@ import { fitsField, simulate } from './simulate.mjs';
 import { PLAYER_ID } from './online.mjs';
 import { isCommander } from './commanders.mjs';
 import { isPlane } from './planes.mjs';
+import { validLineup } from './lineup.mjs';
 import { ECONOMY, RULES_VERSION, UNITS, capFor, cardById, poolMax } from './roster.mjs';
 
 export const SAVE_KEY = 'mana-legends-save';
@@ -51,6 +52,7 @@ export function validSave(save) {
   if (save.shop.length !== ECONOMY.shopSize || save.bench.length > ECONOMY.benchSize || save.board.length > ECONOMY.cols * ECONOMY.rows) return false;
   if (save.board.length > capFor(save.level)) return false;
   for (const card of UNITS) if (!integer(save.pool[card.id], 0, poolMax(card))) return false;
+  if (!validLineup(save.lineup)) return false;
   const seen = new Set();
   for (const offer of save.shop) {
     if (!plain(offer) || typeof offer.sold !== 'boolean') return false;
@@ -177,16 +179,17 @@ function fitLegacyTeam(run) {
     run.waiting = run.bench.splice(ECONOMY.benchSize);
   }
   // Rebuild the rival on the smaller grid without replaying a settled fight.
-  run.opponent = buildOpponent(run.seed, run.round, run.mode, run.plane);
+  run.opponent = buildOpponent(run.seed, run.round, run.mode, run.plane, run.lineup);
 }
 
 function upgradeAutobattler(parsed) {
-  if (['mana-legends-2.9.1-six', 'mana-legends-2.9.0-mastery', 'mana-legends-2.8.0-unified', 'mana-legends-2.7.0-artifacts', 'mana-legends-2.7.1-escort', 'mana-legends-2.8.0-ballista'].includes(parsed?.version)) {
+  if (['mana-legends-2.9.4-planes', 'mana-legends-2.9.1-six', 'mana-legends-2.9.0-mastery', 'mana-legends-2.8.0-unified', 'mana-legends-2.7.0-artifacts', 'mana-legends-2.7.1-escort', 'mana-legends-2.8.0-ballista'].includes(parsed?.version)) {
     // Same roster and inventory. Never simulate an old seed under new combat rules.
     if (!plain(parsed.pool)) return null;
     const next = { ...parsed, pool: { ...emptyPool(), ...parsed.pool }, version: RULES_VERSION, lastResult: null };
-    // 2.9.1 saves already use the six-column field; only older ones are re-centered.
-    if (parsed.version !== 'mana-legends-2.9.1-six') fitLegacyTeam(next);
+    // 2.9.1 and later saves already use the six-column field; only older ones are re-centered.
+    // A run saved before lineups keeps every creature in its shops (no lineup).
+    if (!['mana-legends-2.9.1-six', 'mana-legends-2.9.4-planes'].includes(parsed.version)) fitLegacyTeam(next);
     if (!validSave(next)) return null;
     if (next.phase === 'resolve') {
       const result = parsed.lastResult;
@@ -197,7 +200,7 @@ function upgradeAutobattler(parsed) {
     }
     if (next.match.source === 'player') {
       next.match = { source: 'ai', id: null, seed: null };
-      next.opponent = buildOpponent(next.seed, next.round, next.mode, next.plane);
+      next.opponent = buildOpponent(next.seed, next.round, next.mode, next.plane, next.lineup);
       next.opponentLabel = next.opponent.boss ? 'Boss' : 'AI board';
     }
     return next;
@@ -266,7 +269,7 @@ function restoreReplay(save) {
 // exist: it shows off the board and can't be fought. Swap in this round's AI board.
 function fitOpponent(storage, save) {
   if (save.phase === 'resolve' || !Array.isArray(save.opponent?.units) || fitsField(save.opponent)) return save;
-  const next = { ...save, opponent: buildOpponent(save.seed, save.round, save.mode, save.plane), match: { source: 'ai', id: null, seed: null } };
+  const next = { ...save, opponent: buildOpponent(save.seed, save.round, save.mode, save.plane, save.lineup), match: { source: 'ai', id: null, seed: null } };
   next.opponentLabel = next.opponent.boss ? 'Boss' : 'AI board';
   return validSave(next) ? commit(storage, next) : save;
 }

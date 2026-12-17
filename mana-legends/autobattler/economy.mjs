@@ -4,6 +4,7 @@ import { COMMANDERS, commanderById, commanderFit, isCommander, treasureFor } fro
 import { TREASURE_CAP, fitsField, reachOf, simulate } from './simulate.mjs';
 import { teamTraits } from './traits.mjs';
 import { isPlane, planeById, planeFor, planeIncome, planeLevelCost, planeRerollCost, planeRivalStars } from './planes.mjs';
+import { drawLineup, lineupCards } from './lineup.mjs';
 import { CACHE_ROUNDS, MAX_ARTIFACTS, artifactById, cacheOffer, isEquipment, isRelic, opponentArtifacts, relicIncome, relicXp } from './artifacts.mjs';
 
 function ok(state, notice = '') {
@@ -41,11 +42,11 @@ function pickTier(rng, level) {
 // (measured with tools/balance-sim.mjs). Copies still come from the pool.
 export const FAMILIAR_WEIGHT = 3;
 
-function offerFrom(rng, pool, level, held = new Set()) {
+function offerFrom(rng, pool, level, held = new Set(), cards = UNITS) {
   const first = pickTier(rng, level);
   for (let step = 0; step < 5; step++) {
     const tier = ((first - 1 + step) % 5) + 1;
-    const choices = UNITS.filter(card => card.cost === tier && pool[card.id] > 0);
+    const choices = cards.filter(card => card.cost === tier && pool[card.id] > 0);
     if (!choices.length) continue;
     // One draw either way: with nothing held this is a plain uniform pick.
     const weights = choices.map(card => (held.has(card.id) ? FAMILIAR_WEIGHT : 1));
@@ -71,7 +72,9 @@ export function rollShop(state) {
   for (const offer of state.shop || []) restoreOffer(state, offer);
   const rng = mulberry32(mixSeed(state.seed, state.round * 10000 + state.shopRolls));
   const held = new Set([...(state.board || []), ...(state.bench || [])].filter(unit => unit.star < 3).map(unit => unit.cardId));
-  state.shop = Array.from({ length: ECONOMY.shopSize }, () => offerFrom(rng, state.pool, state.level, held));
+  // Only the run's lineup is offered (every creature for a run saved before lineups).
+  const cards = lineupCards(state.lineup);
+  state.shop = Array.from({ length: ECONOMY.shopSize }, () => offerFrom(rng, state.pool, state.level, held, cards));
   // Give the opening shop a visible pair, then let one early natural roll
   // complete a pair the player actually kept. Never print extra pool copies.
   const seen = new Set(state.shop.map(offer => offer.cardId));
@@ -188,7 +191,8 @@ export function opponentPlan(seed, round) {
 // mana it builds with, and how many of its creatures start at 2 stars. The
 // curve follows a player who levels on schedule and merges a pair or two, so
 // a careful run can win while a careless one falls behind from round 3.
-// Measured with tools/balance-sim.mjs; see docs/BALANCE-2.2.md.
+// Measured with tools/balance-sim.mjs; see docs/BALANCE-2.2.md. In 2.10 runs
+// draw from a smaller lineup and merge more, so the boss fields one more 2-star.
 export const OPPONENT_CURVE = [
   null,
   { level: 2, mana: 3, stars: 0 },
@@ -198,12 +202,13 @@ export const OPPONENT_CURVE = [
   { level: 4, mana: 12, stars: 1 },
   { level: 4, mana: 16, stars: 1 },
   { level: 5, mana: 20, stars: 1 },
-  { level: 6, mana: 24, stars: 3 },
+  { level: 6, mana: 24, stars: 4 },
 ];
 
 // Practice is offline, unrewarded and deliberately forgiving while learning.
 // Use the same planner, but ease in the first upgraded rival at the boss.
-export function buildOpponent(seed, round, mode = 'expedition', plane = null) {
+// The rival recruits from the run's lineup, the same creatures the player sees.
+export function buildOpponent(seed, round, mode = 'expedition', plane = null, lineup = null) {
   const { rng, commander } = opponentPlan(seed, round);
   const boss = round >= BOSS_ROUND;
   const difficulty = mode === 'practice' ? Math.max(1, Math.floor(round / 2)) : round;
@@ -216,12 +221,13 @@ export function buildOpponent(seed, round, mode = 'expedition', plane = null) {
   const own = commanderById(commander);
   const colors = new Set(own?.colors || []);
   const chosen = [];
+  const roster = lineupCards(lineup);
   let guard = 0;
   while (chosen.length < cap && mana > 0 && guard++ < 60) {
     const tier = pickTier(rng, level);
     // Only costs its level's shop can offer: no round-1 Baneslayer.
     const odds = shopOdds(level);
-    const affordable = UNITS.filter(card => card.cost <= mana && (odds[card.cost - 1] || 0) > 0);
+    const affordable = roster.filter(card => card.cost <= mana && (odds[card.cost - 1] || 0) > 0);
     if (!affordable.length) break;
     const fieldColors = new Set(chosen.flatMap(card => card.colors));
     const weighted = affordable.map(card => {
@@ -319,9 +325,11 @@ export function freshRun(seed) {
     // The plane this expedition visits (planes.mjs), rolled from the seed.
     // Runs saved before planes have none and play by the plain rules.
     plane: planeFor(safe),
+    // The creatures this run's shops and rivals draw from (lineup.mjs).
+    lineup: drawLineup(safe),
   };
   rollShop(state);
-  state.opponent = buildOpponent(state.seed, state.round, state.mode, state.plane);
+  state.opponent = buildOpponent(state.seed, state.round, state.mode, state.plane, state.lineup);
   return state;
 }
 
@@ -606,7 +614,7 @@ export function fight(previous) {
   if (previous.cache) return fail(previous, 'Choose an artifact from the Cache first.');
   const state = structuredClone(previous);
   const boardA = runBoard(state);
-  const boardB = state.opponent?.units?.length ? { ...state.opponent, round: state.round } : buildOpponent(state.seed, state.round, state.mode, state.plane);
+  const boardB = state.opponent?.units?.length ? { ...state.opponent, round: state.round } : buildOpponent(state.seed, state.round, state.mode, state.plane, state.lineup);
   const combatSeed = state.match?.source === 'player' && Number.isInteger(state.match.seed)
     ? (state.match.seed >>> 0) || 1
     : mixSeed(state.seed, 400000 + state.round);
@@ -650,7 +658,7 @@ export function nextRound(previous) {
   const keep = state.shopLocked && state.shop.some(offer => offer.cardId && !offer.sold);
   state.shopLocked = false;
   if (!keep) rollShop(state);
-  state.opponent = buildOpponent(state.seed, state.round, state.mode, state.plane);
+  state.opponent = buildOpponent(state.seed, state.round, state.mode, state.plane, state.lineup);
   state.opponentLabel = state.opponent.boss ? 'Boss' : 'AI board';
   state.match = { source: 'ai', id: null, seed: null };
   openCache(state);
@@ -682,7 +690,7 @@ export function applyOpponent(previous, offer) {
 // Swap a recorded opponent for this round's AI board (used when a recorded board cannot be fought).
 export function useAiOpponent(previous) {
   const state = structuredClone(previous);
-  state.opponent = buildOpponent(state.seed, state.round, state.mode, state.plane);
+  state.opponent = buildOpponent(state.seed, state.round, state.mode, state.plane, state.lineup);
   state.opponentLabel = state.opponent.boss ? 'Boss' : 'AI board';
   state.match = { source: 'ai', id: null, seed: null };
   return state;

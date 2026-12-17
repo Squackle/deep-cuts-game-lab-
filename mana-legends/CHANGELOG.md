@@ -1,5 +1,33 @@
 # Mana Legends changelog
 
+## 2.10.0 · Smaller lineups, fairer creatures, stronger White
+
+Rules are now `mana-legends-2.10.0-lineups`. A run saved on 2.9.4 carries on with every creature, as it started; new runs draw a lineup. Recorded player rivals come from 2.10.0 boards only.
+
+### A lineup for each run
+
+- **24 creatures per run.** Each expedition draws 4 one-drops, 6 two-drops, 5 three-drops, 5 four-drops and 4 five-drops from the 51. Your shops and your rivals only use those, so the copies you need come around more often.
+- **Every lineup is playable.** Each color has at least 4 creatures and one that costs 1 or 2, and every commander has at least 3 that fit its plan. The draw comes from the run's seed, so a restart or the Daily expedition gets the same lineup.
+- **See it any time.** A ❖ chip beside the plane opens the run's creatures, grouped by cost.
+- **More merges.** In simulated runs, planner-style players field a 2★ or better on 56% of their creatures instead of 43%, and steady merge-chasers reach a 3★ in a third of runs instead of 6%.
+- **The boss keeps up.** With more merges on your side, the round 8 boss fields four 2★ creatures instead of three. Rounds 1 to 7 are easier than before, and the share of planner-style runs that win the whole expedition stays about the same (26%).
+
+### Creatures fight closer to their cost
+
+In a swap test, one creature on a real board is replaced by another of the same cost and the fight is replayed. Before this change the best and worst creatures in a cost tier were up to 32 points of win rate apart; now the widest gap is 13. The printed card stays the same; tuned creatures fight with scaled health and attack.
+
+- **Toned down:** Wurmcoil Engine, Kalitas, Sheoldred, Goblin Guide, Siren Stormtamer, Llanowar Elves, Ice-Fang Coatl, Kitchen Finks, Mayhem Devil, Vampire Nighthawk, Reflector Mage, Baneslayer Angel and Craterhoof Behemoth.
+- **Built up:** Gray Merchant (also drains 5 instead of 3, plus its devotion), Solemn Simulacrum, Serra Angel, Ravenous Chupacabra, Sakura-Tribe Elder, Typhoid Rats, Walking Ballista, Healer's Hawk, Soul Warden, Adanto Vanguard, Eternal Witness, Phantom Warrior, Thragtusk and Consecrated Sphinx.
+- Sakura-Tribe Elder and Solemn Simulacrum still test a little low in fights alone, since their Treasure pays off in the next shop.
+
+### White
+
+- **White's shields are 36, 80 and 140** (were 12, 28 and 48). The bonus now wins about as many fights as Green's and Red's do, where it was the weakest color.
+
+### Rewards
+
+- After a run, XP and shards fly to the menu together and their bars fill at the same time, instead of XP first and shards after.
+
 ## 2.9.4 · Smoother fights, planes and a fairer climb
 
 Rules are now `mana-legends-2.9.4-planes`. A run saved on 2.9.1 to 2.9.3 keeps its team and carries on; only the last fight's replay is dropped.

@@ -13,6 +13,7 @@ import {
   useAiOpponent,
 } from './economy.mjs';
 import { PLANES, planeById, planeFor, planeLabel } from './planes.mjs';
+import { lineupCards } from './lineup.mjs';
 import { COLOR_SHORT, COMMANDER_GUIDE, DIFFICULTY, EFFECT_LOOK, HOW_TO, ROLE_SHORT } from './guide.mjs';
 import { GUIDE_ART, WHEEL, wheelLines } from './art.mjs';
 import { fightInsights } from './insights.mjs';
@@ -657,8 +658,13 @@ function renderRunFeatures() {
   // While a fight plays, its result is already on the record: leave it out until the fight ends.
   const path = playing ? (state.record?.path || '').slice(0, -1) : state.record?.path;
   const streak = streakSummary(path, playing ? 'shop' : state.phase);
-  node.hidden = !plane && !streak;
+  const lineup = Array.isArray(state.lineup) ? state.lineup : null;
+  node.hidden = !plane && !streak && !lineup;
   fill(node,
+    lineup ? el('button', { type: 'button', class: 'plane-chip lineup-chip', title: 'This run\'s ' + lineup.length + ' creatures',
+      'aria-label': 'This run has ' + lineup.length + ' creatures in its shops. Open the list.',
+      onClick: () => { if (!playing) openLineup(); } },
+    el('i', { 'aria-hidden': 'true' }, '❖'), el('b', {}, lineup.length)) : null,
     plane ? el('button', { type: 'button', class: 'plane-chip', 'data-plane': plane.id, title: planeLabel(plane.id) + '. ' + plane.rule,
       'aria-label': 'Plane: ' + planeLabel(plane.id) + '. ' + plane.rule + ' Open the list of planes.',
       onClick: () => { if (!playing) openPlanes(); } },
@@ -676,6 +682,22 @@ function openPlanes() {
       el('span', { class: 'plane-sigil', 'aria-hidden': 'true' }, plane.icon),
       el('span', {}, el('b', {}, plane.name), el('small', {}, plane.title + (plane === here ? ' · this run' : '')), el('span', { class: 'plane-rule' }, plane.rule))))),
     streakHelp());
+}
+// The creatures this run's shops and rivals draw from, by cost.
+function openLineup() {
+  const cards = lineupCards(state.lineup);
+  const costs = [...new Set(cards.map(card => card.cost))].sort((a, b) => a - b);
+  openPanel('This run\'s creatures',
+    el('p', { class: 'guide-lede' }, 'Each run draws ' + cards.length + ' of the ' + UNITS.length + ' creatures. Your shops and your rivals use only these, so copies come around more often and merges are easier. Every color has early picks, and every commander has creatures that fit its plan.'),
+    ...costs.map(cost => el('section', { class: 'lineup-tier' },
+      el('h3', {}, cost + ' mana'),
+      el('div', { class: 'grid' }, ...cards.filter(card => card.cost === cost).map(card => {
+        const role = roleOf(card);
+        return el('div', { class: 'tile', 'data-color': card.colors[0] || 'C' },
+          el('span', { class: 'portrait' }, portrait(card, true)),
+          el('b', {}, card.name), el('span', {}, ...pips(card.colors), ' ' + role.icon + ' ' + role.name),
+          el('span', { class: 'note' }, describeCard(card, 1).short));
+      })))));
 }
 function streakHelp() {
   return el('p', { class: 'note' }, 'Streaks: two or three wins or losses in a row pay +1 mana at the start of the next round; four or more pay +2.');
@@ -2287,7 +2309,7 @@ function openHowTo() {
       el('table', {}, el('thead', {}, el('tr', {}, ...['Level', '1 mana', '2 mana', '3 mana', '4 mana', '5 mana'].map(label => el('th', { scope: 'col' }, label)))),
         el('tbody', {}, ...ECONOMY.levelUps.map(({ level }) => el('tr', { class: level === state.level ? 'current' : '' },
           el('th', { scope: 'row' }, String(level)), ...shopOdds(level).map(chance => el('td', {}, chance + '%')))))),
-      el('p', { class: 'note' }, 'Base odds by mana cost. Within each cost, recruits you hold below 3★ have ' + FAMILIAR_WEIGHT + '× the weight. Empty pools move the roll to another cost. The first shop offers a pair. Fresh shops in round 2 and, if you have no upgrades, round 4 can complete a pair.')),
+      el('p', { class: 'note' }, 'Base odds by mana cost. Each run\'s shops draw from its own lineup of ' + (ECONOMY.lineup ? Object.values(ECONOMY.lineup).reduce((a, b) => a + b, 0) : UNITS.length) + ' creatures (tap the ❖ chip to see them). Within each cost, recruits you hold below 3★ have ' + FAMILIAR_WEIGHT + '× the weight. Empty pools move the roll to another cost. The first shop offers a pair. Fresh shops in round 2 and, if you have no upgrades, round 4 can complete a pair.')),
     el('h3', {}, 'Planes and streaks'),
     el('p', { class: 'note' }, 'Each expedition visits one plane, shown under the round. It bends one rule for the whole run: cheaper rerolls on Ravnica, the restless dead of Innistrad, and so on. Tap the plane to read it.'),
     streakHelp(),
