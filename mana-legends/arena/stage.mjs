@@ -150,6 +150,11 @@ BEAM_SHAFT.rotateX(Math.PI / 2);
 BEAM_SHAFT.translate(0, 0, .5);
 const BEAM_HEAD = new THREE.ConeGeometry(.18, .36, 8);
 BEAM_HEAD.rotateX(Math.PI / 2);
+// Shared shapes for frequent effects (scaled per use, never disposed), so a
+// projectile or a claw swipe uploads no new geometry mid-fight.
+const ORB_GEO = new THREE.SphereGeometry(.11, 10, 8);
+const SHARD_GEO = new THREE.OctahedronGeometry(.12, 0).scale(1, 1, 2.2);
+const CLAW_GEO = new THREE.PlaneGeometry(.06, .5);
 class AttackLines {
   constructor(scene, max) {
     this.free = [];
@@ -972,14 +977,13 @@ export function makeArena(canvas, options = {}) {
   function clawMarks(target, color) {
     const at = chestOf(target);
     for (let i = 0; i < 3; i++) {
-      const geo = new THREE.PlaneGeometry(.06, .5);
       const mat = new THREE.MeshBasicMaterial({ color, transparent: true, depthTest: false, blending: THREE.AdditiveBlending });
-      const mesh = new THREE.Mesh(geo, mat);
+      const mesh = new THREE.Mesh(CLAW_GEO, mat);
       mesh.position.copy(at).add(new THREE.Vector3((i - 1) * .12, 0, .1));
       mesh.renderOrder = 11;
       mesh.lookAt(camera.position);
       mesh.rotateZ(.5);
-      addFx(mesh, .3, p => { mesh.scale.y = ease(p * 3); mat.opacity = 1 - p; }, () => geo.dispose());
+      addFx(mesh, .3, p => { mesh.scale.y = ease(p * 3); mat.opacity = 1 - p; });
     }
   }
   function projectile(from, to, magic, { size = 1, arc = .5, dur = .32, onHit, tint } = {}) {
@@ -987,18 +991,17 @@ export function makeArena(canvas, options = {}) {
     if (magic === 'lightning') { lightning(from, to, color); after(.05, () => onHit?.()); return; }
     if (magic === 'holy') { beam(from, to, color); after(.12, () => onHit?.()); return; }
     if (magic === 'bolt') { bolt(from, to, size, dur, onHit); return; }
-    const geo = magic === 'frost' ? new THREE.OctahedronGeometry(.12 * size, 0) : new THREE.SphereGeometry(.11 * size, 10, 8);
-    if (magic === 'frost') geo.scale(1, 1, 2.2);
-    const mesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color }));
+    const mesh = new THREE.Mesh(magic === 'frost' ? SHARD_GEO : ORB_GEO, new THREE.MeshBasicMaterial({ color }));
+    mesh.scale.setScalar(size);
     const glow = new THREE.Sprite(new THREE.SpriteMaterial({ name: 'projectile', map: dot, color, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
-    glow.scale.setScalar(.6 * size);
+    glow.scale.setScalar(.6);
     mesh.add(glow);
     addFx(mesh, dur, p => {
       mesh.position.lerpVectors(from, to, p);
       mesh.position.y += Math.sin(p * Math.PI) * arc;
       mesh.lookAt(to);
       sparks.burst(mesh.position, color, magic === 'fire' ? 2 : 1, { speed: .25, life: .35, gravity: magic === 'fire' ? .6 : 0, spread: .3 });
-    }, () => { geo.dispose(); glow.material.dispose(); });
+    }, () => glow.material.dispose());
     after(dur, () => { impact(to, magic, size); onHit?.(); });
   }
   // A ballista bolt: a wooden shaft with a glowing head, flying almost flat.
