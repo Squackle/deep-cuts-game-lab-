@@ -4,6 +4,7 @@ import { ECONOMY, RULES_VERSION, capFor, cardById } from './roster.mjs';
 import { simulate } from './simulate.mjs';
 import { teamTraits } from './traits.mjs';
 import { artifactAllowance, isEquipment, isRelic } from './artifacts.mjs';
+import { isPlane } from './planes.mjs';
 import { maxRound, rosterProblem } from './plausible.mjs';
 
 export const PLAYER_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -92,6 +93,9 @@ export function validateBoard(input) {
   const board = { round, level, rulesVersion: RULES_VERSION, units, traits: teamTraits(units, input.commander) };
   if (isCommander(input.commander)) board.commander = input.commander;
   if (relics.length) board.relics = [...relics];
+  // The run's plane rides along when it is a known one: simulate() reads its combat
+  // twist, so the stored board replays the same fight. Anything else is dropped.
+  if (isPlane(input.plane)) board.plane = input.plane;
   // A board color is cosmetic: a known one rides along, anything else is dropped.
   if (boardSkin(input.skin)) board.skin = input.skin;
   return { ok: true, board };
