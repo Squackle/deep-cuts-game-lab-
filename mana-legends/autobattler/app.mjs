@@ -28,6 +28,7 @@ import { fieldCell, previewUnit } from './simulate.mjs';
 import { makeFlask } from './flask.mjs';
 import { makeUpdateWatcher } from './updates.mjs';
 import { makeSound } from './sound.mjs';
+import { flipShop, flyCard, introSteps, playBanner, pulseClass, resultStep } from './feel.mjs'; // game feel hooks
 import { teamTraits } from './traits.mjs';
 import { SHORTCUTS, boardCount, damageReport, shortcutFor, spellCharge } from './view.mjs';
 import { arenaById, ARENAS } from '../arena/arena-list.mjs';
@@ -942,11 +943,11 @@ function levelButton() {
     disabled: state.mana < ECONOMY.xpBuyCost, onClick: doLevel,
   }, el('span', {}, space ? '+1 slot ' : 'Level ', el('b', {}, '◆' + ECONOMY.xpBuyCost)), el('span', { class: 'xp-bar', 'aria-hidden': 'true' }, el('span', { style: 'width:' + pct(progress.have, progress.need) + '%' })));
 }
-function doReroll() { if (state.phase === 'shop' && !playing && act(() => reroll(state))) sound.play('reroll'); }
+function doReroll() { if (state.phase === 'shop' && !playing && act(() => reroll(state))) { sound.play('reroll'); flipShop($('#shop'), feelNow()); } }
 function doLevel() {
   if (state.phase !== 'shop' || playing) return;
   const before = state.level;
-  if (act(() => buyXp(state)) && state.level > before) sound.play('upgrade');
+  if (act(() => buyXp(state)) && state.level > before) { sound.play('levelup'); pulseClass($('#hud-level'), 'feel-pop', 600); }
 }
 function doLock() { if (state.phase === 'shop' && !playing) act(() => toggleLock(state)); }
 
@@ -979,7 +980,10 @@ function renderShop() {
       title: card.name + ' — ' + role.name + '. ' + cardSentence(card, 1),
       'data-drag': 'shop:' + index, 'data-color': card.colors[0] || 'C',
       disabled: state.mana < card.cost || blocked,
-      onClick: () => { if (act(() => buy(state, index))) sound.play('buy'); },
+      onClick: event => {
+        const from = event.currentTarget.getBoundingClientRect(), benchBefore = state.bench.length; // feel: for the card's flight
+        if (act(() => buy(state, index))) { sound.play('buy'); buyFeel(from, card, benchBefore); }
+      },
     }, withFigureFallback(el('img', { class: 'shop-print', alt: '', loading: 'eager', fetchpriority: 'high',
       referrerpolicy: 'no-referrer', draggable: 'false', src: card.art }), card),
     el('span', { class: 'cost-pip', 'aria-hidden': 'true' }, String(card.cost)),
@@ -1245,6 +1249,7 @@ function spellBanner(event) {
 function render() {
   renderUpdate();
   document.body.classList.toggle('no-motion', !motionOn());
+  document.body.classList.toggle('low-fx', state.settings.effects === 'low'); // feel.css tones down under Low effects
   document.body.classList.toggle('shop-phase', state.phase === 'shop' && !playing);
   document.body.classList.toggle('battle', playing);
   document.body.className = document.body.className.replace(/\bscreen-\w+/g, '').trim() + ' screen-' + screen;
@@ -1342,14 +1347,22 @@ function toggleSpeed() {
   persist(updateSettings(state, { speed }));
   renderBattleBar();
 }
-let roundTimer = 0;
-function flashRound(text, boss) {
-  const node = $('#round-banner');
-  node.textContent = text;
-  node.className = 'round-banner' + (boss ? ' boss' : '');
-  node.hidden = false;
-  clearTimeout(roundTimer);
-  roundTimer = setTimeout(() => { node.hidden = true; }, 1000);
+// ----- game feel hooks (numbers and helpers in autobattler/feel.mjs) -----
+// The feel settings: reduced motion, Low effects and Battery saver.
+function feelNow() {
+  return { motion: motionOn(), effects: state.settings.effects || 'full', quality: graphics() };
+}
+// Fight banners play in steps ("Round 3", "Fight!", "Round won"), each with its sound.
+let cancelBanner = () => {};
+function showBanner(steps, onStep) {
+  cancelBanner();
+  cancelBanner = playBanner($('#round-banner'), steps, feelNow(), onStep);
+}
+// A bought card arcs from the shop into its bench slot (or the slot it merged into).
+function buyFeel(from, card, benchBefore) {
+  const slots = benchNode.querySelectorAll('.bench-slot');
+  const slot = benchNode.querySelector('.bench-slot.just-merged') || (state.bench.length > benchBefore ? slots[state.bench.length - 1] : null);
+  flyCard(from, slot, { art: card.art, feel: feelNow() });
 }
 
 // ----- fights -----
@@ -1402,8 +1415,7 @@ function play(result, fresh) {
   lifeBefore = null;
   render();
   makeMeters(result);
-  flashRound(state.round >= BOSS_ROUND ? 'BOSS ROUND' : 'ROUND ' + state.round, state.round >= BOSS_ROUND);
-  sound.play('round');
+  showBanner(introSteps(state.round, state.round >= BOSS_ROUND, state.settings.speed || 1), (step, index) => sound.play(index ? 'fight' : 'round'));
   arena.play(result, {
     cardFor,
     rimFor: side => (side === 'A' ? rimColor() : null),
@@ -1416,7 +1428,7 @@ function play(result, fresh) {
       else { sound.play(strike.to === 'A' ? 'defeat-hit' : 'shot'); if (strike.to === 'A' && lifeShown !== null) lifeStruck(strike.amount); }
     },
     onEvent(event) {
-      if (event.kind === 'damage') sound.play(event.via === 'shot' || event.via === 'spell' ? 'shot' : 'attack');
+      if (event.kind === 'damage') sound.play(event.amount >= 40 ? 'hit-big' : event.via === 'shot' || event.via === 'spell' ? 'shot' : 'attack'); // 40+: the arena's heavy hit
       else if (event.kind === 'death') sound.play('death');
       else if (event.kind === 'heal') sound.play('heal');
       else if (event.kind === 'shield') sound.play('shield');
@@ -1459,9 +1471,11 @@ function skipFight() {
   if (playing) arena?.skip();
 }
 function fightEndCue(saved) {
-  if (saved.phase === 'victory') sound.play('victory');
+  if (saved.phase === 'victory') { sound.play('victory'); arena?.victoryBurst?.('A'); }
   else if (saved.phase === 'defeat') sound.play('defeat');
-  else sound.play(saved.lastResult?.winner === 'A' ? 'merge' : 'sell');
+  else sound.play(saved.lastResult?.winner === 'A' ? 'round-win' : 'round-loss');
+  // Feel: the result, with the current streak, as a short banner.
+  showBanner([resultStep({ winner: saved.lastResult?.winner, path: saved.record?.path, phase: saved.phase })]);
 }
 function goNext() {
   if (state.phase !== 'resolve') return;
