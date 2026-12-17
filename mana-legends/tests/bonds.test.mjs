@@ -60,10 +60,10 @@ test('pre-cast inspection includes commander, star, front row, bond and tier bon
   const foe = board(['runeclaw-bear']);
   const battle = simulate(team, foe, 99);
   const vanguard = previewUnit(team.units[0], team.units, team.commander, team.level);
-  assert.equal(vanguard.shield, 12 + 16);
+  assert.equal(vanguard.shield, 36 + 16);
   for (const stat of ['hp', 'atk', 'interval', 'shield']) assert.equal(vanguard[stat], battle.opening[0][stat]);
-  assert.equal(previewUnit({ ...team.units[0], row: 1 }, team.units, team.commander, team.level).shield, 12);
-  assert.equal(previewUnit(units([mono.W], 2)[0], units([mono.W], 2), null, 2).shield, 36);
+  assert.equal(previewUnit({ ...team.units[0], row: 1 }, team.units, team.commander, team.level).shield, 36);
+  assert.equal(previewUnit(units([mono.W], 2)[0], units([mono.W], 2), null, 2).shield, 60);
   const green = units([mono.G], 2);
   assert.equal(previewUnit(green[0], green, null, 2).hp, Math.round(Math.round(216 * 1.12) * 1.18));
 });

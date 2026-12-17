@@ -137,18 +137,18 @@ export default {
       "thresholds": [
         {
           "count": 2,
-          "shield": 12,
-          "label": "Shield 12"
+          "shield": 36,
+          "label": "Shield 36"
         },
         {
           "count": 4,
-          "shield": 28,
-          "label": "Shield 28"
+          "shield": 80,
+          "label": "Shield 80"
         },
         {
           "count": 6,
-          "shield": 48,
-          "label": "Shield 48"
+          "shield": 140,
+          "label": "Shield 140"
         }
       ]
     },
