@@ -178,8 +178,10 @@ class AttackLines {
       const alpha = new mesh.instanceColor.constructor(new Float32Array(max), 1);
       geo.setAttribute('beamAlpha', alpha);
       mesh.count = 0;
-      mesh.visible = false;
       mesh.frustumCulled = false;
+      // Drawn once (with no instances) on the first frame so its shader compiles
+      // before the fight instead of on the first attack.
+      mesh.onAfterRender = () => { mesh.onAfterRender = () => {}; if (!this.live.length) mesh.visible = false; };
       mesh.renderOrder = order;
       scene.add(mesh);
       return { mesh, alpha };
@@ -588,8 +590,23 @@ export function makeArena(canvas, options = {}) {
     sprite.renderOrder = 30;
     return sprite;
   }
-  // Every live attack line shares one LineSegments, so a crowded fight stays one draw.
+  // Every live attack beam is an instance of two shared meshes: two draws in all.
   const attackLines = new AttackLines(scene, 28);
+  // Shader variants that otherwise first appear mid-fight (lightning's line,
+  // the plain health-bar sprite, two-sided glows) compile with the first frame:
+  // invisible stand-ins drawn once, then hidden but kept, so their compiled
+  // programs stay alive. tests/stage.test.mjs checks no program is new in a fight.
+  const warmGeo = new THREE.PlaneGeometry(.01, .01), warmLineGeo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3(0, .01, 0)]);
+  const warm = [
+    new THREE.Line(warmLineGeo, new THREE.LineBasicMaterial({ transparent: true, opacity: 0, depthTest: false })),
+    new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, opacity: 0, depthTest: false, depthWrite: false })),
+    new THREE.Mesh(warmGeo, new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false })),
+  ];
+  for (const object of warm) {
+    object.frustumCulled = false;
+    object.onAfterRender = () => { object.onAfterRender = () => {}; object.visible = false; };
+    scene.add(object);
+  }
   const actors = new Map();
   const fx = [];
   const floaters = [];
@@ -2326,7 +2343,7 @@ export function makeArena(canvas, options = {}) {
     stats() {
       const sorted = [...frameTimes].sort((a, b) => a - b);
       const avg = frameTimes.reduce((sum, v) => sum + v, 0) / Math.max(1, frameTimes.length);
-      return { calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, geometries: renderer.info.memory.geometries, textures: renderer.info.memory.textures,
+      return { calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, geometries: renderer.info.memory.geometries, programs: renderer.info.programs?.length || 0, textures: renderer.info.memory.textures,
         fps: avg ? Math.round(1 / avg) : 0, p95ms: Math.round((sorted[Math.floor(sorted.length * .95)] || 0) * 1000), actors: actors.size, quality: high ? 'high' : 'low', lite, pixelRatio: renderer.getPixelRatio() };
     },
     dispose() {
@@ -2342,7 +2359,7 @@ export function makeArena(canvas, options = {}) {
       gateView?.dispose();
       disposeEnv();
       for (const item of fx) dropFx(item);
-      sparks.dispose(); puffs.dispose(); attackLines.dispose(); dot.dispose(); star.dispose();
+      sparks.dispose(); puffs.dispose(); attackLines.dispose(); warmGeo.dispose(); warmLineGeo.dispose(); for (const object of warm) object.material.dispose(); dot.dispose(); star.dispose();
       for (const texture of labels.values()) texture.dispose();
       for (const geo of [tileGeo, discGeo, rimGeo, bubbleGeo, ringGeo, swooshGeo, shadowGeo, pairGeo, markGeo]) geo.dispose();
       discMat.dispose(); shadowMat.dispose();

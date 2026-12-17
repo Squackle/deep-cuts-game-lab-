@@ -26,10 +26,10 @@ function shopUnits() {
   }
   return units;
 }
-function fight(arena, { dt = 1000 / 60, limit = 4000 } = {}) {
+function fight(arena, { dt = 1000 / 60, limit = 4000, onFrame } = {}) {
   let done = false, frames = 0, maxCalls = 0;
   arena.play(simulate(a, b, 99), { cardFor, commanders, speed: () => 3, onDone: () => { done = true; } });
-  for (; frames < limit && !done; frames++) { host.frame(dt); maxCalls = Math.max(maxCalls, arena.stats().calls); }
+  for (; frames < limit && !done; frames++) { host.frame(dt); maxCalls = Math.max(maxCalls, arena.stats().calls); onFrame?.(); }
   return { done, frames, maxCalls };
 }
 
@@ -133,4 +133,19 @@ test('a remembered step builds the stage light from the start', () => {
   assert.ok(arena.stats().pixelRatio <= 1);
   assert.ok(fight(arena).done);
   arena.dispose();
+});
+
+test('effect shaders that first appear mid-fight are compiled on the first frame', () => {
+  const arena = makeArena(host.canvas, { quality: () => 'low', autoQuality: () => false });
+  try {
+    arena.setScene({ units: shopUnits(), commanders, shop: true });
+    for (let i = 0; i < 3; i++) host.frame();
+    const programs = arena.stats().programs;
+    assert.ok(programs > 5, 'programs counted: ' + programs);
+    let most = programs;
+    const run = fight(arena, { onFrame: () => { most = Math.max(most, arena.stats().programs); } });
+    assert.ok(run.done);
+    // A shader compile mid-fight is a visible hitch on phones.
+    assert.equal(most, programs, 'shader programs compiled during the fight');
+  } finally { arena.dispose(); }
 });
