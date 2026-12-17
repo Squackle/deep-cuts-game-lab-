@@ -31,10 +31,10 @@ const R = {
     fumes: true,
   },
   'goblin-guide': {
-    hairColor: '#e0642a',
-    plan: 'biped', size: .74, attack: 'stab', gait: 'quick', build: 'goblin', head: 'goblin', ears: 'goblin', eyes: 'sly', grin: true,
-    hair: 'spiky', outfit: 'leather', colors: { skin: '#9aa4a8', main: '#c8b48a', second: '#6a5a42', trim: '#d8642a', glow: '#ffb35c' },
-    weapon: 'dagger', offhand: 'none', backpack: true, scarf: '#d8642a',
+    // Art: pale reptilian goblin with a red bony crest and a beak, a pack of scrolls, a map and a pickaxe.
+    plan: 'biped', size: .74, attack: 'chop', gait: 'quick', build: 'goblin', head: 'goblin', ears: 'goblin', eyes: 'sly', grin: true,
+    hair: 'none', outfit: 'leather', colors: { skin: '#b8ae9a', main: '#6c5d72', second: '#5a4a3e', trim: '#d84a22', glow: '#ffb35c' },
+    weapon: 'none', offhand: 'none',
   },
   'llanowar-elves': {
     offhand: 'none',
@@ -75,15 +75,17 @@ const R = {
     weapon: 'staff', staffTop: 'sun', tail: 'cat',
   },
   'ice-fang-coatl': {
-    plan: 'serpent', size: .8, flying: true, attack: 'bite', gait: 'glide', projectile: null,
-    colors: { skin: '#7a86c8', main: '#7a86c8', second: '#e8eaf6', trim: '#4a4a8a', glow: '#b8f4ff', eye: '#16202a' },
-    wings: 'feather', wingColor: '#eef0fa', frill: true, segments: 6,
+    // Art: a lavender feathered serpent coiled in flight, big pale wings, a fanged open mouth, a gold belly.
+    plan: 'serpent', model: 'coatl', size: .8, flying: true, attack: 'bite', gait: 'glide', projectile: null,
+    colors: { skin: '#8a92d8', main: '#8a92d8', second: '#e8eaf6', trim: '#5a5aa0', glow: '#b8f4ff', eye: '#16202a' },
+    wings: 'feather', wingColor: '#eef0fa',
   },
   'phantom-warrior': {
-    plan: 'biped', size: .9, attack: 'swing', gait: 'glide', build: 'normal', head: 'helm', eyes: 'glow', ghost: true,
-    helm: 'greathelm', outfit: 'plate', lower: 'wisp',
-    colors: { skin: '#7ad8e0', main: '#3a9aaa', second: '#1a4a5a', trim: '#bff0f4', glow: '#7ff0ff' },
-    weapon: 'sword', offhand: 'shield', shield: 'kite',
+    // Art (this printing): an unarmored man in a grey shirt phasing through a wall in blue swirls.
+    plan: 'biped', size: .9, attack: 'claw', gait: 'glide', build: 'normal', head: 'human', eyes: 'fierce', ghost: true,
+    hair: 'short', hairColor: '#2a2420', outfit: 'tunic', lower: 'wisp',
+    colors: { skin: '#d8c0a8', main: '#7a8a8e', second: '#4a5a60', trim: '#bff0f4', glow: '#7ff0ff' },
+    weapon: 'none', offhand: 'none',
   },
   'banisher-priest': {
     plan: 'biped', size: .86, attack: 'cast', gait: 'march', projectile: 'holy', build: 'slim', head: 'human', eyes: 'calm',
@@ -115,10 +117,11 @@ const R = {
     weapon: 'spear', offhand: 'none',
   },
   'mayhem-devil': {
-    plan: 'biped', size: .8, attack: 'claw', gait: 'quick', build: 'imp', head: 'devil', eyes: 'glow', grin: true, horns: 'devil',
-    hair: 'flame', outfit: 'none', tail: 'devil', wings: 'bat', wingColor: '#5a1a1a',
-    colors: { skin: '#9a3a2a', main: '#5a1a1a', second: '#2a1414', trim: '#e0a24a', glow: '#ffd23a' },
-    weapon: 'claws', offhand: 'flame',
+    // Art: a red spiny devil in a stitched burlap sack mask with green eyes, dark horns, a long tail, fireballs, no wings.
+    plan: 'biped', size: .8, attack: 'claw', gait: 'quick', build: 'imp', head: 'human', ears: 'none', eyes: 'glow',
+    hair: 'none', outfit: 'none', tail: 'devil',
+    colors: { skin: '#b8342a', main: '#6a1e18', second: '#2a1414', trim: '#e0a24a', glow: '#ffd23a' },
+    weapon: 'flame', offhand: 'flame',
   },
   'reflector-mage': {
     plan: 'biped', size: .88, attack: 'cast', gait: 'march', projectile: 'arcane', build: 'slim', head: 'human', eyes: 'calm',
@@ -157,10 +160,11 @@ const R = {
     colors: { skin: '#b8d8e8', main: '#b8d8e8', second: '#eef6fa', trim: '#c8504a', glow: '#bff0ff', eye: '#141a28' },
   },
   'gray-merchant-of-asphodel': {
-    plan: 'biped', size: 1.0, attack: 'slam', gait: 'shamble', build: 'fat', head: 'zombie', eyes: 'glow', grin: true,
+    // Art: a gaunt grey-blue man in a gold theatrical mask with a huge sack of coins on his back and a red sash.
+    plan: 'biped', size: 1.0, attack: 'slam', gait: 'shamble', build: 'tall', head: 'human', eyes: 'glow',
     hair: 'none', outfit: 'robe', jewelry: true,
-    colors: { skin: '#8a9098', main: '#7a8088', second: '#5a6068', trim: '#d8a840', glow: '#ffd27a' },
-    weapon: 'chalice', offhand: 'none',
+    colors: { skin: '#8a96a8', main: '#6a6a74', second: '#4a4a54', trim: '#a8302a', glow: '#ffd27a' },
+    weapon: 'none', offhand: 'none',
   },
   'baneslayer-angel': {
     plan: 'biped', size: 1.08, flying: true, attack: 'swing', gait: 'glide', build: 'tall', head: 'human', eyes: 'fierce',
@@ -169,9 +173,10 @@ const R = {
     wings: 'feather', wingColor: '#e8c870', weapon: 'greatsword', offhand: 'none',
   },
   'consecrated-sphinx': {
-    plan: 'sphinx', size: 1.08, flying: true, attack: 'claw', gait: 'prowl', head: 'human', eyes: 'calm',
-    colors: { skin: '#4a4a50', main: '#4a4a50', second: '#2a2a30', trim: '#c8a060', glow: '#bfe8ff', coat: '#5a5a60' },
-    wings: 'feather', wingColor: '#c8783a',
+    // Art: a skeletal bone-white body, a dark horned metal mask with white eye slits and bronze bat wings.
+    plan: 'sphinx', model: 'boneSphinx', size: 1.08, flying: true, attack: 'claw', gait: 'prowl',
+    colors: { skin: '#3a3a42', main: '#3a3a42', second: '#e8e0d0', trim: '#c8a060', glow: '#f4fbff' },
+    wingColor: '#b8783a',
   },
   'thundermaw-hellkite': {
     plan: 'drake', size: .7, flying: true, attack: 'breath', gait: 'glide', projectile: 'lightning',
@@ -193,7 +198,8 @@ const R = {
     weapon: 'crossbow', offhand: 'none',
   },
   'ornithopter': {
-    plan: 'thopter', size: .72, flying: true, attack: 'thrust', gait: 'glide', projectile: null,
+    // Art: a wide copper dome over blue machinery, ringed by canvas sails on long rods.
+    plan: 'thopter', model: 'parasol', size: .72, flying: true, attack: 'thrust', gait: 'glide', projectile: null,
     colors: { main: '#cc8439', second: '#285368', trim: '#ffd674', glow: '#45f4ff' },
   },
   'stromkirk-noble': {
@@ -221,16 +227,18 @@ const R = {
     weapon: 'rapier', offhand: 'none',
   },
   'steel-overseer': {
-    plan: 'biped', size: .86, attack: 'slam', gait: 'march', build: 'normal', head: 'helm', eyes: 'glow',
-    helm: 'greathelm', outfit: 'plate',
-    colors: { skin: '#6a4a40', main: '#5a3a34', second: '#2e2220', trim: '#8a5a44', glow: '#ff5a3a' },
-    weapon: 'staff', staffTop: 'orb', offhand: 'none',
+    // Art: a tall dark-steel construct, a small one-eyed dome head between big pauldrons, a glowing chest disc and tool arms.
+    plan: 'biped', size: .86, attack: 'slam', gait: 'march', build: 'tall', head: 'eye', eyes: 'glow',
+    outfit: 'plate',
+    colors: { skin: '#2e3238', main: '#4e555e', second: '#2a2e34', trim: '#8a929a', glow: '#ff8a2a' },
+    weapon: 'none', offhand: 'none',
   },
   'bloodghast': {
-    plan: 'biped', size: .82, attack: 'claw', gait: 'glide', build: 'slim', head: 'vampire', eyes: 'glow', fangs: true, ghost: true,
-    hair: 'messy', hairColor: '#1a1a24', outfit: 'rags', lower: 'wisp',
-    colors: { skin: '#4a4a5a', main: '#2a2a3a', second: '#1a1a24', trim: '#c8302a', glow: '#5ab8ff' },
-    weapon: 'claws', offhand: 'claws',
+    // Art: bronze armor with red trim, a tall pointed helm, a glowing blue skull face and a huge ghostly hand.
+    plan: 'biped', size: .82, attack: 'claw', gait: 'glide', build: 'slim', head: 'zombie', eyes: 'glow', fangs: true, grin: true,
+    hair: 'none', outfit: 'plate', lower: 'wisp',
+    colors: { skin: '#8fd8ff', main: '#a8782e', second: '#6a2a22', trim: '#c8302a', glow: '#5ab8ff', eye: '#e8fbff' },
+    weapon: 'claws', offhand: 'none',
   },
   'stoneforge-mystic': {
     plan: 'biped', size: .84, attack: 'swing', gait: 'march', build: 'slim', head: 'human', eyes: 'calm',
@@ -255,10 +263,11 @@ const R = {
     colors: { skin: '#7fb8e8', main: '#7fb8e8', second: '#d8ecf6', trim: '#4a7ab8', glow: '#bff0ff', eye: '#16202a' },
   },
   'kitchen-finks': {
-    plan: 'biped', size: .7, attack: 'stab', gait: 'quick', build: 'goblin', head: 'goblin', ears: 'goblin', eyes: 'kind', grin: true,
-    hair: 'messy', hairColor: '#2a1e14', outfit: 'rags',
-    colors: { skin: '#6a5040', main: '#4a3a2a', second: '#3a2a1e', trim: '#8a6a4a', glow: '#c9f27a' },
-    weapon: 'dagger', offhand: 'none',
+    // Art: gangly dark-brown shaggy ouphes with big ears and long clawed arms, carrying a milk jug.
+    plan: 'biped', size: .7, attack: 'claw', gait: 'prowl', build: 'ouphe', head: 'goblin', ears: 'none', eyes: 'kind', grin: true,
+    hair: 'none', hairColor: '#4a3220', outfit: 'rags',
+    colors: { skin: '#5a3e2c', main: '#3e2e22', second: '#2e2219', trim: '#8a6a4a', glow: '#c9f27a', eye: '#e8d070' },
+    weapon: 'claws', offhand: 'none',
   },
   'eternal-witness': {
     plan: 'biped', size: .84, attack: 'cast', gait: 'march', projectile: 'nature', build: 'slim', head: 'human', eyes: 'calm',
@@ -301,9 +310,9 @@ const R = {
     frill: true, wingColor: '#c9a35a',
   },
   'craterhoof-behemoth': {
-    plan: 'quad', size: 1.24, attack: 'gore', gait: 'stomp', species: 'baloth',
-    colors: { skin: '#5a7a3a', main: '#5a7a3a', second: '#8a9a5a', trim: '#efe6d0', glow: '#c88ad8', eye: '#f2a23a' },
-    tusks: true, plates: true,
+    // Art: a giant moss-covered mammoth with long curved tusks crusted in purple crystals.
+    plan: 'quad', model: 'mammoth', size: 1.24, attack: 'gore', gait: 'stomp',
+    colors: { skin: '#6a5a3a', main: '#6a5a3a', second: '#8a7a5a', trim: '#efe6d0', glow: '#c88ad8', eye: '#f2a23a' },
   },
   // The commanders (they stand on a raised dais behind each board).
   // Each commander follows its card illustration: palette, silhouette and props.
