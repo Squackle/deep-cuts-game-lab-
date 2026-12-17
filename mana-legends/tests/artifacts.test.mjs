@@ -141,7 +141,8 @@ test('equipment changes a creature in the fight', () => {
   assert.equal(opening(split, 'A', 'goblin-guide').atk, opening(plain, 'A', 'goblin-guide').atk + 14);
   assert.equal(opening(split, 'A', 'goblin-guide').gear, 'bonesplitter');
   const sword = simulate(board([['runeclaw-bear', 1, 0, 1, 'sword-of-fire-and-ice']]), board([['goblin-guide', 1, 0, 2]]), 2);
-  assert.equal(opening(sword, 'A', 'runeclaw-bear').hp, opening(plain, 'A', 'goblin-guide').hp + 30);
+  const bear = simulate(board([['runeclaw-bear', 1, 0, 1]]), board([['goblin-guide', 1, 0, 2]]), 2);
+  assert.equal(opening(sword, 'A', 'runeclaw-bear').hp, opening(bear, 'A', 'runeclaw-bear').hp + 30);
   assert.ok(sword.events.some(event => /protection halves/.test(event.text || '')), 'half damage from a red attacker');
   const clamp = simulate(board([['typhoid-rats', 1, 0, 1, 'skullclamp']]), board([['baneslayer-angel', 1, 0, 3]]), 2);
   assert.equal(clamp.treasure.A, 2);

@@ -62,8 +62,11 @@ export function baseStats(card, star) {
   const scale = BALANCE.starScale[star - 1];
   // A creature printed 0/0 that enters with +1/+1 counters (Walking Ballista) fights at its counters.
   const power = card.power + (card.counters || 0), toughness = card.toughness + (card.counters || 0);
-  const hp = Math.max(1, Math.round(toughness * BALANCE.hpPerToughness * scale));
-  const atk = Math.max(0, Math.round(power * BALANCE.atkPerPower * scale));
+  // A few creatures fight above or below their cost on printed stats alone;
+  // their tune scales health and attack (the printed card stays as it is).
+  const tune = card.tune || {};
+  const hp = Math.max(1, Math.round(toughness * BALANCE.hpPerToughness * scale * (tune.hp ?? 1)));
+  const atk = Math.max(0, Math.round(power * BALANCE.atkPerPower * scale * (tune.atk ?? 1)));
   let interval = Math.round(BALANCE.baseInterval + (toughness - power) * BALANCE.intervalWeight);
   if (card.keywords.includes('haste')) interval -= 1;
   interval = clampInterval(interval);

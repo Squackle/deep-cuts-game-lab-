@@ -259,7 +259,11 @@ export default {
       "ability": {
         "kind": "none"
       },
-      "art": "https://cards.scryfall.io/art_crop/front/0/6/069cfaa5-bba4-4503-b54e-b98fa9f0a0fc.jpg?1787563133"
+      "art": "https://cards.scryfall.io/art_crop/front/0/6/069cfaa5-bba4-4503-b54e-b98fa9f0a0fc.jpg?1787563133",
+      "tune": {
+        "hp": 1.3,
+        "atk": 1.3
+      }
     },
     {
       "id": "siren-stormtamer",
@@ -282,7 +286,11 @@ export default {
         "target": "weakest",
         "cooldown": 14
       },
-      "art": "https://cards.scryfall.io/art_crop/front/0/7/073c301e-5bb6-49fa-bf61-2f662030540f.jpg?1783913883"
+      "art": "https://cards.scryfall.io/art_crop/front/0/7/073c301e-5bb6-49fa-bf61-2f662030540f.jpg?1783913883",
+      "tune": {
+        "hp": 0.72,
+        "atk": 0.72
+      }
     },
     {
       "id": "typhoid-rats",
@@ -302,7 +310,10 @@ export default {
       "ability": {
         "kind": "none"
       },
-      "art": "https://cards.scryfall.io/art_crop/front/6/c/6c37f680-770b-4d0e-8bf7-44ba3449d419.jpg?1783908707"
+      "art": "https://cards.scryfall.io/art_crop/front/6/c/6c37f680-770b-4d0e-8bf7-44ba3449d419.jpg?1783908707",
+      "tune": {
+        "hp": 1.8
+      }
     },
     {
       "id": "goblin-guide",
@@ -322,7 +333,11 @@ export default {
       "ability": {
         "kind": "none"
       },
-      "art": "https://cards.scryfall.io/art_crop/front/3/c/3c0f5411-1940-410f-96ce-6f92513f753a.jpg?1783930165"
+      "art": "https://cards.scryfall.io/art_crop/front/3/c/3c0f5411-1940-410f-96ce-6f92513f753a.jpg?1783930165",
+      "tune": {
+        "hp": 0.8,
+        "atk": 0.8
+      }
     },
     {
       "id": "llanowar-elves",
@@ -341,7 +356,11 @@ export default {
         "kind": "enter_haste",
         "amount": 1
       },
-      "art": "https://cards.scryfall.io/art_crop/front/6/a/6a0b230b-d391-4998-a3f7-7b158a0ec2cd.jpg?1783909057"
+      "art": "https://cards.scryfall.io/art_crop/front/6/a/6a0b230b-d391-4998-a3f7-7b158a0ec2cd.jpg?1783909057",
+      "tune": {
+        "hp": 0.82,
+        "atk": 0.82
+      }
     },
     {
       "id": "ornithopter",
@@ -383,7 +402,11 @@ export default {
         "target": "weakest",
         "cooldown": 12
       },
-      "art": "https://cards.scryfall.io/art_crop/front/5/2/5272436e-74f0-44c4-a291-ea8ebc3f1525.jpg?1783930088"
+      "art": "https://cards.scryfall.io/art_crop/front/5/2/5272436e-74f0-44c4-a291-ea8ebc3f1525.jpg?1783930088",
+      "tune": {
+        "hp": 1.4,
+        "atk": 1.2
+      }
     },
     {
       "id": "stromkirk-noble",
@@ -423,7 +446,11 @@ export default {
         "amount": 6,
         "target": "all"
       },
-      "art": "https://cards.scryfall.io/art_crop/front/d/9/d96266b3-a7cb-40ce-a328-ac13719fe5f0.jpg?1783936677"
+      "art": "https://cards.scryfall.io/art_crop/front/d/9/d96266b3-a7cb-40ce-a328-ac13719fe5f0.jpg?1783936677",
+      "tune": {
+        "hp": 1.35,
+        "atk": 1.35
+      }
     },
     {
       "id": "adanto-vanguard",
@@ -441,7 +468,11 @@ export default {
       "ability": {
         "kind": "survive_once"
       },
-      "art": "https://cards.scryfall.io/art_crop/front/2/1/21c950d7-b4f6-4902-8c9a-98f2933f9fa5.jpg?1783935808"
+      "art": "https://cards.scryfall.io/art_crop/front/2/1/21c950d7-b4f6-4902-8c9a-98f2933f9fa5.jpg?1783935808",
+      "tune": {
+        "hp": 1.35,
+        "atk": 1.35
+      }
     },
     {
       "id": "child-of-night",
@@ -542,7 +573,11 @@ export default {
         "kind": "enter_haste",
         "amount": 1
       },
-      "art": "https://cards.scryfall.io/art_crop/front/6/a/6a55cfed-e76c-4ade-ac78-a546e05fe8da.jpg?1783933081"
+      "art": "https://cards.scryfall.io/art_crop/front/6/a/6a55cfed-e76c-4ade-ac78-a546e05fe8da.jpg?1783933081",
+      "tune": {
+        "hp": 0.72,
+        "atk": 0.72
+      }
     },
     {
       "id": "young-pyromancer",
@@ -679,7 +714,11 @@ export default {
         "kind": "treasure_death",
         "amount": 1
       },
-      "art": "https://cards.scryfall.io/art_crop/front/7/a/7a8b1c49-8594-426d-b585-41140235bb0e.jpg?1783903761"
+      "art": "https://cards.scryfall.io/art_crop/front/7/a/7a8b1c49-8594-426d-b585-41140235bb0e.jpg?1783903761",
+      "tune": {
+        "hp": 1.4,
+        "atk": 1.4
+      }
     },
     {
       "id": "phantom-warrior",
@@ -699,7 +738,11 @@ export default {
       "ability": {
         "kind": "none"
       },
-      "art": "https://cards.scryfall.io/art_crop/front/1/1/11cbdf06-f6b5-4bd8-80bf-6d7e57649684.jpg?1783932908"
+      "art": "https://cards.scryfall.io/art_crop/front/1/1/11cbdf06-f6b5-4bd8-80bf-6d7e57649684.jpg?1783932908",
+      "tune": {
+        "hp": 1.25,
+        "atk": 1.25
+      }
     },
     {
       "id": "banisher-priest",
@@ -763,7 +806,11 @@ export default {
       "ability": {
         "kind": "none"
       },
-      "art": "https://cards.scryfall.io/art_crop/front/7/a/7aff07f9-9528-4149-9af0-f4e3c66c9dc5.jpg?1787562825"
+      "art": "https://cards.scryfall.io/art_crop/front/7/a/7aff07f9-9528-4149-9af0-f4e3c66c9dc5.jpg?1787562825",
+      "tune": {
+        "hp": 0.9,
+        "atk": 0.9
+      }
     },
     {
       "id": "guttersnipe",
@@ -822,7 +869,11 @@ export default {
         "kind": "on_death_ping",
         "amount": 6
       },
-      "art": "https://cards.scryfall.io/art_crop/front/6/7/674f3a8a-4552-4289-b92a-06ce158f115c.jpg?1783906026"
+      "art": "https://cards.scryfall.io/art_crop/front/6/7/674f3a8a-4552-4289-b92a-06ce158f115c.jpg?1783906026",
+      "tune": {
+        "hp": 0.86,
+        "atk": 0.86
+      }
     },
     {
       "id": "reflector-mage",
@@ -844,7 +895,11 @@ export default {
         "target": "front",
         "cooldown": 18
       },
-      "art": "https://cards.scryfall.io/art_crop/front/9/4/9473fe01-83f6-4432-ab01-f7953d2ca904.jpg?1783937896"
+      "art": "https://cards.scryfall.io/art_crop/front/9/4/9473fe01-83f6-4432-ab01-f7953d2ca904.jpg?1783937896",
+      "tune": {
+        "hp": 0.87,
+        "atk": 0.87
+      }
     },
     {
       "id": "man-o-war",
@@ -886,7 +941,11 @@ export default {
         "target": "all",
         "persist": 0.5
       },
-      "art": "https://cards.scryfall.io/art_crop/front/a/8/a844d537-df73-422d-a154-f1c6b92d0469.jpg?1783933770"
+      "art": "https://cards.scryfall.io/art_crop/front/a/8/a844d537-df73-422d-a154-f1c6b92d0469.jpg?1783933770",
+      "tune": {
+        "hp": 0.8,
+        "atk": 0.8
+      }
     },
     {
       "id": "eternal-witness",
@@ -905,7 +964,11 @@ export default {
         "kind": "regrowth",
         "restore": 0.5
       },
-      "art": "https://cards.scryfall.io/art_crop/front/3/9/39704000-65d3-4d39-849e-a3b617376bbc.jpg?1783915632"
+      "art": "https://cards.scryfall.io/art_crop/front/3/9/39704000-65d3-4d39-849e-a3b617376bbc.jpg?1783915632",
+      "tune": {
+        "hp": 1.2,
+        "atk": 1.2
+      }
     },
     {
       "id": "hellrider",
@@ -990,7 +1053,11 @@ export default {
         "mode": "flat",
         "target": "all"
       },
-      "art": "https://cards.scryfall.io/art_crop/front/d/6/d67be074-cdd4-41d9-ac89-0a0456c4e4b2.jpg?1783921327"
+      "art": "https://cards.scryfall.io/art_crop/front/d/6/d67be074-cdd4-41d9-ac89-0a0456c4e4b2.jpg?1783921327",
+      "tune": {
+        "hp": 0.75,
+        "atk": 0.75
+      }
     },
     {
       "id": "solemn-simulacrum",
@@ -1007,7 +1074,11 @@ export default {
         "kind": "treasure_death",
         "amount": 2
       },
-      "art": "https://cards.scryfall.io/art_crop/front/d/a/daafd816-f7c1-4630-9e5c-a1e5db570a35.jpg?1783903212"
+      "art": "https://cards.scryfall.io/art_crop/front/d/a/daafd816-f7c1-4630-9e5c-a1e5db570a35.jpg?1783903212",
+      "tune": {
+        "hp": 1.5,
+        "atk": 1.5
+      }
     },
     {
       "id": "ravenous-chupacabra",
@@ -1030,7 +1101,11 @@ export default {
           60
         ]
       },
-      "art": "https://cards.scryfall.io/art_crop/front/a/4/a4dfbac0-1849-41c5-853a-1fee108d0b01.jpg?1783913009"
+      "art": "https://cards.scryfall.io/art_crop/front/a/4/a4dfbac0-1849-41c5-853a-1fee108d0b01.jpg?1783913009",
+      "tune": {
+        "hp": 1.35,
+        "atk": 1.35
+      }
     },
     {
       "id": "restoration-angel",
@@ -1096,7 +1171,11 @@ export default {
         "token": "zombie",
         "max": 1
       },
-      "art": "https://cards.scryfall.io/art_crop/front/1/7/17a278d0-f601-4d57-bc3d-2972f8602a69.jpg?1783937911"
+      "art": "https://cards.scryfall.io/art_crop/front/1/7/17a278d0-f601-4d57-bc3d-2972f8602a69.jpg?1783937911",
+      "tune": {
+        "hp": 0.62,
+        "atk": 0.62
+      }
     },
     {
       "id": "serra-angel",
@@ -1117,7 +1196,11 @@ export default {
       "ability": {
         "kind": "none"
       },
-      "art": "https://cards.scryfall.io/art_crop/front/b/8/b8c5e74c-96e7-4a1f-93b7-14d776fe4b2d.jpg?1787563091"
+      "art": "https://cards.scryfall.io/art_crop/front/b/8/b8c5e74c-96e7-4a1f-93b7-14d776fe4b2d.jpg?1787563091",
+      "tune": {
+        "hp": 1.35,
+        "atk": 1.35
+      }
     },
     {
       "id": "mulldrifter",
@@ -1155,12 +1238,16 @@ export default {
       "keywords": [],
       "ability": {
         "kind": "enter_drain",
-        "amount": 3,
+        "amount": 5,
         "mode": "devotion",
         "target": "all",
         "perBlack": 3
       },
-      "art": "https://cards.scryfall.io/art_crop/front/0/0/00d001d0-fd29-4b7c-9d0e-9131b995f910.jpg?1783909617"
+      "art": "https://cards.scryfall.io/art_crop/front/0/0/00d001d0-fd29-4b7c-9d0e-9131b995f910.jpg?1783909617",
+      "tune": {
+        "hp": 1.8,
+        "atk": 1.6
+      }
     },
     {
       "id": "baneslayer-angel",
@@ -1186,7 +1273,11 @@ export default {
         "amount": 30,
         "target": "self"
       },
-      "art": "https://cards.scryfall.io/art_crop/front/4/b/4bd3014b-94bb-4a9f-92cf-239a2dcc7e97.jpg?1783930746"
+      "art": "https://cards.scryfall.io/art_crop/front/4/b/4bd3014b-94bb-4a9f-92cf-239a2dcc7e97.jpg?1783930746",
+      "tune": {
+        "hp": 0.9,
+        "atk": 0.9
+      }
     },
     {
       "id": "consecrated-sphinx",
@@ -1207,7 +1298,11 @@ export default {
         "kind": "draw_attack",
         "amount": 2
       },
-      "art": "https://cards.scryfall.io/art_crop/front/c/9/c9bd60fc-2777-44bc-b314-a792e8e48360.jpg?1783921921"
+      "art": "https://cards.scryfall.io/art_crop/front/c/9/c9bd60fc-2777-44bc-b314-a792e8e48360.jpg?1783921921",
+      "tune": {
+        "hp": 1.12,
+        "atk": 1.12
+      }
     },
     {
       "id": "thundermaw-hellkite",
@@ -1251,7 +1346,11 @@ export default {
         "target": "all",
         "onLeave": 14
       },
-      "art": "https://cards.scryfall.io/art_crop/front/b/e/beda7acd-e970-4222-9577-5133765d6052.jpg?1783923239"
+      "art": "https://cards.scryfall.io/art_crop/front/b/e/beda7acd-e970-4222-9577-5133765d6052.jpg?1783923239",
+      "tune": {
+        "hp": 1.15,
+        "atk": 1.15
+      }
     },
     {
       "id": "wurmcoil-engine",
@@ -1271,7 +1370,11 @@ export default {
         "kind": "death_split",
         "token": "wurm"
       },
-      "art": "https://cards.scryfall.io/art_crop/front/5/d/5d275f04-cc60-4e3f-95cc-3d02bc916b82.jpg?1783930088"
+      "art": "https://cards.scryfall.io/art_crop/front/5/d/5d275f04-cc60-4e3f-95cc-3d02bc916b82.jpg?1783930088",
+      "tune": {
+        "hp": 0.58,
+        "atk": 0.58
+      }
     },
     {
       "id": "craterhoof-behemoth",
@@ -1293,7 +1396,11 @@ export default {
         "amount": 1,
         "target": "all"
       },
-      "art": "https://cards.scryfall.io/art_crop/front/2/7/276f5cee-a501-4658-bd4d-7a044bf1ccbc.jpg?1783907345"
+      "art": "https://cards.scryfall.io/art_crop/front/2/7/276f5cee-a501-4658-bd4d-7a044bf1ccbc.jpg?1783907345",
+      "tune": {
+        "hp": 0.92,
+        "atk": 0.92
+      }
     }
   ]
 };

@@ -91,7 +91,7 @@ test('three copies merge into the next star and nine become one 3-star', () => {
   const card = cardById('llanowar-elves');
   const one = baseStats(card, 1);
   const two = baseStats(card, 2);
-  assert.equal(two.hp, Math.round(card.toughness * BALANCE.hpPerToughness * BALANCE.starScale[1]));
+  assert.equal(two.hp, Math.round(card.toughness * BALANCE.hpPerToughness * BALANCE.starScale[1] * (card.tune?.hp ?? 1)));
   assert.ok(two.hp > one.hp && two.atk > one.atk);
   const pile = freshRun(1);
   pile.nextId = 20;
