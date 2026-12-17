@@ -143,13 +143,16 @@ class Particles {
   dispose() { this.scene.remove(this.points); this.geo.dispose(); this.points.material.dispose(); }
 }
 
-// Thick attack beams with an arrow at the target. WebGL ignores line width, and
-// instancing fought the sprite shaders, so each live beam is its own mesh.
+// Thick attack beams with an arrow at the target (WebGL ignores line width).
+// Every live beam is one instance of two instanced meshes, shafts and heads,
+// so a busy fight costs two draws for its beams instead of two per beam. Each
+// instance carries its own color and fade (a per-instance alpha attribute).
 const BEAM_SHAFT = new THREE.CylinderGeometry(.07, .09, 1, 7, 1, false);
 BEAM_SHAFT.rotateX(Math.PI / 2);
 BEAM_SHAFT.translate(0, 0, .5);
 const BEAM_HEAD = new THREE.ConeGeometry(.18, .36, 8);
 BEAM_HEAD.rotateX(Math.PI / 2);
+const HEAD_WHITE = new THREE.Color('#fffef6');
 // Shared shapes for frequent effects (scaled per use, never disposed), so a
 // projectile or a claw swipe uploads no new geometry mid-fight.
 const ORB_GEO = new THREE.SphereGeometry(.11, 10, 8);
@@ -157,23 +160,33 @@ const SHARD_GEO = new THREE.OctahedronGeometry(.12, 0).scale(1, 1, 2.2);
 const CLAW_GEO = new THREE.PlaneGeometry(.06, .5);
 class AttackLines {
   constructor(scene, max) {
+    this.scene = scene;
     this.free = [];
     this.live = [];
-    this.scene = scene;
-    for (let i = 0; i < max; i++) {
+    this.temp = new THREE.Object3D();
+    const part = (shape, order, color) => {
+      const geo = shape.clone();
       const mat = new THREE.MeshBasicMaterial({ transparent: true, depthTest: false, depthWrite: false });
-      const headMat = mat.clone();
-      const shaft = new THREE.Mesh(BEAM_SHAFT, mat);
-      const head = new THREE.Mesh(BEAM_HEAD, headMat);
-      const group = new THREE.Group();
-      group.add(shaft, head);
-      group.visible = false;
-      group.renderOrder = 8;
-      shaft.renderOrder = 8;
-      head.renderOrder = 9;
-      scene.add(group);
-      this.free.push({ group, shaft, head, mat, headMat });
-    }
+      mat.onBeforeCompile = shader => {
+        shader.vertexShader = 'attribute float beamAlpha;\nvarying float vBeamAlpha;\n' + shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  vBeamAlpha = beamAlpha;');
+        shader.fragmentShader = 'varying float vBeamAlpha;\n' + shader.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n  diffuseColor.a *= vBeamAlpha;');
+      };
+      mat.customProgramCacheKey = () => 'beam-alpha';
+      const mesh = new THREE.InstancedMesh(geo, mat, max);
+      for (let i = 0; i < max; i++) mesh.setColorAt(i, color);
+      // InstancedBufferAttribute is not in the tree-shaken bundle; borrow it.
+      const alpha = new mesh.instanceColor.constructor(new Float32Array(max), 1);
+      geo.setAttribute('beamAlpha', alpha);
+      mesh.count = 0;
+      mesh.visible = false;
+      mesh.frustumCulled = false;
+      mesh.renderOrder = order;
+      scene.add(mesh);
+      return { mesh, alpha };
+    };
+    this.shafts = part(BEAM_SHAFT, 8, HEAD_WHITE);
+    this.heads = part(BEAM_HEAD, 9, HEAD_WHITE);
+    for (let i = 0; i < max; i++) this.free.push({ shaft: new THREE.Matrix4(), head: new THREE.Matrix4(), color: new THREE.Color(), life: 0, age: 0 });
   }
   add(from, to, color, life = .7) {
     if (!from || !to) return;
@@ -181,41 +194,62 @@ class AttackLines {
     if (!slot) return;
     const dx = to.x - from.x, dy = to.y - from.y, dz = to.z - from.z;
     const len = Math.max(.2, Math.hypot(dx, dy, dz));
-    slot.group.position.set(from.x, from.y, from.z);
-    slot.group.lookAt(to.x, to.y, to.z);
-    slot.shaft.scale.set(1, 1, Math.max(.12, len - .22));
-    slot.head.position.set(0, 0, len - .16);
-    slot.mat.color.set(color);
-    slot.headMat.color.set('#fffef6');
-    slot.mat.opacity = 1;
-    slot.headMat.opacity = 1;
-    slot.group.visible = true;
+    const o = this.temp;
+    o.position.set(from.x, from.y, from.z);
+    o.lookAt(to.x, to.y, to.z);
+    o.scale.set(1, 1, Math.max(.12, len - .22));
+    o.updateMatrix();
+    slot.shaft.copy(o.matrix);
+    o.scale.set(1, 1, 1);
+    o.translateZ(len - .16);
+    o.updateMatrix();
+    slot.head.copy(o.matrix);
+    slot.color.set(color);
     slot.life = life;
     slot.age = 0;
     this.live.push(slot);
+    this.write();
+  }
+  write() {
+    const { shafts, heads, live } = this;
+    for (let i = 0; i < live.length; i++) {
+      const slot = live[i], fade = 1 - slot.age / slot.life;
+      shafts.mesh.setMatrixAt(i, slot.shaft);
+      shafts.mesh.setColorAt(i, slot.color);
+      heads.mesh.setMatrixAt(i, slot.head);
+      shafts.alpha.array[i] = heads.alpha.array[i] = fade;
+    }
+    shafts.mesh.instanceColor.needsUpdate = true;
+    for (const { mesh, alpha } of [shafts, heads]) {
+      mesh.count = live.length;
+      mesh.visible = live.length > 0;
+      mesh.instanceMatrix.needsUpdate = true;
+      alpha.needsUpdate = true;
+    }
   }
   update(dt) {
+    if (!this.live.length) return;
     let keep = 0;
     for (let i = 0; i < this.live.length; i++) {
       const slot = this.live[i];
       slot.age += dt;
-      if (slot.age >= slot.life) { slot.group.visible = false; this.free.push(slot); continue; }
-      const fade = 1 - slot.age / slot.life;
-      slot.mat.opacity = fade;
-      slot.headMat.opacity = fade;
+      if (slot.age >= slot.life) { this.free.push(slot); continue; }
       this.live[keep++] = slot;
     }
     this.live.length = keep;
+    this.write();
   }
   clear() {
-    for (const slot of this.live) { slot.group.visible = false; this.free.push(slot); }
+    for (const slot of this.live) this.free.push(slot);
     this.live = [];
+    this.write();
   }
   dispose() {
-    for (const slot of [...this.free, ...this.live]) {
-      this.scene.remove(slot.group);
-      slot.mat.dispose();
-      slot.headMat.dispose();
+    for (const { mesh } of [this.shafts, this.heads]) {
+      this.scene.remove(mesh);
+      mesh.geometry.dispose();
+      mesh.material.dispose();
+      mesh.dispose();
     }
     this.free = [];
     this.live = [];
