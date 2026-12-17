@@ -12,12 +12,14 @@ const root=await realpath(fileURLToPath(new URL("../",import.meta.url)));
 async function fullscreenRoundTrip(page,selector){
  const button=page.locator(selector);
  if(!await page.evaluate(()=>!!document.fullscreenEnabled)){assert.ok(await button.isHidden(),selector+" should hide without the Fullscreen API");return;}
+ // The change event can land a frame after fullscreenElement flips, so wait on the label.
+ const label=name=>page.waitForFunction(([sel,n])=>document.querySelector(sel)?.getAttribute("aria-label")===n,[selector,name],{timeout:5000});
  await button.click();
  await page.waitForFunction(()=>!!document.fullscreenElement,null,{timeout:5000});
- assert.equal(await button.getAttribute("aria-label"),"Exit full screen");
+ await label("Exit full screen");
  await button.click();
  await page.waitForFunction(()=>!document.fullscreenElement,null,{timeout:5000});
- assert.equal(await button.getAttribute("aria-label"),"Full screen");
+ await label("Full screen");
 }
 const routes=[
  ["/hive-run/","Hive Run","Game Lab | Hive Run",async page=>{
