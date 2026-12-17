@@ -10,12 +10,14 @@ import { ARTIFACT_LOOK, artifactBlueprint } from './artifact-models.mjs';
 import { STAR_METAL, abilityCue, placeCastLabel } from './cues.mjs';
 import { paintMaterial } from './paint.mjs';
 import { installBoardMergeBadgeHider, pairedUnitIds } from './board-badge.mjs';
+import { LITE_STEPS, frameAction, makeFrameGovernor, shadowDue } from './perf.mjs';
 
 // Figure portraits outlive one stage (a new stage is built when settings change).
 const PORTRAIT_SIZE = 192;
 const portraitCache = new Map();
 
 const TEAM = { A: '#3fd6c2', B: '#ff5c4a' };
+const TEAM_COLOR = { A: new THREE.Color(TEAM.A), B: new THREE.Color(TEAM.B) };
 const BAR = { A: '#5fe3a0', B: '#ff6a55' };
 export const CELL = { L: 1.25, W: 1.18 };
 export const TICK_MS = 230;
@@ -67,9 +69,19 @@ function starTexture() {
   return new THREE.CanvasTexture(c);
 }
 
+// Burst colors are a handful of fixed hex strings: parse each once.
+const burstColors = new Map();
+function burstColor(color) {
+  if (typeof color !== 'string') return new THREE.Color(color);
+  let c = burstColors.get(color);
+  if (!c) { if (burstColors.size > 96) burstColors.clear(); c = new THREE.Color(color); burstColors.set(color, c); }
+  return c;
+}
+
 class Particles {
   constructor(scene, max, size, texture) {
-    this.max = max; this.items = [];
+    // Dead burst particles go back to a pool, so a long fight stops making garbage.
+    this.max = max; this.items = []; this.pool = [];
     this.geo = new THREE.BufferGeometry();
     this.pos = new Float32Array(max * 3); this.col = new Float32Array(max * 3);
     this.geo.setAttribute('position', new THREE.BufferAttribute(this.pos, 3));
@@ -82,31 +94,39 @@ class Particles {
     scene.add(this.points);
     this.scene = scene;
   }
+  take(x, y, z, vx, vy, vz, life, c, g) {
+    const p = this.pool.pop() || { pooled: true };
+    p.x = x; p.y = y; p.z = z; p.vx = vx; p.vy = vy; p.vz = vz; p.life = life; p.age = 0; p.c = c; p.g = g;
+    this.items.push(p);
+  }
   burst(at, color, count = 14, { speed = 1.6, up = 1, life = .7, spread = 1, gravity = -1.2, inward = false } = {}) {
     if (this.scale <= 0) return;
-    const c = new THREE.Color(color);
+    const c = burstColor(color);
     count = Math.max(1, Math.round(count * this.scale));
     for (let i = 0; i < count && this.items.length < this.max; i++) {
       const a = Math.random() * Math.PI * 2, r = (.4 + Math.random() * .6) * spread;
       if (inward) {
-        this.items.push({ x: at.x + Math.cos(a) * r, y: at.y + (Math.random() - .3) * .6, z: at.z + Math.sin(a) * r, vx: -Math.cos(a) * r / life, vy: 0, vz: -Math.sin(a) * r / life, life, age: 0, c, g: 0 });
+        this.take(at.x + Math.cos(a) * r, at.y + (Math.random() - .3) * .6, at.z + Math.sin(a) * r, -Math.cos(a) * r / life, 0, -Math.sin(a) * r / life, life, c, 0);
       } else {
-        this.items.push({ x: at.x, y: at.y, z: at.z, vx: Math.cos(a) * r * speed, vy: (Math.random() * .8 + .4) * up * speed, vz: Math.sin(a) * r * speed, life: life * (.7 + Math.random() * .5), age: 0, c, g: gravity });
+        this.take(at.x, at.y, at.z, Math.cos(a) * r * speed, (Math.random() * .8 + .4) * up * speed, Math.sin(a) * r * speed, life * (.7 + Math.random() * .5), c, gravity);
       }
     }
   }
   stream(from, dir, color, count, { speed = 4, spread = .25, life = .45 } = {}) {
     if (this.scale <= 0) return;
-    const c = new THREE.Color(color);
+    const c = burstColor(color);
     count = Math.max(1, Math.round(count * this.scale));
     for (let i = 0; i < count && this.items.length < this.max; i++) {
-      this.items.push({ x: from.x, y: from.y, z: from.z, vx: (dir.x + (Math.random() - .5) * spread) * speed, vy: (dir.y + (Math.random() - .5) * spread) * speed, vz: (dir.z + (Math.random() - .5) * spread) * speed, life: life * (.7 + Math.random() * .5), age: 0, c, g: .4 });
+      this.take(from.x, from.y, from.z, (dir.x + (Math.random() - .5) * spread) * speed, (dir.y + (Math.random() - .5) * spread) * speed, (dir.z + (Math.random() - .5) * spread) * speed, life * (.7 + Math.random() * .5), c, .4);
     }
   }
   update(dt) {
     let n = 0;
-    this.items = this.items.filter(p => (p.age += dt) < p.life);
-    for (const p of this.items) {
+    const items = this.items;
+    for (let i = 0; i < items.length; i++) {
+      const p = items[i];
+      if ((p.age += dt) >= p.life) { if (p.pooled && this.pool.length < this.max) this.pool.push(p); continue; }
+      items[n] = p;
       p.vy += p.g * dt;
       p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
       const fade = 1 - p.age / p.life;
@@ -114,11 +134,12 @@ class Particles {
       this.col[n * 3] = p.c.r * fade; this.col[n * 3 + 1] = p.c.g * fade; this.col[n * 3 + 2] = p.c.b * fade;
       n++;
     }
+    items.length = n;
     this.geo.setDrawRange(0, n);
     this.geo.attributes.position.needsUpdate = true;
     this.geo.attributes.color.needsUpdate = true;
   }
-  clear() { this.items.length = 0; }
+  clear() { for (const p of this.items) if (p.pooled && this.pool.length < this.max) this.pool.push(p); this.items.length = 0; }
   dispose() { this.scene.remove(this.points); this.geo.dispose(); this.points.material.dispose(); }
 }
 
@@ -169,14 +190,17 @@ class AttackLines {
     this.live.push(slot);
   }
   update(dt) {
-    this.live = this.live.filter(slot => {
+    let keep = 0;
+    for (let i = 0; i < this.live.length; i++) {
+      const slot = this.live[i];
       slot.age += dt;
-      if (slot.age >= slot.life) { slot.group.visible = false; this.free.push(slot); return false; }
+      if (slot.age >= slot.life) { slot.group.visible = false; this.free.push(slot); continue; }
       const fade = 1 - slot.age / slot.life;
       slot.mat.opacity = fade;
       slot.headMat.opacity = fade;
-      return true;
-    });
+      this.live[keep++] = slot;
+    }
+    this.live.length = keep;
   }
   clear() {
     for (const slot of this.live) { slot.group.visible = false; this.free.push(slot); }
@@ -236,6 +260,9 @@ export function makeArena(canvas, options = {}) {
   renderer.setClearColor(0x000000, 0);
   renderer.shadowMap.enabled = high;
   renderer.shadowMap.type = THREE.PCFShadowMap;
+  // The shadow map is redrawn only when something may have moved (shadowDue).
+  renderer.shadowMap.autoUpdate = false;
+  renderer.shadowMap.needsUpdate = true;
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(30, 2, .1, 120);
   const hemi = new THREE.HemisphereLight('#fff', '#444', 1.2);
@@ -279,6 +306,35 @@ export function makeArena(canvas, options = {}) {
   const toon = toonRamp();
   const fxScale = () => lowFx() ? .45 : 1;
 
+  // ----- automatic quality (arena/perf.mjs) -----
+  // When fights stay slow, the stage lightens itself in place: the shadow map
+  // empties at once and its lights switch off once the fight ends (that
+  // recompiles shaders, so not mid-fight), ink outlines hide, the resolution
+  // drops. The app remembers the step and builds the next stage on Battery saver.
+  let lite = Math.max(0, Math.min(LITE_STEPS.length - 1, Number(options.autoLite?.()) | 0));
+  const governor = makeFrameGovernor({ step: lite });
+  let governed = null, shadowFrame = 0, shadowsOff = !high, emptyShadows = false;
+  function hideInk(root) {
+    if (!lite || !root) return;
+    root.traverse(o => { if (o.isMesh && o.material?.isMeshBasicMaterial && o.material.side === THREE.BackSide) o.visible = false; });
+  }
+  function applyLite() {
+    if (!lite) return;
+    hideInk(scene);
+    if (!shadowsOff) {
+      // One last pass with no casters leaves the shadow map empty.
+      scene.traverse(o => { o.castShadow = false; });
+      emptyShadows = true;
+    }
+    sizeKey = '';
+    dirty = true;
+  }
+  function stepLite(next) {
+    lite = next;
+    applyLite();
+    options.onAutoLite?.(lite);
+  }
+
   // ----- environment -----
   let env = null;
   const tileGeo = new THREE.BoxGeometry(CELL.L - .1, .04, CELL.W - .1);
@@ -290,6 +346,7 @@ export function makeArena(canvas, options = {}) {
     tile.position.set(w.x, .1, w.z);
     tile.renderOrder = 2;
     tile.visible = false;
+    tile.userData.y = y;
     scene.add(tile);
     tiles.set(x + ':' + y, tile);
   }
@@ -375,6 +432,7 @@ export function makeArena(canvas, options = {}) {
       for (const geo of geometries) geo?.dispose();
       mat.dispose(); sceneryMat.dispose(); ink.dispose(); glowMat.dispose();
     } };
+    hideInk(group);
     return def;
   }
   function disposeEnv() { env?.dispose(); env = null; }
@@ -422,16 +480,20 @@ export function makeArena(canvas, options = {}) {
     }
   }
   const AMBIENT_COLOR = { pollen: '#fff4c0', wisps: '#b8ffb0', motes: '#ffd88a' };
+  // Each seed keeps one particle object, refilled in place every frame.
   function ambientUpdate(t) {
     if (!env) return;
     const p = env.ambient;
     p.items.length = 0;
     if (!lowFx()) {
-      const c = new THREE.Color(AMBIENT_COLOR[env.def.ambient]);
+      const c = burstColor(AMBIENT_COLOR[env.def.ambient]);
       for (const s of env.seeds) {
         const blink = env.def.ambient === 'wisps' ? Math.max(0, Math.sin(t * 1.3 + s.p)) : .7;
         const rise = env.def.ambient === 'motes' ? (t * .25 + s.p) % 3.5 : 0;
-        p.items.push({ x: s.x + Math.sin(t * .4 + s.p) * .8, y: s.y + Math.sin(t * .7 + s.p) * .3 + rise, z: s.z + Math.cos(t * .3 + s.p) * .6, vx: 0, vy: 0, vz: 0, life: 2, age: 2 - 2 * blink * .9, c, g: 0 });
+        const mote = s.mote ||= { vx: 0, vy: 0, vz: 0, life: 2, g: 0 };
+        mote.x = s.x + Math.sin(t * .4 + s.p) * .8; mote.y = s.y + Math.sin(t * .7 + s.p) * .3 + rise; mote.z = s.z + Math.cos(t * .3 + s.p) * .6;
+        mote.age = 2 - 2 * blink * .9; mote.c = c;
+        p.items.push(mote);
       }
     }
     p.update(0);
@@ -706,10 +768,15 @@ export function makeArena(canvas, options = {}) {
 
   // The HUD badge already includes a copy sitting on the bench. Mirror it onto
   // the base ring, on top of a pair that is entirely on the board.
+  // The badges are read from the DOM after a change, and a few times a second
+  // otherwise, not on every frame.
+  let marked = new Set(), markedAt = -9;
   function syncPairRings() {
     if (fight) return;
-    let marked = null;
-    try { marked = new Set(pairedUnitIds().map(id => 'A:' + id)); } catch { marked = new Set(); }
+    if (dirty || clock - markedAt > .25 || clock < markedAt) {
+      markedAt = clock;
+      try { marked = new Set(pairedUnitIds().map(id => 'A:' + id)); } catch { marked = new Set(); }
+    }
     for (const actor of actors.values()) {
       if (!actor.pairMark) continue;
       const show = !!(actor.boardPair || marked.has(actor.key)) && view.shop && !actor.dead;
@@ -854,7 +921,8 @@ export function makeArena(canvas, options = {}) {
     for (const side of ['A', 'B']) {
       const aura = auras[side];
       if (!aura) continue;
-      const actor = [...actors.values()].find(entry => entry.commander && entry.side === side);
+      let actor = null;
+      for (const entry of actors.values()) if (entry.commander && entry.side === side) { actor = entry; break; }
       aura.group.visible = !!actor && actor.holder.visible && !actor.dead && !showcase && !gateOn;
       if (!aura.group.visible) continue;
       const at = actor.holder.position, grow = actor.holder.scale.y;
@@ -1001,7 +1069,7 @@ export function makeArena(canvas, options = {}) {
   function projectWorld(point) {
     const world = new THREE.Vector3(point.x, point.y, point.z);
     const projected = world.clone().project(camera);
-    const rect = canvas.getBoundingClientRect();
+    const rect = canvasRect();
     const dist = Math.max(.4, camera.position.distanceTo(world));
     const px = rect.height / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2) * dist);
     return {
@@ -1011,7 +1079,7 @@ export function makeArena(canvas, options = {}) {
     };
   }
   function labelView() {
-    const rect = canvas.getBoundingClientRect();
+    const rect = canvasRect();
     const short = rect.height < 520;
     const side = rect.width * (short ? .16 : .1);
     return {
@@ -1021,7 +1089,7 @@ export function makeArena(canvas, options = {}) {
     };
   }
   function hudBottom() {
-    const height = canvas.getBoundingClientRect().height;
+    const height = canvasRect().height;
     return (height < 520 ? 42 : 52) + 4;
   }
   function pruneFloaters(t) {
@@ -1537,6 +1605,7 @@ export function makeArena(canvas, options = {}) {
     const look = ARTIFACT_LOOK[id] || { glow: '#ffffff', sparks: ['#ffffff'] };
     const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: dot, color: look.glow, transparent: true, opacity: .2, depthWrite: false, blending: THREE.AdditiveBlending }));
     holder.add(halo);
+    hideInk(holder);
     relicGroup.add(holder);
     const phase = Math.random() * 6;
     return { key: side + ':' + id, side, id, holder, spin, rig, halo, look, color: new THREE.Color(look.glow), fit: RELIC_SIZE / Math.max(.2, blueprint.dims.size), glowAt: -9, popAt: -9, phase, turn: phase };
@@ -1744,7 +1813,7 @@ export function makeArena(canvas, options = {}) {
     for (const actor of actors.values()) actor.holder.visible = !on;
     relicGroup.visible = !on;
     if (on) {
-      gateView ||= makeGate({ scene, sparks, dot, star, high, motion, lowFx, light: gateLight });
+      gateView ||= makeGate({ scene, sparks, dot, star, high: high && !lite, motion, lowFx, light: gateLight });
       gateView.group.visible = true;
       lightFor('studio');
       return gateView;
@@ -1866,17 +1935,23 @@ export function makeArena(canvas, options = {}) {
     }
   }
   let sizeKey = '';
+  // The canvas rectangle, read once per rendered frame (before the frame's
+  // HUD writes) and reused by every projection in that frame.
+  let frameRect = null;
+  const canvasRect = () => frameRect || canvas.getBoundingClientRect();
   function resize() {
-    const rect = canvas.getBoundingClientRect();
+    const rect = canvasRect();
     const w = Math.max(1, Math.round(rect.width)), h = Math.max(1, Math.round(rect.height));
     // A menu showcase draws one figure, so it can afford to supersample: the
     // lighter detail level has no MSAA, and this smooths its edges.
+    const rich = high && !lite, step = LITE_STEPS[lite];
     const [cap, budget, want] = showcase || gateOn
-      ? [high ? 2 : 1.6, high ? 3200000 : 1800000, Math.max(devicePixelRatio || 1, 1.5)]
-      : [high ? 2 : 1.25, high ? 2600000 : 900000, devicePixelRatio || 1];
+      ? [rich ? 2 : 1.6, rich ? 3200000 : 1800000, Math.max(devicePixelRatio || 1, 1.5)]
+      : [step ? step.cap : rich ? 2 : 1.25, step ? step.budget : rich ? 2600000 : 900000, devicePixelRatio || 1];
     // Limit fill cost on narrow, high-density displays without resizing hit targets.
     const phone = Math.min(w, h) <= 520;
-    const dpr = Math.min(cap, want, Math.sqrt(Math.min(budget, phone ? (high ? 1400000 : 650000) : Infinity) / (w * h)));
+    const phoneBudget = step && !showcase && !gateOn ? step.phone : rich ? 1400000 : 650000;
+    const dpr = Math.min(cap, want, Math.sqrt(Math.min(budget, phone ? phoneBudget : Infinity) / (w * h)));
     const box = gateOn ? options.gate?.() : showcase ? options.showcase?.() : null;
     const next = w + 'x' + h + 'x' + dpr + (gateOn ? 'g' : '') + (showcase || gateOn ? 's' + (box ? [box.top, box.bottom, box.left, box.right].map(v => v.toFixed(3)).join() : '') : '');
     if (next === sizeKey) return false;
@@ -1974,6 +2049,8 @@ export function makeArena(canvas, options = {}) {
       for (const child of actor.bar.children) child.visible = !planning;
       actor.shown = actor.shown > actor.ratio ? Math.max(actor.ratio, actor.shown - dt * .9) : actor.ratio;
       setBar(actor.lag, actor.width, actor.shown);
+      // An empty shield strip or a caught-up drain strip is still a draw call.
+      if (!planning) { actor.shield.visible = actor.shieldValue > 0; actor.lag.visible = actor.shown > actor.ratio + 1e-3; }
     }
     const flashAge = t - actor.bubbleAt;
     const shieldOn = actor.shieldValue > 0 && !actor.commander && (!view.shop || !!fight);
@@ -1986,24 +2063,38 @@ export function makeArena(canvas, options = {}) {
     const team = actor.base.userData.team;
     if (team) {
       const picked = view.selected === actor.key;
-      team.material.color.set(picked ? '#ffd98a' : TEAM[actor.side]);
+      team.material.color.copy(picked ? TILE_COLOR.hover : TEAM_COLOR[actor.side] || TILE_COLOR.hover);
       team.material.opacity = picked ? .7 + Math.sin(t * 6) * .25 : .85;
       team.scale.setScalar(picked ? .9 + Math.sin(t * 6) * .05 : .82);
     }
   }
 
+  const TILE_COLOR = { idle: new THREE.Color('#8ff0d8'), hover: new THREE.Color('#ffd98a'), enemy: new THREE.Color('#ff8a7a') };
+  let enemyList = null, enemySet = new Set();
+  const focusAt = new THREE.Vector3();
   function loop(stamp) {
     frame = requestAnimationFrame(loop);
-    if (stopped || document.hidden || (options.paused?.() && !portraitQueue.length && !fight)) { lastFrame = stamp; return; }
     // Reduced motion needs a new frame only after interaction, a resize or
-    // a queued portrait. Avoid rendering an idle island at display refresh.
-    if (!dirty && !fight && !portraitQueue.length && !relicsBusy && !gateBusy) {
-      if (!motion()) { lastFrame = stamp; return; }
-      if (stamp - lastFrame < (high ? 1000 / 35 : 1000 / 24)) return;
-    }
-    const real = Math.min(.25, Math.max(0, (stamp - lastFrame) / 1000));
+    // a queued portrait. Idle scenes draw at a modest rate (perf.mjs), and a
+    // hidden tab or a menu over the field draws nothing.
+    const action = frameAction({
+      stopped, hidden: document.hidden, paused: !!options.paused?.() && !portraitQueue.length && !fight,
+      busy: !!fight || portraitQueue.length > 0 || relicsBusy || gateBusy, dirty, motion: motion(), sinceLast: stamp - lastFrame, high, lite,
+    });
+    if (action === 'sleep') { lastFrame = stamp; return; }
+    if (action === 'wait') return;
+    const gap = stamp - lastFrame;
+    const real = Math.min(.25, Math.max(0, gap / 1000));
     lastFrame = stamp;
     frameTimes.push(real); if (frameTimes.length > 120) frameTimes.shift();
+    // Fights render every frame: that is when frame times say something.
+    if (fight !== governed) { governed = fight; governor.reset(); }
+    if (fight && options.autoQuality?.() !== false) {
+      const next = governor.sample(gap);
+      if (next !== null && next > lite) stepLite(next);
+    }
+    const wasDirty = dirty;
+    frameRect = canvas.getBoundingClientRect();
     if (timeScale < 1 && performance.now() > slowUntil) timeScale = Math.min(1, timeScale + real * 4);
     const dt = real * timeScale;
     clock += dt;
@@ -2031,18 +2122,19 @@ export function makeArena(canvas, options = {}) {
       if (cheer) dirty = true;
       pose(showcase.rig, { attack: cheer ? 1 : cycle / 1.1, hit: 0, cast: cheer ? 0 : pulse((cycle - 2.4) / 1.2, 0, 1), walking: 0, phase: 1, cheer, lift: SHOWCASE_LIFT }, t);
     }
-    const enemyCells = new Set(view.enemyCells || []);
+    if (view.enemyCells !== enemyList) { enemyList = view.enemyCells; enemySet = new Set(enemyList || []); }
+    const planning = view.shop && !showcase && !gateOn && !fight;
     for (const [cell, tile] of tiles) {
-      const y = Number(cell.split(':')[1]);
       const hover = view.hover === cell;
-      let opacity = 0, color = '#8ff0d8';
-      if (view.shop && !showcase && !gateOn && !fight) {
-        if (y < ECONOMY.rows) { opacity = hover ? .62 : view.targets ? .3 + Math.sin(t * 4) * .08 : .08; if (hover) color = '#ffd98a'; }
-        else if (enemyCells.has(cell)) { opacity = .16; color = '#ff8a7a'; }
+      let opacity = 0, color = TILE_COLOR.idle;
+      if (planning) {
+        if (tile.userData.y < ECONOMY.rows) { opacity = hover ? .62 : view.targets ? .3 + Math.sin(t * 4) * .08 : .08; if (hover) color = TILE_COLOR.hover; }
+        else if (enemySet.has(cell)) { opacity = .16; color = TILE_COLOR.enemy; }
       }
       tile.visible = opacity > 0;
+      if (!tile.visible) continue;
       tile.material.opacity = opacity;
-      tile.material.color.set(color);
+      tile.material.color.copy(color);
     }
     for (let i = fx.length - 1; i >= 0; i--) {
       const item = fx[i];
@@ -2056,7 +2148,7 @@ export function makeArena(canvas, options = {}) {
     for (const item of env?.live || []) item.update(t);
     // Camera: a short, gentle push toward big moments, and small shakes on heavy hits.
     camera.position.copy(camBase);
-    if (focus && clock < focusUntil) camera.position.lerp(focus.clone().setY(camBase.y * .6), pulse(1 - (focusUntil - clock), 0, 1) * .08);
+    if (focus && clock < focusUntil) camera.position.lerp(focusAt.copy(focus).setY(camBase.y * .6), pulse(1 - (focusUntil - clock), 0, 1) * .08);
     if (shake > 0) {
       shake = Math.max(0, shake - real);
       if (motion()) { camera.position.x += (Math.random() - .5) * shake * .5; camera.position.y += (Math.random() - .5) * shake * .3; }
@@ -2064,7 +2156,13 @@ export function makeArena(canvas, options = {}) {
     // Amortize the full-scene redraw across small batches of portraits.
     for (let count = 0; count < (fight ? 1 : 3) && portraitQueue.length; count++) paintPortrait();
     dirty = false;
+    if (emptyShadows) { renderer.shadowMap.needsUpdate = true; emptyShadows = false; }
+    else if (!lite) renderer.shadowMap.needsUpdate = shadowDue(shadowFrame++, { busy: !!fight || gateBusy || relicsBusy, dirty: wasDirty });
+    // A lighter step switches the shadow light off between fights: that
+    // recompiles the lit shaders, which a fight should never wait for.
+    if (lite && !shadowsOff && !fight && !emptyShadows) { shadowsOff = true; sun.castShadow = false; }
     renderer.render(scene, camera);
+    frameRect = null;
     canvas.dataset.frames = String((Number(canvas.dataset.frames) || 0) + 1);
   }
   // ----- figure portraits -----
@@ -2119,6 +2217,7 @@ export function makeArena(canvas, options = {}) {
   canvas.addEventListener('webglcontextlost', event => { event.preventDefault(); stopped = true; options.onLost?.(); });
   canvas.dataset.renderer = 'webgl';
   setArena(options.arena?.() || 'dominaria');
+  applyLite();
   frame = requestAnimationFrame(loop);
   resize();
 
@@ -2172,7 +2271,7 @@ export function makeArena(canvas, options = {}) {
       const sorted = [...frameTimes].sort((a, b) => a - b);
       const avg = frameTimes.reduce((sum, v) => sum + v, 0) / Math.max(1, frameTimes.length);
       return { calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, geometries: renderer.info.memory.geometries, textures: renderer.info.memory.textures,
-        fps: avg ? Math.round(1 / avg) : 0, p95ms: Math.round((sorted[Math.floor(sorted.length * .95)] || 0) * 1000), actors: actors.size, quality: high ? 'high' : 'low' };
+        fps: avg ? Math.round(1 / avg) : 0, p95ms: Math.round((sorted[Math.floor(sorted.length * .95)] || 0) * 1000), actors: actors.size, quality: high ? 'high' : 'low', lite, pixelRatio: renderer.getPixelRatio() };
     },
     dispose() {
       stopped = true;

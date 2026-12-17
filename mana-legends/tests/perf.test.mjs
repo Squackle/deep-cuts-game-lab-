@@ -54,18 +54,17 @@ test('idle frames are paced below the display rate and lite steps idle slower', 
 
 test('the frame loop renders on demand', () => {
   // Hidden tabs, a lost context and open menus draw nothing.
-  assert.equal(frameAction({ hidden: true, busy: true }), 'skip');
-  assert.equal(frameAction({ stopped: true, dirty: true }), 'skip');
-  assert.equal(frameAction({ paused: true, dirty: true }), 'skip');
-  // A fight or a queued portrait still draws behind a paused menu.
-  assert.equal(frameAction({ paused: true, busy: true }), 'render');
+  assert.equal(frameAction({ hidden: true, busy: true }), 'sleep');
+  assert.equal(frameAction({ stopped: true, dirty: true }), 'sleep');
+  assert.equal(frameAction({ paused: true, dirty: true }), 'sleep');
+  assert.equal(frameAction({ busy: true, sinceLast: 0 }), 'render');
   assert.equal(frameAction({ dirty: true, sinceLast: 0 }), 'render');
   // Reduced motion with nothing changed: no frame at all.
-  assert.equal(frameAction({ motion: false, sinceLast: 5000 }), 'skip');
+  assert.equal(frameAction({ motion: false, sinceLast: 5000 }), 'sleep');
   // Idle with motion: a frame only once the idle interval has passed.
-  assert.equal(frameAction({ sinceLast: 10 }), 'skip');
+  assert.equal(frameAction({ sinceLast: 10 }), 'wait');
   assert.equal(frameAction({ sinceLast: idleInterval({ high: true }) }), 'render');
-  assert.equal(frameAction({ sinceLast: idleInterval({ high: true }), lite: 2 }), 'skip');
+  assert.equal(frameAction({ sinceLast: idleInterval({ high: true }), lite: 2 }), 'wait');
 });
 
 test('the shadow map refreshes every frame when busy and every other frame when idle', () => {

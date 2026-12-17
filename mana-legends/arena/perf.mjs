@@ -58,13 +58,16 @@ export function idleInterval({ high = true, lite = 0 } = {}) {
   return 1000 / fps;
 }
 
-// What one animation frame should do. 'skip' leaves the canvas as it is;
-// 'render' draws. busy covers fights, queued portraits and moving set pieces.
+// What one animation frame should do: 'sleep' draws nothing and restarts the
+// frame clock (hidden tab, lost context, a menu over the field, reduced motion
+// with nothing new), 'wait' draws nothing until the idle interval has passed,
+// 'render' draws. busy covers fights, queued portraits and moving set pieces;
+// the caller leaves fights and portraits out of `paused`.
 export function frameAction({ stopped = false, hidden = false, paused = false, busy = false, dirty = false, motion = true, sinceLast = Infinity, high = true, lite = 0 } = {}) {
-  if (stopped || hidden || (paused && !busy)) return 'skip';
+  if (stopped || hidden || paused) return 'sleep';
   if (busy || dirty) return 'render';
-  if (!motion) return 'skip';
-  return sinceLast >= idleInterval({ high, lite }) ? 'render' : 'skip';
+  if (!motion) return 'sleep';
+  return sinceLast >= idleInterval({ high, lite }) ? 'render' : 'wait';
 }
 
 // The shadow map only needs a redraw when something moved. While idle the

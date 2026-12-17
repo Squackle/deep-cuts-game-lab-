@@ -31,6 +31,7 @@ import { makeSound } from './sound.mjs';
 import { teamTraits } from './traits.mjs';
 import { SHORTCUTS, boardCount, damageReport, shortcutFor, spellCharge } from './view.mjs';
 import { arenaById, ARENAS } from '../arena/environments.mjs';
+import { readAutoLite, writeAutoLite } from '../arena/perf.mjs';
 import { icon } from './icons.mjs';
 
 const sound = makeSound();
@@ -289,9 +290,11 @@ function gateBox() {
   const x = v => (v - canvasRect.left) / canvasRect.width * 2 - 1, y = v => 1 - (v - canvasRect.top) / canvasRect.height * 2;
   return { top: y(r.top), bottom: y(r.bottom), left: x(r.left), right: x(r.right) };
 }
-// Default modest devices to the lighter meshes. An explicit choice wins.
+// Default modest devices to the lighter meshes. An explicit choice wins; next,
+// a lighter step the arena took by itself when fights ran slow (arena/perf.mjs).
+function localStore() { try { return globalThis.localStorage; } catch { return null; } }
 function graphics() {
-  return state.settings.quality || (navigator.hardwareConcurrency <= 4 ? 'low' : 'high');
+  return state.settings.quality || (readAutoLite(localStore()) || navigator.hardwareConcurrency <= 4 ? 'low' : 'high');
 }
 async function createArena() {
   try {
@@ -300,6 +303,13 @@ async function createArena() {
       motion: motionOn,
       paused: () => panelDialog.open || settings.open,
       quality: graphics,
+      // Automatic step-down only while Graphics has never been picked in Settings.
+      autoQuality: () => !state.settings.quality,
+      autoLite: () => state.settings.quality ? 0 : readAutoLite(localStore()),
+      onAutoLite: step => {
+        writeAutoLite(localStore(), step);
+        if (step === 1) say('Graphics lowered to keep fights smooth. Settings can change it back.');
+      },
       effects: () => state.settings.effects || 'full',
       arena: currentArena,
       frame: frameBand,
@@ -2280,6 +2290,7 @@ settings.querySelector('[name=speed]').addEventListener('change', event => {
 });
 settings.querySelector('[name=quality]').addEventListener('change', async event => {
   persist(updateSettings(state, { quality: event.target.value === 'low' ? 'low' : 'high' }));
+  writeAutoLite(localStore(), 0);
   if (playing) arena?.skip();
   arena?.dispose();
   arena = null;
