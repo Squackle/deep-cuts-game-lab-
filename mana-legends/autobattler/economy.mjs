@@ -183,13 +183,13 @@ export function opponentPlan(seed, round) {
 // Measured with tools/balance-sim.mjs; see docs/BALANCE-2.2.md.
 export const OPPONENT_CURVE = [
   null,
-  { level: 2, mana: 4, stars: 0 },
+  { level: 2, mana: 3, stars: 0 },
   { level: 3, mana: 7, stars: 0 },
   { level: 3, mana: 10, stars: 0 },
-  { level: 4, mana: 11, stars: 1 },
-  { level: 4, mana: 13, stars: 1 },
-  { level: 5, mana: 17, stars: 1 },
-  { level: 5, mana: 20, stars: 2 },
+  { level: 4, mana: 11, stars: 0 },
+  { level: 4, mana: 12, stars: 1 },
+  { level: 4, mana: 16, stars: 1 },
+  { level: 5, mana: 20, stars: 1 },
   { level: 6, mana: 24, stars: 3 },
 ];
 
@@ -255,7 +255,8 @@ export function buildOpponent(seed, round, mode = 'expedition') {
   }));
   // Artifacts on the same schedule as a player's Cache: equipment on its
   // strongest creatures, relics on the board.
-  const artifacts = opponentArtifacts(seed, round);
+  // Practice eases the artifacts the same way it eases the creatures.
+  const artifacts = opponentArtifacts(seed, mode === 'practice' ? difficulty : round);
   const wearers = units.map((unit, index) => ({ unit, index, card: cardById(unit.cardId) }))
     .sort((a, b) => b.unit.star - a.unit.star || b.card.cost - a.card.cost || a.index - b.index);
   artifacts.filter(isEquipment).forEach((id, index) => { if (wearers[index]) wearers[index].unit.gear = id; });
