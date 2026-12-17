@@ -1,5 +1,28 @@
 # Mana Legends changelog
 
+## 2.12.0 · Smoother fights and a Graphics choice for every device
+
+Rules stay `mana-legends-2.11.0-roles`: no stats, abilities or fight results change, and saves carry over as they are.
+
+### Fewer draws per frame
+
+- **Creature bases, team rings, gems and health bars are drawn in batches.** Each creature used to cost the GPU about eight separate draws on top of its body: a shadow disc, a base, a rim, a team ring, its color gems and four health-bar pieces. These now share one instanced draw per kind across the whole board.
+- In the five repeatable round 8 fights in `tools/perf-bench.mjs`, peak draw calls on High fell from 218–348 to 131–202, and the average from 170–291 to 98–141 (about 42–52% fewer). On Low (battery saver) the peak fell from 178–275 to 100–163. Main-thread time spent rendering fell about 20–30%. These are headless numbers from Node with a stand-in WebGL context, not a phone or a real GPU; `docs/PERFORMANCE.md` explains what was and was not measured.
+- No shader is compiled in the middle of a fight on any setting, and ten fights in a row show no memory growth.
+
+### Graphics: Auto, High, Balanced or Low
+
+- **Settings > Graphics now has four choices.** Auto (the default) picks for the device: Low on four cores or fewer, Balanced on devices that report 4 GB of memory or less, High otherwise. **Balanced** keeps High's shadows and outlines but drops multisample smoothing, uses a smaller shadow map, a lower resolution cap and a slower idle frame rate. **Low** is the old Battery saver.
+- **Auto can now give quality back.** As before, slow fights step graphics down by themselves and the device remembers it. If later fights run fast (median frame under 20 ms for about 20 seconds of fighting), the next arena is built one step richer. A device does this at most once, so it never flips back and forth.
+- Picking Auto again in Settings forgets a manual choice.
+- Graphics never changes what happens in a fight: a new test plays the same fight on High, Balanced, Low and at 15 fps and checks that every event is identical.
+
+### For developers
+
+- `?perf=1` in the page address shows a performance panel: frame rate, frame-time p50/p95/p99, update and render time, draw calls, triangles, creatures, particles, effects, scene objects, geometries, textures, shader programs, pixel ratio, graphics level, JS heap (Chromium) and long main-thread tasks. It loads only with that switch.
+- `?batch=0` turns the new batching off for side-by-side comparisons.
+- `node --expose-gc mana-legends/tools/perf-bench.mjs` replays fixed stress fights (most summons, most deaths at once with resurrections, most spell casts, the longest fight, and ten fights back to back) and prints percentiles, draws and memory.
+
 ## 2.11.0 · Every creature has a job and a commander it loves
 
 Rules are now `mana-legends-2.11.0-roles`. A run saved on 2.10.0 keeps its lineup and team and plays on; only the last fight's replay is dropped. Recorded player rivals come from 2.11.0 boards only.

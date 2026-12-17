@@ -115,6 +115,8 @@ test('a practice restart stays practice and keeps preferences', () => {
   assert.deepEqual(next.settings, { sound: true, motion: true, volume: 20, speed: 3, quality: 'low', music: 10, effects: 'low' });
   assert.equal(restart(old, 6, 'expedition').mode, 'expedition');
   assert.ok(validSave(next));
+  old.settings.quality = 'balanced';
+  assert.equal(restart(old, 6).settings.quality, 'balanced');
 });
 
 test('a 2.1 save past round 8 is carried forward as a finished run', () => {

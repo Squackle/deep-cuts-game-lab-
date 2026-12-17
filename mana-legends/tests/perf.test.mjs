@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { AUTO_QUALITY_KEY, LITE_STEPS, MAX_LITE, frameAction, idleInterval, makeFrameGovernor, makeLru, readAutoLite, shadowDue, writeAutoLite } from '../arena/perf.mjs';
+import { AUTO_QUALITY_KEY, LITE_STEPS, MAX_LITE, autoQuality, frameAction, idleInterval, makeFrameGovernor, makeLru, makeSampleRing, mayRise, readAutoLite, readAutoState, shadowDue, writeAutoLite } from '../arena/perf.mjs';
 
 const feed = (governor, ms, seconds) => {
   const changes = [];
@@ -148,4 +148,87 @@ test('the mana flask reads its size once per animation, not every frame', async 
     assert.ok(reads <= 2, 'layout reads ' + reads + ' over ' + frames + ' frames');
     assert.equal(flask.level, 7);
   } finally { globalThis.requestAnimationFrame = saved; }
+});
+
+test('a remembered step is given back only after a long run of fast fight frames', () => {
+  const governor = makeFrameGovernor({ step: 1, canRise: true });
+  let next = null, frames = 0;
+  // 60 fps: about 20 seconds of fight time before the step comes back.
+  for (; frames < 3000 && next === null; frames++) next = governor.sample(1000 / 60);
+  assert.equal(next, 0);
+  assert.ok(frames > 60 * 19 && frames < 60 * 23, 'rose after ' + frames + ' frames');
+  assert.equal(governor.rose, true);
+  // It rises once and then stops judging, even if frames turn slow.
+  for (let i = 0; i < 600; i++) assert.equal(governor.sample(80), null);
+});
+
+test('middling frames neither drop nor give back a step', () => {
+  const governor = makeFrameGovernor({ step: 1, canRise: true });
+  // 33 ms (30 fps) sits between the fast and slow thresholds.
+  for (let i = 0; i < 4000; i++) assert.equal(governor.sample(33), null);
+  assert.equal(governor.step, 1);
+});
+
+test('a governor that stepped down never rises in the same session', () => {
+  const governor = makeFrameGovernor({ step: 1, canRise: true });
+  let next = null;
+  for (let i = 0; i < 600 && next === null; i++) next = governor.sample(70);
+  assert.equal(next, 2);
+  for (let i = 0; i < 4000; i++) assert.equal(governor.sample(10), null);
+  assert.equal(governor.step, 2);
+  // Without canRise nothing is ever given back.
+  const plain = makeFrameGovernor({ step: 1 });
+  for (let i = 0; i < 4000; i++) assert.equal(plain.sample(10), null);
+});
+
+test('a device gives a step back at most once', () => {
+  const store = new Map();
+  const storage = { getItem: key => store.has(key) ? store.get(key) : null, setItem: (key, value) => store.set(key, String(value)), removeItem: key => store.delete(key) };
+  writeAutoLite(storage, 1, { drops: 1 });
+  assert.deepEqual(readAutoState(storage), { lite: 1, drops: 1 });
+  assert.equal(mayRise(storage), true);
+  // Given back: the step is gone but the drop is remembered.
+  writeAutoLite(storage, 0, { drops: 1 });
+  assert.deepEqual(readAutoState(storage), { lite: 0, drops: 1 });
+  assert.equal(mayRise(storage), false);
+  // Slow again: a second drop keeps the lighter step for good.
+  writeAutoLite(storage, 1, { drops: 2 });
+  assert.equal(mayRise(storage), false);
+  // Picking Graphics in Settings forgets it all.
+  writeAutoLite(storage, 0);
+  assert.equal(store.has(AUTO_QUALITY_KEY), false);
+});
+
+test('Auto picks a graphics level from the device', () => {
+  assert.equal(autoQuality({ cores: 8, memory: 8 }), 'high');
+  assert.equal(autoQuality({ cores: 8 }), 'high');
+  assert.equal(autoQuality({ cores: 8, memory: 4 }), 'balanced');
+  assert.equal(autoQuality({ cores: 4, memory: 8 }), 'low');
+  assert.equal(autoQuality({ cores: 12, lite: 1 }), 'low');
+  // Browsers that hide the core count are not treated as slow.
+  assert.equal(autoQuality({ cores: 0 }), 'high');
+});
+
+test('the sample ring reports percentiles of its latest samples', () => {
+  const ring = makeSampleRing(10);
+  assert.deepEqual(ring.percentiles([.5]), [0]);
+  for (let i = 1; i <= 25; i++) ring.push(i);
+  assert.equal(ring.count, 10);
+  assert.equal(ring.last, 25);
+  const [p50, p99] = ring.percentiles([.5, .99]);
+  assert.ok(p50 >= 20 && p50 <= 21, 'p50 ' + p50);
+  assert.equal(p99, 25);
+  assert.equal(ring.mean(), 20.5);
+  ring.clear();
+  assert.equal(ring.count, 0);
+});
+
+test('the developer overlay prints every counter the arena reports', async () => {
+  const { formatStats } = await import('../arena/perf-overlay.mjs');
+  const text = formatStats({ calls: 120, triangles: 81234, geometries: 60, programs: 22, textures: 40, fps: 59, p50ms: 16.7, p95ms: 18.2, p99ms: 25.1,
+    updateMs: .21, renderMs: 1.1, updateP95: .3, renderP95: 1.6, actors: 12, particles: 140, effects: 9, floaters: 4, objects: 88, fighting: true, quality: 'balanced', lite: 1, pixelRatio: 1.5 },
+  { heap: 20 * 1048576, longTasks: 2, worstTask: 73 });
+  for (const part of ['FPS 59', 'p50 16.7', 'p95 18.2', 'p99 25.1', 'draws 120', 'triangles 81.2k', 'particles 140', 'objects 88', 'graphics balanced (auto step 1)', 'JS heap 20.0 MB', 'long tasks 2 (worst 73 ms)'])
+    assert.ok(text.includes(part), part + ' in\n' + text);
+  assert.match(formatStats(null), /flat board/);
 });
