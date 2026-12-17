@@ -78,7 +78,10 @@ export async function playFight(arena, host, fightSpec, { frames = 12000, dt = 1
   arena.play(result, { cardFor, commanders, speed: () => 1, onEvent: event => applied.push(event), onDone: () => { done = true; } });
   const ms = [], calls = [], tris = [], live = [], update = [], render = [];
   let count = 0;
+  // The intro runs 4 s at speed 1; canvases painted after it are mid-fight work.
+  let introCanvases = null;
   for (; count < frames && !done; count++) {
+    if (count === Math.round(4000 / dt)) introCanvases = created.canvas;
     const t0 = performance.now();
     host.frame(dt);
     ms.push(performance.now() - t0);
@@ -86,7 +89,7 @@ export async function playFight(arena, host, fightSpec, { frames = 12000, dt = 1
     calls.push(s.calls); tris.push(s.triangles); live.push(s.particles + s.effects);
     if (s.updateMs != null) { update.push(s.updateMs); render.push(s.renderMs); }
   }
-  return { result, applied, done, count, ms, calls, tris, live, update, render, programs: arena.stats().programs - programsBefore, canvases: created.canvas - canvasesBefore };
+  return { result, applied, done, count, ms, calls, tris, live, update, render, programs: arena.stats().programs - programsBefore, canvases: created.canvas - canvasesBefore, canvasesMidFight: introCanvases === null ? 0 : created.canvas - introCanvases };
 }
 
 function summarize(runs) {
@@ -103,7 +106,7 @@ function summarize(runs) {
     calls: { avg: Math.round(avg(first.calls)), max: Math.max(...first.calls) },
     triangles: { avg: Math.round(avg(first.tris)), max: Math.max(...first.tris) },
     liveEffects: { max: Math.max(...first.live) },
-    canvasesInFight: first.canvases, programsCompiledInFight: first.programs,
+    canvasesInFight: first.canvases, canvasesMidFight: first.canvasesMidFight, programsCompiledInFight: first.programs,
   };
 }
 
@@ -170,6 +173,6 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   if (process.argv.includes('--json')) console.log(JSON.stringify(results, null, 1));
   else for (const r of results) {
     if (r.samples) { console.log(`marathon (${r.quality}): ` + r.samples.map(s => `#${s.fight} ${s.heapMB}MB g${s.geometries} t${s.textures} p${s.programs} o${s.objects}`).join(' | ')); continue; }
-    console.log(`${r.scenario.padEnd(9)} ${r.quality.padEnd(8)} frames ${String(r.frames).padStart(5)}  cpu p50 ${r.cpuMs.p50} p95 ${r.cpuMs.p95} p99 ${r.cpuMs.p99} max ${r.cpuMs.max}  >4ms ${r.over4ms} >8ms ${r.over8ms}  ${r.split ? `upd ${r.split.updateP50} rnd ${r.split.renderP50}  ` : ''}calls ${r.calls.avg}/${r.calls.max}  tris ${r.triangles.max}  fx ${r.liveEffects.max}  canvases ${r.canvasesInFight}  programs ${r.programsCompiledInFight}`);
+    console.log(`${r.scenario.padEnd(9)} ${r.quality.padEnd(8)} frames ${String(r.frames).padStart(5)}  cpu p50 ${r.cpuMs.p50} p95 ${r.cpuMs.p95} p99 ${r.cpuMs.p99} max ${r.cpuMs.max}  >4ms ${r.over4ms} >8ms ${r.over8ms}  ${r.split ? `upd ${r.split.updateP50} rnd ${r.split.renderP50}  ` : ''}calls ${r.calls.avg}/${r.calls.max}  tris ${r.triangles.max}  fx ${r.liveEffects.max}  canvases ${r.canvasesInFight} (mid-fight ${r.canvasesMidFight})  programs ${r.programsCompiledInFight}`);
   }
 }

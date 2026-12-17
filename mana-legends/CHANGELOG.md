@@ -1,5 +1,12 @@
 # Mana Legends changelog
 
+## 2.13.1 · Fewer mid-fight hitches from damage numbers
+
+Rules are unchanged (`mana-legends-2.13.0-combos`); saves, replays and online boards are not affected.
+
+- **Damage and heal numbers are painted during the fight intro.** The arena reads the fight's events, lists its distinct floating numbers in the order they first appear (up to 40) and paints and uploads one every 40 ms while the board shows the matchup, instead of painting each the first time it is hit mid-fight. In the headless stress fights, the canvases painted after the intro fall from 32 to 12 (reference), 63 to 41 (most summons), 11 to 0 (simultaneous deaths), 21 to 6 (most casts) and 65 to 54 (longest fight). These are counts in Node, not frame rates on a phone.
+- `tools/perf-bench.mjs` reports mid-fight canvases next to the total.
+
 ## 2.13.0 · Combo engines and commanders that evolve
 
 Rules are now `mana-legends-2.13.0-combos`. A run saved on 2.11.0 keeps its lineup and team and plays on; if it is already past fight 3 or 6, it is offered the commander evolution it missed. Recorded player rivals come from 2.13.0 boards only. The full rules, a creature audit and the simulation numbers are in [docs/COMBOS-2.13.md](docs/COMBOS-2.13.md).

@@ -5,6 +5,27 @@ bars, Graphics levels, the developer overlay and repeatable stress fights) is
 first; the 2.9.3 notes follow. Older measurements are in
 [PERFORMANCE-2.2.md](PERFORMANCE-2.2.md).
 
+## 2.13.1: damage numbers painted during the intro
+
+Same harness and limits as 2.12 below: Node with the fake WebGL context, no
+browser, no GPU, no phone. A floating damage or heal number is a canvas the
+first time its text is shown. 2.13.1 reads the fight's events in
+`arena.play()` and paints its first 40 distinct numbers during the 4 s intro,
+one every 40 ms, and uploads each texture. Canvases painted after the intro,
+High, one run (`--runs 1`):
+
+| Fight | Before (2.13.0) | After (2.13.1) |
+| --- | --- | --- |
+| Reference | 32 | 12 |
+| Most summons | 63 | 41 |
+| Simultaneous deaths | 11 | 0 |
+| Most casts | 21 | 6 |
+| Longest fight | 65 | 54 |
+
+The total per fight barely changes; the work moves into the intro. Ten fights
+in a row stay between 16.4 and 21.5 MB of heap (the text cache is capped at
+64). Whether this removes a visible hitch on a phone has not been checked.
+
 ## 2.12: what was measured, and what was not
 
 The build environment still has no browser and no GPU (a browser download is
@@ -119,8 +140,9 @@ look the same.
   the selected-creature pulse and health bars overlapping figures.
 - The intro spike: summoned figures are built one per frame during the
   intro, and a long fight's first tick applies about 45 events at once.
-- Floating damage numbers paint 30–90 canvases per fight; pre-painting the
-  common numbers would remove that work.
+- Floating damage numbers paint 30–90 canvases per fight. 2.13.1 pre-paints
+  a fight's first 40 distinct numbers during the intro (see below); long
+  fights still paint some mid-fight.
 - Adaptive resolution inside a fight (today the pixel ratio changes only by
   automatic step).
 - Whether Auto's thresholds (cores, memory, 40 ms down, 20 ms up) suit real

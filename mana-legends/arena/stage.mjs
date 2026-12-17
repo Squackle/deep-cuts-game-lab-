@@ -172,6 +172,32 @@ function textTexture(text, color, size, outline) {
   texture.dispose = () => {};
   return textTextures.set(key, texture);
 }
+// How a damage or heal number is painted: [text, color, size, outline]. Shared
+// by the fight and by fightLabels below, so the intro paints the same keys.
+const HEAL_INK = ['#9dffa8', 46, '#0c2a14'];
+function damageLabel(amount) {
+  const big = amount >= 40;
+  return [String(amount) + (big ? '!' : ''), big ? '#ffd35c' : '#ffffff', big ? 60 : 46, '#1b0f12'];
+}
+function healLabel(amount, wide) { return ['+' + amount + (wide ? ' all' : ''), ...HEAL_INK]; }
+// The distinct damage and heal labels a fight will show, in order of first
+// use, at most `limit` (less than the cache holds, so none is evicted before
+// it is used). The intro paints and uploads them so the fight itself mostly
+// reuses textures instead of painting canvases between frames.
+export function fightLabels(events, limit = 40) {
+  const seen = new Map();
+  for (const event of events) {
+    if (seen.size >= limit) break;
+    let label = null;
+    if (event.kind === 'damage' && event.amount > 0) label = damageLabel(event.amount);
+    else if (event.kind === 'heal' && event.amount) {
+      const wide = Object.keys(event.hps || {}).length > 2;
+      label = healLabel(event.amount, wide);
+    }
+    if (label) seen.set(label.join('|'), label);
+  }
+  return [...seen.values()];
+}
 function textSprite(text, color, { size = 46, outline = '#1b0f12', scale = .8 } = {}) {
   const texture = textTexture(text, color, size, outline);
   const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ name: 'float-text', map: texture, transparent: true, depthTest: false }));
@@ -1159,7 +1185,7 @@ export function makeArena(canvas, options = {}) {
   // whole field at most 14.
   const numberLane = new Map();
   let numbersLive = 0;
-  function number(actor, text, color, { big = false, heal = false, boost = 1 } = {}) {
+  function number(actor, text, color, { big = false, heal = false, boost = 1, size = big ? 60 : 46, outline = heal ? HEAL_INK[2] : '#1b0f12' } = {}) {
     if (!actor) return;
     const busy = numberLane.get(actor.key) || 0;
     if (!big && (busy >= 3 || numbersLive >= 14)) return;
@@ -1183,7 +1209,7 @@ export function makeArena(canvas, options = {}) {
       ? new THREE.Vector3(placed.x, placed.y, placed.z)
       : head.clone().add(new THREE.Vector3(lane % 2 ? -.18 : .18, .25 + lane * .08, 0));
     floaters.push(placed || { x: at.x, y: at.y, z: at.z, w: scale * 2.4 * grow, h: scale * grow, rise: .55, until: t + life, kind: 'number', key: '', text });
-    const sprite = textSprite(text, color, { size: big ? 60 : 46, scale, outline: heal ? '#0c2a14' : '#1b0f12' });
+    const sprite = textSprite(text, color, { size, scale, outline });
     sprite.position.copy(at);
     addFx(sprite, big ? 1.1 : .9, p => {
       const s = big ? (p < .15 ? .6 + p / .15 * .7 : Math.max(1, 1.3 - (p - .15))) : numberPop(p, feel);
@@ -1247,7 +1273,8 @@ export function makeArena(canvas, options = {}) {
       paintBar(target);
       knockback(target, source, event.amount);
       const big = event.amount >= 40;
-      number(target, String(event.amount) + (big ? '!' : ''), big ? '#ffd35c' : '#ffffff', { big, boost: numberBoost(event.amount) });
+      const [text, color, size, outline] = damageLabel(event.amount);
+      number(target, text, color, { big, boost: numberBoost(event.amount), size, outline });
       if (!magic) { flashStar(chestOf(target), '#fff6e0', big ? 1.2 : .8); sparks.burst(chestOf(target), (source && STRIKE_SPARK[source.side]) || '#ffd8b0', big ? 16 : 9, { speed: 1.6, life: .45 }); }
       if (big) { feelShake('big'); hitStop('big'); }
     });
@@ -1305,10 +1332,10 @@ export function makeArena(canvas, options = {}) {
           after(.2, () => {
             ally.hp = hp; if (hp > ally.maxHp) ally.maxHp = hp; paintBar(ally);
             sparks.burst(chestOf(ally), '#9dffb8', 8, { up: 1.4, gravity: .4, life: .8, spread: .45 });
-            if (event.amount && !wide) number(ally, '+' + event.amount, '#9dffa8', { heal: true });
+            if (event.amount && !wide) number(ally, healLabel(event.amount, false)[0], HEAL_INK[0], { heal: true });
           });
         }
-        if (wide && event.amount) after(.2, () => number(source && !source.commander ? source : actorFor(event.side, entries[0][0]), '+' + event.amount + ' all', '#9dffa8', { heal: true }));
+        if (wide && event.amount) after(.2, () => number(source && !source.commander ? source : actorFor(event.side, entries[0][0]), healLabel(event.amount, true)[0], HEAL_INK[0], { heal: true }));
         break;
       }
       case 'shield': {
@@ -1457,6 +1484,12 @@ export function makeArena(canvas, options = {}) {
     const summons = new Map();
     for (const event of result.events) if (event.kind === 'spawn' && event.unit) { const card = hooks.cardFor(event.unit); if (card) summons.set(card.id + ':' + (event.unit.star || 1), [card, event.unit.star || 1]); }
     [...summons.values()].forEach(([card, star], i) => after(.1 + i * .12, () => { try { prepareFigure(blueprintFor(card, star)); } catch {} }));
+    // Its damage and heal numbers: paint and upload them during the intro,
+    // two per frame or so, instead of between fight frames.
+    fightLabels(result.events).forEach(([text, color, size, outline], i) => after(.06 + i * .04, () => {
+      const texture = textTexture(text, color, size, outline);
+      try { renderer.initTexture?.(texture); } catch {}
+    }));
     // Lightning Greaves: the creature wearing them charges in at once.
     let greaves = 0;
     for (const [key, id] of fight.gear) if (id === 'lightning-greaves') { const at = .45 + greaves++ * .3; after(at, () => useRelic(key[0], id, actors.get(key), { force: true })); }
