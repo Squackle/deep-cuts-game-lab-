@@ -243,11 +243,11 @@ export function makeAnimated(scene, items, toon, shadows) {
       mesh.position.set(...item.at);
       mesh.castShadow = shadows;
       scene.add(mesh);
-      const phase = item.at[0];
+      const phase = item.at[0], glow = new THREE.Color(item.glow);
       live.push({ mesh, update(t) {
         mesh.position.y = item.at[1] + Math.sin(t * .7 + phase) * .25;
         mesh.rotation.y = t * .25 + phase;
-        ring.material.color.set(item.glow).multiplyScalar(.75 + Math.sin(t * 2 + phase) * .25);
+        ring.material.color.copy(glow).multiplyScalar(.75 + Math.sin(t * 2 + phase) * .25);
       }, dispose() { geo.dispose(); mat.dispose(); ringGeo.dispose(); ring.material.dispose(); } });
     } else if (item.kind === 'lantern') {
       const geo = new THREE.SphereGeometry(.16, 12, 10);
