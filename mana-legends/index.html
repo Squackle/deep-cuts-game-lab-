@@ -17,6 +17,25 @@
   <link rel="stylesheet" href="./guides.css">
   <link rel="stylesheet" href="./portrait.css">
   <link rel="preload" as="font" type="font/woff2" href="./assets/fonts/lilita-one-latin.woff2" crossorigin>
+  <!-- The 3D arena loads after the menus (app.mjs imports it on demand); fetch
+       its modules alongside app.mjs instead of after it. tests/perf.test.mjs
+       keeps this list in step with arena/stage.mjs's imports. -->
+  <link rel="modulepreload" href="./vendor/three.mjs">
+  <link rel="modulepreload" href="./arena/stage.mjs">
+  <link rel="modulepreload" href="./arena/figures.mjs">
+  <link rel="modulepreload" href="./arena/recipes.mjs">
+  <link rel="modulepreload" href="./arena/gate.mjs">
+  <link rel="modulepreload" href="./arena/artifact-models.mjs">
+  <link rel="modulepreload" href="./arena/environments.mjs">
+  <link rel="modulepreload" href="./arena/costumes.mjs">
+  <link rel="modulepreload" href="./arena/pyromancer.mjs">
+  <link rel="modulepreload" href="./arena/sculpt.mjs">
+  <link rel="modulepreload" href="./arena/wildlife.mjs">
+  <link rel="modulepreload" href="./arena/thopter.mjs">
+  <link rel="modulepreload" href="./arena/cues.mjs">
+  <link rel="modulepreload" href="./arena/facets.mjs">
+  <link rel="modulepreload" href="./arena/paint.mjs">
+  <link rel="modulepreload" href="./arena/board-badge.mjs">
 </head>
 <body class="screen-game">
   <a class="skip-link" href="#main">Skip to content</a>

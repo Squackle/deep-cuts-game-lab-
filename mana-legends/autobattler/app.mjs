@@ -30,7 +30,7 @@ import { makeUpdateWatcher } from './updates.mjs';
 import { makeSound } from './sound.mjs';
 import { teamTraits } from './traits.mjs';
 import { SHORTCUTS, boardCount, damageReport, shortcutFor, spellCharge } from './view.mjs';
-import { arenaById, ARENAS } from '../arena/environments.mjs';
+import { arenaById, ARENAS } from '../arena/arena-list.mjs';
 import { readAutoLite, writeAutoLite } from '../arena/perf.mjs';
 import { icon } from './icons.mjs';
 

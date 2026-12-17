@@ -106,3 +106,27 @@ test('the automatic graphics step is remembered apart from the run save', () => 
   assert.equal(writeAutoLite(blocked, 1), false);
   assert.equal(readAutoLite(null), 0);
 });
+
+// Startup: the menus must not pull in three.js, and index.html preloads every
+// module the arena needs beyond what app.mjs already imports.
+test('the app starts without three.js and preloads the arena modules', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const root = path.resolve(import.meta.dirname, '..');
+  const graph = entry => {
+    const seen = new Set();
+    (function walk(file) {
+      if (seen.has(file)) return;
+      seen.add(file);
+      const src = fs.readFileSync(file, 'utf8');
+      for (const m of src.matchAll(/^\s*import\s+(?:[^'"]*?from\s+)?['"]([^'"]+)['"]/gm)) walk(path.resolve(path.dirname(file), m[1]));
+    })(path.join(root, entry));
+    return [...seen].map(file => path.relative(root, file).split(path.sep).join('/'));
+  };
+  const app = graph('autobattler/app.mjs');
+  assert.ok(!app.includes('vendor/three.mjs'), 'three.js is not in the startup graph');
+  const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+  const preloaded = [...html.matchAll(/<link rel="modulepreload" href="\.\/([^"]+)">/g)].map(m => m[1]).sort();
+  const needed = graph('arena/stage.mjs').filter(file => !app.includes(file)).sort();
+  assert.deepEqual(preloaded, needed);
+});
