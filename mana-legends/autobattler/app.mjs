@@ -642,7 +642,9 @@ function renderRunFeatures() {
   const node = $('#hud-feats');
   if (!node) return;
   const plane = planeById(state.plane);
-  const streak = streakSummary(state.record?.path, playing ? 'battle' : state.phase);
+  // While a fight plays, its result is already on the record: leave it out until the fight ends.
+  const path = playing ? (state.record?.path || '').slice(0, -1) : state.record?.path;
+  const streak = streakSummary(path, playing ? 'shop' : state.phase);
   node.hidden = !plane && !streak;
   fill(node,
     plane ? el('button', { type: 'button', class: 'plane-chip', 'data-plane': plane.id, title: planeLabel(plane.id) + '. ' + plane.rule,
