@@ -22,7 +22,7 @@ export const PLANES = [
   { id: 'innistrad', name: 'Innistrad', title: 'Restless Dead', icon: '☾', colors: ['B'], revive: 0.5,
     rule: 'In every fight, the first creature to die on each side returns with half its life.' },
   { id: 'zendikar', name: 'Zendikar', title: 'Landfall', icon: '⛰', colors: ['G', 'R'], income: 1,
-    rule: '+1 mana every round. From round 5, rivals field one more 2★ creature.' },
+    rule: '+1 mana every round. From round 7, rivals field one more 2★ creature.' },
   { id: 'kamigawa', name: 'Kamigawa', title: 'Neon Streets', icon: '⛩', colors: ['U', 'W'], levelCost: 3,
     rule: 'Level up costs 3 mana instead of 4.' },
   { id: 'theros', name: 'Theros', title: 'Devotion', icon: '☀', colors: ['W', 'U'], devotion: 0.1,
@@ -64,7 +64,7 @@ export function planeIncome(id) {
 // The AI's board is capped by its level, not its mana, so extra mana would
 // buy it nothing. On a plane that pays more, its rivals upgrade one more
 // creature to 2 stars from round 5 instead.
-export const RIVAL_STAR_ROUND = 5;
+export const RIVAL_STAR_ROUND = 7;
 export function planeRivalStars(id, round) {
   return planeIncome(id) && round >= RIVAL_STAR_ROUND ? 1 : 0;
 }

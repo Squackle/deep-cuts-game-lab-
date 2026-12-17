@@ -4,7 +4,7 @@
 
 ## Planes, streaks and the Daily expedition (next release)
 
-Every expedition visits one of six planes, rolled from the run's seed: Ravnica (rerolls cost 1), Innistrad (the first creature to die on each side returns at half life), Zendikar (+1 mana a round, tougher rivals from round 5), Kamigawa (Level up costs 3), Theros (+10% attack for creatures sharing their commander's colors, rivals too) and Dominaria (+15% life against the boss). The plane shows at the start of the run and beside the round; tap it for the list. Two or more wins or losses in a row pay +1 mana next round, and four or more pay +2. **Daily** on the home screen plays today's seed, the same for everyone, offline. The rules are in `autobattler/planes.mjs` and `autobattler/economy.mjs`; styles in `features.css`.
+Every expedition visits one of six planes, rolled from the run's seed: Ravnica (rerolls cost 1), Innistrad (the first creature to die on each side returns at half life), Zendikar (+1 mana a round, tougher rivals from round 7), Kamigawa (Level up costs 3), Theros (+10% attack for creatures sharing their commander's colors, rivals too) and Dominaria (+15% life against the boss). The plane shows at the start of the run and beside the round; tap it for the list. Two or more wins or losses in a row pay +1 mana next round, and four or more pay +2. **Daily** on the home screen plays today's seed, the same for everyone, offline. The rules are in `autobattler/planes.mjs` and `autobattler/economy.mjs`; styles in `features.css`.
 
 ## 2.9.1 · Six by six
 

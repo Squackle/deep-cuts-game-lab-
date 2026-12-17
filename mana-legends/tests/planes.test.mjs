@@ -99,15 +99,15 @@ test('Zendikar pays +1 mana a round, names it, and gives its rivals a bigger bud
   assert.equal(next.state.mana, incomeFor(2) + ECONOMY.winBonus + 1);
   assert.match(next.notice, /1 from Zendikar/);
   assert.equal(next.state.opponent.plane, 'zendikar');
-  // The rival's board is capped by level, so Zendikar upgrades one more of its creatures from round 5.
-  assert.equal(planeRivalStars('zendikar', 4), 0);
-  assert.equal(planeRivalStars('zendikar', 5), 1);
+  // The rival's board is capped by level, so Zendikar upgrades one more of its creatures from round 7.
+  assert.equal(planeRivalStars('zendikar', 6), 0);
+  assert.equal(planeRivalStars('zendikar', 7), 1);
   assert.equal(planeRivalStars('ravnica', 7), 0);
   const twoStars = b => b.units.filter(entry => entry.star === 2).length;
   for (let seed = 1; seed <= 20; seed += 1) {
-    assert.deepEqual(buildOpponent(seed, 4, 'expedition', 'zendikar').units, buildOpponent(seed, 4).units, 'early rivals are unchanged');
-    const base = buildOpponent(seed, 6);
-    const zen = buildOpponent(seed, 6, 'expedition', 'zendikar');
+    assert.deepEqual(buildOpponent(seed, 6, 'expedition', 'zendikar').units, buildOpponent(seed, 6).units, 'early rivals are unchanged');
+    const base = buildOpponent(seed, 7);
+    const zen = buildOpponent(seed, 7, 'expedition', 'zendikar');
     assert.equal(twoStars(zen), Math.min(zen.units.length, twoStars(base) + 1), 'seed ' + seed);
   }
 });
