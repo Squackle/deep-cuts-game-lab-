@@ -11,6 +11,8 @@
 }
 .plane-chip { cursor: pointer; font: inherit; font-weight: 800; font-size: 13px; }
 .plane-chip:hover, .plane-chip:focus-visible { border-color: var(--gold); }
+.lineup-chip { --plane-edge: #cfe9ff55; --plane-glow: #cfe9ff; }
+.lineup-tier h3 { margin: 14px 0 6px; }
 .plane-chip i, .streak-chip i { font-style: normal; color: var(--plane-glow, var(--gold)); }
 
 /* Each plane's own tint. */
@@ -79,7 +81,7 @@ body.no-motion .plane-reveal { animation: none; }
 /* Short landscape phones: the chips shrink to their icon and number. */
 @media (max-height: 520px) {
   .plane-chip, .streak-chip { height: 26px; padding: 0 7px; font-size: 11px; }
-  .plane-chip b { display: none; }
+  .plane-chip:not(.lineup-chip) b { display: none; }
   .streak-chip small { display: none; }
   .plane-reveal { top: calc(var(--hud-h, 42px) + 24px); padding: 6px 12px 6px 8px; }
   .plane-reveal b { font-size: 16px; }
