@@ -27,7 +27,7 @@ import { fieldChanges, roleOf, shopHints } from './roles.mjs';
 import { dismissCoach, openSave, randomSeed, updateSettings, writeSave } from './save.mjs';
 import { rewardFlight } from './tally.mjs';
 import { BOARD_SKINS, boardSkin } from './boards.mjs';
-import { fetchLeaderboard, fetchOpponent, postSnapshot, saveDisplayName, sendBalance, submitResult } from './remote.mjs';
+import { fetchLeaderboard, fetchOpponent, postSnapshot, saveDisplayName, sendBalance, serverOff, submitResult } from './remote.mjs';
 import { fieldCell, previewUnit } from './simulate.mjs';
 import { makeFlask } from './flask.mjs';
 import { makeUpdateWatcher } from './updates.mjs';
@@ -2385,9 +2385,12 @@ function openProgress() {
 let leaderTab = 'players';
 let leaderCache = null;
 function openLeaderboard(tab = leaderTab) {
+  // With no server (the Deep Cuts EDH copy) there is no players board, only your own records.
+  const local = serverOff();
+  if (local) tab = 'mine';
   leaderTab = tab;
   const tabs = el('div', { class: 'locker-tabs', role: 'group', 'aria-label': 'Leaderboard sections' },
-    ...[['players', 'Lab players', 'trophy'], ['mine', 'My records', 'star']].map(([id, label, glyph]) =>
+    ...[['players', 'Lab players', 'trophy'], ['mine', 'My records', 'star']].filter(([id]) => !local || id === 'mine').map(([id, label, glyph]) =>
       el('button', { type: 'button', 'aria-pressed': id === tab ? 'true' : 'false', onClick: () => openLeaderboard(id) }, icon(glyph), label)));
   if (tab === 'mine') {
     const stats = profile.stats;
@@ -2582,6 +2585,8 @@ settings.querySelector('[name=quality]').addEventListener('change', async event 
 });
 settings.querySelector('#new-run').addEventListener('click', () => { settings.close(); openPick(state.mode || 'expedition'); });
 settings.querySelector('#replay-tutorial').addEventListener('click', () => { settings.close(); if (screen !== 'game') showScreen('game'); restartTutorial(); });
+// No server, no shared name: hide the name field.
+if (serverOff()) for (const node of [settings.querySelector('[name=display-name]')?.closest('label'), settings.querySelector('#save-name')]) node?.setAttribute('hidden', '');
 settings.querySelector('#save-name').addEventListener('click', async () => {
   const name = settings.querySelector('[name=display-name]').value;
   const saved = await saveDisplayName(name);
