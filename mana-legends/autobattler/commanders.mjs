@@ -34,7 +34,7 @@ export const COMMANDERS = [
     art: 'https://cards.scryfall.io/art_crop/front/a/5/a577ba08-0aa8-45be-aa83-d5078770127c.jpg?1783908078',
     artist: 'Volkan Baǵa',
     plan: { name: 'Vampire swarm', text: 'Field Vampires. Each one brings another Vampire token.' },
-    passive: { kind: 'vampire', name: 'Blood court', maxTokens: 3, vampireBonus: 0.2, text: 'Start with one lifelink token plus one per Vampire, up to three tokens. Recruited Vampires gain lifelink, +20% life and attack.' },
+    passive: { kind: 'vampire', name: 'Blood court', maxTokens: 3, vampireBonus: 0.12, text: 'Start with one lifelink token plus one per Vampire, up to three tokens. Recruited Vampires gain lifelink, +12% life and attack.' },
     spell: {
       kind: 'thirst', feast: 2, name: "Sorin's Thirst", first: 22, every: 34, base: 10, perRound: 5,
       text: 'Drain the weakest enemy to heal a wounded ally. A kill grants your Vampires +2 attack.',
@@ -194,13 +194,49 @@ export function commanderFit(commanderId, card, { owned = [], colors = new Set()
   }
   if (kind === 'spellslinger' && card.ability?.target === 'escort') return 'Escort + Spark';
   if (kind === 'spellslinger') return CAST_KINDS.has(ability) ? 'Ability' : ability === 'spawn_on_cast' ? 'Spell tokens' : null;
-  if (kind === 'exalted') return owned.includes(card.id) ? 'Merge' : card.cost >= 4 ? 'Big' : null;
+  if (kind === 'exalted') return owned.includes(card.id) ? 'Merge' : card.cost >= 4 ? 'Big' : card.keywords.includes('unblockable') ? 'Evasive' : null;
   if (kind === 'sacrifice') {
     if (ability === 'treasure_death') return 'Treasure';
-    if (ability === 'on_death_ping' || ability === 'death_split' || card.ability?.onLeave || card.ability?.persist) return 'Death value';
+    if (ability === 'on_death_ping' || ability === 'death_split' || ability === 'regrowth' || card.ability?.onLeave || card.ability?.persist) return 'Death value';
     return card.cost <= 2 ? 'Fodder' : null;
   }
   return null;
+}
+
+// What a creature adds to each commander's plan, as { commander, text } rows.
+// Only real effects in a fight count (a lifelink creature that isn't a Vampire
+// gets nothing from Edgar, so it isn't listed). Every creature also has a
+// job of its own (roles.mjs); these are the extras on top.
+const listed = words => words.length > 1 ? words.slice(0, -1).join(', ') + ' and ' + words.at(-1) : words[0];
+export function synergiesOf(card) {
+  const rows = [];
+  const types = (card.typeLine.split('—')[1] || '').split(/\s+/);
+  const ability = card.ability?.kind;
+  const named = id => commanderById(id);
+  for (const commander of COMMANDERS) {
+    const kind = commander.passive.kind;
+    let text = null;
+    if (kind === 'prism' && card.colors.length > 1) text = 'counts as ' + card.colors.length + ' colors for Dragon\u2019s Fire.';
+    else if (kind === 'vampire' && types.includes('Vampire')) text = 'brings one more Vampire token, and gains lifelink and +' + Math.round(commander.passive.vampireBonus * 100) + '% life and attack.';
+    else if (kind === 'keywords') {
+      const words = KEYWORD_SET.filter(word => card.keywords.includes(word));
+      // A creature with no attack of its own (Ornithopter) gains nothing from +attack.
+      if (words.length && card.power + (card.counters || 0) > 0) text = listed(words) + (words.length === 1 ? ' gives' : ' give') + ' it +' + Math.round(commander.passive.bonus * 100) + '% attack.';
+      else if (ability === 'enter_shield') text = 'Tezzeret\u2019s Gambit grows the shields it gives.';
+    } else if (kind === 'spellslinger' && CAST_KINDS.has(ability)) text = 'each use of its ability sparks an enemy.';
+    else if (kind === 'exalted') {
+      const fit = commanderFit(commander.id, card);
+      if (fit === 'Big') text = 'a big creature to carry a small, merged board.';
+      else if (fit === 'Evasive') text = 'can\u2019t be blocked, so a lone exalted attacker gets through.';
+    } else if (kind === 'sacrifice') {
+      const fit = commanderFit(commander.id, card);
+      if (fit === 'Treasure') text = 'its death pays mana from it and from Korvold.';
+      else if (fit === 'Death value') text = 'gets value from dying, and each death makes the rest stronger.';
+      else if (fit === 'Fodder') text = 'cheap fodder: each fallen ally pays mana and makes the rest stronger.';
+    }
+    if (text) rows.push({ commander: commander.id, name: named(commander.id).name, text });
+  }
+  return rows;
 }
 
 // A few words on how well the current board follows the commander's plan, for

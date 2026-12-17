@@ -1,5 +1,30 @@
 # Mana Legends changelog
 
+## 2.11.0 · Every creature has a job and a commander it loves
+
+Rules are now `mana-legends-2.11.0-roles`. A run saved on 2.10.0 keeps its lineup and team and plays on; only the last fight's replay is dropped. Recorded player rivals come from 2.11.0 boards only.
+
+### A job on any board, a bonus with the right commander
+
+- **Every creature card shows a Synergy line** under its role. It names each commander whose plan the creature feeds and what it gets there, for example Bloodghast brings Edgar one more Vampire token, and Phantom Warrior is an evasive Rafiq pick. A creature with no commander bonus says so plainly and still counts toward its color's bond.
+- **The bonus only appears where the fight really pays it.** Ornithopter tells Atraxa players that it grows Tezzeret's Gambit shields, not that it gains attack.
+- **Korvold counts Eternal Witness as death value**, and Rafiq counts unblockable creatures as evasive.
+
+### Lineups lean toward your commander
+
+- When you pick a commander on a fresh run, the 24-creature lineup is drawn again with a lean toward that commander's plan. The other rules still hold: at least 4 creatures per color, an early creature in each color, and at least 3 that fit each commander.
+- Over 2,000 simulated lineups, Edgar sees 4.5 creatures that fit his plan instead of 3.1, Korvold 5.3 instead of 3.6, Ur-Dragon 5.1 instead of 3.8, Atraxa 10.0 instead of 8.3 and Niv-Mizzet 15.7 instead of 13.6. Every creature still shows up in at least 28% of lineups for each commander.
+- Once you have bought, sold or rolled, the lineup stays as it is. The Daily expedition and restarts still give the same lineup for the same seed and commander.
+
+### Creatures stop being one-commander picks
+
+In the swap test (a creature on a real board is replaced by another of the same cost and the fight is replayed, about 28,800 swaps across all six commanders), 14 creatures used to lose more than 3 points of win rate on average. Now none do: the worst is 2.9 points below its tier and the best 3.5 above. The widest gap inside a cost tier dropped from 13 points to 6.
+
+- **Vampires work outside Edgar.** Bloodghast used to help Edgar (+2.4) and hurt every other commander (−4 to −7). Now it is +5.4 with Edgar and about −2 elsewhere. Stromkirk Noble grows by 4 per hit instead of 3, and Child of Night and Vampire Nighthawk are sturdier, so a Vampire is worth a slot on any board. Edgar's Blood court gives +12% life and attack instead of +20%, since his Vampires are now strong on their own.
+- **Built up:** Walking Ballista (pings for 10), Ornithopter (shields its escort for 34), Typhoid Rats, Sakura-Tribe Elder, Bloodghast, Child of Night, Phantom Warrior, Eternal Witness, Aether Adept, Man-o'-War, Solemn Simulacrum, Ravenous Chupacabra, Gray Merchant (drains 7), Serra Angel, Consecrated Sphinx, Adanto Vanguard, Spellstutter Sprite, Runeclaw Bear, Centaur Courser, Stoneforge Mystic, Stromkirk Noble and Vampire Nighthawk.
+- **Toned down:** Qasali Pridemage, Ice-Fang Coatl, Reflector Mage and Craterhoof Behemoth.
+- In 500 simulated runs per play style, every commander but Rafiq wins a little more often (Edgar 29% to 32%, Niv-Mizzet 32% to 34%, Korvold 31% to 33%; Rafiq stays at 38%). Ur-Dragon is still the hardest commander at 24%.
+
 ## 2.10.1 · Twelve creatures look like their cards
 
 Models only: rules stay `mana-legends-2.10.0-lineups`, and no stats or abilities change.

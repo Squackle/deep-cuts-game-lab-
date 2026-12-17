@@ -106,4 +106,13 @@ test('saves keep the lineup, refuse a broken one, and older runs keep every crea
   assert.equal(upgraded.seed, old.seed, 'the run carries on');
   assert.equal(upgraded.lineup, undefined);
   assert.equal(lineupCards(upgraded.lineup).length, UNITS.length);
+
+  // A 2.10.0 run keeps its lineup, team and seed under the new rules.
+  const lined = freshRun(14);
+  lined.version = 'mana-legends-2.10.0-lineups';
+  lined.commander = 'edgar-markov';
+  const kept = openSave(memory({ [SAVE_KEY]: JSON.stringify(lined) }), () => 3);
+  assert.equal(kept.version, RULES_VERSION);
+  assert.equal(kept.seed, lined.seed);
+  assert.deepEqual(kept.lineup, lined.lineup);
 });

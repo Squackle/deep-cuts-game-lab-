@@ -1,6 +1,6 @@
 // Roster and balance for Mana Legends. The Pages Functions bundler on this project cannot import JSON.
 export default {
-  "rulesVersion": "mana-legends-2.10.0-lineups",
+  "rulesVersion": "mana-legends-2.11.0-roles",
   "balance": {
     "hpPerToughness": 60,
     "atkPerPower": 8,
@@ -312,7 +312,8 @@ export default {
       },
       "art": "https://cards.scryfall.io/art_crop/front/6/c/6c37f680-770b-4d0e-8bf7-44ba3449d419.jpg?1783908707",
       "tune": {
-        "hp": 1.8
+        "hp": 2.4,
+        "atk": 1.3
       }
     },
     {
@@ -378,7 +379,7 @@ export default {
       "ability": {
         "kind": "enter_shield",
         "target": "escort",
-        "amount": 16,
+        "amount": 34,
         "cooldown": 12
       },
       "art": "https://cards.scryfall.io/art_crop/front/3/0/305078a5-ac18-4721-bba2-3434eba5b1cf.jpg?1783918410"
@@ -398,13 +399,13 @@ export default {
       "keywords": [],
       "ability": {
         "kind": "enter_ping",
-        "amount": 6,
+        "amount": 10,
         "target": "weakest",
         "cooldown": 12
       },
       "art": "https://cards.scryfall.io/art_crop/front/5/2/5272436e-74f0-44c4-a291-ea8ebc3f1525.jpg?1783930088",
       "tune": {
-        "hp": 1.4,
+        "hp": 1.9,
         "atk": 1.2
       }
     },
@@ -423,10 +424,14 @@ export default {
       "keywords": [],
       "ability": {
         "kind": "grow",
-        "amount": 3,
+        "amount": 4,
         "max": 6
       },
-      "art": "https://cards.scryfall.io/art_crop/front/0/f/0f306c7e-cacc-4c26-a3f1-fad4f3ff7cf3.jpg?1783908921"
+      "art": "https://cards.scryfall.io/art_crop/front/0/f/0f306c7e-cacc-4c26-a3f1-fad4f3ff7cf3.jpg?1783908921",
+      "tune": {
+        "hp": 1.1,
+        "atk": 1.1
+      }
     },
     {
       "id": "soul-warden",
@@ -470,8 +475,8 @@ export default {
       },
       "art": "https://cards.scryfall.io/art_crop/front/2/1/21c950d7-b4f6-4902-8c9a-98f2933f9fa5.jpg?1783935808",
       "tune": {
-        "hp": 1.35,
-        "atk": 1.35
+        "hp": 1.45,
+        "atk": 1.45
       }
     },
     {
@@ -492,7 +497,11 @@ export default {
       "ability": {
         "kind": "none"
       },
-      "art": "https://cards.scryfall.io/art_crop/front/3/8/3887af00-a87d-4396-b82b-38b88c084e8e.jpg?1783930429"
+      "art": "https://cards.scryfall.io/art_crop/front/3/8/3887af00-a87d-4396-b82b-38b88c084e8e.jpg?1783930429",
+      "tune": {
+        "hp": 1.35,
+        "atk": 1.35
+      }
     },
     {
       "id": "viashino-pyromancer",
@@ -531,7 +540,11 @@ export default {
       "ability": {
         "kind": "none"
       },
-      "art": "https://cards.scryfall.io/art_crop/front/d/1/d1995238-79cc-4381-9595-71ef11ea1e36.jpg?1783939162"
+      "art": "https://cards.scryfall.io/art_crop/front/d/1/d1995238-79cc-4381-9595-71ef11ea1e36.jpg?1783939162",
+      "tune": {
+        "hp": 1.1,
+        "atk": 1.1
+      }
     },
     {
       "id": "qasali-pridemage",
@@ -551,7 +564,11 @@ export default {
         "kind": "exalted",
         "amount": 10
       },
-      "art": "https://cards.scryfall.io/art_crop/front/a/1/a103646d-b363-4896-a48f-0527d746587e.jpg?1783921808"
+      "art": "https://cards.scryfall.io/art_crop/front/a/1/a103646d-b363-4896-a48f-0527d746587e.jpg?1783921808",
+      "tune": {
+        "hp": 0.9,
+        "atk": 0.9
+      }
     },
     {
       "id": "ice-fang-coatl",
@@ -575,8 +592,8 @@ export default {
       },
       "art": "https://cards.scryfall.io/art_crop/front/6/a/6a55cfed-e76c-4ade-ac78-a546e05fe8da.jpg?1783933081",
       "tune": {
-        "hp": 0.72,
-        "atk": 0.72
+        "hp": 0.68,
+        "atk": 0.68
       }
     },
     {
@@ -655,7 +672,11 @@ export default {
       "ability": {
         "kind": "survive_once"
       },
-      "art": "https://cards.scryfall.io/art_crop/front/c/e/cee85485-598f-4dfc-aa0b-7b1de86c7788.jpg?1783903786"
+      "art": "https://cards.scryfall.io/art_crop/front/c/e/cee85485-598f-4dfc-aa0b-7b1de86c7788.jpg?1783903786",
+      "tune": {
+        "hp": 1.4,
+        "atk": 1.4
+      }
     },
     {
       "id": "stoneforge-mystic",
@@ -674,7 +695,11 @@ export default {
         "kind": "gear_shield",
         "amount": 18
       },
-      "art": "https://cards.scryfall.io/art_crop/front/4/d/4d3473d0-b46f-41f5-ac1e-ba217f7747d4.jpg?1783930209"
+      "art": "https://cards.scryfall.io/art_crop/front/4/d/4d3473d0-b46f-41f5-ac1e-ba217f7747d4.jpg?1783930209",
+      "tune": {
+        "hp": 1.1,
+        "atk": 1.1
+      }
     },
     {
       "id": "spellstutter-sprite",
@@ -695,7 +720,11 @@ export default {
         "kind": "counter",
         "amount": 1
       },
-      "art": "https://cards.scryfall.io/art_crop/front/3/8/3899605d-2203-4ab6-9ff5-69490382eea4.jpg?1783939994"
+      "art": "https://cards.scryfall.io/art_crop/front/3/8/3899605d-2203-4ab6-9ff5-69490382eea4.jpg?1783939994",
+      "tune": {
+        "hp": 1.15,
+        "atk": 1.15
+      }
     },
     {
       "id": "sakura-tribe-elder",
@@ -716,8 +745,8 @@ export default {
       },
       "art": "https://cards.scryfall.io/art_crop/front/7/a/7a8b1c49-8594-426d-b585-41140235bb0e.jpg?1783903761",
       "tune": {
-        "hp": 1.4,
-        "atk": 1.4
+        "hp": 2.1,
+        "atk": 2.1
       }
     },
     {
@@ -740,8 +769,8 @@ export default {
       },
       "art": "https://cards.scryfall.io/art_crop/front/1/1/11cbdf06-f6b5-4bd8-80bf-6d7e57649684.jpg?1783932908",
       "tune": {
-        "hp": 1.25,
-        "atk": 1.25
+        "hp": 1.65,
+        "atk": 1.65
       }
     },
     {
@@ -780,11 +809,15 @@ export default {
       "keywords": [],
       "ability": {
         "kind": "enter_stun",
-        "ticks": 6,
+        "ticks": 10,
         "target": "weakest",
         "cooldown": 16
       },
-      "art": "https://cards.scryfall.io/art_crop/front/1/6/1640b76d-15d6-4b08-a34b-c5432259d570.jpg?1783939498"
+      "art": "https://cards.scryfall.io/art_crop/front/1/6/1640b76d-15d6-4b08-a34b-c5432259d570.jpg?1783939498",
+      "tune": {
+        "hp": 1.1,
+        "atk": 1.1
+      }
     },
     {
       "id": "vampire-nighthawk",
@@ -808,8 +841,8 @@ export default {
       },
       "art": "https://cards.scryfall.io/art_crop/front/7/a/7aff07f9-9528-4149-9af0-f4e3c66c9dc5.jpg?1787562825",
       "tune": {
-        "hp": 0.9,
-        "atk": 0.9
+        "hp": 1.08,
+        "atk": 1.08
       }
     },
     {
@@ -849,7 +882,11 @@ export default {
       "ability": {
         "kind": "none"
       },
-      "art": "https://cards.scryfall.io/art_crop/front/e/8/e8b67ee8-3189-4426-8b1a-b540267768fd.jpg?1783932966"
+      "art": "https://cards.scryfall.io/art_crop/front/e/8/e8b67ee8-3189-4426-8b1a-b540267768fd.jpg?1783932966",
+      "tune": {
+        "hp": 1.12,
+        "atk": 1.12
+      }
     },
     {
       "id": "mayhem-devil",
@@ -897,8 +934,8 @@ export default {
       },
       "art": "https://cards.scryfall.io/art_crop/front/9/4/9473fe01-83f6-4432-ab01-f7953d2ca904.jpg?1783937896",
       "tune": {
-        "hp": 0.87,
-        "atk": 0.87
+        "hp": 0.75,
+        "atk": 0.75
       }
     },
     {
@@ -916,10 +953,14 @@ export default {
       "keywords": [],
       "ability": {
         "kind": "enter_stun",
-        "ticks": 10,
+        "ticks": 12,
         "target": "strongest"
       },
-      "art": "https://cards.scryfall.io/art_crop/front/a/1/a1ef40d5-c287-4229-8059-3505d9f251ca.jpg?1783918492"
+      "art": "https://cards.scryfall.io/art_crop/front/a/1/a1ef40d5-c287-4229-8059-3505d9f251ca.jpg?1783918492",
+      "tune": {
+        "hp": 1.15,
+        "atk": 1.15
+      }
     },
     {
       "id": "kitchen-finks",
@@ -962,12 +1003,12 @@ export default {
       "keywords": [],
       "ability": {
         "kind": "regrowth",
-        "restore": 0.5
+        "restore": 0.75
       },
       "art": "https://cards.scryfall.io/art_crop/front/3/9/39704000-65d3-4d39-849e-a3b617376bbc.jpg?1783915632",
       "tune": {
-        "hp": 1.2,
-        "atk": 1.2
+        "hp": 1.45,
+        "atk": 1.45
       }
     },
     {
@@ -1076,8 +1117,8 @@ export default {
       },
       "art": "https://cards.scryfall.io/art_crop/front/d/a/daafd816-f7c1-4630-9e5c-a1e5db570a35.jpg?1783903212",
       "tune": {
-        "hp": 1.5,
-        "atk": 1.5
+        "hp": 2.1,
+        "atk": 2.1
       }
     },
     {
@@ -1103,8 +1144,8 @@ export default {
       },
       "art": "https://cards.scryfall.io/art_crop/front/a/4/a4dfbac0-1849-41c5-853a-1fee108d0b01.jpg?1783913009",
       "tune": {
-        "hp": 1.35,
-        "atk": 1.35
+        "hp": 1.6,
+        "atk": 1.6
       }
     },
     {
@@ -1198,8 +1239,8 @@ export default {
       },
       "art": "https://cards.scryfall.io/art_crop/front/b/8/b8c5e74c-96e7-4a1f-93b7-14d776fe4b2d.jpg?1787563091",
       "tune": {
-        "hp": 1.35,
-        "atk": 1.35
+        "hp": 1.5,
+        "atk": 1.5
       }
     },
     {
@@ -1238,15 +1279,15 @@ export default {
       "keywords": [],
       "ability": {
         "kind": "enter_drain",
-        "amount": 5,
+        "amount": 7,
         "mode": "devotion",
         "target": "all",
         "perBlack": 3
       },
       "art": "https://cards.scryfall.io/art_crop/front/0/0/00d001d0-fd29-4b7c-9d0e-9131b995f910.jpg?1783909617",
       "tune": {
-        "hp": 1.8,
-        "atk": 1.6
+        "hp": 2.5,
+        "atk": 2.2
       }
     },
     {
@@ -1300,8 +1341,8 @@ export default {
       },
       "art": "https://cards.scryfall.io/art_crop/front/c/9/c9bd60fc-2777-44bc-b314-a792e8e48360.jpg?1783921921",
       "tune": {
-        "hp": 1.12,
-        "atk": 1.12
+        "hp": 1.2,
+        "atk": 1.2
       }
     },
     {
@@ -1398,8 +1439,8 @@ export default {
       },
       "art": "https://cards.scryfall.io/art_crop/front/2/7/276f5cee-a501-4658-bd4d-7a044bf1ccbc.jpg?1783907345",
       "tune": {
-        "hp": 0.92,
-        "atk": 0.92
+        "hp": 0.86,
+        "atk": 0.86
       }
     }
   ]
