@@ -3,7 +3,7 @@
 // reads boards and events and never changes a result.
 import { ECONOMY } from '../autobattler/roster.mjs';
 import * as THREE from '../vendor/three.mjs';
-import { Kit, prim, blueprintFor, instantiate, disposeRig, flashRig, pose, setRigOpacity, toonRamp, muzzle } from './figures.mjs';
+import { Kit, prim, blueprintFor, instantiate, disposeRig, flashRig, pose, prepareFigure, setRigOpacity, toonRamp, muzzle } from './figures.mjs';
 import { arenaById, buildArena, makeAnimated } from './environments.mjs';
 import { makeGate } from './gate.mjs';
 import { ARTIFACT_LOOK, artifactBlueprint } from './artifact-models.mjs';
@@ -1442,6 +1442,11 @@ export function makeArena(canvas, options = {}) {
       // Who wears which equipment, and each side's spell casts so far (for the artifacts' glow).
       gear: new Map(result.opening.filter(unit => unit.gear).map(unit => [unit.side + ':' + unit.instanceId, unit.gear])), casts: { A: 0, B: 0 },
     };
+    // Creatures the fight will summon: build their figures during the intro, one
+    // per frame, instead of on the frame they appear.
+    const summons = new Map();
+    for (const event of result.events) if (event.kind === 'spawn' && event.unit) { const card = hooks.cardFor(event.unit); if (card) summons.set(card.id + ':' + (event.unit.star || 1), [card, event.unit.star || 1]); }
+    [...summons.values()].forEach(([card, star], i) => after(.1 + i * .12, () => { try { prepareFigure(blueprintFor(card, star)); } catch {} }));
     // Lightning Greaves: the creature wearing them charges in at once.
     let greaves = 0;
     for (const [key, id] of fight.gear) if (id === 'lightning-greaves') { const at = .45 + greaves++ * .3; after(at, () => useRelic(key[0], id, actors.get(key), { force: true })); }

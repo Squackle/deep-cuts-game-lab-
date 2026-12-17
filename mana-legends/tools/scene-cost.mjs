@@ -36,10 +36,12 @@ export async function sceneCost({ quality = 'high', lite = 0, wide = false, seed
   const canvasesBefore = created.canvas;
   let done = false;
   arena.play(result, { cardFor, commanders, speed: () => 1, onDone: () => { done = true; } });
-  const calls = [], tris = [];
+  const calls = [], tris = [], ms = [];
   let count = 0;
   for (; count < frames && !done; count++) {
+    const t0 = performance.now();
     host.frame();
+    ms.push(performance.now() - t0);
     const s = arena.stats();
     calls.push(s.calls); tris.push(s.triangles);
   }
@@ -47,7 +49,10 @@ export async function sceneCost({ quality = 'high', lite = 0, wide = false, seed
   const out = {
     quality, lite, size: wide ? '1280x800@1' : '390x844@3', units: { A: a.units.length, B: b.units.length },
     shop: { calls: shop.calls, triangles: shop.triangles },
-    fight: { frames: count, finished: done, avgCalls: avg(calls), maxCalls: Math.max(...calls), avgTriangles: avg(tris), maxTriangles: Math.max(...tris) },
+    fight: { frames: count, finished: done, avgCalls: avg(calls), maxCalls: Math.max(...calls), avgTriangles: avg(tris), maxTriangles: Math.max(...tris), spawns: result.events.filter(e => e.kind === 'spawn').length },
+    // CPU time of one frame in Node with WebGL stubbed out: scene walk, effects
+    // and three.js bookkeeping only. Not a frame rate; compare runs, not devices.
+    cpuMs: { median: +ms.slice().sort((x, y) => x - y)[ms.length >> 1].toFixed(2), p99: +ms.slice().sort((x, y) => x - y)[Math.floor(ms.length * .99)].toFixed(2), max: +Math.max(...ms).toFixed(2) },
     pixelRatio: arena.stats().pixelRatio, canvasesInFight: created.canvas - canvasesBefore,
   };
   arena.dispose();

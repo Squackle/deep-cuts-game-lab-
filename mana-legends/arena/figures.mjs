@@ -1439,6 +1439,16 @@ function batchFor(blueprint, faced) {
   return batch;
 }
 
+// Do a blueprint's one-time work (its batch and painted faces) ahead of need,
+// so a figure that appears mid-fight costs no build on that frame.
+export function prepareFigure(blueprint) {
+  const faces = {};
+  for (const decal of blueprint.decals || []) (faces[decal.bone] ||= []).push(decal);
+  for (const list of Object.values(faces)) paintFace(list);
+  if (batching) batchFor(blueprint, new Set(Object.keys(faces)));
+  return blueprint;
+}
+
 // A live rig: a tree of groups whose meshes share the cached geometry.
 export function instantiate(blueprint, { shadows = true, team = '#fff4e0' } = {}) {
   const ghost = !!blueprint.spec.ghost;
