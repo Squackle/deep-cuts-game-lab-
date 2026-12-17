@@ -116,10 +116,12 @@ export function streakOf(path) {
 }
 
 // The banner steps before a fight: the round's name, then "Fight!".
-export function introSteps(round, boss) {
+// Quicker at 2x and 3x, since the fight starts sooner.
+export function introSteps(round, boss, speed = 1) {
+  const pace = Math.sqrt(Math.max(1, Number(speed) || 1));
   return [
-    { text: boss ? 'Boss round' : 'Round ' + round, tone: boss ? 'boss' : '', ms: FEEL.banner.round },
-    { text: 'Fight!', tone: 'go' + (boss ? ' boss' : ''), ms: FEEL.banner.fight },
+    { text: boss ? 'Boss round' : 'Round ' + round, tone: boss ? 'boss' : '', ms: Math.round(FEEL.banner.round / pace) },
+    { text: 'Fight!', tone: 'go' + (boss ? ' boss' : ''), ms: Math.round(FEEL.banner.fight / pace) },
   ];
 }
 
@@ -145,6 +147,7 @@ export function playBanner(node, steps, feel, onStep) {
     node.textContent = step.text;
     if (step.sub) { const sub = document.createElement('small'); sub.className = 'banner-sub'; sub.textContent = step.sub; node.append(sub); }
     node.className = 'round-banner feel-banner' + (step.tone ? ' ' + step.tone : '');
+    node.style.setProperty('--banner-ms', step.ms + 'ms');
     node.hidden = false;
     // Restart the CSS entrance for each step.
     node.style.animation = 'none'; void node.offsetWidth; node.style.animation = '';
@@ -180,7 +183,17 @@ export function flyCard(fromRect, toNode, { art = '', feel } = {}) {
   const dx = to.left + to.width / 2 - (fromRect.left + fromRect.width / 2);
   const dy = to.top + to.height / 2 - (fromRect.top + fromRect.height / 2);
   const end = Math.max(.2, to.width / size);
-  const done = () => { ghost.remove(); pulseClass(toNode, 'feel-land', 360); };
+  // The slot stays empty until the card lands in it.
+  toNode.classList.add('feel-incoming');
+  let landed = false;
+  const done = () => {
+    if (landed) return;
+    landed = true;
+    ghost.remove();
+    toNode.classList.remove('feel-incoming');
+    pulseClass(toNode, 'feel-land', 360);
+  };
+  setTimeout(done, FEEL.fly.ms + 250); // in case the animation never reports back
   if (!ghost.animate) { done(); return; }
   const anim = ghost.animate([
     { transform: 'translate(0, 0) scale(1) rotate(0deg)', opacity: 1 },

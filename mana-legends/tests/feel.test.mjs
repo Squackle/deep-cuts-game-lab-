@@ -91,6 +91,7 @@ test('fight banners name the round, the fight and the result', () => {
   assert.equal(intro[0].text, 'Round 3');
   assert.equal(intro.at(-1).text, 'Fight!');
   assert.match(introSteps(8, true)[0].tone, /boss/);
+  assert.ok(introSteps(3, false, 3)[0].ms < intro[0].ms);
   assert.equal(resultStep({ winner: 'A', path: 'WWW' }).sub, '3 wins in a row');
   assert.equal(resultStep({ winner: 'A', path: 'LW' }).sub, '');
   assert.equal(resultStep({ winner: 'B', path: 'WL' }).text, 'Round lost');
