@@ -1,5 +1,11 @@
 # Mana Legends changelog
 
+## 2.13.6 · Server-off mode for Deep Cuts EDH
+
+Nothing changes in Game Lab. Rules stay `mana-legends-2.13.0-combos` and saves carry over.
+
+- A page that adds `<meta name="mana-legends-server" content="off">` runs the game with no server: every fight is against the AI, nothing is sent (recordings, results, balance reports, names), the Leaderboard opens straight to My records, and the display name field is hidden. The Deep Cuts EDH copy uses it.
+
 ## 2.13.5 · At most 2 of a creature per shop
 
 Rules stay `mana-legends-2.13.0-combos`; fights play out exactly as before and saves carry over.

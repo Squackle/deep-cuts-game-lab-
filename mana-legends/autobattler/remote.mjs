@@ -3,6 +3,14 @@ import { PLAYER_ID } from './online.mjs';
 
 const PLAYER_KEY = 'mana-legends-player';
 
+// A host page can run the game with no server at all by adding
+// <meta name="mana-legends-server" content="off">. The Deep Cuts EDH copy
+// does: it plays against the AI only, keeps everything in the browser and
+// never calls the Game Lab API.
+export function serverOff(doc = globalThis.document) {
+  return doc?.querySelector?.('meta[name="mana-legends-server"]')?.getAttribute?.('content') === 'off';
+}
+
 export function playerId(storage = browserStorage) {
   const current = storage.getItem(PLAYER_KEY);
   if (PLAYER_ID.test(current || '')) return current;
@@ -12,6 +20,7 @@ export function playerId(storage = browserStorage) {
 }
 
 async function send(path, options) {
+  if (serverOff()) return null;
   const response = await fetch(path, { ...options, headers: { 'Content-Type': 'application/json', ...(options?.headers || {}) } });
   if (!response.ok) return null;
   return response.json();
@@ -42,6 +51,7 @@ export async function fetchLeaderboard(id = playerId()) {
 }
 
 export function sendBalance(payload, { beacon = false } = {}) {
+  if (serverOff()) return;
   const body = JSON.stringify(payload);
   if (beacon && typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function') {
     try {
