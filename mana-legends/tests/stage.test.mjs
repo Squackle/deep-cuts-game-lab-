@@ -190,3 +190,13 @@ test('graphics settings and frame rate never change what a fight does', () => {
   for (const run of runs) assert.equal(run, runs[0]);
   assert.equal(JSON.stringify(simulate(a, b, 99)), reference);
 });
+
+test('a fight\'s damage and heal numbers are listed once, in order, for the intro to paint', async () => {
+  const { fightLabels } = await import('../arena/stage.mjs');
+  const events = [
+    { kind: 'damage', amount: 12 }, { kind: 'damage', amount: 12 }, { kind: 'damage', amount: 45 },
+    { kind: 'heal', amount: 8, hps: { a: 1 } }, { kind: 'heal', amount: 8, hps: { a: 1, b: 1, c: 1 } }, { kind: 'damage', amount: 0 }, { kind: 'move' },
+  ];
+  assert.deepEqual(fightLabels(events).map(label => label[0]), ['12', '45!', '+8', '+8 all']);
+  assert.equal(fightLabels(simulate(a, b, 99).events, 5).length, 5);
+});

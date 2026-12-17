@@ -6,7 +6,8 @@ new work rather than editing another one.
 
 ## Performance (priority zero)
 
-Status: first pass in 2.12.0 (pull request open, not live yet).
+Status: first pass live in 2.12.0 (approved by Logan on Dec 17 2026). Second
+pass in 2.13.1 (pull request open, not live yet).
 
 Done:
 
@@ -26,6 +27,8 @@ Done:
   objects, GPU resources, JS heap and long tasks.
 - Combat never depends on graphics: a test plays one fight on every level and
   at 15 fps and checks that every event is identical.
+- 2.13.1: a fight's damage and heal numbers are painted during the intro;
+  canvases painted mid-fight in the stress fights drop from 11–65 to 0–54.
 - Already in place before 2.12 and still covered by tests: one draw per
   figure, frames on demand (idle 20–35 fps, nothing behind menus or in hidden
   tabs), pooled particles, cached text textures, shaders compiled before the
@@ -41,8 +44,9 @@ Next:
 
 1. Open the live game on a phone with `?perf=1`, play a round 8 fight and
    compare with `?perf=1&batch=0`.
-2. Spread the fight-intro work (summoned figure builds, a long fight's first
-   tick) and pre-paint common damage numbers.
+2. Spread the rest of the fight-intro work (summoned figure builds, a long
+   fight's first tick). With a warm JIT in Node no single intro frame stood
+   out, so this waits for a real-device trace.
 3. Adaptive resolution within a fight, tuned from real-device numbers.
 
 ## Combos and commanders (phases 2 and 3)
