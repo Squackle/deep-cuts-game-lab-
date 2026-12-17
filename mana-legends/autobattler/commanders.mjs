@@ -81,7 +81,7 @@ export const COMMANDERS = [
     plan: { name: 'Go tall', text: 'Field fewer creatures, merged to more stars.' },
     passive: { kind: 'exalted', name: 'Exalted', perSlot: 0.16, maxSlots: 3, text: 'For each open space under your creature limit, your creatures get +16% life and attack (up to +48%).' },
     spell: {
-      kind: 'courage', strikes: 1, name: 'Unflinching Courage', first: 19, every: 38, base: 7, perRound: 3,
+      kind: 'courage', strikes: 1, name: 'Unflinching Courage', first: 19, every: 38, base: 6, perRound: 3,
       text: 'Grant your strongest ally attack and lifelink. Its next attack hits twice.',
       art: 'https://cards.scryfall.io/art_crop/front/a/1/a1201875-b3d8-4f95-801e-bf18ee77919b.jpg?1783908888',
     },
@@ -96,8 +96,8 @@ export const COMMANDERS = [
     plan: { name: 'Sacrifice', text: 'Field cheap creatures to fall first. Every death makes the rest stronger and pays mana.' },
     passive: { kind: 'sacrifice', name: 'Fae-Cursed', maxTreasure: 2, text: 'Each fallen ally raises allied attack and earns 1 mana next round, up to 2 mana.' },
     spell: {
-      kind: 'fling', stun: 3, name: 'Fling', first: 28, every: 40, base: 14, perRound: 7,
-      text: 'Sacrifice your lowest-life ally to hit the strongest enemy and stun it for 3 beats. Spares your last ally.',
+      kind: 'fling', stun: 3, sacrificeAt: 4, name: 'Fling', first: 20, every: 34, base: 18, perRound: 8,
+      text: 'Hit the strongest enemy and stun it for 3 beats. With 4 or more allies, hurl your lowest-life ally too for extra damage.',
       art: 'https://cards.scryfall.io/art_crop/front/a/8/a8beb929-b502-4ed5-940a-d6de233c09a6.jpg?1783908686',
     },
   },
@@ -150,7 +150,7 @@ export function tokenStats(round) {
 // Korvold: how much each death adds to the attack of your other creatures.
 export function deathBonus(round) {
   const safe = Number.isInteger(round) && round > 0 ? round : 1;
-  return 1 + Math.floor(safe / 2);
+  return 2 + safe;
 }
 
 // Niv-Mizzet: damage each time one of your creatures uses its ability.

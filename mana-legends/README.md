@@ -64,7 +64,7 @@ Your commander stands on a dais and contributes a passive ability and an automat
 | Atraxa | Praetors’ Voice boosts attack for flying, vigilance, deathtouch or lifelink. | Tezzeret's Gambit grows attack and shields and renews lost protection on keyword allies. |
 | Niv-Mizzet | Parun speeds ability recharge and sparks a random enemy on allied casts. | Ral's Outburst targets the back line. Each spark since the last blast adds 12% damage up to 36%. |
 | Rafiq | Exalted rewards leaving creature slots open with up to +48% life and attack. | Unflinching Courage gives the strongest ally attack and lifelink. Its next attack hits twice. |
-| Korvold | Fae-Cursed turns losses into allied attack and up to two extra mana next round. | Fling sacrifices the lowest-life ally and stuns the strongest foe for three beats. It spares the last ally. |
+| Korvold | Fae-Cursed turns losses into allied attack and up to two extra mana next round. | Fling hits and stuns the strongest foe for three beats. With four or more allies it also hurls the lowest-life ally for extra damage. |
 
 These original game effects use the values in `autobattler/commanders.mjs`. The guide and simulator share the bond definitions in `autobattler/bonds.mjs`.
 
@@ -74,7 +74,7 @@ Every creature explains itself: the shop card shows its ability in a few words, 
 
 ## The arena
 
-Both boards share one 4×8 field. Your board's front row faces the enemy's front row across the middle. Every creature has a reach in cells, counted as a king moves in chess. Wizards, Shamans, Druids, Clerics, Archers and Warlocks reach 3. Dragons reach 2. Everything else reaches 1 and walks one cell at a time toward its target (haste walks faster, flying fastest). Fliers go for the back row and only block other fliers. When a creature is in reach it attacks; otherwise it steps. Creatures have more health than in 1.x, so a typical fight runs about 55 ticks, roughly 7 to 15 seconds at 1×. Speed cycles 1×, 2× and 3×, and Skip jumps to the result.
+Both boards share one 6×6 field: six columns, three rows per side. Your board's front row faces the enemy's front row across the middle. Every creature has a reach in cells, counted as a king moves in chess. Wizards, Shamans, Druids, Clerics, Archers and Warlocks reach 3. Dragons reach 2. Everything else reaches 1 and walks one cell at a time toward its target (haste walks faster, flying fastest). Fliers go for the back row and only block other fliers. When a creature is in reach it attacks; otherwise it steps. Creatures have more health than in 1.x, so a typical fight runs about 55 ticks, roughly 7 to 15 seconds at 1×. Speed cycles 1×, 2× and 3×, and Skip jumps to the result.
 
 The page draws the field with three.js (`arena/stage.mjs`) and original procedural figurines (`arena/figures.mjs` builds them from the per-card recipes in `arena/recipes.mjs`). The camera is fixed and frames the field between the HUD and the shop tray on any screen; on short screens it tilts higher and closer so cells stay big enough for a finger. Transparent buttons sit over each projected cell, so taps, drags and screen readers all use ordinary buttons. A dragged creature floats above your finger and snaps to the nearest open tile. Rendering only plays back the events `simulate()` already produced; it never decides an outcome. If WebGL cannot start, or the browser loses the WebGL context, the field falls back to a flat grid of cards and fights resolve at once. With reduced motion on, fights also resolve at once.
 

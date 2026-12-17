@@ -172,10 +172,15 @@ export function unequip(previous, instanceId) {
 // Round 8 is the boss: a full board with more stars.
 export const BOSS_ROUND = ECONOMY.roundsToWin;
 
+const OPENING_SKIP = new Set(['edgar-markov', 'rafiq']);
+
 export function opponentPlan(seed, round) {
   const rng = mulberry32(mixSeed(seed, 800000 + round));
   // The commander is drawn first so the rest of the draw stays stable per round.
-  const commander = COMMANDERS[Math.floor(rng() * COMMANDERS.length)].id;
+  // Edgar's tokens and Rafiq's exalted bonus swing a 3-creature opening too far,
+  // so the first fight draws from the other four.
+  const choices = round === 1 ? COMMANDERS.filter(c => !OPENING_SKIP.has(c.id)) : COMMANDERS;
+  const commander = choices[Math.floor(rng() * choices.length)].id;
   return { rng, commander };
 }
 

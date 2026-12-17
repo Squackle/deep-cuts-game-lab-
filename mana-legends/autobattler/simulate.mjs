@@ -608,11 +608,14 @@ export function simulate(boardA, boardB, seed) {
     } else if (spell.kind === 'fling') {
       const allies = living(caster.side);
       const target = pick(caster, 'strongest', true);
-      if (allies.length < 2 || !target) return;
-      const victim = [...allies].sort((a, b) => a.hp - b.hp || compareId(a, b))[0];
-      const hurl = amount + victim.atk * 2;
-      push(tick, { ...base, allyId: victim.instanceId, allyName: victim.name, targetId: target.instanceId, targetName: target.name, amount: hurl, text: commander.name + ' casts ' + spell.name + ', hurling ' + victim.name + ' at ' + target.name + '.' });
-      onDeath(victim, tick);
+      if (!allies.length || !target) return;
+      // A small team keeps its creatures: Fling only sacrifices once there are spares.
+      const victim = allies.length >= spell.sacrificeAt ? [...allies].sort((a, b) => a.hp - b.hp || compareId(a, b))[0] : null;
+      const hurl = amount + (victim ? victim.atk * 2 : 0);
+      if (victim) {
+        push(tick, { ...base, allyId: victim.instanceId, allyName: victim.name, targetId: target.instanceId, targetName: target.name, amount: hurl, text: commander.name + ' casts ' + spell.name + ', hurling ' + victim.name + ' at ' + target.name + '.' });
+        onDeath(victim, tick);
+      } else push(tick, { ...base, targetId: target.instanceId, targetName: target.name, amount: hurl, text: commander.name + ' casts ' + spell.name + ' at ' + target.name + '.' });
       dealDamage(caster, target, hurl, tick, { fromAttack: false, via: 'commander' });
       if (target.hp > 0) stun(caster, target, spell.stun, tick, spell.name);
     } else if (spell.kind === 'proliferate') {
