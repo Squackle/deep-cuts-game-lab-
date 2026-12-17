@@ -2,6 +2,7 @@ import { ECONOMY, COLORS, UNITS, capFor, cardById } from './roster.mjs';
 import { countColors, teamTraits } from './traits.mjs';
 import { MAX_ARTIFACTS, artifactAllowance, isEquipment, isRelic } from './artifacts.mjs';
 import { manaBudgetFor, maxLevelFor, maxRound, rosterProblem } from './plausible.mjs';
+import { minRerollCost } from './planes.mjs';
 
 export const BOARD_COUNT = 8;
 export const BALANCE_MAX_AGE_MS = 90 * 24 * 60 * 60 * 1000;
@@ -143,9 +144,9 @@ export function validateBalance(input) {
   if (!Array.isArray(input.shop) || input.shop.length > UNITS.length) return { ok: false, error: 'Shop stats are invalid.' };
   const seenCards = new Set();
   const shop = [];
-  // Every shop roll shows shopSize offers and each reroll after the free one costs mana, so a run
+  // Every shop roll shows shopSize offers and each reroll after the free one costs mana (1 at the least, on Ravnica), so a run
   // has a hard ceiling on how many purchases it can make (selling refunds in full, so mana alone is no limit).
-  const slots = ECONOMY.shopSize * (input.round + Math.floor(manaBudgetFor(input.round) / ECONOMY.rerollCost));
+  const slots = ECONOMY.shopSize * (input.round + Math.floor(manaBudgetFor(input.round) / minRerollCost(ECONOMY.rerollCost)));
   let totalBuys = 0;
   for (const row of input.shop) {
     let card;

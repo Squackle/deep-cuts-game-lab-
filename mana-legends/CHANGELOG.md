@@ -1,5 +1,20 @@
 # Mana Legends changelog
 
+## Unreleased · Planes, streaks and the Daily expedition
+
+For the integrator: rename this heading to the release version and bump `rulesVersion` once. Fights on Innistrad, Theros and Dominaria differ from 2.9.3; a board without a plane fights exactly as before.
+
+- **Planes.** Every expedition visits one plane, rolled from its seed and shown at the start of the run, in the HUD beside the round, and on the home screen's Continue button. Tap the plane for the list of planes.
+  - **Ravnica · Market Districts.** Rerolls cost 1 mana.
+  - **Innistrad · Restless Dead.** In every fight, the first creature to die on each side returns with half its life. Tokens don't count.
+  - **Zendikar · Landfall.** +1 mana every round. From round 5, rivals field one more 2★ creature.
+  - **Kamigawa · Neon Streets.** Level up costs 3 mana instead of 4.
+  - **Theros · Devotion.** Creatures that share a color with their commander get +10% attack. Rivals too.
+  - **Dominaria · Heroes' Legacy.** Against the round 8 boss, your creatures get +15% life.
+- **Streaks.** Two or three wins or losses in a row pay +1 mana at the start of the next round. Four or more pay +2. The income notice names the streak, and a chip in the HUD shows it. A losing run gets a little back while it rebuilds.
+- **Daily expedition.** A Daily button beside Practice starts today's expedition: the date (UTC) picks the seed, so everyone gets the same plane, shops and rivals that day. It plays offline with expedition rules and rewards. It never meets recorded boards and posts nothing, and there is no daily leaderboard.
+- A run saved before this update keeps playing with no plane. Recorded boards carry their plane, and the server's replay applies it.
+
 ## 2.9.3 · Card-art creatures
 
 Every creature figure is now checked against the card art the game shows, and 45 of the 51 creatures were repainted or restyled to match it. Some examples:

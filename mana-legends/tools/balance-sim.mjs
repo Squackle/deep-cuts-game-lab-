@@ -2,6 +2,11 @@
 // numbers come from the game itself rather than estimates.
 //
 //   node mana-legends/tools/balance-sim.mjs [runsPerCommander=200] [--json]
+//     [--practice] [--plane=<id>] [--no-planes]
+//
+// Each run visits the plane its seed rolls, as in the game, and the report
+// splits victories by plane. --plane=<id> puts every run on one plane;
+// --no-planes plays the plain rules (streak bonuses still pay).
 //
 // Two scripted players:
 //  - novice: buys the first creature it can afford, fills the board in shop
@@ -10,7 +15,8 @@
 //    levels on a schedule, rerolls when rich, and stands melee in front.
 // Both face the game's own AI opponent (buildOpponent), as an offline run does.
 import { COMMANDERS, commanderFit } from '../autobattler/commanders.mjs';
-import { equip, buy, buyXp, chooseCommander, fight, freshRun, looseGear, nextRound, pickArtifact, place, recall, reroll, sell } from '../autobattler/economy.mjs';
+import { buildOpponent, equip, buy, buyXp, chooseCommander, fight, freshRun, levelCost, looseGear, nextRound, pickArtifact, place, recall, reroll, rerollCost, sell } from '../autobattler/economy.mjs';
+import { PLANES, isPlane } from '../autobattler/planes.mjs';
 import { mixSeed, mulberry32 } from '../autobattler/rng.mjs';
 import { CENTER_OUT, ECONOMY, UNITS, capFor, cardById, shopOdds } from '../autobattler/roster.mjs';
 import { reachOf } from '../autobattler/simulate.mjs';
@@ -23,6 +29,9 @@ const legacy = process.argv.includes('--ai=legacy');
 const trace = process.argv.includes('--trace');
 // --no-artifacts skips every Artifact Cache, for comparison with 2.6.
 const noArtifacts = process.argv.includes('--no-artifacts');
+const noPlanes = process.argv.includes('--no-planes');
+const forcedPlane = (process.argv.find(arg => arg.startsWith('--plane=')) || '').slice('--plane='.length) || null;
+if (forcedPlane && !isPlane(forcedPlane)) throw new Error('Unknown plane ' + forcedPlane + '. Try one of: ' + PLANES.map(plane => plane.id).join(', '));
 
 // The Artifact Cache: the novice takes the first card, the planner takes its
 // favourite. Loose equipment goes on the strongest creature on the field.
@@ -143,7 +152,7 @@ function shopPlanner(state) {
   }
   // Level on a schedule: early levels are cheap and add a creature to the field.
   const target = Math.min(7, 2 + Math.floor(next.round / 2) + (next.round >= 6 ? 1 : 0));
-  while (next.level < target && next.mana >= ECONOMY.xpBuyCost + 2) next = ok(buyXp(next), next);
+  while (next.level < target && next.mana >= levelCost(next) + 2) next = ok(buyXp(next), next);
   for (let pass = 0; pass < 3; pass++) {
     for (let guard = 0; guard < 8; guard++) {
       const options = next.shop.map((offer, index) => ({ offer, index }))
@@ -163,7 +172,8 @@ function shopPlanner(state) {
       if (options[0].score < 20 && next.mana - cardById(options[0].offer.cardId).cost < keep) break;
       next = ok(buy(next, options[0].index), next);
     }
-    if (next.mana >= 14 && pass < 2) next = ok(reroll(next), next);
+    // Rerolls when rich; on a plane where they are cheap, a little sooner.
+    if (next.mana >= 12 + rerollCost(next) && pass < 2) next = ok(reroll(next), next);
     else break;
   }
   return arrange(next, true);
@@ -172,6 +182,10 @@ function shopPlanner(state) {
 function playRun(commander, seed, smart) {
   let state = ok(chooseCommander(freshRun(seed), commander), null);
   if (process.argv.includes('--practice')) state.mode = 'practice';
+  if (noPlanes || forcedPlane) {
+    state.plane = noPlanes ? null : forcedPlane;
+    state.opponent = buildOpponent(state.seed, state.round, state.mode, state.plane);
+  }
   const rounds = [];
   for (let guard = 0; guard < 12; guard++) {
     state = takeCache(state, smart);
@@ -195,7 +209,7 @@ function playRun(commander, seed, smart) {
     if (state.phase === 'victory' || state.phase === 'defeat') break;
     state = ok(nextRound(state), state);
   }
-  return { victory: state.phase === 'victory', wins: state.record.wins, rounds, ended: rounds.length, health: state.health, reason: state.endReason };
+  return { victory: state.phase === 'victory', wins: state.record.wins, rounds, ended: rounds.length, health: state.health, reason: state.endReason, plane: state.plane || 'none' };
 }
 
 if (trace) {
@@ -205,12 +219,15 @@ if (trace) {
 const report = {};
 for (const smart of [false, true]) {
   const label = smart ? 'planner' : 'novice';
-  report[label] = { commanders: {}, byRound: Array.from({ length: ECONOMY.roundsToWin }, () => ({ played: 0, won: 0 })) };
+  report[label] = { commanders: {}, byRound: Array.from({ length: ECONOMY.roundsToWin }, () => ({ played: 0, won: 0 })), planes: {} };
   for (const commander of COMMANDERS) {
     let victories = 0, wins = 0, ended = 0, lostToLife = 0;
     for (let index = 0; index < runs; index++) {
       const run = playRun(commander.id, 1000 + index * 7919, smart);
       if (run.victory) victories += 1;
+      const plane = report[label].planes[run.plane] ||= { runs: 0, victories: 0 };
+      plane.runs += 1;
+      if (run.victory) plane.victories += 1;
       if (run.reason === 'life') lostToLife += 1;
       wins += run.wins;
       ended += run.ended;
@@ -234,5 +251,6 @@ else {
       console.log(id.padEnd(16) + (row.victoryRate * 100).toFixed(1).padStart(6) + '%' + row.averageWins.toFixed(2).padStart(10) + row.averageFights.toFixed(2).padStart(12) + (row.outOfLife * 100).toFixed(1).padStart(12) + '%');
     }
     console.log('win rate by round: ' + data.byRound.map((row, index) => 'R' + (index + 1) + ' ' + (row.played ? Math.round(row.won / row.played * 100) + '%' : '-')).join('  '));
+    console.log('victory by plane: ' + Object.entries(data.planes).sort(([a], [b]) => (a < b ? -1 : 1)).map(([id, row]) => id + ' ' + (row.victories / row.runs * 100).toFixed(1) + '% (' + row.runs + ')').join('  '));
   }
 }

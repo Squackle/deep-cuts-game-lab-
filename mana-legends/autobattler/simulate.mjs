@@ -17,6 +17,7 @@ import { CAST_KINDS, KEYWORD_SET, VAMPIRE_TOKEN, commanderById, deathBonus, exal
 import { CENTER_OUT, ECONOMY, capFor } from './roster.mjs';
 import { SPAWN_TOKENS } from './tokens.mjs';
 import { artifactById, isEquipment, isRelic } from './artifacts.mjs';
+import { planeById, planeRevive, planeStats } from './planes.mjs';
 
 export const FIELD = { cols: ECONOMY.cols, rows: ECONOMY.rows * 2 };
 const RANGED_TYPES = new Set(['Wizard', 'Shaman', 'Druid', 'Cleric', 'Archer', 'Warlock']);
@@ -86,7 +87,20 @@ export function simulate(boardA, boardB, seed) {
     A: Math.max(0, capFor(boardA?.level) - drafted.filter(unit => unit.side === 'A').length),
     B: Math.max(0, capFor(boardB?.level) - drafted.filter(unit => unit.side === 'B').length),
   };
-  const units = drafted.map(unit => makeCombatant(unit, bonus[unit.side], commanders[unit.side], open[unit.side]));
+  // Planes: each board may carry the plane its run is on. A plane's combat
+  // twist applies to that board's own creatures only, so a recorded board keeps
+  // the plane it was built on. A board without a plane fights as before.
+  const planes = { A: planeById(boardA?.plane)?.id || null, B: planeById(boardB?.plane)?.id || null };
+  const facingBoss = { A: boardB?.boss === true, B: boardA?.boss === true };
+  const planeBoost = unit => {
+    const boost = planeStats(planes[unit.side], unit, commanders[unit.side]?.colors || [], facingBoss[unit.side]);
+    if (boost.atk !== 1) unit.atk = Math.max(0, Math.round(unit.atk * boost.atk));
+    if (boost.hp !== 1) { unit.maxHp = Math.max(1, Math.round(unit.maxHp * boost.hp)); unit.hp = unit.maxHp; }
+    return unit;
+  };
+  // Innistrad: whether each side's first creature to die has already fallen.
+  const risen = { A: false, B: false };
+  const units = drafted.map(unit => planeBoost(makeCombatant(unit, bonus[unit.side], commanders[unit.side], open[unit.side])));
   // The Ur-Dragon: colors each side fields, for Dragon's Fire.
   const colorCount = side => new Set(drafted.filter(unit => unit.side === side).flatMap(unit => unit.card.colors)).size;
   const events = [];
@@ -101,7 +115,7 @@ export function simulate(boardA, boardB, seed) {
     const taken = new Set(units.filter(unit => unit.side === side).map(unit => unit.col + ':' + unit.row));
     const spots = [];
     for (const row of [2, 1, 0]) for (const col of CENTER_OUT) if (!taken.has(col + ':' + row)) spots.push({ col, row });
-    spots.slice(0, count).forEach((spot, index) => units.push(makeToken(side, spot, round, bonus[side], index)));
+    spots.slice(0, count).forEach((spot, index) => units.push(planeBoost(makeToken(side, spot, round, bonus[side], index))));
   }
   const relics = { A: boardRelics(boardA), B: boardRelics(boardB) };
   const casters = {
@@ -247,8 +261,17 @@ export function simulate(boardA, boardB, seed) {
       kalitas.made += 1;
       spawn(kalitas, SPAWN_TOKENS[kalitas.ability.token], kalitas.star, kalitas, tick, { id: kalitas.instanceId + '-t' + kalitas.made, text: kalitas.name + ' exiles ' + dead.name + ' and makes a Zombie.' });
     }
-    // Eternal Witness: the first of your other creatures to die comes back.
     if (dead.revived) return;
+    // Innistrad: the first creature to die on each side returns once, unless Kalitas took it.
+    const restless = planeRevive(planes[dead.side]);
+    if (restless && !risen[dead.side]) {
+      risen[dead.side] = true;
+      if (!kalitas) {
+        const back = spawn(dead, cardById(dead.cardId), dead.star, dead, tick, { id: dead.instanceId + '-p', life: restless, revived: true, text: dead.name + ' rises again on Innistrad.' });
+        if (back) return;
+      }
+    }
+    // Eternal Witness: the first of your other creatures to die comes back.
     const witness = units.filter(unit => unit.hp > 0 && unit.side === dead.side && unit.ability?.kind === 'regrowth' && !unit.made).sort(compareId)[0];
     if (witness) {
       witness.made = 1;
@@ -284,7 +307,7 @@ export function simulate(boardA, boardB, seed) {
     if (!cell) return null;
     spawned[side] += 1;
     const row = Math.max(0, Math.min(ECONOMY.rows - 1, side === 'A' ? ECONOMY.rows - 1 - cell.y : cell.y - ECONOMY.rows));
-    const unit = makeCombatant({ instanceId: id, cardId: card.id, star, col: cell.x, row, side, card }, bonus[side], commanders[side], 0);
+    const unit = planeBoost(makeCombatant({ instanceId: id, cardId: card.id, star, col: cell.x, row, side, card }, bonus[side], commanders[side], 0));
     unit.x = cell.x;
     unit.y = cell.y;
     unit.maxHp = Math.max(1, Math.round(unit.maxHp * life));
@@ -614,6 +637,10 @@ export function simulate(boardA, boardB, seed) {
   }
 
   for (const side of ['A', 'B']) {
+    const plane = planeById(planes[side]);
+    if (plane && (plane.revive || plane.devotion || (plane.bossLife && facingBoss[side]))) {
+      push(0, { kind: 'plane', side, plane: plane.id, icon: plane.icon, text: (side === 'A' ? 'Your ' : 'Enemy ') + 'plane, ' + plane.name + ' · ' + plane.rule });
+    }
     const { bond } = teams[side];
     if (bond) {
       push(0, { kind: 'bond', side, text: (side === 'A' ? 'Your ' : 'Enemy ') + bond.name + ' · ' + bond.text });
@@ -766,9 +793,13 @@ function teamBonus(units, commander) {
 }
 
 // Same pre-cast stats for the arena, inspector and replay. No opening casts.
-export function previewUnit(unit, units, commander, level) {
+export function previewUnit(unit, units, commander, level, plane = null, facingBoss = false) {
   const { bonus } = teamBonus(units, commander);
-  return makeCombatant({ ...unit, card: cardById(unit.cardId), side: 'A' }, bonus, commanderById(commander), capFor(level) - units.length);
+  const preview = makeCombatant({ ...unit, card: cardById(unit.cardId), side: 'A' }, bonus, commanderById(commander), capFor(level) - units.length);
+  const boost = planeStats(plane, preview, commanderById(commander)?.colors || [], facingBoss);
+  if (boost.atk !== 1) preview.atk = Math.max(0, Math.round(preview.atk * boost.atk));
+  if (boost.hp !== 1) { preview.maxHp = Math.max(1, Math.round(preview.maxHp * boost.hp)); preview.hp = preview.maxHp; }
+  return preview;
 }
 
 function makeCombatant(unit, bonus, commander, open = 0) {

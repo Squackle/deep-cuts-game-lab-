@@ -3,6 +3,7 @@ import { mixSeed, mulberry32 } from './rng.mjs';
 import { COMMANDERS, commanderById, commanderFit, isCommander, treasureFor } from './commanders.mjs';
 import { TREASURE_CAP, reachOf, simulate } from './simulate.mjs';
 import { teamTraits } from './traits.mjs';
+import { isPlane, planeById, planeFor, planeIncome, planeLevelCost, planeRerollCost, planeRivalStars } from './planes.mjs';
 import { CACHE_ROUNDS, MAX_ARTIFACTS, artifactById, cacheOffer, isEquipment, isRelic, opponentArtifacts, relicIncome, relicXp } from './artifacts.mjs';
 
 function ok(state, notice = '') {
@@ -92,7 +93,7 @@ export function rollShop(state) {
   return state;
 }
 
-export function toBoard(units, round, level, commander = null, relics = []) {
+export function toBoard(units, round, level, commander = null, relics = [], plane = null) {
   const placed = units.map(unit => {
     const entry = { instanceId: unit.instanceId, cardId: unit.cardId, star: unit.star, col: unit.col, row: unit.row };
     if (isEquipment(unit.gear)) entry.gear = unit.gear;
@@ -102,6 +103,8 @@ export function toBoard(units, round, level, commander = null, relics = []) {
   if (isCommander(commander)) board.commander = commander;
   const held = relics.filter(isRelic);
   if (held.length) board.relics = held;
+  // The plane rides with the board so a replay applies the same combat twist.
+  if (isPlane(plane)) board.plane = plane;
   return board;
 }
 
@@ -117,7 +120,7 @@ export function looseGear(state) {
 }
 // The board this run fights with.
 export function runBoard(state) {
-  return toBoard(state.board, state.round, state.level, state.commander, relicsOf(state));
+  return toBoard(state.board, state.round, state.level, state.commander, relicsOf(state), state.plane);
 }
 // Opens the Artifact Cache when a round that has one begins.
 function openCache(state) {
@@ -195,7 +198,7 @@ export const OPPONENT_CURVE = [
 
 // Practice is offline, unrewarded and deliberately forgiving while learning.
 // Use the same planner, but ease in the first upgraded rival at the boss.
-export function buildOpponent(seed, round, mode = 'expedition') {
+export function buildOpponent(seed, round, mode = 'expedition', plane = null) {
   const { rng, commander } = opponentPlan(seed, round);
   const boss = round >= BOSS_ROUND;
   const difficulty = mode === 'practice' ? Math.max(1, Math.floor(round / 2)) : round;
@@ -231,7 +234,8 @@ export function buildOpponent(seed, round, mode = 'expedition') {
     chosen.push(card);
   }
   // Stars come from the curve: the strongest creatures are the upgraded ones.
-  const stars = curve.stars;
+  // On a plane that pays more mana (Zendikar), one more rival creature is upgraded.
+  const stars = curve.stars + planeRivalStars(plane, difficulty);
   const order = chosen.map((card, index) => ({ card, index })).sort((a, b) => b.card.cost - a.card.cost || a.index - b.index);
   const starOf = new Map(order.slice(0, stars).map(entry => [entry.index, 2]));
   // Formation: melee in front by toughness, ranged and support behind.
@@ -264,6 +268,8 @@ export function buildOpponent(seed, round, mode = 'expedition') {
   const relics = artifacts.filter(isRelic);
   if (relics.length) board.relics = relics;
   if (boss) board.boss = true;
+  // The rival fights on the same plane, so a combat twist helps both sides.
+  if (isPlane(plane)) board.plane = plane;
   return board;
 }
 
@@ -305,9 +311,12 @@ export function freshRun(seed) {
     // Artifact ids held (at most three) and the Cache's open offer, if any.
     artifacts: [],
     cache: null,
+    // The plane this expedition visits (planes.mjs), rolled from the seed.
+    // Runs saved before planes have none and play by the plain rules.
+    plane: planeFor(safe),
   };
   rollShop(state);
-  state.opponent = buildOpponent(state.seed, state.round, state.mode);
+  state.opponent = buildOpponent(state.seed, state.round, state.mode, state.plane);
   return state;
 }
 
@@ -390,10 +399,19 @@ export function buy(previous, index) {
   return ok(state, mergeNotice(merges));
 }
 
+// What a reroll and a Level up cost on this run's plane.
+export function rerollCost(state) {
+  return planeRerollCost(state?.plane, ECONOMY.rerollCost);
+}
+export function levelCost(state) {
+  return planeLevelCost(state?.plane, ECONOMY.xpBuyCost);
+}
+
 export function reroll(previous) {
-  if (previous.mana < ECONOMY.rerollCost) return fail(previous, 'Reroll costs ' + ECONOMY.rerollCost + ' mana.');
+  const cost = rerollCost(previous);
+  if (previous.mana < cost) return fail(previous, 'Reroll costs ' + cost + ' mana.');
   const state = structuredClone(previous);
-  state.mana -= ECONOMY.rerollCost;
+  state.mana -= cost;
   state.shopRolls += 1;
   rollShop(state);
   return ok(state);
@@ -403,9 +421,10 @@ export function reroll(previous) {
 export function buyXp(previous) {
   if (previous.phase !== 'shop') return fail(previous, 'Level up between fights.');
   if (previous.level >= MAX_LEVEL) return fail(previous, 'You are at the top level.');
-  if (previous.mana < ECONOMY.xpBuyCost) return fail(previous, 'Leveling up costs ' + ECONOMY.xpBuyCost + ' mana.');
+  const cost = levelCost(previous);
+  if (previous.mana < cost) return fail(previous, 'Leveling up costs ' + cost + ' mana.');
   const state = structuredClone(previous);
-  state.mana -= ECONOMY.xpBuyCost;
+  state.mana -= cost;
   state.xp += ECONOMY.xpBuyAmount;
   state.level = levelRow(state.xp).level;
   const notice = state.level > previous.level
@@ -421,7 +440,45 @@ export function toggleLock(previous) {
   return ok(state, state.shopLocked ? 'Shop locked for next round.' : 'Shop unlocked.');
 }
 
+// ----- streaks -----
+// Two or more fights won, or lost, in a row pay a little mana next round:
+// one for a streak of 2 or 3, two for 4 or more. A winning run feels it, and a
+// losing run gets a hand back up. Read from the run's W/L path.
+export const STREAK_START = 2;
+export const STREAK_CAP = 2;
+export function streakOf(path) {
+  const text = typeof path === 'string' ? path : '';
+  const last = text.at(-1);
+  if (last !== 'W' && last !== 'L') return { kind: null, length: 0 };
+  let length = 0;
+  for (let index = text.length - 1; index >= 0 && text[index] === last; index--) length++;
+  return { kind: last === 'W' ? 'win' : 'loss', length };
+}
+export function streakBonus(length) {
+  if (!Number.isInteger(length) || length < STREAK_START) return 0;
+  return Math.min(STREAK_CAP, Math.floor(length / 2));
+}
+// Words for the HUD's streak chip. In the shop the streak was paid when the
+// round began; after a fight it pays when the next round begins.
+export function streakSummary(path, phase) {
+  const { kind, length } = streakOf(path);
+  if (length < STREAK_START) return null;
+  const bonus = streakBonus(length);
+  const more = streakBonus(length + 1) > bonus;
+  const when = phase === 'shop' ? 'this round' : 'next round';
+  const word = kind === 'win' ? 'Win' : 'Loss';
+  const tail = kind === 'win'
+    ? (more ? ' The next win makes it +' + streakBonus(length + 1) + '.' : ' The most a streak pays.')
+    : ' A losing run earns mana back while it rebuilds.';
+  return {
+    kind, length, bonus,
+    short: length + (kind === 'win' ? ' wins' : ' losses'),
+    label: word + ' streak of ' + length + ': +' + bonus + ' mana ' + when + '.' + tail,
+  };
+}
+
 // What the next round pays, given the current mana and the fight just played.
+// Call it once the fight is on the record (the resolve phase) for the streak to count it.
 export function incomePreview(state, won) {
   const base = incomeFor(state.round + 1);
   const win = won ? ECONOMY.winBonus : 0;
@@ -431,7 +488,11 @@ export function incomePreview(state, won) {
   // Treasure left by creatures and Skullclamp in the last fight, and Sol Ring.
   const loot = Math.max(0, Math.min(TREASURE_CAP, state.lastResult?.treasure?.A | 0));
   const relics = relicIncome(relicsOf(state));
-  return { base, win, interest, treasure, loot, relics, total: base + win + interest + treasure + loot + relics };
+  const plane = planeIncome(state.plane);
+  const streak = streakOf(state.record?.path);
+  const run = streakBonus(streak.length);
+  return { base, win, interest, treasure, loot, relics, plane, streak: run, streakKind: run ? streak.kind : null, streakLength: run ? streak.length : 0,
+    total: base + win + interest + treasure + loot + relics + plane + run };
 }
 
 export function sell(previous, instanceId) {
@@ -540,7 +601,7 @@ export function fight(previous) {
   if (previous.cache) return fail(previous, 'Choose an artifact from the Cache first.');
   const state = structuredClone(previous);
   const boardA = runBoard(state);
-  const boardB = state.opponent?.units?.length ? { ...state.opponent, round: state.round } : buildOpponent(state.seed, state.round, state.mode);
+  const boardB = state.opponent?.units?.length ? { ...state.opponent, round: state.round } : buildOpponent(state.seed, state.round, state.mode, state.plane);
   const combatSeed = state.match?.source === 'player' && Number.isInteger(state.match.seed)
     ? (state.match.seed >>> 0) || 1
     : mixSeed(state.seed, 400000 + state.round);
@@ -584,7 +645,7 @@ export function nextRound(previous) {
   const keep = state.shopLocked && state.shop.some(offer => offer.cardId && !offer.sold);
   state.shopLocked = false;
   if (!keep) rollShop(state);
-  state.opponent = buildOpponent(state.seed, state.round, state.mode);
+  state.opponent = buildOpponent(state.seed, state.round, state.mode, state.plane);
   state.opponentLabel = state.opponent.boss ? 'Boss' : 'AI board';
   state.match = { source: 'ai', id: null, seed: null };
   openCache(state);
@@ -594,6 +655,8 @@ export function nextRound(previous) {
   if (pay.treasure) parts.push(pay.treasure + ' from Korvold');
   if (pay.loot) parts.push(pay.loot + ' from Treasure');
   if (pay.relics) parts.push(pay.relics + ' from Sol Ring');
+  if (pay.plane) parts.push(pay.plane + ' from ' + planeById(state.plane).name);
+  if (pay.streak) parts.push(pay.streak + ' for a ' + pay.streakLength + '-' + (pay.streakKind === 'win' ? 'win' : 'loss') + ' streak');
   const notice = (won ? 'You won the fight. ' : 'You lost ' + lifeLoss + ' life. ') + '+' + pay.total + ' mana (' + parts.join(', ') + ')' + (keep ? '. Shop kept.' : '.');
   return ok(state, notice);
 }
@@ -607,6 +670,32 @@ export function applyOpponent(previous, offer) {
   state.opponentLabel = String(offer.name || 'Planeswalker').slice(0, 32);
   state.match = { source: 'player', id: offer.matchId, seed: offer.seed >>> 0 };
   return state;
+}
+
+// ----- daily expedition -----
+// One seed a day, the same for every player: the UTC date picks it, so the day's
+// plane, shops and rivals match for everyone. Played offline; nothing is posted.
+const DAILY_KEY = /^(\d{4})-(\d{2})-(\d{2})$/;
+const DAILY_SALT = 0x4441494c; // 'DAIL'
+export function isDailyKey(key) {
+  const match = typeof key === 'string' && DAILY_KEY.exec(key);
+  if (!match) return false;
+  const date = new Date(Date.UTC(+match[1], +match[2] - 1, +match[3]));
+  return date.toISOString().slice(0, 10) === key;
+}
+export function dailyKey(date = new Date()) {
+  return date.toISOString().slice(0, 10);
+}
+export function dailySeed(key) {
+  if (!isDailyKey(key)) throw new Error('A daily key is a date like 2026-12-17.');
+  return mixSeed(Number(key.replaceAll('-', '')), DAILY_SALT) || 1;
+}
+// A fresh daily run: the day's seed, an expedition's rules, and its date.
+export function dailyRun(previous, key) {
+  const next = restart(previous, dailySeed(key), 'expedition');
+  next.mode = 'expedition';
+  next.daily = key;
+  return next;
 }
 
 export function restart(previous, seed, mode = previous?.mode) {

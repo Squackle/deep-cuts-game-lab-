@@ -101,7 +101,9 @@ test('the budget counts every source of mana and XP the economy has', () => {
   const free = board(8, 7, [unit(0)]);
   assert.equal(validateBoard(free).ok, maxLevelFor(8) >= 7);
   assert.equal(validateBoard(board(1, 3, [unit(0)])).ok, true, 'one XP purchase on round 1');
-  assert.equal(validateBoard(board(1, 4, [unit(0)])).ok, false, 'two purchases cost more than round 1 pays');
+  // On Kamigawa a Level up costs 3, so two purchases fit in round 1's 8 mana; three never do.
+  assert.equal(validateBoard(board(1, 4, [unit(0)])).ok, true, 'two Kamigawa purchases on round 1');
+  assert.equal(validateBoard(board(1, 5, [unit(0)])).ok, false, 'three purchases cost more than round 1 pays');
 });
 
 test('every legal pool of copies stays inside the shop pool', () => {
