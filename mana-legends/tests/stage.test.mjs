@@ -34,10 +34,12 @@ function fight(arena, { dt = 1000 / 60, limit = 4000, onFrame } = {}) {
 }
 
 // Draw calls (fake WebGL counts them). Before the frame pacing and figure
-// batching work a round 8 fight peaked near 490 calls on High and 340 on Low.
-const BUDGET = { high: { shop: 200, fight: 330 }, low: { shop: 150, fight: 280 } };
-test('a round 8 fight plays to the end on both graphics settings', () => {
-  for (const quality of ['high', 'low']) {
+// batching work a round 8 fight peaked near 490 calls on High and 340 on Low;
+// before instanced bases, gems and health bars (2.12) near 220 and 180. With
+// them this fight peaks near 160 on High and Balanced and 130 on Low.
+const BUDGET = { high: { shop: 140, fight: 220 }, balanced: { shop: 140, fight: 220 }, low: { shop: 110, fight: 190 } };
+test('a round 8 fight plays to the end on every graphics setting', () => {
+  for (const quality of ['high', 'balanced', 'low']) {
     const arena = makeArena(host.canvas, { quality: () => quality, autoQuality: () => false });
     assert.ok(arena, quality);
     try {
@@ -148,4 +150,43 @@ test('effect shaders that first appear mid-fight are compiled on the first frame
     // A shader compile mid-fight is a visible hitch on phones.
     assert.equal(most, programs, 'shader programs compiled during the fight');
   } finally { arena.dispose(); }
+});
+
+test('a remembered lighter step is given back once fights run fast, and only reported', () => {
+  const steps = [];
+  const arena = makeArena(host.canvas, { quality: () => 'low', autoLite: () => 1, mayRise: () => true, onAutoLite: step => steps.push(step) });
+  try {
+    arena.setScene({ units: shopUnits(), commanders, shop: true });
+    host.frame();
+    // 60 fps fights until the governor has seen about 20 fast seconds.
+    for (let i = 0; i < 6 && !steps.length; i++) assert.ok(fight(arena).done);
+    assert.deepEqual(steps, [0]);
+    // This stage keeps its look; the next one is built at the new step.
+    assert.equal(arena.stats().lite, 1);
+    assert.ok(fight(arena).done);
+    assert.deepEqual(steps, [0]);
+  } finally { arena.dispose(); }
+});
+
+test('graphics settings and frame rate never change what a fight does', () => {
+  // The fight is simulated before playback; the stage only shows its events.
+  const result = simulate(a, b, 99);
+  const reference = JSON.stringify(result);
+  const runs = [];
+  for (const [quality, dt, auto] of [['high', 1000 / 60, false], ['balanced', 1000 / 60, false], ['low', 1000 / 60, false], ['high', 66, true]]) {
+    const arena = makeArena(host.canvas, { quality: () => quality, autoQuality: () => auto });
+    try {
+      arena.setScene({ units: shopUnits(), commanders, shop: true });
+      host.frame();
+      const applied = [];
+      let done = false;
+      arena.play(simulate(a, b, 99), { cardFor, commanders, speed: () => 3, onEvent: event => applied.push(event), onDone: () => { done = true; } });
+      for (let i = 0; i < 8000 && !done; i++) host.frame(dt);
+      assert.ok(done, quality + ' fight finished');
+      runs.push(JSON.stringify(applied));
+    } finally { arena.dispose(); }
+  }
+  assert.ok(runs[0].length > 1000);
+  for (const run of runs) assert.equal(run, runs[0]);
+  assert.equal(JSON.stringify(simulate(a, b, 99)), reference);
 });

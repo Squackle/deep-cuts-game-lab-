@@ -776,7 +776,7 @@ export function restart(previous, seed, mode = previous?.mode) {
   // Volume and fight speed are preferences, not run state, so they carry over.
   if (Number.isFinite(previous?.settings?.volume)) next.settings.volume = Math.min(100, Math.max(0, previous.settings.volume));
   if (previous?.settings?.speed === 2 || previous?.settings?.speed === 3) next.settings.speed = previous.settings.speed;
-  if (['high', 'low'].includes(previous?.settings?.quality)) next.settings.quality = previous.settings.quality;
+  if (['high', 'balanced', 'low'].includes(previous?.settings?.quality)) next.settings.quality = previous.settings.quality;
   if (Number.isFinite(previous?.settings?.music)) next.settings.music = Math.min(100, Math.max(0, previous.settings.music));
   if (previous?.settings?.effects === 'low') next.settings.effects = 'low';
   next.coachSeen = previous?.coachSeen === true;

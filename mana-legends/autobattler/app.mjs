@@ -36,7 +36,7 @@ import { flipShop, flyCard, introSteps, playBanner, pulseClass, resultStep } fro
 import { teamTraits } from './traits.mjs';
 import { SHORTCUTS, boardCount, damageReport, shortcutFor, spellCharge } from './view.mjs';
 import { arenaById, ARENAS } from '../arena/arena-list.mjs';
-import { readAutoLite, writeAutoLite } from '../arena/perf.mjs';
+import { QUALITIES, autoQuality, mayRise, readAutoState, writeAutoLite } from '../arena/perf.mjs';
 import { icon } from './icons.mjs';
 
 const sound = makeSound();
@@ -302,8 +302,15 @@ function gateBox() {
 // Default modest devices to the lighter meshes. An explicit choice wins; next,
 // a lighter step the arena took by itself when fights ran slow (arena/perf.mjs).
 function localStore() { try { return globalThis.localStorage; } catch { return null; } }
+// Developer switches in the page address: ?perf=1 shows the performance
+// overlay (arena/perf-overlay.mjs, loaded only then), ?batch=0 draws bases,
+// gems and health bars one by one again, for before/after comparisons.
+const devParams = (() => { try { return new URLSearchParams(globalThis.location?.search || ''); } catch { return new URLSearchParams(); } })();
+const batching = devParams.get('batch') !== '0';
+// Auto (no choice saved) picks a level from the device (arena/perf.mjs).
 function graphics() {
-  return state.settings.quality || (readAutoLite(localStore()) || navigator.hardwareConcurrency <= 4 ? 'low' : 'high');
+  if (QUALITIES.includes(state.settings.quality)) return state.settings.quality;
+  return autoQuality({ lite: readAutoState(localStore()).lite, cores: navigator.hardwareConcurrency || 0, memory: navigator.deviceMemory || 0 });
 }
 async function createArena() {
   try {
@@ -312,12 +319,17 @@ async function createArena() {
       motion: motionOn,
       paused: () => panelDialog.open || settings.open,
       quality: graphics,
+      batch: () => batching,
       // Automatic step-down only while Graphics has never been picked in Settings.
       autoQuality: () => !state.settings.quality,
-      autoLite: () => state.settings.quality ? 0 : readAutoLite(localStore()),
+      autoLite: () => state.settings.quality ? 0 : readAutoState(localStore()).lite,
+      // A remembered lighter step may be given back once fights run fast.
+      mayRise: () => !state.settings.quality && mayRise(localStore()),
       onAutoLite: step => {
-        writeAutoLite(localStore(), step);
-        if (step === 1) say('Graphics lowered to keep fights smooth. Settings can change it back.');
+        const was = readAutoState(localStore());
+        const fell = step > was.lite;
+        writeAutoLite(localStore(), step, { drops: was.drops + (fell ? 1 : 0) });
+        if (fell && step === 1) say('Graphics lowered to keep fights smooth. Settings can change it back.');
       },
       effects: () => state.settings.effects || 'full',
       arena: currentArena,
@@ -346,6 +358,11 @@ async function createArena() {
   canvas.dataset.renderer = arena ? 'webgl' : 'flat';
 }
 await createArena();
+if (devParams.get('perf') === '1') {
+  import('../arena/perf-overlay.mjs')
+    .then(({ mountPerfOverlay }) => mountPerfOverlay({ stats: () => arena?.stats?.() || null, batch: batching }))
+    .catch(error => console.warn('Mana Legends: performance overlay unavailable', error));
+}
 
 function portrait(card, lazy) {
   return withFigureFallback(el('img', { alt: '', src: card.art, decoding: 'async', loading: lazy ? 'lazy' : 'eager', draggable: 'false' }), card);
@@ -2448,7 +2465,7 @@ function openSettings() {
   settings.querySelector('[name=motion]').checked = state.settings.motion;
   settings.querySelector('[name=volume]').value = String(state.settings.volume ?? 70);
   settings.querySelector('[name=music]').value = String(state.settings.music ?? 45);
-  settings.querySelector('[name=quality]').value = graphics();
+  settings.querySelector('[name=quality]').value = QUALITIES.includes(state.settings.quality) ? state.settings.quality : '';
   settings.querySelector('[name=effects]').value = state.settings.effects || 'full';
   settings.querySelector('[name=speed]').value = String(state.settings.speed || 1);
   settings.showModal();
@@ -2481,7 +2498,9 @@ settings.querySelector('[name=speed]').addEventListener('change', event => {
   persist(updateSettings(state, { speed: Math.min(3, Math.max(1, Number(event.target.value) || 1)) }));
 });
 settings.querySelector('[name=quality]').addEventListener('change', async event => {
-  persist(updateSettings(state, { quality: event.target.value === 'low' ? 'low' : 'high' }));
+  // An empty value is Auto: forget the choice and let the device decide.
+  const value = QUALITIES.includes(event.target.value) ? event.target.value : undefined;
+  persist(updateSettings(state, { quality: value }));
   writeAutoLite(localStore(), 0);
   if (playing) arena?.skip();
   arena?.dispose();
