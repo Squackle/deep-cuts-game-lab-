@@ -104,3 +104,16 @@ test('feel helpers never import the rules', () => {
   assert.doesNotMatch(source, /from '\.\/(simulate|economy|game-data|commanders|roster)\.mjs'/);
   assert.doesNotMatch(source, /^import /m);
 });
+
+test('every sound the game plays exists, and every cue stays short', async () => {
+  const { SOUND_CUES } = await import('../autobattler/sound.mjs');
+  const app = readFileSync(fileURLToPath(new URL('../autobattler/app.mjs', import.meta.url)), 'utf8');
+  const played = new Set([...app.matchAll(/sound\.play\('([\w-]+)'/g)].map(m => m[1]));
+  for (const m of app.matchAll(/sound\.play\(([^)]*\?[^)]*)\)/g)) for (const k of m[1].matchAll(/[?:]\s*'([\w-]+)'/g)) played.add(k[1]);
+  for (const key of played) assert.ok(SOUND_CUES[key], 'cue ' + key);
+  for (const [key, cue] of Object.entries(SOUND_CUES)) {
+    const span = (cue.notes.length - 1) * (cue.gap ?? .05) + cue.len + (cue.shimmer ? cue.shimmer.length * .045 + .18 : 0);
+    assert.ok(span <= 1.4, key + ' lasts ' + span.toFixed(2) + 's');
+    assert.ok(cue.level <= .07 && (cue.noiseLevel ?? .05) <= .1 && (cue.thump?.level ?? 0) <= .12, key + ' is not too loud');
+  }
+});
