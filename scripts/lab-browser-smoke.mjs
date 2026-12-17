@@ -41,6 +41,15 @@ const routes=[
    await page.setViewportSize({width:height,height:width});
    await page.locator("#orientationGate").waitFor({state:"hidden"});
   }
+  // The consent reminder is required only while sharing is disabled. Never send CI telemetry.
+  const welcome=page.locator("#balanceWelcome");
+  await welcome.waitFor({state:"visible"});
+  await welcome.getByRole("button",{name:"No thanks",exact:true}).click();
+  assert.equal(await page.evaluate(()=>localStorage.getItem("archemancy.telemetry.optIn")),"no");
+  await page.reload({waitUntil:"load"});
+  await welcome.waitFor({state:"visible"});
+  await welcome.getByRole("button",{name:"No thanks",exact:true}).click();
+  await welcome.waitFor({state:"hidden"});
   await page.getByRole("button",{name:"Proving Grounds",exact:true}).click();
   await page.locator("#pads button").first().waitFor();
   await page.locator("#start").click();
