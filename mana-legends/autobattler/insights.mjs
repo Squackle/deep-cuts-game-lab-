@@ -1,6 +1,7 @@
 // What happened in a fight, read from simulate()'s event log: damage, healing,
 // shields and kills per creature, the MVP, and a few short lines a player can
 // act on. Every number comes from the events. Pure: no DOM.
+import { evolutionById } from './evolutions.mjs';
 import { TREASURE_CAP } from './simulate.mjs';
 
 const other = side => (side === 'A' ? 'B' : 'A');
@@ -120,4 +121,13 @@ export function fightInsights(result, side = 'A') {
   const fielded = stats.units.filter(unit => unit.side === side && !unit.token).length;
   if (!won && fielded && lost === fielded) lines.push({ tone: 'warn', text: (fielded === 1 ? 'Your only creature fell.' : fielded === 2 ? 'Both of your creatures fell.' : 'All ' + fielded + ' of your creatures fell.') + ' Merging copies into stars adds the most power.' });
   return { stats, mvp, threat, lines: lines.slice(0, 4) };
+}
+
+// The commander evolutions a side fought with, and how often each showed in the log.
+export function evolutionReport(result, side) {
+  const ids = result?.evolutions?.[side] || [];
+  return ids.map(evolutionById).filter(Boolean).map(option => {
+    const acted = (result.events || []).filter(event => event.evolution === option.id && event.side === side).length;
+    return { id: option.id, name: option.name, icon: option.icon, acted, text: option.icon + ' ' + option.name + (acted ? ': acted ' + acted + (acted === 1 ? ' time.' : ' times.') : '.') };
+  });
 }

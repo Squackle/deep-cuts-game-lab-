@@ -5,6 +5,7 @@ import { TREASURE_CAP, fitsField, reachOf, simulate } from './simulate.mjs';
 import { teamTraits } from './traits.mjs';
 import { isPlane, planeById, planeFor, planeIncome, planeLevelCost, planeRerollCost, planeRivalStars } from './planes.mjs';
 import { drawLineup, lineupCards } from './lineup.mjs';
+import { evolutionById, evolutionOffer, evolutionsAllowed, rivalEvolutions, validEvolutions } from './evolutions.mjs';
 import { CACHE_ROUNDS, MAX_ARTIFACTS, artifactById, cacheOffer, isEquipment, isRelic, opponentArtifacts, relicIncome, relicXp } from './artifacts.mjs';
 
 function ok(state, notice = '') {
@@ -96,7 +97,7 @@ export function rollShop(state) {
   return state;
 }
 
-export function toBoard(units, round, level, commander = null, relics = [], plane = null) {
+export function toBoard(units, round, level, commander = null, relics = [], plane = null, evolutions = []) {
   const placed = units.map(unit => {
     const entry = { instanceId: unit.instanceId, cardId: unit.cardId, star: unit.star, col: unit.col, row: unit.row };
     if (isEquipment(unit.gear)) entry.gear = unit.gear;
@@ -108,6 +109,9 @@ export function toBoard(units, round, level, commander = null, relics = [], plan
   if (held.length) board.relics = held;
   // The plane rides with the board so a replay applies the same combat twist.
   if (isPlane(plane)) board.plane = plane;
+  // Commander evolutions ride with the board so a replay fights the same way.
+  const evolved = validEvolutions(board.commander, evolutions, round);
+  if (evolved.length) board.evolutions = evolved;
   return board;
 }
 
@@ -123,7 +127,26 @@ export function looseGear(state) {
 }
 // The board this run fights with.
 export function runBoard(state) {
-  return toBoard(state.board, state.round, state.level, state.commander, relicsOf(state), state.plane);
+  return toBoard(state.board, state.round, state.level, state.commander, relicsOf(state), state.plane, state.evolutions || []);
+}
+// ----- commander evolutions -----
+// After fights 3 and 6 the commander evolves: as the next round starts the run
+// offers its two upgrades for that tier, and the fight waits for a pick.
+export function openEvolution(state) {
+  const held = state.evolutions || [];
+  const tier = held.length + 1;
+  state.evolution = state.phase === 'shop' && tier <= evolutionsAllowed(state.round) && evolutionOffer(state.commander, tier).length
+    ? { tier, offer: evolutionOffer(state.commander, tier) }
+    : null;
+}
+
+export function pickEvolution(previous, id) {
+  if (!previous.evolution?.offer?.includes(id)) return fail(previous, 'That evolution is not on offer.');
+  const state = structuredClone(previous);
+  state.evolutions = [...(state.evolutions || []), id];
+  state.evolution = null;
+  const option = evolutionById(id);
+  return ok(state, commanderById(state.commander).name + ' evolves: ' + option.name + '. ' + option.text);
 }
 // Opens the Artifact Cache when a round that has one begins.
 function openCache(state) {
@@ -276,6 +299,9 @@ export function buildOpponent(seed, round, mode = 'expedition', plane = null, li
     .sort((a, b) => b.unit.star - a.unit.star || b.card.cost - a.card.cost || a.index - b.index);
   artifacts.filter(isEquipment).forEach((id, index) => { if (wearers[index]) wearers[index].unit.gear = id; });
   const board = { round, level, units, traits: teamTraits(units, commander), commander };
+  // Rivals evolve on the same schedule as a player, each pick drawn from the seed.
+  const evolutions = rivalEvolutions(seed, difficulty, commander);
+  if (evolutions.length) board.evolutions = evolutions;
   const relics = artifacts.filter(isRelic);
   if (relics.length) board.relics = relics;
   if (boss) board.boss = true;
@@ -322,6 +348,9 @@ export function freshRun(seed) {
     // Artifact ids held (at most three) and the Cache's open offer, if any.
     artifacts: [],
     cache: null,
+    // Commander evolutions picked so far, in tier order, and the open offer, if any.
+    evolutions: [],
+    evolution: null,
     // The plane this expedition visits (planes.mjs), rolled from the seed.
     // Runs saved before planes have none and play by the plain rules.
     plane: planeFor(safe),
@@ -621,6 +650,7 @@ export function chooseCommander(previous, id) {
 export function fight(previous) {
   if (!previous.board.length) return fail(previous, 'Place at least one creature.');
   if (previous.cache) return fail(previous, 'Choose an artifact from the Cache first.');
+  if (previous.evolution) return fail(previous, 'Choose how your commander evolves first.');
   const state = structuredClone(previous);
   const boardA = runBoard(state);
   const boardB = state.opponent?.units?.length ? { ...state.opponent, round: state.round } : buildOpponent(state.seed, state.round, state.mode, state.plane, state.lineup);
@@ -671,6 +701,7 @@ export function nextRound(previous) {
   state.opponentLabel = state.opponent.boss ? 'Boss' : 'AI board';
   state.match = { source: 'ai', id: null, seed: null };
   openCache(state);
+  openEvolution(state);
   const parts = [pay.base + ' income'];
   if (pay.win) parts.push(pay.win + ' for the win');
   if (pay.interest) parts.push(pay.interest + ' interest');

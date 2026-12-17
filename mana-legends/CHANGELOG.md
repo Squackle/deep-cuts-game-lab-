@@ -1,5 +1,43 @@
 # Mana Legends changelog
 
+## 2.13.0 · Combo engines and commanders that evolve
+
+Rules are now `mana-legends-2.13.0-combos`. A run saved on 2.11.0 keeps its lineup and team and plays on; if it is already past fight 3 or 6, it is offered the commander evolution it missed. Recorded player rivals come from 2.13.0 boards only. The full rules, a creature audit and the simulation numbers are in [docs/COMBOS-2.13.md](docs/COMBOS-2.13.md).
+
+### Combo engines
+
+- **37 creatures have a combo**, a rule of the form "whenever X happens, do Y". They fall into nine archetypes: Sacrifice, Resurrection, Token swarm, Spell chain, Lifegain, Equipment, Shield wall, Treasure and Assassins. Each card shows its combo and a Connects line naming the creatures it works with.
+- **New combo effects:** critical hits (Goblin Guide's first attack, assassins on the back row), equipment that gives more, Beast and Dragon tokens, shields that return or grow, Treasure that speeds up or hits, lifegain that turns into damage and growth. A 3-star Eternal Witness brings back two creatures.
+- **Treasure combos keep firing after the mana bank is full.** The bank still caps next round's mana at its old limit.
+- **One trigger queue.** Deaths and combo triggers resolve first in, first out, so the same fight always plays the same way. A combo never answers its own effect. A chain stops past 12 links, 120 triggers in one beat or 2,400 in a fight, and the log shows a ∞ line when it does. In tests, no AI board ever reaches a stop.
+- **After each fight** the result screen lists which combos fired and what they did.
+
+### Commander evolution
+
+When round 4 and round 7 start (after fights 3 and 6), your commander evolves. Pick one of two upgrades; the fight waits until you do, and the ✦ Evolve button reopens the choice. AI rivals evolve on the same schedule. Each commander has four upgrades that change how it plays, for example:
+
+- **The Ur-Dragon:** Rising Fire (Dragon's Fire comes sooner and hotter each time) or Brood of Colors (Dragon whelps for a three-color board); then Elemental Storm (Fire burns every other enemy) or Prismatic Scales (shields by color).
+- **Edgar Markov:** Bloodline (fallen Vampires rise as tokens) or Crimson Feast (Sorin's Thirst drains two); then Eternal Court (flying tokens) or Endless Hunger (overheal drains enemies).
+- **Atraxa:** Phyrexian Ward or Four Virtues (shields), then Compleat Growth (the Gambit gives life) or Praetor's Legacy (each death grows the rest).
+- **Niv-Mizzet:** Chain Lightning or Overload, then Mind Flow (Sparks grow the caster) or Crescendo (each Spark hits harder).
+- **Rafiq:** Avenger or Armory (equipment gives twice as much), then Flurry (more critical strikes) or Undying Knight.
+- **Korvold:** Sacrificial Altar (a dying creature is thrown at the strongest enemy for a Treasure) or Dragon's Hoard (Treasure gives attack), then Gleeful Fling or Gorge.
+
+The commander chip and card show which upgrades a board has, and the fight report says what each one did. Online boards carry their evolutions, and the server-side check refuses one a board's round couldn't have earned.
+
+### Results from seeded simulations
+
+300 expeditions per commander per play style (six styles plus a novice bot), evolutions picked at random:
+
+- **Commanders are closer together:** expedition wins now range from 30% (Edgar) to 39% (Rafiq), against 23% to 37% on 2.11.0.
+- **The Ur-Dragon is no longer far behind:** 31% of expeditions won, up from 23%.
+- **Both choices at each step are worth taking:** inside each commander, the two upgrades at a step win within about 6 points of each other.
+- **Fights take a little longer to compute:** about 0.7 ms each instead of 0.5 ms on this test machine, with about 10% more events. One fight runs per round, so this does not touch the frame rate.
+
+### Not switched on
+
+A commander spell timing prototype (early or late casting) is in `autobattler/timing.mjs` but switched off: spells stay automatic, boards ignore any timing, and replays are unchanged. It stays off until it is shown to be fair for async play.
+
 ## 2.11.0 · Every creature has a job and a commander it loves
 
 Rules are now `mana-legends-2.11.0-roles`. A run saved on 2.10.0 keeps its lineup and team and plays on; only the last fight's replay is dropped. Recorded player rivals come from 2.11.0 boards only.

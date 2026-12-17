@@ -8,7 +8,7 @@ import { tokenCard } from './tokens.mjs';
 import { installDrag } from './drag.mjs';
 import { ARTIFACTS, MAX_ARTIFACTS, artifactById, isEquipment, relicIncome } from './artifacts.mjs';
 import {
-  BOSS_ROUND, FAMILIAR_WEIGHT, applyOpponent, buy, buyXp, chooseCommander, equip as equipGear, fight, fillBoard, incomePreview, levelCost, nextRound, pickArtifact, place, recall, reroll,
+  BOSS_ROUND, FAMILIAR_WEIGHT, applyOpponent, buy, buyXp, chooseCommander, equip as equipGear, fight, fillBoard, incomePreview, levelCost, nextRound, pickArtifact, pickEvolution, place, recall, reroll,
   dailyKey, dailyRun, dailySeed, relicsOf, rerollCost, restart, sell, runBoard, streakSummary, toggleLock, unequip,
   useAiOpponent,
 } from './economy.mjs';
@@ -16,7 +16,8 @@ import { PLANES, planeById, planeFor, planeLabel } from './planes.mjs';
 import { lineupCards } from './lineup.mjs';
 import { COLOR_SHORT, COMMANDER_GUIDE, DIFFICULTY, EFFECT_LOOK, HOW_TO, ROLE_SHORT } from './guide.mjs';
 import { GUIDE_ART, WHEEL, wheelLines } from './art.mjs';
-import { comboReport, fightInsights } from './insights.mjs';
+import { comboReport, evolutionReport, fightInsights } from './insights.mjs';
+import { EVOLUTIONS, EVOLUTION_ROUNDS, evolutionById } from './evolutions.mjs';
 import {
   ACHIEVEMENTS, ARENA_UNLOCKS, COMMANDER_UNLOCKS, COSMETICS, GATE, MASTERY_REWARDS, RARITIES, arenaOpen, commanderItem, commanderOwned, cosmeticById, equip,
   markRevealed, masteryLevel, noteFight, noteRun, openProfile, playerLevel, pullGate, setTutorial, settleRun, titleName, titlesFromMastery, unlockProgress, writeProfile,
@@ -72,6 +73,8 @@ let tutorialAck = new Set();
 let gearPicked = null;
 // The Cache opens by itself once per round that has one.
 let cacheSeen = '';
+// The commander's evolution offer opens by itself once too.
+let evolutionSeen = '';
 const meters = { A: null, B: null };
 applyAudioSettings();
 
@@ -812,9 +815,17 @@ function commanderChip(id, side) {
   return el('button', {
     type: 'button', class: 'commander-chip side-' + side,
     'aria-label': (side === 'A' ? 'Your commander: ' : 'Enemy commander: ') + commander.name + '. Plan: ' + commander.plan.name + (status ? ', ' + status : '') + '. Spell: ' + commander.spell.name,
-    onClick: () => { inspected = 'commander:' + commander.id; selected = null; render(); },
+    onClick: () => { inspected = 'commander:' + commander.id + ':' + side; selected = null; render(); },
   }, el('span', { class: 'art' }, withFigureFallback(el('img', { src: commander.art, alt: '', loading: 'lazy', draggable: 'false' }), commander)),
-  el('span', {}, el('b', {}, shortName(commander.name)), el('small', {}, commander.plan.name + (status ? ' · ' + status : ''))));
+  el('span', {}, el('b', {}, shortName(commander.name) + evolvedMarks(side)), el('small', {}, commander.plan.name + (status ? ' · ' + status : ''))));
+}
+// The evolutions a side's commander fights with, for its chip and info sheet.
+function evolutionsOf(side) {
+  return ((side === 'A' ? state.evolutions : state.opponent?.evolutions) || []).map(evolutionById).filter(Boolean);
+}
+function evolvedMarks(side) {
+  const held = evolutionsOf(side);
+  return held.length ? ' ' + held.map(option => option.icon).join('') : '';
 }
 
 function renderSides() {
@@ -958,9 +969,35 @@ function takeArtifact(id) {
   if (isEquipment(id) && state.board.length + state.bench.length) { gearPicked = id; inspected = 'artifact:' + id; render(); }
 }
 function maybeOpenCache() {
-  if (!state.cache || screen !== 'game' || state.phase !== 'shop' || playing || panelDialog.open) return;
-  if (cacheSeen === state.runId + ':' + state.cache.round) return;
-  openCache();
+  if (screen !== 'game' || state.phase !== 'shop' || playing || panelDialog.open) return;
+  if (state.cache && cacheSeen !== state.runId + ':' + state.cache.round) { openCache(); return; }
+  if (state.evolution && evolutionSeen !== state.runId + ':' + state.evolution.tier) openEvolutionPanel();
+}
+
+// Commander evolution: one of two upgrades after fights 3 and 6, kept for the run.
+function openEvolutionPanel() {
+  if (!state.evolution || state.phase !== 'shop' || playing || screen !== 'game') return;
+  evolutionSeen = state.runId + ':' + state.evolution.tier;
+  const commander = commanderById(state.commander);
+  openPanel(commander.name + ' evolves',
+    el('p', { class: 'cache-lead' }, 'Choose how ' + shortName(commander.name) + ' grows for the rest of this run. Each choice suits a different board.'),
+    el('div', { class: 'cache-offer' }, ...state.evolution.offer.map(id => {
+      const option = evolutionById(id);
+      return el('button', {
+        type: 'button', class: 'cache-card relic', 'aria-label': 'Choose ' + option.name + '. ' + option.text,
+        onClick: () => takeEvolution(id),
+      }, el('span', { class: 'cache-art', 'aria-hidden': 'true' }, option.icon),
+      el('span', { class: 'cache-kind', 'aria-hidden': 'true' }, 'Evolution ' + state.evolution.tier + ' of ' + EVOLUTION_ROUNDS.length),
+      el('b', { class: 'cache-name' }, option.name),
+      el('span', { class: 'cache-text' }, option.text));
+    })),
+    el('p', { class: 'note' }, 'Rivals evolve on the same schedule. Tap a commander to see what it chose.'));
+}
+function takeEvolution(id) {
+  if (!commit(pickEvolution(state, id))) return;
+  panelDialog.close();
+  sound.play('reward');
+  render();
 }
 
 // ----- bench -----
@@ -1083,6 +1120,8 @@ function renderShop() {
   fill($('#fight-box'),
     state.cache
       ? el('button', { type: 'button', class: 'primary big cache-ready', 'aria-label': 'Open the Artifact Cache before you fight', onClick: openCache }, 'Cache ✧')
+      : state.evolution
+      ? el('button', { type: 'button', class: 'primary big cache-ready', 'aria-label': 'Choose your commander’s evolution before you fight', onClick: openEvolutionPanel }, 'Evolve ✦')
       // With only reserves, Fight fields them first (see onFight); it waits only with no creatures at all.
       : el('button', { type: 'button', class: 'primary big', disabled: empty && !state.bench.length, 'aria-keyshortcuts': 'Space', onClick: onFight }, 'Fight'),
     el('p', { class: 'mana-line' }, pay.interest ? el('span', { class: 'interest on', title: '+1 mana next round for every ' + ECONOMY.interestStep + ' you hold, up to ' + ECONOMY.interestMax }, '+' + pay.interest + ' interest') : el('span', { class: 'interest', title: 'Bank ' + ECONOMY.interestStep + ' mana for +1 next round' }, short + ' to interest')),
@@ -1102,11 +1141,21 @@ function statLine(stats) {
     el('span', {}, 'Life ' + stats.hp), el('span', {}, 'Attack ' + stats.atk), el('span', {}, 'Every ' + stats.interval + ' beats'),
     stats.shield ? el('span', {}, 'Shield ' + stats.shield) : null);
 }
-function commanderInfo(commander) {
+function commanderInfo(commander, held = null) {
+  const tiers = EVOLUTIONS[commander.id] || [];
+  const chosen = new Set((held || []).map(option => option.id));
   return [
     el('p', { class: 'plan-line' }, commander.plan.text),
     el('div', { class: 'power-line passive' }, el('small', {}, 'Passive'), el('b', {}, commander.passive.name), el('p', {}, commander.passive.text)),
     el('div', { class: 'power-line spell' }, el('small', {}, 'Spell · beat ' + commander.spell.first + ' · then every ' + commander.spell.every), el('b', {}, commander.spell.name), el('p', {}, commander.spell.text)),
+    // Its evolutions: what it has, or the choices ahead after fights 3 and 6.
+    ...tiers.map((options, index) => {
+      const taken = options.find(option => chosen.has(option.id));
+      const label = 'Evolution after fight ' + EVOLUTION_ROUNDS[index];
+      return taken
+        ? el('div', { class: 'power-line passive' }, el('small', {}, label), el('b', {}, taken.icon + ' ' + taken.name), el('p', {}, taken.text))
+        : el('div', { class: 'power-line' }, el('small', {}, label + (held ? ' · not chosen yet' : ' · choose one')), el('p', {}, options.map(option => option.icon + ' ' + option.name + ': ' + option.text).join(' Or ')));
+    }),
   ];
 }
 function infoHead(card, title, sub) {
@@ -1118,9 +1167,10 @@ const doneButton = () => el('button', { type: 'button', class: 'tool', onClick: 
 function infoCard() {
   if (state.phase !== 'shop' || playing || screen !== 'game') return null;
   if (inspected?.startsWith('commander:')) {
-    const commander = commanderById(inspected.split(':')[1]);
+    const [, id, side = 'A'] = inspected.split(':');
+    const commander = commanderById(id);
     if (!commander) return null;
-    return [infoHead(commander, commander.name, 'Commander · ' + commander.plan.name), ...commanderInfo(commander),
+    return [infoHead(commander, commander.name, 'Commander · ' + commander.plan.name), ...commanderInfo(commander, evolutionsOf(side)),
       el('p', { class: 'credit' }, 'Art: ' + commander.artist + ' via Scryfall'), el('div', { class: 'info-actions' }, doneButton())];
   }
   if (inspected?.startsWith('artifact:')) return artifactInfo(inspected.slice(9), false);
@@ -1193,9 +1243,11 @@ function ownCards(except = null) {
 // The combos that fired, for the results screen.
 function comboSummary(result) {
   const rows = comboReport(result, 'A');
-  if (!rows.length) return null;
+  const evolved = evolutionReport(result, 'A');
+  if (!rows.length && !evolved.length) return null;
   return el('details', { class: 'result-bond result-combos' }, el('summary', {}, '∞ Combos · ' + rows.reduce((sum, row) => sum + row.fires, 0) + ' triggers'),
     el('ul', {}, ...rows.slice(0, 6).map(row => el('li', {}, row.text))),
+    evolved.length ? el('p', { class: 'note' }, 'Commander evolutions: ' + evolved.map(row => row.text).join(' ')) : null,
     result.loops ? el('p', { class: 'note' }, 'A chain of triggers looped and was stopped.') : null);
 }
 function damageSummary(result) {
@@ -1460,6 +1512,7 @@ function buyFeel(from, card, benchBefore) {
 function onFight() {
   if (playing || state.phase !== 'shop' || screen !== 'game') return;
   if (state.cache) { openCache(); return; }
+  if (state.evolution) { openEvolutionPanel(); return; }
   // An empty field with creatures in reserve: place them, then fight.
   if (!state.board.length && state.bench.length && !act(() => fillBoard(state))) return;
   if (!state.board.length) { say('Recruit a creature first.', 'error'); return; }

@@ -1,4 +1,4 @@
-// 2.12: combo engines and the trigger queue (combos.mjs, simulate.mjs).
+// 2.13: combo engines and the trigger queue (combos.mjs, simulate.mjs).
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { ARCHETYPES, COMBOS, TRIGGERS, activeCombo, archetypesOf, boardArchetypes, comboLine, comboPartners } from '../autobattler/combos.mjs';

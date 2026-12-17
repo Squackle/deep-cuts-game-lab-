@@ -83,7 +83,7 @@ export const COMBOS = {
   'serra-angel': { archetypes: ['shields', 'assassins'], on: 'shield_broken', do: 'grow', amount: 3, limit: [3, 4, 6], text: 'Whenever one of your shields breaks, gets +{amount} attack.' },
   'baneslayer-angel': { archetypes: ['shields', 'lifegain'], on: 'static', do: 'none', text: 'Shields itself, and its lifelink feeds lifegain combos.' },
   // ----- Treasure -----
-  'llanowar-elves': { archetypes: ['treasure'], on: 'treasure', do: 'haste_team', amount: 1, limit: [2, 3, 4], text: 'Whenever you make a Treasure, your creatures attack {amount} beat sooner.' },
+  'llanowar-elves': { archetypes: ['treasure'], on: 'treasure', do: 'haste_team', amount: 1, limit: [2, 3, 4], text: 'Whenever you make a Treasure, your creatures attack {amount} beats sooner.' },
   'solemn-simulacrum': { archetypes: ['treasure', 'sacrifice'], on: 'static', do: 'none', text: 'Leaves Treasure when it dies.' },
   // ----- Assassins -----
   'phantom-warrior': { archetypes: ['assassins'], on: 'attacks', do: 'crit', when: 'back', amount: 2, text: 'Its attacks on enemies placed behind their front row are critical: double damage.' },
@@ -122,7 +122,7 @@ export function comboLine(card, star = 1) {
   const combo = comboOf(card);
   if (!combo) return null;
   const limit = comboLimit(combo, star);
-  const text = combo.text.replace('{amount}', comboAmount(combo, star)).replace('{life}', (combo.life || 0) * star);
+  const text = combo.text.replace('{amount}', comboAmount(combo, star)).replace('{life}', (combo.life || 0) * star).replace(/\b1 beats\b/, '1 beat');
   return text + (limit ? ' Up to ' + limit + (limit === 1 ? ' time' : ' times') + ' a fight.' : '');
 }
 

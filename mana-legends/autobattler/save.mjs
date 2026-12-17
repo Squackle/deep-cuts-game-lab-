@@ -1,10 +1,11 @@
-import { freshRun, restart, nextRound, buildOpponent, runBoard, emptyPool, isDailyKey } from './economy.mjs';
+import { freshRun, restart, nextRound, buildOpponent, runBoard, emptyPool, isDailyKey, openEvolution } from './economy.mjs';
 import { ARTIFACTS, CACHE_SIZE, MAX_ARTIFACTS, isEquipment } from './artifacts.mjs';
 import { fitsField, simulate } from './simulate.mjs';
 import { PLAYER_ID } from './online.mjs';
 import { isCommander } from './commanders.mjs';
 import { isPlane } from './planes.mjs';
 import { validLineup } from './lineup.mjs';
+import { evolutionOffer, evolutionsAllowed, validEvolutions } from './evolutions.mjs';
 import { ECONOMY, RULES_VERSION, UNITS, capFor, cardById, poolMax } from './roster.mjs';
 
 export const SAVE_KEY = 'mana-legends-save';
@@ -59,6 +60,7 @@ export function validSave(save) {
     if (offer.cardId !== null && !ids.has(offer.cardId)) return false;
   }
   if (!validArtifacts(save)) return false;
+  if (!validEvolutionState(save)) return false;
   if (save.waiting !== undefined && (!Array.isArray(save.waiting) || save.waiting.length > 6)) return false;
   const worn = new Set();
   for (const unit of [...save.bench, ...save.board, ...(save.waiting || [])]) {
@@ -110,6 +112,17 @@ function validArtifacts(save) {
   const offer = save.cache.offer;
   return offer.length >= 1 && offer.length <= CACHE_SIZE && new Set(offer).size === offer.length
     && offer.every(id => artifactIds.has(id) && !held.includes(id));
+}
+
+// Commander evolutions held (in tier order, only what the round allows) and the open offer.
+function validEvolutionState(save) {
+  const held = save.evolutions === undefined ? [] : save.evolutions;
+  if (!Array.isArray(held) || validEvolutions(save.commander, held, save.round).length !== held.length) return false;
+  if (save.evolution === undefined || save.evolution === null) return true;
+  const { tier, offer } = save.evolution;
+  if (!plain(save.evolution) || tier !== held.length + 1 || tier > evolutionsAllowed(save.round) || !Array.isArray(offer)) return false;
+  const expected = evolutionOffer(save.commander, tier);
+  return offer.length === expected.length && offer.every((id, index) => id === expected[index]);
 }
 
 function archiveOnce(storage, raw) {
@@ -183,13 +196,14 @@ function fitLegacyTeam(run) {
 }
 
 function upgradeAutobattler(parsed) {
-  if (['mana-legends-2.10.0-lineups', 'mana-legends-2.9.4-planes', 'mana-legends-2.9.1-six', 'mana-legends-2.9.0-mastery', 'mana-legends-2.8.0-unified', 'mana-legends-2.7.0-artifacts', 'mana-legends-2.7.1-escort', 'mana-legends-2.8.0-ballista'].includes(parsed?.version)) {
+  if (['mana-legends-2.11.0-roles', 'mana-legends-2.10.0-lineups', 'mana-legends-2.9.4-planes', 'mana-legends-2.9.1-six', 'mana-legends-2.9.0-mastery', 'mana-legends-2.8.0-unified', 'mana-legends-2.7.0-artifacts', 'mana-legends-2.7.1-escort', 'mana-legends-2.8.0-ballista'].includes(parsed?.version)) {
     // Same roster and inventory. Never simulate an old seed under new combat rules.
     if (!plain(parsed.pool)) return null;
-    const next = { ...parsed, pool: { ...emptyPool(), ...parsed.pool }, version: RULES_VERSION, lastResult: null };
+    // Commander evolutions arrive in 2.13: a run in progress is offered the first one it has passed.
+    const next = { ...parsed, pool: { ...emptyPool(), ...parsed.pool }, version: RULES_VERSION, lastResult: null, evolutions: [], evolution: null };
     // 2.9.1 and later saves already use the six-column field; only older ones are re-centered.
     // A run saved before lineups keeps every creature in its shops (no lineup).
-    if (!['mana-legends-2.9.1-six', 'mana-legends-2.9.4-planes', 'mana-legends-2.10.0-lineups'].includes(parsed.version)) fitLegacyTeam(next);
+    if (!['mana-legends-2.9.1-six', 'mana-legends-2.9.4-planes', 'mana-legends-2.10.0-lineups', 'mana-legends-2.11.0-roles'].includes(parsed.version)) fitLegacyTeam(next);
     if (!validSave(next)) return null;
     if (next.phase === 'resolve') {
       const result = parsed.lastResult;
@@ -203,6 +217,7 @@ function upgradeAutobattler(parsed) {
       next.opponent = buildOpponent(next.seed, next.round, next.mode, next.plane, next.lineup);
       next.opponentLabel = next.opponent.boss ? 'Boss' : 'AI board';
     }
+    openEvolution(next);
     return next;
   }
   if (!parsed || !UPGRADABLE.has(parsed.version)) return null;
@@ -213,6 +228,8 @@ function upgradeAutobattler(parsed) {
     pool: plain(parsed.pool) ? { ...emptyPool(), ...parsed.pool } : parsed.pool,
     artifacts: [],
     cache: null,
+    evolutions: [],
+    evolution: null,
     board: Array.isArray(parsed.board) ? parsed.board.map(bare) : parsed.board,
     bench: Array.isArray(parsed.bench) ? parsed.bench.map(bare) : parsed.bench,
     shopLocked: parsed.shopLocked === true,
@@ -250,6 +267,7 @@ function upgradeAutobattler(parsed) {
     next.opponentLabel = next.opponent.boss ? 'Boss' : 'AI board';
   }
   if (['life', 'boss'].includes(parsed.endReason)) next.endReason = parsed.endReason;
+  openEvolution(next);
   return next;
 }
 
