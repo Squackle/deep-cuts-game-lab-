@@ -1,8 +1,38 @@
 # Mana Legends changelog
 
-## Unreleased · Planes, streaks and the Daily expedition
+## 2.9.4 · Smoother fights, planes and a fairer climb
 
-For the integrator: rename this heading to the release version and bump `rulesVersion` once. Fights on Innistrad, Theros and Dominaria differ from 2.9.3; a board without a plane fights exactly as before.
+Rules are now `mana-legends-2.9.4-planes`. A run saved on 2.9.1 to 2.9.3 keeps its team and carries on; only the last fight's replay is dropped.
+
+### Runs smoother
+
+- **Fewer draws.** Each figure draws in one call instead of one per body part, and floating numbers reuse painted textures. On a round 8 board a fight averages about 200 draws instead of about 420, and the shop about 160 instead of about 340 (High graphics, measured in a headless renderer, not yet timed on a real phone).
+- **No hitches mid-fight.** Every shader a fight needs is compiled on the arena's first frame, and summoned creatures' figures are built during the fight intro.
+- **Rests when idle.** The shop redraws only while something moves, and nothing draws behind menus or on a hidden tab.
+- **Steps down on its own.** If frames stay slow for a few seconds, graphics drop one level and a toast says so. Picking any Graphics option clears it.
+- **Starts faster.** The first screen loads about 440 KB of code instead of about 1.2 MB.
+
+### Feels better
+
+- Big hits and kills land with a short hit-stop and a small camera shake, damage numbers grow with the hit, and fallen creatures squash and shatter.
+- Merges rise in a pillar of light, a won expedition ends in a burst, and a "Round N" then "Fight!" banner opens each fight.
+- Layered sounds for big hits, level ups, the fight start and round wins and losses.
+- Buttons press and spring back, and bought cards fly to the bench.
+- Every effect respects Reduce motion, Low effects and Battery saver.
+- **No more beams or target rings while damage is assigned.** Who hit whom reads from the strike itself: the attacker turns and lunges a little further, the target flashes and is pushed back, and the impact sparks take the attacker's side color.
+
+### Fairer climb
+
+- **Round 4 is no longer a cliff.** The AI's first 2★ creature now comes at round 5, and round 6 rivals stay at level 4. Planner-style runs win round 4 about 75% of the time instead of 43%.
+- **Practice boss.** In Practice, rival artifacts follow Practice difficulty, so the boss carries fewer of them. A novice-style player beats the Practice boss about half the time instead of 13%.
+- **Korvold.** Fling no longer sacrifices an ally until Korvold has 4 or more, casts sooner (beat 20, then every 34) and hits harder, and each fallen ally adds 2 + round attack. Planner victory with Korvold rose from about 19% to 23%.
+- **Rafiq.** Unflinching Courage grants 6 + 3 per round attack (was 7 + 3).
+- **The AI's first fight** never uses Edgar or Rafiq, whose opening boards decided round 1 too often.
+- **Artifacts.** Sword of Fire and Ice is +8/+30 with 6 splash damage (was +10/+40 and 8). Lightning Greaves now also gives +4/+20. Skullclamp costs 10% life (was 20%).
+- **Level button.** Once a level adds no field slot, the button reads "Odds" so it's clear the mana buys better shop odds.
+- Shop text on upright phones is a little larger.
+
+### Planes, streaks and the Daily expedition
 
 - **Planes.** Every expedition visits one plane, rolled from its seed and shown at the start of the run, in the HUD beside the round, and on the home screen's Continue button. Tap the plane for the list of planes.
   - **Ravnica · Market Districts.** Rerolls cost 1 mana.

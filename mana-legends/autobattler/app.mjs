@@ -990,10 +990,12 @@ function levelButton() {
   const cost = levelCost(state);
   const space = capFor(state.level + 1) > capFor(state.level) && progress.have + ECONOMY.xpBuyAmount >= progress.need && state.board.length === capFor(state.level) && state.bench.length && state.mana >= cost;
   const label = 'Level up for ' + cost + ' mana, ' + progress.have + ' of ' + progress.need + ' XP to level ' + (state.level + 1);
+  // Past the last field slot a level only improves the shop, so the button says so.
+  const oddsOnly = capFor(state.level + 1) === capFor(state.level);
   return el('button', {
-    type: 'button', class: 'tool level-up' + (space ? ' opens-slot' : ''), 'aria-label': label + (space ? ', opens a field slot now' : ''), 'aria-keyshortcuts': 'F', title: 'Buy ' + ECONOMY.xpBuyAmount + ' XP (F). Field up to five recruits. Higher levels improve shop odds.',
+    type: 'button', class: 'tool level-up' + (space ? ' opens-slot' : ''), 'aria-label': label + (space ? ', opens a field slot now' : oddsOnly ? ', better shop odds' : ''), 'aria-keyshortcuts': 'F', title: 'Buy ' + ECONOMY.xpBuyAmount + ' XP (F). Field up to five recruits. Higher levels improve shop odds.',
     disabled: state.mana < cost, onClick: doLevel,
-  }, el('span', {}, space ? '+1 slot ' : 'Level ', el('b', { class: cost < ECONOMY.xpBuyCost ? 'plane-price' : null }, '◆' + cost)), el('span', { class: 'xp-bar', 'aria-hidden': 'true' }, el('span', { style: 'width:' + pct(progress.have, progress.need) + '%' })));
+  }, el('span', {}, space ? '+1 slot ' : oddsOnly ? 'Odds ' : 'Level ', el('b', { class: cost < ECONOMY.xpBuyCost ? 'plane-price' : null }, '◆' + cost)), el('span', { class: 'xp-bar', 'aria-hidden': 'true' }, el('span', { style: 'width:' + pct(progress.have, progress.need) + '%' })));
 }
 function doReroll() { if (state.phase === 'shop' && !playing && act(() => reroll(state))) { sound.play('reroll'); flipShop($('#shop'), feelNow()); } }
 function doLevel() {

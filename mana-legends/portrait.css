@@ -127,7 +127,7 @@
   .shop-tools .xp-bar { width: 80%; height: 3px; }
   .fight-box { grid-area: fight; width: auto; gap: 1px; }
   .fight-box .primary { flex: 1; font-size: 1.15rem; min-height: 0; padding: 2px 8px; }
-  .fight-box .mana-line { margin: 0; font-size: 9.5px; line-height: 1.1; text-align: center; }
+  .fight-box .mana-line { margin: 0; font-size: 11px; line-height: 1.1; text-align: center; }
   .fight-box .fight-hint { display: none; }
 
   /* Shop cards: art on top, the name in full underneath. */
@@ -136,11 +136,11 @@
   .offer .cost-pip { width: 20px; height: 20px; font-size: 12px; left: 3px; top: 3px; }
   .offer .role-icon { width: 18px; height: 18px; font-size: 11px; right: 3px; top: 3px; }
   .offer .offer-colors { top: auto; bottom: 40%; left: 3px; }
-  .offer .owned { top: 24px; right: 3px; font-size: 9px; }
+  .offer .owned { top: 24px; right: 3px; font-size: 10px; }
   .offer .hint { top: 4px; bottom: auto; left: 50%; right: auto; transform: translateX(-50%); width: 18px; height: 18px; padding: 0; overflow: hidden; color: transparent; font-size: 0; border-radius: 50%; }
   .offer .hint::before { content: '✦'; color: #fff3c0; font-size: 10px; display: grid; place-items: center; height: 100%; }
   .offer .cell-name { position: absolute; padding: 0; overflow-wrap: anywhere; max-width: none; width: auto; left: 3px; right: 3px; bottom: 14px; font-size: 11px; line-height: 1.1; white-space: normal; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; text-align: center; }
-  .offer .offer-text { position: absolute; min-height: 0; line-height: 1.1; padding: 0; left: 3px; right: 3px; bottom: 2px; font-size: 9.5px; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .offer .offer-text { position: absolute; min-height: 0; line-height: 1.1; padding: 0; left: 3px; right: 3px; bottom: 2px; font-size: 11px; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .offer .offer-meta { display: none; }
   .offer-about { width: 22px; height: 22px; font-size: 11px; right: -2px; bottom: auto; top: calc(58% - 22px); }
 
