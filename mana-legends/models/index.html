@@ -1,0 +1,91 @@
+<!doctype html>
+<!-- REMOVE BEFORE PUBLIC LAUNCH: dev-only model gallery. Delete this whole
+     models/ folder and the "Model gallery" button in ../index.html. -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="robots" content="noindex">
+  <meta name="theme-color" content="#101820">
+  <title>Model gallery (dev) · Mana Legends</title>
+  <link rel="icon" type="image/svg+xml" href="/lab/favicon.svg">
+  <link rel="preconnect" href="https://cards.scryfall.io">
+  <style>
+    :root { color-scheme: dark; --bg: #101820; --panel: #18222e; --line: #2c3a4c; --text: #eef3fa; --muted: #a8b6c9; --big: #ff6b6b; --medium: #ffc857; --small: #7ad38c; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; }
+    .dev-flag { background: #ffc857; color: #1b1200; font-weight: 700; text-align: center; padding: 6px 12px; font-size: 13px; }
+    header { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; padding: 14px 18px; border-bottom: 1px solid var(--line); position: sticky; top: 0; background: var(--bg); z-index: 5; }
+    header h1 { margin: 0; font-size: 20px; }
+    header a { color: var(--text); text-decoration: none; border: 1px solid var(--line); padding: 6px 12px; border-radius: 999px; }
+    header p { margin: 0; color: var(--muted); font-size: 13px; flex: 1 1 260px; }
+    .filters { display: flex; gap: 6px; flex-wrap: wrap; }
+    .filters button { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 999px; padding: 6px 12px; font: inherit; font-size: 13px; cursor: pointer; }
+    .filters button[aria-pressed="true"] { background: var(--text); color: var(--bg); }
+    main { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 14px; padding: 18px; }
+    .tile { display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: auto auto; gap: 8px; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 10px; text-align: left; color: inherit; font: inherit; cursor: pointer; }
+    .tile:hover, .tile:focus-visible { border-color: #5d7699; outline: none; }
+    .tile .art, .tile canvas { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 10px; background: #0b1118; display: block; }
+    .tile .info { grid-column: 1 / -1; }
+    .tile b { font-size: 15px; }
+    .meta { color: var(--muted); font-size: 12px; }
+    .badge { display: inline-block; font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px; color: #111; margin-left: 6px; vertical-align: 1px; }
+    .badge.big { background: var(--big); } .badge.medium { background: var(--medium); } .badge.small { background: var(--small); }
+    .note { margin: 6px 0 0; font-size: 13px; color: #d5deea; }
+    .fix { margin: 4px 0 0; font-size: 12px; color: var(--muted); }
+    .fix:empty { display: none; }
+    dialog { width: min(1100px, 96vw); max-height: 94vh; background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 16px; padding: 0; }
+    dialog::backdrop { background: rgba(0, 0, 0, .7); }
+    .detail { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; padding: 14px; }
+    .detail img, .detail .viewer { width: 100%; aspect-ratio: 1; border-radius: 12px; background: #0b1118; object-fit: cover; display: block; }
+    .viewer { touch-action: none; cursor: grab; }
+    .viewer:active { cursor: grabbing; }
+    .detail-head { display: flex; align-items: center; gap: 10px; padding: 14px 14px 0; flex-wrap: wrap; }
+    .detail-head h2 { margin: 0; font-size: 20px; flex: 1; }
+    .detail-head button, .detail-tools button { background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 999px; padding: 6px 12px; font: inherit; font-size: 13px; cursor: pointer; }
+    .detail-text { grid-column: 1 / -1; }
+    .detail-tools { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+    .label { font-size: 12px; color: var(--muted); margin: 0 0 4px; }
+    @media (max-width: 640px) { .detail { grid-template-columns: 1fr; } main { padding: 10px; } }
+  </style>
+</head>
+<body>
+  <div class="dev-flag">Dev only. Remove before public launch.</div>
+  <header>
+    <a href="../">‹ Back to the game</a>
+    <h1>Model gallery</h1>
+    <p>Each creature's 3D figure beside the card art the game shows. Tap one to spin the model. The note says how well it matches the art.</p>
+    <div class="filters" role="group" aria-label="Show">
+      <button type="button" data-filter="all" aria-pressed="true">All</button>
+      <button type="button" data-filter="big" aria-pressed="false">Big mismatch</button>
+      <button type="button" data-filter="medium" aria-pressed="false">Medium</button>
+      <button type="button" data-filter="small" aria-pressed="false">Small</button>
+      <button type="button" data-sort aria-pressed="false">Worst first</button>
+    </div>
+  </header>
+  <main id="grid" aria-label="Creatures"></main>
+  <dialog id="detail" aria-labelledby="detail-name">
+    <div class="detail-head">
+      <h2 id="detail-name"></h2>
+      <button type="button" id="detail-close">Close</button>
+    </div>
+    <div class="detail">
+      <div><p class="label">Card art</p><img id="detail-art" alt=""></div>
+      <div><p class="label">3D model (drag to turn)</p><canvas id="viewer" class="viewer" aria-label="3D model, drag to turn"></canvas></div>
+      <div class="detail-text">
+        <div class="meta" id="detail-meta"></div>
+        <p class="note" id="detail-note"></p>
+        <p class="fix" id="detail-fix"></p>
+        <div class="detail-tools">
+          <button type="button" id="detail-spin" aria-pressed="true">Auto spin</button>
+          <button type="button" id="detail-attack">Play attack</button>
+          <button type="button" id="detail-prev">‹ Previous</button>
+          <button type="button" id="detail-next">Next ›</button>
+        </div>
+      </div>
+    </div>
+  </dialog>
+  <noscript>Enable JavaScript to see the models.</noscript>
+  <script type="module" src="./gallery.mjs"></script>
+</body>
+</html>
