@@ -1,5 +1,11 @@
 # Mana Legends changelog
 
+## 2.13.7 · Full screen button
+
+Screen controls only. Rules stay `mana-legends-2.13.0-combos`, fights and rewards are unchanged, and saves carry over.
+
+- **Full screen:** a ⛶ button beside Settings in the fight HUD and on the home bar takes the whole page full screen; tap it again (or press Esc) to leave. It hides itself where the browser can't go full screen, such as iPhone Safari, or inside a frame that doesn't allow it.
+
 ## 2.13.6 · Server-off mode for Deep Cuts EDH
 
 Nothing changes in Game Lab. Rules stay `mana-legends-2.13.0-combos` and saves carry over.

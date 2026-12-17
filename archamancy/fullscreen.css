@@ -1,0 +1,4 @@
+/* Full screen buttons: one in the battle HUD, one in the title screen's corner. Hidden where the browser can't go full screen. */
+.fs-btn[hidden]{display:none}
+.title-fs{position:absolute;top:max(10px,env(safe-area-inset-top));right:max(10px,env(safe-area-inset-right));z-index:3;color:#f4e4c4}
+.title-fs .ico{width:20px;height:20px}

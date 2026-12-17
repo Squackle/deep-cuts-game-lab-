@@ -38,6 +38,7 @@ import { SHORTCUTS, boardCount, damageReport, shortcutFor, spellCharge } from '.
 import { arenaById, ARENAS } from '../arena/arena-list.mjs';
 import { QUALITIES, autoQuality, clampedCores, mayRise, readAutoState, writeAutoLite } from '../arena/perf.mjs';
 import { icon } from './icons.mjs';
+import { wireFullscreen } from './fullscreen.mjs';
 
 const sound = makeSound();
 const $ = selector => document.querySelector(selector);
@@ -1870,6 +1871,7 @@ function renderHome() {
       el('span', { class: 'pill shards', title: 'Shards, earned by playing' }, icon('shard'), el('b', {}, String(view.shards)), el('span', { class: 'sr-only' }, ' shards')),
       el('span', { class: 'pill wins', title: 'Expeditions won' }, icon('trophy'), el('b', {}, String(profile.stats.victories || 0)), el('span', { class: 'sr-only' }, ' expeditions won')),
       el('a', { class: 'round-button profile-link', href: SITE_PROFILE, target: '_blank', rel: 'noopener noreferrer', title: 'My Deep Cuts EDH profile', 'aria-label': 'My Deep Cuts EDH profile (opens the main site in a new tab)' }, icon('profile')),
+      homeFullscreen(),
       el('button', { type: 'button', class: 'round-button', 'aria-label': 'Settings', onClick: openSettings }, icon('gear'))));
   // Left rail: the featured commander's mastery and the road to the next unlock.
   const mastery = masteryLevel(profile.mastery[featured.id] || 0);
@@ -2544,6 +2546,12 @@ function openSettings() {
   settings.showModal();
 }
 $('#open-settings').replaceChildren(icon('gear'));
+wireFullscreen($('#toggle-fullscreen'));
+// The home bar is rebuilt on every render, so its full screen button is made fresh each time.
+function homeFullscreen() {
+  const button = el('button', { type: 'button', class: 'round-button', 'data-fullscreen': '' });
+  return wireFullscreen(button) ? button : null;
+}
 $('#open-home').replaceChildren(icon('home'));
 $('#open-settings').addEventListener('click', openSettings);
 $('#open-home').addEventListener('click', () => { if (playing) arena?.skip(); showScreen('home'); });
