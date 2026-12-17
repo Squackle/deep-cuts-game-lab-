@@ -359,7 +359,7 @@ test('practice runs are labelled and the Planar Gate shows its odds', { timeout:
     await page.getByRole('button', { name: 'Close', exact: true }).click();
     await page.getByRole('button', { name: /^Open the gate/ }).click();
     // Reduced motion: the reward shows at once, with what to do next.
-    await page.getByText(/Added to your collection\.|You already own this/).waitFor();
+    await page.locator('.reward-card').waitFor();
     await page.locator('.reward-card').getByRole('button', { name: 'Done' }).waitFor();
     assert.equal(await page.locator('#gate-shards b').innerText(), '30');
     // A reload cannot redo or change the pull.
@@ -380,7 +380,7 @@ test('practice runs are labelled and the Planar Gate shows its odds', { timeout:
     await page.getByText('Commanders · 3 of 6 unlocked').waitFor();
     await page.getByRole('radio', { name: /Korvold/ }).check({ force: true });
     await page.locator('#pick').getByText(/Boss bounty: defeat a round 8 boss/).waitFor();
-    assert.match(await page.locator('#start-run').innerText(), /Try in practice/);
+    assert.match(await page.locator('#start-run').getAttribute('aria-label'), /Try in practice/);
     await page.getByRole('button', { name: '‹ Back' }).click();
     await page.getByRole('button', { name: /^Practice/ }).click();
     await page.getByRole('button', { name: /^Start the run as/ }).click();
@@ -416,7 +416,7 @@ test('a commander earned in play is revealed through the Planar Gate', { timeout
     assert.ok(stored.owned.includes('niv-mizzet') && stored.owned.includes('rafiq') && !stored.owned.includes('korvold'));
     await page.locator('.reward-card').getByRole('button', { name: 'Lead with Niv-Mizzet' }).click();
     await page.getByRole('heading', { name: 'Choose your commander' }).waitFor();
-    assert.match(await page.locator('#start-run').innerText(), /Start the run/);
+    assert.match(await page.locator('#start-run').getAttribute('aria-label'), /Start the run/);
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();
@@ -437,14 +437,15 @@ test('a first visit goes straight to commander select and into a run', { timeout
     await page.getByRole('heading', { name: 'Choose your commander' }).waitFor();
     // The pick screen explains each commander before the run starts.
     await page.getByRole('radio', { name: /Atraxa/ }).check();
+    await page.locator('#pick details.more > summary').click();
     await page.getByRole('heading', { name: 'Strengths' }).waitFor();
     await page.getByRole('heading', { name: 'Example team' }).waitFor();
     await page.getByRole('button', { name: /^Start the run as Atraxa/ }).click();
     await page.getByRole('button', { name: /^Your commander: Atraxa, Praetors' Voice/ }).waitFor();
     // The tutorial starts on a first run, can be skipped, and stays skipped after a reload.
-    await page.getByText('Tutorial 1 of 6').waitFor();
+    await page.getByText('1/6', { exact: true }).waitFor();
     await page.getByRole('button', { name: /^Buy .* shop 1/ }).click();
-    await page.getByText('Tutorial 2 of 6').waitFor();
+    await page.getByText('2/6', { exact: true }).waitFor();
     await page.getByRole('button', { name: 'Skip tutorial' }).click();
     await page.getByRole('dialog', { name: 'Place it on the field' }).waitFor({ state: 'hidden' });
     await page.reload({ waitUntil: 'domcontentloaded' });
@@ -621,7 +622,7 @@ test('a new deploy shows a reload banner that waits for the player', { timeout: 
     build = 'deployed-build';
     await page.evaluate(() => window.__manaLegends.checkForUpdate());
     const banner = page.getByRole('region', { name: 'Update available' });
-    await banner.getByText('Mana Legends 9.9.9 is ready').waitFor();
+    await banner.getByText('Update 9.9.9').waitFor();
     // Later hides it until another deploy.
     await banner.getByRole('button', { name: 'Later' }).click();
     await banner.waitFor({ state: 'hidden' });

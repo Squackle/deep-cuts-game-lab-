@@ -89,3 +89,20 @@ Next:
    strongest bond and Black the weakest, and cost 4 and 5 creatures could
    not reach 3 stars in a run.
 3. Decide on spell timing only after a fairness test for async play.
+
+## Text trim
+
+2.13.2, from Logan's note that the game was too wordy next to Clash. Rule:
+an icon and a number first; names and explanations go to the accessible
+name, a tooltip, or a tap. No rules, balance or save changes.
+
+Done: home, commander select, Planar Gate, collection, progression and
+leaderboard, shop and fight HUD, artifact cache, evolution panel, results,
+tutorial step, footer notice (one line, opens on tap), dev gallery hidden
+outside localhost or `?dev`.
+
+Left as written on purpose: How to play, the color guide body, settings
+labels, card info sheets (they are the tap-for-detail layer).
+
+Not checked yet: phone and PC layouts in a real browser; CI screenshots
+only. tests/browser.mjs was updated for the new names but is not run in CI.

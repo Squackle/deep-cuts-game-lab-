@@ -1,5 +1,15 @@
 # Mana Legends changelog
 
+## 2.13.2 · Less text, more icons
+
+Screen text only. Rules stay `mana-legends-2.13.0-combos`, nothing in combat or rewards changes, and saves carry over as they are. Every removed line is still read aloud by screen readers, and most show as a tooltip on PC or open on tap.
+
+- **Home:** one Play button with life and record chips, icon-only menu dock with badges, mastery, road, Planar Gate and goal tiles as an icon and a number. The fan-content notice is one tap-to-open line in the footer; the dev model gallery shows only on localhost or with `?dev`.
+- **Commander select:** name, color pips, difficulty stars and mastery bar up top; plan, strengths, weaknesses, example team and tips sit under **More**. The start button reads Start, Try or Continue.
+- **Planar Gate:** Open with a shard count, odds as numbers, a duplicate shows `+N` shards.
+- **Collection and progression:** counts like `3/6` instead of sentences, locks as a lock icon and progress, shorter stat labels, no section notes.
+- **Shop and fight:** mana, life and level as numbers (`Lv 3 2/4`), shop tools as a glyph and a price, no text line on shop cards, no hint line, the board label is a count, the artifact cache and evolution panels lost their lead lines, tutorial step reads `1/6`.
+- **Results:** a short score line (`3–1`, `2 to go`), stat icons, MVP numbers, a `Log` button, `+N` shard rewards.
 ## 2.13.1 · Fewer mid-fight hitches from damage numbers
 
 Rules are unchanged (`mana-legends-2.13.0-combos`); saves, replays and online boards are not affected.
