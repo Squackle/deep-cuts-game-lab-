@@ -73,11 +73,11 @@ test('commanders cast their spell on schedule, scaled by round', () => {
     assert.equal(own[0].tick, commander.spell.first);
     assert.equal(own[0].side, 'A');
     assert.equal(own[0].spell, commander.spell.name);
-    // Dragon's Fire grows with the colors fielded (green only here); Fling adds the
-    // sacrificed creature's attack; Niv-Mizzet's sparks come between his spells.
+    // Dragon's Fire grows with the colors fielded (green only here); Fling spares a
+    // two-creature team, so it hits for its base; Niv-Mizzet's sparks come between his spells.
     const spells = casts.filter(event => event.spellKind === commander.spell.kind);
     const expected = commander.spell.kind === 'breath' ? Math.round(spellPower(commander, round) * (1 + commander.passive.perColor)) : spellPower(commander, round);
-    if (commander.spell.kind === 'fling') assert.ok(spells[0].amount > expected);
+    if (commander.spell.kind === 'fling') assert.equal(spells[0].amount, expected);
     else if (commander.spell.kind === 'outburst') {
       // Thragtusk cast once, charging the first blast with a single Spark.
       assert.equal(spells[0].amount, Math.round(expected * 1.12));
@@ -363,4 +363,14 @@ test('the asset manifest lists every image and figure, with Scryfall printings',
     assert.ok(entry.artist, entry.id + ' credits an artist');
     assert.equal(entry.artist, entry.artistPerScryfall, entry.id + ' artist matches Scryfall');
   }
+});
+
+test('Fling hurls an ally only when Korvold has spares', () => {
+  const round = 3;
+  const team = n => ['thragtusk', 'rumbling-baloth', 'runeclaw-bear', 'goblin-guide'].slice(0, n).map((id, i) => unit(id, 1, i, 1, 'a' + i));
+  const foes = board([unit('thragtusk', 1, 1, 1, 'b1'), unit('rumbling-baloth', 1, 2, 1, 'b2')], null, round);
+  const flingOf = n => simulate(board(team(n), 'korvold', round), foes, 11).events.find(e => e.kind === 'commander' && e.spellKind === 'fling');
+  assert.equal(flingOf(3).allyId, undefined);
+  assert.ok(flingOf(4).allyId, 'four allies: one is hurled');
+  assert.ok(flingOf(4).amount > flingOf(3).amount);
 });

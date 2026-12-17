@@ -1,8 +1,9 @@
-import { freshRun, restart, nextRound, buildOpponent, runBoard, emptyPool } from './economy.mjs';
+import { freshRun, restart, nextRound, buildOpponent, runBoard, emptyPool, isDailyKey } from './economy.mjs';
 import { ARTIFACTS, CACHE_SIZE, MAX_ARTIFACTS, isEquipment } from './artifacts.mjs';
-import { simulate } from './simulate.mjs';
+import { fitsField, simulate } from './simulate.mjs';
 import { PLAYER_ID } from './online.mjs';
 import { isCommander } from './commanders.mjs';
+import { isPlane } from './planes.mjs';
 import { ECONOMY, RULES_VERSION, UNITS, capFor, cardById, poolMax } from './roster.mjs';
 
 export const SAVE_KEY = 'mana-legends-save';
@@ -84,6 +85,10 @@ export function validSave(save) {
   if (save.record.path !== undefined && (typeof save.record.path !== 'string' || !/^[WL]{0,99}$/.test(save.record.path))) return false;
   if (save.endReason !== null && !['life', 'boss'].includes(save.endReason)) return false;
   if (save.mode !== 'expedition' && save.mode !== 'practice') return false;
+  // A run from before planes has none; it plays by the plain rules to the end.
+  if (save.plane !== undefined && save.plane !== null && !isPlane(save.plane)) return false;
+  // A daily expedition names its day; any other run has no such field.
+  if (save.daily !== undefined && !isDailyKey(save.daily)) return false;
   if (!validCounts(save.ledger.buys, 0, 400) || !validCounts(save.ledger.sells, 0, 400) || !validCounts(save.ledger.stars, 1, 3)) return false;
   try {
     for (const unit of save.opponent.units) cardById(unit.cardId);
@@ -172,15 +177,16 @@ function fitLegacyTeam(run) {
     run.waiting = run.bench.splice(ECONOMY.benchSize);
   }
   // Rebuild the rival on the smaller grid without replaying a settled fight.
-  run.opponent = buildOpponent(run.seed, run.round, run.mode);
+  run.opponent = buildOpponent(run.seed, run.round, run.mode, run.plane);
 }
 
 function upgradeAutobattler(parsed) {
-  if (['mana-legends-2.9.0-mastery', 'mana-legends-2.8.0-unified', 'mana-legends-2.7.0-artifacts', 'mana-legends-2.7.1-escort', 'mana-legends-2.8.0-ballista'].includes(parsed?.version)) {
+  if (['mana-legends-2.9.1-six', 'mana-legends-2.9.0-mastery', 'mana-legends-2.8.0-unified', 'mana-legends-2.7.0-artifacts', 'mana-legends-2.7.1-escort', 'mana-legends-2.8.0-ballista'].includes(parsed?.version)) {
     // Same roster and inventory. Never simulate an old seed under new combat rules.
     if (!plain(parsed.pool)) return null;
     const next = { ...parsed, pool: { ...emptyPool(), ...parsed.pool }, version: RULES_VERSION, lastResult: null };
-    fitLegacyTeam(next);
+    // 2.9.1 saves already use the six-column field; only older ones are re-centered.
+    if (parsed.version !== 'mana-legends-2.9.1-six') fitLegacyTeam(next);
     if (!validSave(next)) return null;
     if (next.phase === 'resolve') {
       const result = parsed.lastResult;
@@ -191,7 +197,7 @@ function upgradeAutobattler(parsed) {
     }
     if (next.match.source === 'player') {
       next.match = { source: 'ai', id: null, seed: null };
-      next.opponent = buildOpponent(next.seed, next.round, next.mode);
+      next.opponent = buildOpponent(next.seed, next.round, next.mode, next.plane);
       next.opponentLabel = next.opponent.boss ? 'Boss' : 'AI board';
     }
     return next;
@@ -256,12 +262,21 @@ function restoreReplay(save) {
   return save;
 }
 
+// A recorded rival saved before the field shrank can stand on rows that no longer
+// exist: it shows off the board and can't be fought. Swap in this round's AI board.
+function fitOpponent(storage, save) {
+  if (save.phase === 'resolve' || !Array.isArray(save.opponent?.units) || fitsField(save.opponent)) return save;
+  const next = { ...save, opponent: buildOpponent(save.seed, save.round, save.mode, save.plane), match: { source: 'ai', id: null, seed: null } };
+  next.opponentLabel = next.opponent.boss ? 'Boss' : 'AI board';
+  return validSave(next) ? commit(storage, next) : save;
+}
+
 export function openSave(storage, seedSource = randomSeed) {
   const make = () => freshRun(seedSource() || 1);
   const raw = storage.getItem(SAVE_KEY);
   if (raw == null) return commit(storage, make());
   const parsed = tryParse(raw);
-  if (restoreReplay(parsed)) return parsed;
+  if (restoreReplay(parsed)) return fitOpponent(storage, parsed);
   const upgraded = upgradeAutobattler(parsed);
   if (upgraded) return commit(storage, upgraded);
   archiveOnce(storage, raw);

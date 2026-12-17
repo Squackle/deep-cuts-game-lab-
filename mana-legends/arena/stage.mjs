@@ -3,19 +3,22 @@
 // reads boards and events and never changes a result.
 import { ECONOMY } from '../autobattler/roster.mjs';
 import * as THREE from '../vendor/three.mjs';
-import { Kit, prim, blueprintFor, instantiate, disposeRig, flashRig, pose, setRigOpacity, toonRamp, muzzle } from './figures.mjs';
+import { Kit, prim, blueprintFor, instantiate, disposeRig, flashRig, pose, prepareFigure, setRigOpacity, toonRamp, muzzle } from './figures.mjs';
 import { arenaById, buildArena, makeAnimated } from './environments.mjs';
 import { makeGate } from './gate.mjs';
 import { ARTIFACT_LOOK, artifactBlueprint } from './artifact-models.mjs';
 import { STAR_METAL, abilityCue, placeCastLabel } from './cues.mjs';
 import { paintMaterial } from './paint.mjs';
 import { installBoardMergeBadgeHider, pairedUnitIds } from './board-badge.mjs';
+import { LITE_STEPS, frameAction, makeFrameGovernor, makeLru, shadowDue } from './perf.mjs';
+import { FEEL, deathSquash, flashOn, hitStopFor, numberBoost, numberPop, particles, shakeAmount, shardColors } from '../autobattler/feel.mjs';
 
 // Figure portraits outlive one stage (a new stage is built when settings change).
 const PORTRAIT_SIZE = 192;
 const portraitCache = new Map();
 
 const TEAM = { A: '#3fd6c2', B: '#ff5c4a' };
+const TEAM_COLOR = { A: new THREE.Color(TEAM.A), B: new THREE.Color(TEAM.B) };
 const BAR = { A: '#5fe3a0', B: '#ff6a55' };
 export const CELL = { L: 1.25, W: 1.18 };
 export const TICK_MS = 230;
@@ -67,9 +70,19 @@ function starTexture() {
   return new THREE.CanvasTexture(c);
 }
 
+// Burst colors are a handful of fixed hex strings: parse each once.
+const burstColors = new Map();
+function burstColor(color) {
+  if (typeof color !== 'string') return new THREE.Color(color);
+  let c = burstColors.get(color);
+  if (!c) { if (burstColors.size > 96) burstColors.clear(); c = new THREE.Color(color); burstColors.set(color, c); }
+  return c;
+}
+
 class Particles {
   constructor(scene, max, size, texture) {
-    this.max = max; this.items = [];
+    // Dead burst particles go back to a pool, so a long fight stops making garbage.
+    this.max = max; this.items = []; this.pool = [];
     this.geo = new THREE.BufferGeometry();
     this.pos = new Float32Array(max * 3); this.col = new Float32Array(max * 3);
     this.geo.setAttribute('position', new THREE.BufferAttribute(this.pos, 3));
@@ -82,31 +95,39 @@ class Particles {
     scene.add(this.points);
     this.scene = scene;
   }
+  take(x, y, z, vx, vy, vz, life, c, g) {
+    const p = this.pool.pop() || { pooled: true };
+    p.x = x; p.y = y; p.z = z; p.vx = vx; p.vy = vy; p.vz = vz; p.life = life; p.age = 0; p.c = c; p.g = g;
+    this.items.push(p);
+  }
   burst(at, color, count = 14, { speed = 1.6, up = 1, life = .7, spread = 1, gravity = -1.2, inward = false } = {}) {
     if (this.scale <= 0) return;
-    const c = new THREE.Color(color);
+    const c = burstColor(color);
     count = Math.max(1, Math.round(count * this.scale));
     for (let i = 0; i < count && this.items.length < this.max; i++) {
       const a = Math.random() * Math.PI * 2, r = (.4 + Math.random() * .6) * spread;
       if (inward) {
-        this.items.push({ x: at.x + Math.cos(a) * r, y: at.y + (Math.random() - .3) * .6, z: at.z + Math.sin(a) * r, vx: -Math.cos(a) * r / life, vy: 0, vz: -Math.sin(a) * r / life, life, age: 0, c, g: 0 });
+        this.take(at.x + Math.cos(a) * r, at.y + (Math.random() - .3) * .6, at.z + Math.sin(a) * r, -Math.cos(a) * r / life, 0, -Math.sin(a) * r / life, life, c, 0);
       } else {
-        this.items.push({ x: at.x, y: at.y, z: at.z, vx: Math.cos(a) * r * speed, vy: (Math.random() * .8 + .4) * up * speed, vz: Math.sin(a) * r * speed, life: life * (.7 + Math.random() * .5), age: 0, c, g: gravity });
+        this.take(at.x, at.y, at.z, Math.cos(a) * r * speed, (Math.random() * .8 + .4) * up * speed, Math.sin(a) * r * speed, life * (.7 + Math.random() * .5), c, gravity);
       }
     }
   }
   stream(from, dir, color, count, { speed = 4, spread = .25, life = .45 } = {}) {
     if (this.scale <= 0) return;
-    const c = new THREE.Color(color);
+    const c = burstColor(color);
     count = Math.max(1, Math.round(count * this.scale));
     for (let i = 0; i < count && this.items.length < this.max; i++) {
-      this.items.push({ x: from.x, y: from.y, z: from.z, vx: (dir.x + (Math.random() - .5) * spread) * speed, vy: (dir.y + (Math.random() - .5) * spread) * speed, vz: (dir.z + (Math.random() - .5) * spread) * speed, life: life * (.7 + Math.random() * .5), age: 0, c, g: .4 });
+      this.take(from.x, from.y, from.z, (dir.x + (Math.random() - .5) * spread) * speed, (dir.y + (Math.random() - .5) * spread) * speed, (dir.z + (Math.random() - .5) * spread) * speed, life * (.7 + Math.random() * .5), c, .4);
     }
   }
   update(dt) {
     let n = 0;
-    this.items = this.items.filter(p => (p.age += dt) < p.life);
-    for (const p of this.items) {
+    const items = this.items;
+    for (let i = 0; i < items.length; i++) {
+      const p = items[i];
+      if ((p.age += dt) >= p.life) { if (p.pooled && this.pool.length < this.max) this.pool.push(p); continue; }
+      items[n] = p;
       p.vy += p.g * dt;
       p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
       const fade = 1 - p.age / p.life;
@@ -114,86 +135,30 @@ class Particles {
       this.col[n * 3] = p.c.r * fade; this.col[n * 3 + 1] = p.c.g * fade; this.col[n * 3 + 2] = p.c.b * fade;
       n++;
     }
+    items.length = n;
     this.geo.setDrawRange(0, n);
     this.geo.attributes.position.needsUpdate = true;
     this.geo.attributes.color.needsUpdate = true;
   }
-  clear() { this.items.length = 0; }
+  clear() { for (const p of this.items) if (p.pooled && this.pool.length < this.max) this.pool.push(p); this.items.length = 0; }
   dispose() { this.scene.remove(this.points); this.geo.dispose(); this.points.material.dispose(); }
 }
 
-// Thick attack beams with an arrow at the target. WebGL ignores line width, and
-// instancing fought the sprite shaders, so each live beam is its own mesh.
-const BEAM_SHAFT = new THREE.CylinderGeometry(.07, .09, 1, 7, 1, false);
-BEAM_SHAFT.rotateX(Math.PI / 2);
-BEAM_SHAFT.translate(0, 0, .5);
-const BEAM_HEAD = new THREE.ConeGeometry(.18, .36, 8);
-BEAM_HEAD.rotateX(Math.PI / 2);
-class AttackLines {
-  constructor(scene, max) {
-    this.free = [];
-    this.live = [];
-    this.scene = scene;
-    for (let i = 0; i < max; i++) {
-      const mat = new THREE.MeshBasicMaterial({ transparent: true, depthTest: false, depthWrite: false });
-      const headMat = mat.clone();
-      const shaft = new THREE.Mesh(BEAM_SHAFT, mat);
-      const head = new THREE.Mesh(BEAM_HEAD, headMat);
-      const group = new THREE.Group();
-      group.add(shaft, head);
-      group.visible = false;
-      group.renderOrder = 8;
-      shaft.renderOrder = 8;
-      head.renderOrder = 9;
-      scene.add(group);
-      this.free.push({ group, shaft, head, mat, headMat });
-    }
-  }
-  add(from, to, color, life = .7) {
-    if (!from || !to) return;
-    const slot = this.free.pop() || this.live.shift();
-    if (!slot) return;
-    const dx = to.x - from.x, dy = to.y - from.y, dz = to.z - from.z;
-    const len = Math.max(.2, Math.hypot(dx, dy, dz));
-    slot.group.position.set(from.x, from.y, from.z);
-    slot.group.lookAt(to.x, to.y, to.z);
-    slot.shaft.scale.set(1, 1, Math.max(.12, len - .22));
-    slot.head.position.set(0, 0, len - .16);
-    slot.mat.color.set(color);
-    slot.headMat.color.set('#fffef6');
-    slot.mat.opacity = 1;
-    slot.headMat.opacity = 1;
-    slot.group.visible = true;
-    slot.life = life;
-    slot.age = 0;
-    this.live.push(slot);
-  }
-  update(dt) {
-    this.live = this.live.filter(slot => {
-      slot.age += dt;
-      if (slot.age >= slot.life) { slot.group.visible = false; this.free.push(slot); return false; }
-      const fade = 1 - slot.age / slot.life;
-      slot.mat.opacity = fade;
-      slot.headMat.opacity = fade;
-      return true;
-    });
-  }
-  clear() {
-    for (const slot of this.live) { slot.group.visible = false; this.free.push(slot); }
-    this.live = [];
-  }
-  dispose() {
-    for (const slot of [...this.free, ...this.live]) {
-      this.scene.remove(slot.group);
-      slot.mat.dispose();
-      slot.headMat.dispose();
-    }
-    this.free = [];
-    this.live = [];
-  }
-}
+// Shared shapes for frequent effects (scaled per use, never disposed), so a
+// projectile or a claw swipe uploads no new geometry mid-fight.
+const ORB_GEO = new THREE.SphereGeometry(.11, 10, 8);
+const SHARD_GEO = new THREE.OctahedronGeometry(.12, 0).scale(1, 1, 2.2);
+const CLAW_GEO = new THREE.PlaneGeometry(.06, .5);
 
-function textSprite(text, color, { size = 46, outline = '#1b0f12', scale = .8 } = {}) {
+// Floating numbers repeat (the same damage, the same heal), so their painted
+// textures are kept in a small cache instead of a new canvas per number. A
+// cached texture ignores dispose() from the effect that used it; it is freed
+// for real when it falls out of the cache.
+const textTextures = makeLru(64, texture => texture.release());
+function textTexture(text, color, size, outline) {
+  const key = text + '|' + color + '|' + size + '|' + outline;
+  const cached = textTextures.get(key);
+  if (cached) return cached;
   const canvas = document.createElement('canvas');
   canvas.width = 192; canvas.height = 80;
   const ctx = canvas.getContext('2d');
@@ -202,6 +167,12 @@ function textSprite(text, color, { size = 46, outline = '#1b0f12', scale = .8 } 
   ctx.fillStyle = color; ctx.fillText(text, 96, 42);
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
+  texture.release = texture.dispose;
+  texture.dispose = () => {};
+  return textTextures.set(key, texture);
+}
+function textSprite(text, color, { size = 46, outline = '#1b0f12', scale = .8 } = {}) {
+  const texture = textTexture(text, color, size, outline);
   const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ name: 'float-text', map: texture, transparent: true, depthTest: false }));
   sprite.scale.set(scale * 2.4, scale, 1);
   sprite.renderOrder = 12;
@@ -236,6 +207,9 @@ export function makeArena(canvas, options = {}) {
   renderer.setClearColor(0x000000, 0);
   renderer.shadowMap.enabled = high;
   renderer.shadowMap.type = THREE.PCFShadowMap;
+  // The shadow map is redrawn only when something may have moved (shadowDue).
+  renderer.shadowMap.autoUpdate = false;
+  renderer.shadowMap.needsUpdate = true;
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(30, 2, .1, 120);
   const hemi = new THREE.HemisphereLight('#fff', '#444', 1.2);
@@ -279,6 +253,35 @@ export function makeArena(canvas, options = {}) {
   const toon = toonRamp();
   const fxScale = () => lowFx() ? .45 : 1;
 
+  // ----- automatic quality (arena/perf.mjs) -----
+  // When fights stay slow, the stage lightens itself in place: the shadow map
+  // empties at once and its lights switch off once the fight ends (that
+  // recompiles shaders, so not mid-fight), ink outlines hide, the resolution
+  // drops. The app remembers the step and builds the next stage on Battery saver.
+  let lite = Math.max(0, Math.min(LITE_STEPS.length - 1, Number(options.autoLite?.()) | 0));
+  const governor = makeFrameGovernor({ step: lite });
+  let governed = null, shadowFrame = 0, shadowsOff = !high, emptyShadows = false;
+  function hideInk(root) {
+    if (!lite || !root) return;
+    root.traverse(o => { if (o.isMesh && o.material?.isMeshBasicMaterial && o.material.side === THREE.BackSide) o.visible = false; });
+  }
+  function applyLite() {
+    if (!lite) return;
+    hideInk(scene);
+    if (!shadowsOff) {
+      // One last pass with no casters leaves the shadow map empty.
+      scene.traverse(o => { o.castShadow = false; });
+      emptyShadows = true;
+    }
+    sizeKey = '';
+    dirty = true;
+  }
+  function stepLite(next) {
+    lite = next;
+    applyLite();
+    options.onAutoLite?.(lite);
+  }
+
   // ----- environment -----
   let env = null;
   const tileGeo = new THREE.BoxGeometry(CELL.L - .1, .04, CELL.W - .1);
@@ -290,6 +293,7 @@ export function makeArena(canvas, options = {}) {
     tile.position.set(w.x, .1, w.z);
     tile.renderOrder = 2;
     tile.visible = false;
+    tile.userData.y = y;
     scene.add(tile);
     tiles.set(x + ':' + y, tile);
   }
@@ -375,6 +379,7 @@ export function makeArena(canvas, options = {}) {
       for (const geo of geometries) geo?.dispose();
       mat.dispose(); sceneryMat.dispose(); ink.dispose(); glowMat.dispose();
     } };
+    hideInk(group);
     return def;
   }
   function disposeEnv() { env?.dispose(); env = null; }
@@ -422,16 +427,20 @@ export function makeArena(canvas, options = {}) {
     }
   }
   const AMBIENT_COLOR = { pollen: '#fff4c0', wisps: '#b8ffb0', motes: '#ffd88a' };
+  // Each seed keeps one particle object, refilled in place every frame.
   function ambientUpdate(t) {
     if (!env) return;
     const p = env.ambient;
     p.items.length = 0;
     if (!lowFx()) {
-      const c = new THREE.Color(AMBIENT_COLOR[env.def.ambient]);
+      const c = burstColor(AMBIENT_COLOR[env.def.ambient]);
       for (const s of env.seeds) {
         const blink = env.def.ambient === 'wisps' ? Math.max(0, Math.sin(t * 1.3 + s.p)) : .7;
         const rise = env.def.ambient === 'motes' ? (t * .25 + s.p) % 3.5 : 0;
-        p.items.push({ x: s.x + Math.sin(t * .4 + s.p) * .8, y: s.y + Math.sin(t * .7 + s.p) * .3 + rise, z: s.z + Math.cos(t * .3 + s.p) * .6, vx: 0, vy: 0, vz: 0, life: 2, age: 2 - 2 * blink * .9, c, g: 0 });
+        const mote = s.mote ||= { vx: 0, vy: 0, vz: 0, life: 2, g: 0 };
+        mote.x = s.x + Math.sin(t * .4 + s.p) * .8; mote.y = s.y + Math.sin(t * .7 + s.p) * .3 + rise; mote.z = s.z + Math.cos(t * .3 + s.p) * .6;
+        mote.age = 2 - 2 * blink * .9; mote.c = c;
+        p.items.push(mote);
       }
     }
     p.update(0);
@@ -445,7 +454,6 @@ export function makeArena(canvas, options = {}) {
   const swooshGeo = new THREE.RingGeometry(.35, .62, 24, 1, -.9, 1.8);
   const shadowGeo = new THREE.CircleGeometry(.52, 20); shadowGeo.rotateX(-Math.PI / 2);
   const pairGeo = new THREE.TorusGeometry(.5, .02, 6, 28); pairGeo.rotateX(Math.PI / 2);
-  const markGeo = new THREE.RingGeometry(.42, .56, 28); markGeo.rotateX(-Math.PI / 2);
   const discMat = new THREE.MeshToonMaterial({ color: '#243044', gradientMap: toon });
   const shadowMat = new THREE.MeshBasicMaterial({ color: '#140e0c', transparent: true, depthWrite: false, opacity: .38 });
   const gemPacks = new Map();
@@ -473,8 +481,21 @@ export function makeArena(canvas, options = {}) {
     sprite.renderOrder = 30;
     return sprite;
   }
-  // Every live attack line shares one LineSegments, so a crowded fight stays one draw.
-  const attackLines = new AttackLines(scene, 28);
+  // Shader variants that otherwise first appear mid-fight (lightning's line,
+  // the plain health-bar sprite, two-sided glows) compile with the first frame:
+  // invisible stand-ins drawn once, then hidden but kept, so their compiled
+  // programs stay alive. tests/stage.test.mjs checks no program is new in a fight.
+  const warmGeo = new THREE.PlaneGeometry(.01, .01), warmLineGeo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3(0, .01, 0)]);
+  const warm = [
+    new THREE.Line(warmLineGeo, new THREE.LineBasicMaterial({ transparent: true, opacity: 0, depthTest: false })),
+    new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, opacity: 0, depthTest: false, depthWrite: false })),
+    new THREE.Mesh(warmGeo, new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false })),
+  ];
+  for (const object of warm) {
+    object.frustumCulled = false;
+    object.onAfterRender = () => { object.onAfterRender = () => {}; object.visible = false; };
+    scene.add(object);
+  }
   const actors = new Map();
   const fx = [];
   const floaters = [];
@@ -555,7 +576,7 @@ export function makeArena(canvas, options = {}) {
     lift.add(rig.root);
     holder.add(lift);
     const base = new THREE.Group();
-    let pips = null, pairMark = null, gearSprite = null, mark = null;
+    let pips = null, pairMark = null, gearSprite = null;
     if (!commander) {
       const shadow = new THREE.Mesh(shadowGeo, shadowMat);
       shadow.position.y = .02;
@@ -589,10 +610,6 @@ export function makeArena(canvas, options = {}) {
       gearSprite.visible = !!unit.gearIcon;
       gearSprite.renderOrder = 4;
       base.add(gearSprite);
-      mark = new THREE.Mesh(markGeo, new THREE.MeshBasicMaterial({ color: '#fff6d0', transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide }));
-      mark.position.y = .12;
-      mark.visible = false;
-      base.add(mark);
       base.userData = { team, size: .92 + (scale - .9) * .35 };
       base.scale.setScalar(base.userData.size);
     }
@@ -626,13 +643,13 @@ export function makeArena(canvas, options = {}) {
     scene.add(holder);
     return {
       key: unit.key, side: unit.side, commander, holder, lift, rig, base, bar, fill, lag, shield, width, scale, height, bubble, stunRing,
-      pips, pairMark, gearSprite, mark,
+      pips, pairMark, gearSprite,
       hp: unit.hp, maxHp: unit.maxHp || unit.hp || 1, shown: 1, ratio: 1, shieldValue: unit.shield || 0,
       from: holder.position.clone(), to: holder.position.clone(), moveAt: -9, moveDur: 0,
       attack: 1, attackAt: -9, attackDur: .5, hit: 0, hitAt: -9, castAt: -9, walking: 0, phase: Math.random() * 6,
       yaw, yawTarget: yaw, knock: new THREE.Vector3(), knockAt: -9, dead: false, deadAt: -9, cheerUntil: -9, popAt: -9, stunUntil: -9, flashAt: -9, bubbleAt: -9,
       cardId: unit.card.id, star: rank, rim: unit.rim || null, colors: unit.card.colors || [], gear: unit.gearIcon || null,
-      pair: !!unit.pair, markedUntil: -9, castColor: new THREE.Color('#ffe7a8'),
+      pair: !!unit.pair, castColor: new THREE.Color('#ffe7a8'),
     };
   }
 
@@ -706,10 +723,15 @@ export function makeArena(canvas, options = {}) {
 
   // The HUD badge already includes a copy sitting on the bench. Mirror it onto
   // the base ring, on top of a pair that is entirely on the board.
+  // The badges are read from the DOM after a change, and a few times a second
+  // otherwise, not on every frame.
+  let marked = new Set(), markedAt = -9;
   function syncPairRings() {
     if (fight) return;
-    let marked = null;
-    try { marked = new Set(pairedUnitIds().map(id => 'A:' + id)); } catch { marked = new Set(); }
+    if (dirty || clock - markedAt > .25 || clock < markedAt) {
+      markedAt = clock;
+      try { marked = new Set(pairedUnitIds().map(id => 'A:' + id)); } catch { marked = new Set(); }
+    }
     for (const actor of actors.values()) {
       if (!actor.pairMark) continue;
       const show = !!(actor.boardPair || marked.has(actor.key)) && view.shop && !actor.dead;
@@ -786,6 +808,13 @@ export function makeArena(canvas, options = {}) {
       flashStar(at, '#fff3c0', 1.6);
       sparks.burst(at, '#ffd36a', 30, { up: 1.4, speed: 2, life: .8, gravity: -.6 });
       ring(actor.holder.position, '#ffe58a', 1.4, .6);
+      // Feel: a pillar of light, a second shockwave, shards in its colors and a small thump.
+      // (particles() thins for Battery saver; the spark pool's own scale thins again for Low effects.)
+      const feel = feelNow(), top = actor.star >= 3, shards = particles(FEEL.merge.shards / 2, feel);
+      if (flashOn(feel)) beam(actor.holder.position.clone().setY(FEEL.merge.beamHeight), actor.holder.position.clone().setY(.2), top ? '#ffe08a' : '#fff3c0');
+      after(.1, () => ring(actor.holder.position, top ? '#ffd36a' : '#fff3c0', top ? 2.4 : 1.9, .55));
+      if (shards) for (const color of shardColors(actor.colors)) sparks.burst(at, color, shards, { up: 2, speed: 2.4, life: .7, gravity: -2.4, spread: .5 });
+      feelShake(top ? 'upgrade' : 'merge');
     });
   }
 
@@ -854,7 +883,8 @@ export function makeArena(canvas, options = {}) {
     for (const side of ['A', 'B']) {
       const aura = auras[side];
       if (!aura) continue;
-      const actor = [...actors.values()].find(entry => entry.commander && entry.side === side);
+      let actor = null;
+      for (const entry of actors.values()) if (entry.commander && entry.side === side) { actor = entry; break; }
       aura.group.visible = !!actor && actor.holder.visible && !actor.dead && !showcase && !gateOn;
       if (!aura.group.visible) continue;
       const at = actor.holder.position, grow = actor.holder.scale.y;
@@ -890,14 +920,13 @@ export function makeArena(canvas, options = {}) {
   function clawMarks(target, color) {
     const at = chestOf(target);
     for (let i = 0; i < 3; i++) {
-      const geo = new THREE.PlaneGeometry(.06, .5);
       const mat = new THREE.MeshBasicMaterial({ color, transparent: true, depthTest: false, blending: THREE.AdditiveBlending });
-      const mesh = new THREE.Mesh(geo, mat);
+      const mesh = new THREE.Mesh(CLAW_GEO, mat);
       mesh.position.copy(at).add(new THREE.Vector3((i - 1) * .12, 0, .1));
       mesh.renderOrder = 11;
       mesh.lookAt(camera.position);
       mesh.rotateZ(.5);
-      addFx(mesh, .3, p => { mesh.scale.y = ease(p * 3); mat.opacity = 1 - p; }, () => geo.dispose());
+      addFx(mesh, .3, p => { mesh.scale.y = ease(p * 3); mat.opacity = 1 - p; });
     }
   }
   function projectile(from, to, magic, { size = 1, arc = .5, dur = .32, onHit, tint } = {}) {
@@ -905,18 +934,17 @@ export function makeArena(canvas, options = {}) {
     if (magic === 'lightning') { lightning(from, to, color); after(.05, () => onHit?.()); return; }
     if (magic === 'holy') { beam(from, to, color); after(.12, () => onHit?.()); return; }
     if (magic === 'bolt') { bolt(from, to, size, dur, onHit); return; }
-    const geo = magic === 'frost' ? new THREE.OctahedronGeometry(.12 * size, 0) : new THREE.SphereGeometry(.11 * size, 10, 8);
-    if (magic === 'frost') geo.scale(1, 1, 2.2);
-    const mesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color }));
+    const mesh = new THREE.Mesh(magic === 'frost' ? SHARD_GEO : ORB_GEO, new THREE.MeshBasicMaterial({ color }));
+    mesh.scale.setScalar(size);
     const glow = new THREE.Sprite(new THREE.SpriteMaterial({ name: 'projectile', map: dot, color, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
-    glow.scale.setScalar(.6 * size);
+    glow.scale.setScalar(.6);
     mesh.add(glow);
     addFx(mesh, dur, p => {
       mesh.position.lerpVectors(from, to, p);
       mesh.position.y += Math.sin(p * Math.PI) * arc;
       mesh.lookAt(to);
       sparks.burst(mesh.position, color, magic === 'fire' ? 2 : 1, { speed: .25, life: .35, gravity: magic === 'fire' ? .6 : 0, spread: .3 });
-    }, () => { geo.dispose(); glow.material.dispose(); });
+    }, () => glow.material.dispose());
     after(dur, () => { impact(to, magic, size); onHit?.(); });
   }
   // A ballista bolt: a wooden shaft with a glowing head, flying almost flat.
@@ -1001,7 +1029,7 @@ export function makeArena(canvas, options = {}) {
   function projectWorld(point) {
     const world = new THREE.Vector3(point.x, point.y, point.z);
     const projected = world.clone().project(camera);
-    const rect = canvas.getBoundingClientRect();
+    const rect = canvasRect();
     const dist = Math.max(.4, camera.position.distanceTo(world));
     const px = rect.height / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2) * dist);
     return {
@@ -1011,7 +1039,7 @@ export function makeArena(canvas, options = {}) {
     };
   }
   function labelView() {
-    const rect = canvas.getBoundingClientRect();
+    const rect = canvasRect();
     const short = rect.height < 520;
     const side = rect.width * (short ? .16 : .1);
     return {
@@ -1021,7 +1049,7 @@ export function makeArena(canvas, options = {}) {
     };
   }
   function hudBottom() {
-    const height = canvas.getBoundingClientRect().height;
+    const height = canvasRect().height;
     return (height < 520 ? 42 : 52) + 4;
   }
   function pruneFloaters(t) {
@@ -1056,15 +1084,10 @@ export function makeArena(canvas, options = {}) {
       sprite.material.opacity = p < .72 ? 1 : 1 - (p - .72) / .28;
     }, () => sprite.material.map.dispose());
   }
-  function linkStrike(from, to, color) {
-    attackLines.add(from, to, color, motion() ? .85 : .7);
-  }
-  function aimAt(actor, color) {
-    if (!actor?.mark) { if (actor) ring(actor.holder.position, color, .85, motion() ? .35 : .45); return; }
-    actor.markedUntil = now() + (motion() ? .42 : .55);
-    actor.mark.material.color.set(color);
-    actor.mark.visible = true;
-  }
+  // Who hit whom reads from the strike itself: the attacker turns and lunges,
+  // the target flashes, is pushed away from the attacker and shows the number,
+  // and the impact sparks take the attacker's side color. No beams or target rings.
+  const STRIKE_SPARK = { A: '#9ff7ee', B: '#ffb4a2' };
   function beginCast(actor, event) {
     if (!actor) return;
     const cue = abilityCue(event);
@@ -1080,7 +1103,7 @@ export function makeArena(canvas, options = {}) {
   // whole field at most 14.
   const numberLane = new Map();
   let numbersLive = 0;
-  function number(actor, text, color, { big = false, heal = false } = {}) {
+  function number(actor, text, color, { big = false, heal = false, boost = 1 } = {}) {
     if (!actor) return;
     const busy = numberLane.get(actor.key) || 0;
     if (!big && (busy >= 3 || numbersLive >= 14)) return;
@@ -1089,7 +1112,8 @@ export function makeArena(canvas, options = {}) {
     const lane = busy + 1;
     numberLane.set(actor.key, lane);
     after(.5, () => numberLane.set(actor.key, Math.max(0, (numberLane.get(actor.key) || 1) - 1)));
-    const scale = big ? .78 : .55;
+    const scale = (big ? .78 : .55) * boost; // feel: bigger hits draw bigger
+    const feel = feelNow();
     const grow = big ? 1.3 : 1;
     const t = now();
     pruneFloaters(t);
@@ -1106,7 +1130,7 @@ export function makeArena(canvas, options = {}) {
     const sprite = textSprite(text, color, { size: big ? 60 : 46, scale, outline: heal ? '#0c2a14' : '#1b0f12' });
     sprite.position.copy(at);
     addFx(sprite, big ? 1.1 : .9, p => {
-      const s = big ? (p < .15 ? .6 + p / .15 * .7 : Math.max(1, 1.3 - (p - .15))) : 1;
+      const s = big ? (p < .15 ? .6 + p / .15 * .7 : Math.max(1, 1.3 - (p - .15))) : numberPop(p, feel);
       sprite.scale.set(scale * 2.4 * s, scale * s, 1);
       sprite.position.y = at.y + ease(p) * .55;
       sprite.material.opacity = p < .65 ? 1 : 1 - (p - .65) / .35;
@@ -1128,6 +1152,22 @@ export function makeArena(canvas, options = {}) {
     if (!motion()) return;
     focus = point.clone();
     focusUntil = clock + seconds;
+  }
+  // ----- game feel (numbers in autobattler/feel.mjs) -----
+  // Settings-aware: reduced motion turns these off, Low effects tones them down.
+  const feelNow = () => ({ motion: motion(), effects: options.effects?.() || 'full', quality: high ? 'high' : 'low' });
+  function feelShake(kind) { shake = Math.max(shake, shakeAmount(kind, feelNow())); }
+  let stopReady = 0;
+  // Hit-stop: the fight clock nearly freezes for a few frames on a heavy blow.
+  // It never interrupts a slow-motion beat and waits out a cooldown between stops.
+  function hitStop(kind) {
+    const real = performance.now();
+    if (real < slowUntil || real < stopReady) return;
+    const stop = hitStopFor(kind, feelNow(), fight?.speed?.() || 1);
+    if (!stop) return;
+    timeScale = Math.min(timeScale, stop.scale);
+    slowUntil = real + stop.seconds * 1000;
+    stopReady = real + FEEL.hitStopCooldown * 1000;
   }
 
   const actorFor = (side, id) => id ? actors.get(side + ':' + id) : null;
@@ -1151,9 +1191,9 @@ export function makeArena(canvas, options = {}) {
       paintBar(target);
       knockback(target, source, event.amount);
       const big = event.amount >= 40;
-      number(target, String(event.amount) + (big ? '!' : ''), big ? '#ffd35c' : '#ffffff', { big });
-      if (!magic) { flashStar(chestOf(target), '#fff6e0', big ? 1.2 : .8); sparks.burst(chestOf(target), '#ffd8b0', big ? 16 : 9, { speed: 1.6, life: .45 }); }
-      if (big && motion()) shake = Math.max(shake, .16);
+      number(target, String(event.amount) + (big ? '!' : ''), big ? '#ffd35c' : '#ffffff', { big, boost: numberBoost(event.amount) });
+      if (!magic) { flashStar(chestOf(target), '#fff6e0', big ? 1.2 : .8); sparks.burst(chestOf(target), (source && STRIKE_SPARK[source.side]) || '#ffd8b0', big ? 16 : 9, { speed: 1.6, life: .45 }); }
+      if (big) { feelShake('big'); hitStop('big'); }
     });
   }
 
@@ -1177,18 +1217,12 @@ export function makeArena(canvas, options = {}) {
         const worn = event.via === 'melee' || event.via === 'shot' ? fight.gear?.get(other(event.side) + ':' + event.sourceId) : null;
         if (worn) after(.12, () => useRelic(other(event.side), worn, source));
         if (event.via === 'commander') { hurt(target, null, event, .55, 'spell'); break; }
-        if (source && target) {
-          face(source, target.holder.position);
-          const tint = source.side === 'A' ? '#14ffe4' : '#ff4a38';
-          linkStrike(chestOf(source), chestOf(target), tint);
-          aimAt(target, tint);
-        }
+        if (source && target) face(source, target.holder.position);
         if (event.via === 'melee' && source) {
           source.attackAt = now(); source.attackDur = strikeTime();
           const strikeAt = source.attackDur * .5;
           const kind = source.rig.spec.attack;
           if (target) after(strikeAt * .9, () => {
-            linkStrike(chestOf(source), chestOf(target), source.side === 'A' ? '#14ffe4' : '#ff4a38');
             if (motion() && (kind === 'claw' || kind === 'bite' || kind === 'gore')) clawMarks(target, kind === 'bite' ? '#ffffff' : '#ffe0c0');
             else if (motion()) swoosh(source, target, source.side === 'A' ? '#dffcff' : '#fff0e6');
           });
@@ -1224,7 +1258,7 @@ export function makeArena(canvas, options = {}) {
       case 'shield': {
         const source = actorFor(event.side, event.sourceId);
         const target = actorFor(event.side, event.targetId);
-        if (source) { beginCast(source, event); if (target && target !== source) { linkStrike(chestOf(source), chestOf(target), '#cfe8ff'); projectile(mouthOf(source), chestOf(target), 'holy'); } }
+        if (source) { beginCast(source, event); if (target && target !== source) projectile(mouthOf(source), chestOf(target), 'holy'); }
         if (target) after(.15, () => { target.shieldValue = event.shield; paintBar(target); target.bubbleAt = now(); ring(target.holder.position, '#cfe8ff', 1, .5); });
         break;
       }
@@ -1235,8 +1269,7 @@ export function makeArena(canvas, options = {}) {
         if (event.icon === '⌛' && event.targetId) {
           const target = actorFor(other(event.side), event.targetId);
           if (target) {
-            aimAt(target, cue.color);
-            if (source) { linkStrike(chestOf(source), chestOf(target), cue.color); projectile(mouthOf(source), chestOf(target), magicOf(source), { size: .8, tint: cue.color }); }
+            if (source) { face(source, target.holder.position); projectile(mouthOf(source), chestOf(target), magicOf(source), { size: .8, tint: cue.color }); }
             after(.3, () => { target.stunUntil = now() + (event.ticks || 6) * tickSeconds(); });
           }
         } else if (event.icon === '⚡' && source) {
@@ -1276,7 +1309,7 @@ export function makeArena(canvas, options = {}) {
         if (spell.slow) { slowmo(.5, .4); if (target || ally) lookAt((target || ally).holder.position, .9); }
         if (event.spellKind === 'breath' && caster && target) {
           after(.25, () => breath(caster, target, 'prism', .6));
-          if (motion()) shake = Math.max(shake, .12);
+          feelShake('spell');
         } else if (event.spellKind === 'thirst' && caster && target) {
           after(.2, () => projectile(chestOf(caster), chestOf(target), 'shadow', { size: 1.3, dur: .35 }));
           after(.6, () => { for (let i = 0; i < 6; i++) after(i * .05, () => sparks.stream(chestOf(target), chestOf(caster).sub(chestOf(target)).normalize(), '#ff3d5e', 3, { speed: 5, life: .5 })); });
@@ -1284,13 +1317,13 @@ export function makeArena(canvas, options = {}) {
           lightning(headOf(caster), chestOf(target), '#7fd4ff');
         } else if (event.spellKind === 'outburst' && target) {
           const top = chestOf(target).add(new THREE.Vector3(event.side === 'A' ? -1.5 : 1.5, 5, 0));
-          after(.15, () => projectile(top, chestOf(target), 'fire', { size: 2.2, dur: .4, arc: 0, onHit: () => { ring(target.holder.position, '#ff6a2a', 2.2, .6); if (motion()) shake = Math.max(shake, .18); } }));
+          after(.15, () => projectile(top, chestOf(target), 'fire', { size: 2.2, dur: .4, arc: 0, onHit: () => { ring(target.holder.position, '#ff6a2a', 2.2, .6); feelShake('heavySpell'); } }));
         } else if (event.spellKind === 'courage' && ally) {
           beam(ally.holder.position.clone().setY(6), ally.holder.position.clone().setY(.2), '#ffe08a');
           ring(ally.holder.position, '#ffe08a', 1.6, .8);
           after(.3, () => number(ally, '+' + event.amount + ' ⚔', '#ffe08a', { big: true }));
         } else if (event.spellKind === 'fling' && ally && target) {
-          after(.1, () => projectile(chestOf(ally), chestOf(target), 'fire', { size: 1.8, arc: 2.5, dur: .55, onHit: () => { ring(target.holder.position, '#e08a3a', 2, .6); if (motion()) shake = Math.max(shake, .18); } }));
+          after(.1, () => projectile(chestOf(ally), chestOf(target), 'fire', { size: 1.8, arc: 2.5, dur: .55, onHit: () => { ring(target.holder.position, '#e08a3a', 2, .6); feelShake('heavySpell'); } }));
         } else if (event.spellKind === 'proliferate') {
           for (const actor of actors.values()) {
             if (actor.side !== event.side || actor.commander || actor.dead) continue;
@@ -1323,6 +1356,12 @@ export function makeArena(canvas, options = {}) {
           sparks.burst(chestOf(actor), '#fff3d8', 16, { speed: 1.2, up: 1.2, life: .8, gravity: -.4 });
           puffs.burst(actor.holder.position.clone().setY(.3), '#b8aaa0', 6, { speed: .6, up: .4, life: .8, spread: .7, gravity: .2 });
           const left = [...actors.values()].filter(a => a.side === actor.side && !a.dead && !a.dying && !a.commander).length;
+          // Feel: shards in the creature's colors, a white pop, a thump and a beat of hit-stop.
+          const feel = feelNow(), colors = shardColors(actor.colors), shards = particles(FEEL.death.shards, feel);
+          if (shards) for (const color of colors) sparks.burst(chestOf(actor), color, Math.max(1, Math.round(shards / colors.length)), { speed: 2.6, up: 1.8, life: .65, gravity: -3, spread: .35 });
+          if (flashOn(feel)) flashStar(chestOf(actor), '#ffffff', 1.1);
+          feelShake(left ? 'kill' : 'lastKill');
+          if (left) hitStop('kill');
           if (!left) { slowmo(.7, .3); lookAt(actor.holder.position, 1.0); }
         });
         break;
@@ -1357,6 +1396,11 @@ export function makeArena(canvas, options = {}) {
       // Who wears which equipment, and each side's spell casts so far (for the artifacts' glow).
       gear: new Map(result.opening.filter(unit => unit.gear).map(unit => [unit.side + ':' + unit.instanceId, unit.gear])), casts: { A: 0, B: 0 },
     };
+    // Creatures the fight will summon: build their figures during the intro, one
+    // per frame, instead of on the frame they appear.
+    const summons = new Map();
+    for (const event of result.events) if (event.kind === 'spawn' && event.unit) { const card = hooks.cardFor(event.unit); if (card) summons.set(card.id + ':' + (event.unit.star || 1), [card, event.unit.star || 1]); }
+    [...summons.values()].forEach(([card, star], i) => after(.1 + i * .12, () => { try { prepareFigure(blueprintFor(card, star)); } catch {} }));
     // Lightning Greaves: the creature wearing them charges in at once.
     let greaves = 0;
     for (const [key, id] of fight.gear) if (id === 'lightning-greaves') { const at = .45 + greaves++ * .3; after(at, () => useRelic(key[0], id, actors.get(key), { force: true })); }
@@ -1389,7 +1433,7 @@ export function makeArena(canvas, options = {}) {
     numberLane.clear(); numbersLive = 0; floaters.length = 0;
     for (const item of fx) dropFx(item);
     fx.length = 0;
-    sparks.clear(); puffs.clear(); attackLines.clear();
+    sparks.clear(); puffs.clear();
     for (const relic of relics.values()) relic.glowAt = -9;
     timeScale = 1;
     for (const actor of actors.values()) {
@@ -1429,7 +1473,7 @@ export function makeArena(canvas, options = {}) {
           if (caster) knockback(target, caster, 120);
           lifeNumber(target, amount);
         }
-        if (motion()) shake = Math.max(shake, .22);
+        feelShake('strike');
         slowmo(.35, .45);
         fight?.onStrike?.({ phase: 'hit', from: fromSide, to: toSide, amount });
         canvas.dataset.strikes = String((Number(canvas.dataset.strikes) || 0) + 1);
@@ -1537,6 +1581,7 @@ export function makeArena(canvas, options = {}) {
     const look = ARTIFACT_LOOK[id] || { glow: '#ffffff', sparks: ['#ffffff'] };
     const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: dot, color: look.glow, transparent: true, opacity: .2, depthWrite: false, blending: THREE.AdditiveBlending }));
     holder.add(halo);
+    hideInk(holder);
     relicGroup.add(holder);
     const phase = Math.random() * 6;
     return { key: side + ':' + id, side, id, holder, spin, rig, halo, look, color: new THREE.Color(look.glow), fit: RELIC_SIZE / Math.max(.2, blueprint.dims.size), glowAt: -9, popAt: -9, phase, turn: phase };
@@ -1744,7 +1789,7 @@ export function makeArena(canvas, options = {}) {
     for (const actor of actors.values()) actor.holder.visible = !on;
     relicGroup.visible = !on;
     if (on) {
-      gateView ||= makeGate({ scene, sparks, dot, star, high, motion, lowFx, light: gateLight });
+      gateView ||= makeGate({ scene, sparks, dot, star, high: high && !lite, motion, lowFx, light: gateLight });
       gateView.group.visible = true;
       lightFor('studio');
       return gateView;
@@ -1866,17 +1911,23 @@ export function makeArena(canvas, options = {}) {
     }
   }
   let sizeKey = '';
+  // The canvas rectangle, read once per rendered frame (before the frame's
+  // HUD writes) and reused by every projection in that frame.
+  let frameRect = null;
+  const canvasRect = () => frameRect || canvas.getBoundingClientRect();
   function resize() {
-    const rect = canvas.getBoundingClientRect();
+    const rect = canvasRect();
     const w = Math.max(1, Math.round(rect.width)), h = Math.max(1, Math.round(rect.height));
     // A menu showcase draws one figure, so it can afford to supersample: the
     // lighter detail level has no MSAA, and this smooths its edges.
+    const rich = high && !lite, step = LITE_STEPS[lite];
     const [cap, budget, want] = showcase || gateOn
-      ? [high ? 2 : 1.6, high ? 3200000 : 1800000, Math.max(devicePixelRatio || 1, 1.5)]
-      : [high ? 2 : 1.25, high ? 2600000 : 900000, devicePixelRatio || 1];
+      ? [rich ? 2 : 1.6, rich ? 3200000 : 1800000, Math.max(devicePixelRatio || 1, 1.5)]
+      : [step ? step.cap : rich ? 2 : 1.25, step ? step.budget : rich ? 2600000 : 900000, devicePixelRatio || 1];
     // Limit fill cost on narrow, high-density displays without resizing hit targets.
     const phone = Math.min(w, h) <= 520;
-    const dpr = Math.min(cap, want, Math.sqrt(Math.min(budget, phone ? (high ? 1400000 : 650000) : Infinity) / (w * h)));
+    const phoneBudget = step && !showcase && !gateOn ? step.phone : rich ? 1400000 : 650000;
+    const dpr = Math.min(cap, want, Math.sqrt(Math.min(budget, phone ? phoneBudget : Infinity) / (w * h)));
     const box = gateOn ? options.gate?.() : showcase ? options.showcase?.() : null;
     const next = w + 'x' + h + 'x' + dpr + (gateOn ? 'g' : '') + (showcase || gateOn ? 's' + (box ? [box.top, box.bottom, box.left, box.right].map(v => v.toFixed(3)).join() : '') : '');
     if (next === sizeKey) return false;
@@ -1933,10 +1984,12 @@ export function makeArena(canvas, options = {}) {
     const kp = k > 0 ? pulse(1 - k, 0, 1) : 0;
     const kx = actor.knock.x * kp, kz = actor.knock.z * kp;
     const c = Math.cos(actor.yaw), s = Math.sin(actor.yaw);
-    const lunge = actor.rig.spec.attack === 'cast' || actor.commander ? 0 : pulse(actor.attack, .35, .75) * .3;
+    const lunge = actor.rig.spec.attack === 'cast' || actor.commander ? 0 : pulse(actor.attack, .35, .75) * .38;
     actor.lift.position.set(kx * c - kz * s, 0, kx * s + kz * c + lunge);
     if (actor.dead) {
       const age = Math.min(1, (t - actor.deadAt) / 1.0);
+      const squash = t - actor.deadAt < .5 ? deathSquash(t - actor.deadAt, feelNow()) : 0; // feel: a quick squash as it falls
+      actor.lift.scale.set(1 + squash * .6, 1 - squash, 1 + squash * .6);
       actor.lift.rotation.z = -ease(age * 1.4) * 1.45;
       actor.lift.position.y = -ease(Math.max(0, age - .4) / .6) * .5;
       setRigOpacity(actor.rig, Math.max(0, 1 - age));
@@ -1944,7 +1997,6 @@ export function makeArena(canvas, options = {}) {
       if (actor.base.userData.size) actor.base.scale.setScalar(Math.max(.01, (1 - ease(age)) * actor.base.userData.size));
       actor.stunRing.visible = false; actor.bubble.visible = false;
       if (actor.pairMark) actor.pairMark.visible = false;
-      if (actor.mark) actor.mark.visible = false;
       return;
     }
     const cheer = t < actor.cheerUntil ? 1 : 0;
@@ -1964,16 +2016,13 @@ export function makeArena(canvas, options = {}) {
       actor.pairMark.visible = show;
       if (show) actor.pairMark.material.opacity = motion() ? .32 + Math.sin(t * 3 + actor.phase) * .16 : .5;
     }
-    if (actor.mark) {
-      const left = actor.markedUntil - t;
-      actor.mark.visible = left > 0;
-      if (left > 0) actor.mark.material.opacity = Math.max(0, Math.min(1, left / .18)) * .9;
-    }
     if (actor.width) {
       const planning = view.shop && !fight;
       for (const child of actor.bar.children) child.visible = !planning;
       actor.shown = actor.shown > actor.ratio ? Math.max(actor.ratio, actor.shown - dt * .9) : actor.ratio;
       setBar(actor.lag, actor.width, actor.shown);
+      // An empty shield strip or a caught-up drain strip is still a draw call.
+      if (!planning) { actor.shield.visible = actor.shieldValue > 0; actor.lag.visible = actor.shown > actor.ratio + 1e-3; }
     }
     const flashAge = t - actor.bubbleAt;
     const shieldOn = actor.shieldValue > 0 && !actor.commander && (!view.shop || !!fight);
@@ -1986,24 +2035,38 @@ export function makeArena(canvas, options = {}) {
     const team = actor.base.userData.team;
     if (team) {
       const picked = view.selected === actor.key;
-      team.material.color.set(picked ? '#ffd98a' : TEAM[actor.side]);
+      team.material.color.copy(picked ? TILE_COLOR.hover : TEAM_COLOR[actor.side] || TILE_COLOR.hover);
       team.material.opacity = picked ? .7 + Math.sin(t * 6) * .25 : .85;
       team.scale.setScalar(picked ? .9 + Math.sin(t * 6) * .05 : .82);
     }
   }
 
+  const TILE_COLOR = { idle: new THREE.Color('#8ff0d8'), hover: new THREE.Color('#ffd98a'), enemy: new THREE.Color('#ff8a7a') };
+  let enemyList = null, enemySet = new Set();
+  const focusAt = new THREE.Vector3();
   function loop(stamp) {
     frame = requestAnimationFrame(loop);
-    if (stopped || document.hidden || (options.paused?.() && !portraitQueue.length && !fight)) { lastFrame = stamp; return; }
     // Reduced motion needs a new frame only after interaction, a resize or
-    // a queued portrait. Avoid rendering an idle island at display refresh.
-    if (!dirty && !fight && !portraitQueue.length && !relicsBusy && !gateBusy) {
-      if (!motion()) { lastFrame = stamp; return; }
-      if (stamp - lastFrame < (high ? 1000 / 35 : 1000 / 24)) return;
-    }
-    const real = Math.min(.25, Math.max(0, (stamp - lastFrame) / 1000));
+    // a queued portrait. Idle scenes draw at a modest rate (perf.mjs), and a
+    // hidden tab or a menu over the field draws nothing.
+    const action = frameAction({
+      stopped, hidden: document.hidden, paused: !!options.paused?.() && !portraitQueue.length && !fight,
+      busy: !!fight || portraitQueue.length > 0 || relicsBusy || gateBusy, dirty, motion: motion(), sinceLast: stamp - lastFrame, high, lite,
+    });
+    if (action === 'sleep') { lastFrame = stamp; return; }
+    if (action === 'wait') return;
+    const gap = stamp - lastFrame;
+    const real = Math.min(.25, Math.max(0, gap / 1000));
     lastFrame = stamp;
     frameTimes.push(real); if (frameTimes.length > 120) frameTimes.shift();
+    // Fights render every frame: that is when frame times say something.
+    if (fight !== governed) { governed = fight; governor.reset(); }
+    if (fight && options.autoQuality?.() !== false) {
+      const next = governor.sample(gap);
+      if (next !== null && next > lite) stepLite(next);
+    }
+    const wasDirty = dirty;
+    frameRect = canvas.getBoundingClientRect();
     if (timeScale < 1 && performance.now() > slowUntil) timeScale = Math.min(1, timeScale + real * 4);
     const dt = real * timeScale;
     clock += dt;
@@ -2031,18 +2094,19 @@ export function makeArena(canvas, options = {}) {
       if (cheer) dirty = true;
       pose(showcase.rig, { attack: cheer ? 1 : cycle / 1.1, hit: 0, cast: cheer ? 0 : pulse((cycle - 2.4) / 1.2, 0, 1), walking: 0, phase: 1, cheer, lift: SHOWCASE_LIFT }, t);
     }
-    const enemyCells = new Set(view.enemyCells || []);
+    if (view.enemyCells !== enemyList) { enemyList = view.enemyCells; enemySet = new Set(enemyList || []); }
+    const planning = view.shop && !showcase && !gateOn && !fight;
     for (const [cell, tile] of tiles) {
-      const y = Number(cell.split(':')[1]);
       const hover = view.hover === cell;
-      let opacity = 0, color = '#8ff0d8';
-      if (view.shop && !showcase && !gateOn && !fight) {
-        if (y < ECONOMY.rows) { opacity = hover ? .62 : view.targets ? .3 + Math.sin(t * 4) * .08 : .08; if (hover) color = '#ffd98a'; }
-        else if (enemyCells.has(cell)) { opacity = .16; color = '#ff8a7a'; }
+      let opacity = 0, color = TILE_COLOR.idle;
+      if (planning) {
+        if (tile.userData.y < ECONOMY.rows) { opacity = hover ? .62 : view.targets ? .3 + Math.sin(t * 4) * .08 : .08; if (hover) color = TILE_COLOR.hover; }
+        else if (enemySet.has(cell)) { opacity = .16; color = TILE_COLOR.enemy; }
       }
       tile.visible = opacity > 0;
+      if (!tile.visible) continue;
       tile.material.opacity = opacity;
-      tile.material.color.set(color);
+      tile.material.color.copy(color);
     }
     for (let i = fx.length - 1; i >= 0; i--) {
       const item = fx[i];
@@ -2050,13 +2114,13 @@ export function makeArena(canvas, options = {}) {
       item.update?.(p);
       if (p >= 1) { dropFx(item); fx.splice(i, 1); }
     }
-    sparks.update(dt); puffs.update(dt); attackLines.update(dt);
+    sparks.update(dt); puffs.update(dt);
     syncPairRings();
     if (!showcase && !gateOn) ambientUpdate(t);
     for (const item of env?.live || []) item.update(t);
     // Camera: a short, gentle push toward big moments, and small shakes on heavy hits.
     camera.position.copy(camBase);
-    if (focus && clock < focusUntil) camera.position.lerp(focus.clone().setY(camBase.y * .6), pulse(1 - (focusUntil - clock), 0, 1) * .08);
+    if (focus && clock < focusUntil) camera.position.lerp(focusAt.copy(focus).setY(camBase.y * .6), pulse(1 - (focusUntil - clock), 0, 1) * .08);
     if (shake > 0) {
       shake = Math.max(0, shake - real);
       if (motion()) { camera.position.x += (Math.random() - .5) * shake * .5; camera.position.y += (Math.random() - .5) * shake * .3; }
@@ -2064,7 +2128,13 @@ export function makeArena(canvas, options = {}) {
     // Amortize the full-scene redraw across small batches of portraits.
     for (let count = 0; count < (fight ? 1 : 3) && portraitQueue.length; count++) paintPortrait();
     dirty = false;
+    if (emptyShadows) { renderer.shadowMap.needsUpdate = true; emptyShadows = false; }
+    else if (!lite) renderer.shadowMap.needsUpdate = shadowDue(shadowFrame++, { busy: !!fight || gateBusy || relicsBusy, dirty: wasDirty });
+    // A lighter step switches the shadow light off between fights: that
+    // recompiles the lit shaders, which a fight should never wait for.
+    if (lite && !shadowsOff && !fight && !emptyShadows) { shadowsOff = true; sun.castShadow = false; }
     renderer.render(scene, camera);
+    frameRect = null;
     canvas.dataset.frames = String((Number(canvas.dataset.frames) || 0) + 1);
   }
   // ----- figure portraits -----
@@ -2119,6 +2189,7 @@ export function makeArena(canvas, options = {}) {
   canvas.addEventListener('webglcontextlost', event => { event.preventDefault(); stopped = true; options.onLost?.(); });
   canvas.dataset.renderer = 'webgl';
   setArena(options.arena?.() || 'dominaria');
+  applyLite();
   frame = requestAnimationFrame(loop);
   resize();
 
@@ -2150,6 +2221,21 @@ export function makeArena(canvas, options = {}) {
       return true;
     },
     setView(next) { dirty = true; view = { ...view, ...next }; },
+    // Feel: confetti over the winning side's figures (the run's last win).
+    victoryBurst(side = 'A') {
+      const feel = feelNow();
+      const count = particles(FEEL.victory.confetti, feel);
+      if (!count) return false;
+      const colors = Object.values(MAGIC_COLOR);
+      const standing = [...actors.values()].filter(actor => actor.side === side && !actor.dead && actor.holder.visible);
+      standing.forEach((actor, index) => after(index * .08, () => {
+        sparks.burst(headOf(actor), colors[index % colors.length], count, { up: 2.6, speed: 2.4, life: 1.3, gravity: -1.6, spread: 1 });
+        ring(actor.holder.position, '#ffe08a', actor.commander ? 2.4 : 1.4, .8);
+      }));
+      feelShake('upgrade');
+      dirty = true;
+      return true;
+    },
     get layout() { return layout; },
     get sideView() { return layout === 'diorama'; },
     play,
@@ -2171,8 +2257,8 @@ export function makeArena(canvas, options = {}) {
     stats() {
       const sorted = [...frameTimes].sort((a, b) => a - b);
       const avg = frameTimes.reduce((sum, v) => sum + v, 0) / Math.max(1, frameTimes.length);
-      return { calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, geometries: renderer.info.memory.geometries, textures: renderer.info.memory.textures,
-        fps: avg ? Math.round(1 / avg) : 0, p95ms: Math.round((sorted[Math.floor(sorted.length * .95)] || 0) * 1000), actors: actors.size, quality: high ? 'high' : 'low' };
+      return { calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, geometries: renderer.info.memory.geometries, programs: renderer.info.programs?.length || 0, textures: renderer.info.memory.textures,
+        fps: avg ? Math.round(1 / avg) : 0, p95ms: Math.round((sorted[Math.floor(sorted.length * .95)] || 0) * 1000), actors: actors.size, quality: high ? 'high' : 'low', lite, pixelRatio: renderer.getPixelRatio() };
     },
     dispose() {
       stopped = true;
@@ -2187,9 +2273,9 @@ export function makeArena(canvas, options = {}) {
       gateView?.dispose();
       disposeEnv();
       for (const item of fx) dropFx(item);
-      sparks.dispose(); puffs.dispose(); attackLines.dispose(); dot.dispose(); star.dispose();
+      sparks.dispose(); puffs.dispose(); warmGeo.dispose(); warmLineGeo.dispose(); for (const object of warm) object.material.dispose(); dot.dispose(); star.dispose();
       for (const texture of labels.values()) texture.dispose();
-      for (const geo of [tileGeo, discGeo, rimGeo, bubbleGeo, ringGeo, swooshGeo, shadowGeo, pairGeo, markGeo]) geo.dispose();
+      for (const geo of [tileGeo, discGeo, rimGeo, bubbleGeo, ringGeo, swooshGeo, shadowGeo, pairGeo]) geo.dispose();
       discMat.dispose(); shadowMat.dispose();
       for (const pack of gemPacks.values()) { pack.material.dispose(); pack.map.dispose(); }
       for (const tile of tiles.values()) tile.material.dispose();

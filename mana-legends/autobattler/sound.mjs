@@ -1,27 +1,40 @@
 // Sound for Mana Legends: short synthesized effects and small procedural music
 // loops, all made in the browser with Web Audio (no audio files). Music and
 // effects have separate volumes. Nothing plays until the player turns sound on.
+// Each cue is a few short layers, all synthesized:
+// - notes: tones played one after another (`gap` apart; 0 plays them together),
+//   with an optional pitch `slide` (end/start ratio) and a random `vary` detune
+//   so repeated cues don't sound identical;
+// - noise: a filtered noise burst (`band` highpass/lowpass/bandpass at `cutoff`,
+//   optionally swept to `sweep` for a whoosh) at `noiseLevel`;
+// - thump: a low sine that drops in pitch, for weight.
+// `min` is the shortest gap in milliseconds between two plays of the same cue.
 const cues = {
-  buy: { notes: [523, 784], wave: 'triangle', len: .14, level: .05 },
-  sell: { notes: [392, 262], wave: 'triangle', len: .16, level: .05 },
-  reroll: { notes: [440, 554, 659], wave: 'square', len: .08, level: .025 },
-  pickup: { notes: [698], wave: 'sine', len: .08, level: .05 },
-  drop: { notes: [494, 659], wave: 'sine', len: .1, level: .05 },
-  merge: { notes: [523, 659, 784, 1047], wave: 'triangle', len: .22, level: .06, gap: .07 },
-  upgrade: { notes: [659, 831, 988, 1319, 1568], wave: 'triangle', len: .32, level: .06, gap: .06 },
-  attack: { noise: .07, notes: [180], wave: 'sawtooth', len: .07, level: .03 },
-  shot: { notes: [880, 660], wave: 'sine', len: .09, level: .025, gap: .03 },
-  ability: { notes: [880, 1174], wave: 'sine', len: .16, level: .04 },
-  spell: { notes: [392, 523, 659, 784, 1047], wave: 'sawtooth', len: .3, level: .035, gap: .04 },
-  death: { notes: [196, 147, 110], wave: 'triangle', len: .18, level: .045 },
-  heal: { notes: [523, 659, 880], wave: 'sine', len: .2, level: .035 },
-  shield: { notes: [740, 988], wave: 'sine', len: .2, level: .03 },
-  victory: { notes: [392, 494, 587, 784, 988], wave: 'triangle', len: .45, level: .06, gap: .12 },
+  buy: { notes: [523, 784], wave: 'triangle', len: .14, level: .05, noise: .16, band: 'bandpass', cutoff: 900, sweep: 3200, noiseLevel: .035 },
+  sell: { notes: [1319, 1760], wave: 'square', len: .07, level: .02, gap: .06, thump: { from: 330, to: 220, len: .1, level: .03 } },
+  reroll: { notes: [660, 880, 990], wave: 'square', len: .05, level: .02, gap: .04, noise: .05, band: 'highpass', cutoff: 3000, noiseLevel: .03 },
+  pickup: { notes: [698], wave: 'sine', len: .08, level: .05, slide: 1.25 },
+  drop: { notes: [494, 659], wave: 'sine', len: .1, level: .045, thump: { from: 150, to: 60, len: .12, level: .07 }, noise: .05, band: 'lowpass', cutoff: 500, noiseLevel: .05 },
+  merge: { notes: [523, 659, 784, 1047, 1319], wave: 'triangle', len: .22, level: .055, gap: .06, shimmer: [2093, 2637, 3136] },
+  upgrade: { notes: [659, 831, 988, 1319, 1568], wave: 'triangle', len: .32, level: .06, gap: .06, shimmer: [2637, 3136, 3951], thump: { from: 110, to: 55, len: .3, level: .06 } },
+  levelup: { notes: [392, 523, 659, 784, 1047], wave: 'triangle', len: .2, level: .05, gap: .055, thump: { from: 160, to: 80, len: .2, level: .05 } },
+  attack: { noise: .07, notes: [180], wave: 'sawtooth', len: .07, level: .03, slide: .7, vary: .08, min: 45 },
+  'hit-big': { noise: .12, band: 'lowpass', cutoff: 1400, noiseLevel: .09, notes: [220], wave: 'sawtooth', len: .14, level: .035, slide: .45, vary: .05, thump: { from: 120, to: 45, len: .2, level: .11 }, min: 90 },
+  shot: { notes: [880, 660], wave: 'sine', len: .09, level: .025, gap: .03, vary: .06, min: 45 },
+  ability: { notes: [880, 1174], wave: 'sine', len: .16, level: .04, min: 60 },
+  spell: { notes: [392, 523, 659, 784, 1047], wave: 'sawtooth', len: .3, level: .035, gap: .04, noise: .3, band: 'bandpass', cutoff: 600, sweep: 2400, noiseLevel: .025 },
+  death: { notes: [196, 147, 110], wave: 'triangle', len: .18, level: .045, noise: .14, band: 'highpass', cutoff: 2600, noiseLevel: .05, shimmer: [1760, 2349], vary: .04, min: 70 },
+  heal: { notes: [523, 659, 880], wave: 'sine', len: .2, level: .035, min: 80 },
+  shield: { notes: [740, 988], wave: 'sine', len: .2, level: .03, min: 80 },
+  victory: { notes: [392, 494, 587, 784, 988], wave: 'triangle', len: .45, level: .06, gap: .12, shimmer: [1976, 2349, 2960, 3951], thump: { from: 98, to: 49, len: .5, level: .06 } },
   defeat: { notes: [330, 262, 196, 147], wave: 'triangle', len: .45, level: .05, gap: .16 },
-  click: { notes: [880], wave: 'sine', len: .04, level: .03 },
-  'defeat-hit': { noise: .12, notes: [220, 147, 98], wave: 'sawtooth', len: .22, level: .05, gap: .05 },
+  click: { notes: [880], wave: 'sine', len: .04, level: .03, min: 25 },
+  'defeat-hit': { noise: .12, notes: [220, 147, 98], wave: 'sawtooth', len: .22, level: .05, gap: .05, thump: { from: 90, to: 40, len: .3, level: .08 } },
   mana: { notes: [1175, 1568], wave: 'sine', len: .07, level: .022, gap: .03 },
   round: { notes: [262, 392, 523], wave: 'square', len: .12, level: .025, gap: .09 },
+  fight: { notes: [196, 294, 392], wave: 'triangle', len: .35, level: .035, gap: 0, noise: .25, band: 'bandpass', cutoff: 400, sweep: 3600, noiseLevel: .04, thump: { from: 130, to: 50, len: .25, level: .07 } },
+  'round-win': { notes: [523, 659, 784, 1047], wave: 'triangle', len: .2, level: .05, gap: .07, shimmer: [2093] },
+  'round-loss': { notes: [392, 349, 294], wave: 'triangle', len: .24, level: .04, gap: .11 },
   reward: { notes: [784, 988, 1175, 1568], wave: 'triangle', len: .25, level: .05, gap: .08 },
 };
 
@@ -44,6 +57,7 @@ export function makeSound() {
   let sfxBus = null, musicBus = null;
   let track = null, nextBar = 0, bar = 0, timer = 0;
   let wanted = null;
+  const lastPlayed = {};
   function init() {
     const Audio = window.AudioContext || window.webkitAudioContext;
     if (!Audio) return null;
@@ -59,11 +73,12 @@ export function makeSound() {
     if (context.state === 'suspended') context.resume().catch(() => {});
     return context;
   }
-  function tone(bus, freq, at, duration, level, wave = 'sine', attack = .015) {
+  function tone(bus, freq, at, duration, level, wave = 'sine', attack = .015, slide = 0) {
     const osc = context.createOscillator();
     const gain = context.createGain();
     osc.type = wave;
     osc.frequency.setValueAtTime(freq, at);
+    if (slide) osc.frequency.exponentialRampToValueAtTime(Math.max(20, freq * slide), at + duration);
     gain.gain.setValueAtTime(.0001, at);
     gain.gain.exponentialRampToValueAtTime(Math.max(.0001, level), at + attack);
     gain.gain.exponentialRampToValueAtTime(.0001, at + duration);
@@ -72,19 +87,27 @@ export function makeSound() {
     osc.start(at);
     osc.stop(at + duration + .05);
   }
-  function noise(at, duration, level) {
-    const length = Math.max(1, Math.floor(context.sampleRate * duration));
-    const buffer = context.createBuffer(1, length, context.sampleRate);
-    const data = buffer.getChannelData(0);
-    for (let i = 0; i < length; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / length);
+  // One second of white noise, made once and reused by every burst.
+  let noiseBuffer = null;
+  function noise(at, duration, level, { band = 'highpass', cutoff = 1200, sweep = 0 } = {}) {
+    if (!noiseBuffer) {
+      noiseBuffer = context.createBuffer(1, context.sampleRate, context.sampleRate);
+      const data = noiseBuffer.getChannelData(0);
+      for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+    }
+    const length = Math.min(.95, Math.max(.01, duration));
     const source = context.createBufferSource();
     const gain = context.createGain();
     const filter = context.createBiquadFilter();
-    filter.type = 'highpass'; filter.frequency.value = 1200;
-    source.buffer = buffer;
-    gain.gain.value = level;
+    filter.type = band;
+    filter.frequency.setValueAtTime(cutoff, at);
+    if (sweep) filter.frequency.exponentialRampToValueAtTime(sweep, at + length);
+    if (band === 'bandpass') filter.Q.value = 1.2;
+    source.buffer = noiseBuffer;
+    gain.gain.setValueAtTime(level, at);
+    gain.gain.exponentialRampToValueAtTime(.0001, at + length);
     source.connect(filter); filter.connect(gain); gain.connect(sfxBus);
-    source.start(at);
+    source.start(at, Math.random() * (1 - length), length + .02);
   }
   // Schedules a bar or two ahead so the loop never stutters.
   function schedule() {
@@ -138,11 +161,23 @@ export function makeSound() {
     play(key) {
       const cue = cues[key];
       if (!enabled || !cue || !init() || context.state !== 'running') return;
+      // Don't stack the same cue (a busy fight plays many hits a second).
+      const stamp = context.currentTime * 1000;
+      if (stamp - (lastPlayed[key] ?? -1e9) < (cue.min ?? 30)) return;
+      lastPlayed[key] = stamp;
       const at = context.currentTime + .02;
-      if (cue.noise) noise(at, cue.noise, .05);
-      cue.notes.forEach((freq, index) => tone(sfxBus, freq, at + index * (cue.gap ?? .05), cue.len, cue.level, cue.wave));
+      const detune = cue.vary ? 1 + (Math.random() * 2 - 1) * cue.vary : 1;
+      if (cue.noise) noise(at, cue.noise, cue.noiseLevel ?? .05, cue);
+      cue.notes.forEach((freq, index) => tone(sfxBus, freq * detune, at + index * (cue.gap ?? .05), cue.len, cue.level, cue.wave, .015, cue.slide || 0));
+      if (cue.thump) tone(sfxBus, cue.thump.from, at, cue.thump.len, cue.thump.level, 'sine', .005, cue.thump.to / cue.thump.from);
+      if (cue.shimmer) {
+        const tail = at + (cue.notes.length - 1) * (cue.gap ?? .05);
+        cue.shimmer.forEach((freq, index) => tone(sfxBus, freq, tail + index * .045, .18, cue.level * .35, 'sine', .005));
+      }
     },
   };
 }
 
 export const MUSIC_TRACKS = Object.keys(TRACKS);
+// The effect cues, for tests (every cue the game plays exists and stays short).
+export const SOUND_CUES = cues;

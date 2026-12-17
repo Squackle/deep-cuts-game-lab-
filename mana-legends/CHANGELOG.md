@@ -1,5 +1,55 @@
 # Mana Legends changelog
 
+## 2.9.4 · Smoother fights, planes and a fairer climb
+
+Rules are now `mana-legends-2.9.4-planes`. A run saved on 2.9.1 to 2.9.3 keeps its team and carries on; only the last fight's replay is dropped.
+
+### Runs smoother
+
+- **Fewer draws.** Each figure draws in one call instead of one per body part, and floating numbers reuse painted textures. On a round 8 board a fight averages about 200 draws instead of about 420, and the shop about 160 instead of about 340 (High graphics, measured in a headless renderer, not yet timed on a real phone).
+- **No hitches mid-fight.** Every shader a fight needs is compiled on the arena's first frame, and summoned creatures' figures are built during the fight intro.
+- **Rests when idle.** The shop redraws only while something moves, and nothing draws behind menus or on a hidden tab.
+- **Steps down on its own.** If frames stay slow for a few seconds, graphics drop one level and a toast says so. Picking any Graphics option clears it.
+- **Starts faster.** The first screen loads about 440 KB of code instead of about 1.2 MB.
+
+### Feels better
+
+- Big hits and kills land with a short hit-stop and a small camera shake, damage numbers grow with the hit, and fallen creatures squash and shatter.
+- Merges rise in a pillar of light, a won expedition ends in a burst, and a "Round N" then "Fight!" banner opens each fight.
+- Layered sounds for big hits, level ups, the fight start and round wins and losses.
+- Buttons press and spring back, and bought cards fly to the bench.
+- Every effect respects Reduce motion, Low effects and Battery saver.
+- **No more beams or target rings while damage is assigned.** Who hit whom reads from the strike itself: the attacker turns and lunges a little further, the target flashes and is pushed back, and the impact sparks take the attacker's side color.
+
+### Fairer climb
+
+- **Round 4 is no longer a cliff.** The AI's first 2★ creature now comes at round 5, and round 6 rivals stay at level 4. Planner-style runs win round 4 about 75% of the time instead of 43%.
+- **Practice boss.** In Practice, rival artifacts follow Practice difficulty, so the boss carries fewer of them. A novice-style player beats the Practice boss about half the time instead of 13%.
+- **Korvold.** Fling no longer sacrifices an ally until Korvold has 4 or more, casts sooner (beat 20, then every 34) and hits harder, and each fallen ally adds 2 + round attack. Planner victory with Korvold rose from about 19% to 23%.
+- **Rafiq.** Unflinching Courage grants 6 + 3 per round attack (was 7 + 3).
+- **The AI's first fight** never uses Edgar or Rafiq, whose opening boards decided round 1 too often.
+- **Artifacts.** Sword of Fire and Ice is +8/+30 with 6 splash damage (was +10/+40 and 8). Lightning Greaves now also gives +4/+20. Skullclamp costs 10% life (was 20%).
+- **Level button.** Once a level adds no field slot, the button reads "Odds" so it's clear the mana buys better shop odds.
+- Shop text on upright phones is a little larger.
+
+### Fixes
+
+- **Rivals no longer stand off the board, and Fight no longer does nothing.** Some recorded player boards came from before the 6×6 field, when each side had a fourth row. Those rivals stood beside the board, and fighting one crashed before the battle started. The server no longer offers those boards, the game keeps its AI rival if it is offered one anyway, and a run that already saved such a rival gets this round's AI board when it loads.
+- If a fight still can't start for any other reason, the game now says so instead of staying silent.
+
+### Planes, streaks and the Daily expedition
+
+- **Planes.** Every expedition visits one plane, rolled from its seed and shown at the start of the run, in the HUD beside the round, and on the home screen's Continue button. Tap the plane for the list of planes.
+  - **Ravnica · Market Districts.** Rerolls cost 1 mana.
+  - **Innistrad · Restless Dead.** In every fight, the first creature to die on each side returns with half its life. Tokens don't count.
+  - **Zendikar · Landfall.** +1 mana every round. From round 7, rivals field one more 2★ creature.
+  - **Kamigawa · Neon Streets.** Level up costs 3 mana instead of 4.
+  - **Theros · Devotion.** Creatures that share a color with their commander get +10% attack. Rivals too.
+  - **Dominaria · Heroes' Legacy.** Against the round 8 boss, your creatures get +15% life.
+- **Streaks.** Two or three wins or losses in a row pay +1 mana at the start of the next round. Four or more pay +2. The income notice names the streak, and a chip in the HUD shows it. A losing run gets a little back while it rebuilds.
+- **Daily expedition.** A Daily button beside Practice starts today's expedition: the date (UTC) picks the seed, so everyone gets the same plane, shops and rivals that day. It plays offline with expedition rules and rewards. It never meets recorded boards and posts nothing, and there is no daily leaderboard.
+- A run saved before this update keeps playing with no plane. Recorded boards carry their plane, and the server's replay applies it.
+
 ## 2.9.3 · Card-art creatures
 
 Every creature figure is now checked against the card art the game shows, and 45 of the 51 creatures were repainted or restyled to match it. Some examples:

@@ -1317,6 +1317,138 @@ export function figureMaterial({ ghost = false, face = null, team = '#fff4e0' } 
   return material;
 }
 
+// ----- one draw per figure -----
+// A figure is a tree of bones, each with its own merged part. Drawn one mesh per
+// bone that is ~8 draw calls (and as many shadow draws) per figure. Instead the
+// parts are baked once per blueprint into one geometry in the root's space, each
+// vertex tagged with its bone, and drawn as a rigid skin: the renderer's skinning
+// path moves every vertex by its own bone's matrix, so the figure poses exactly
+// as before in one draw (plus one for its glow). Faces keep their own mesh, since
+// their painted texture reads bone-local positions. ?parts=1 turns batching off.
+const FLOAT = 1015; // THREE.FloatType (not in the tree-shaken bundle)
+let batching = !(typeof location !== 'undefined' && /[?&]parts=1(&|$)/.test(location.search || ''));
+export function setFigureBatching(on) { batching = !!on; }
+
+// The bone texture the renderer's skinning shader reads, filled from the bones'
+// world matrices once per frame (the renderer calls update()).
+class RigidSkeleton {
+  constructor(bones, boneInverses) {
+    this.bones = bones;
+    this.boneInverses = boneInverses;
+    this.boneMatrices = new Float32Array(bones.length * 16);
+    this.boneTexture = null;
+  }
+  computeBoneTexture() {
+    const size = Math.max(4, Math.ceil(Math.sqrt(this.bones.length * 4) / 4) * 4);
+    const data = new Float32Array(size * size * 4);
+    data.set(this.boneMatrices);
+    this.boneMatrices = data;
+    this.boneTexture = new THREE.DataTexture(data, size, size, THREE.RGBAFormat, FLOAT);
+    this.boneTexture.needsUpdate = true;
+    return this;
+  }
+  update() {
+    const out = this.boneMatrices;
+    for (let i = 0; i < this.bones.length; i++) tmpM.multiplyMatrices(this.bones[i].matrixWorld, this.boneInverses[i]).toArray(out, i * 16);
+    if (this.boneTexture) this.boneTexture.needsUpdate = true;
+  }
+  dispose() { if (this.boneTexture) { this.boneTexture.dispose(); this.boneTexture = null; } }
+}
+
+// A Mesh the renderer draws through its skinning path ('attached' bind mode).
+class RigidSkin extends THREE.Mesh {
+  constructor(geometry, material, skeleton) {
+    super(geometry, material);
+    this.isSkinnedMesh = true;
+    this.type = 'SkinnedMesh';
+    this.bindMode = 'attached';
+    this.bindMatrix = new THREE.Matrix4();
+    this.bindMatrixInverse = new THREE.Matrix4();
+    this.skeleton = skeleton;
+    // Parts swing past the rest pose's bounds; figures are always on the board.
+    this.frustumCulled = false;
+  }
+  bind(matrix) { this.bindMatrix.copy(matrix); this.bindMatrixInverse.copy(matrix).invert(); }
+  updateMatrixWorld(force) { super.updateMatrixWorld(force); this.bindMatrixInverse.copy(this.matrixWorld).invert(); }
+}
+
+// Each bone's rest transform below the root (the root's own transform left out).
+// Bones only move and turn (no scale), so normals turn with the same matrix.
+function restMatrices(bones) {
+  const index = new Map(bones.map((bone, i) => [bone.name, i]));
+  return bones.map(() => new THREE.Matrix4()).map((m, i, all) => {
+    const bone = bones[i];
+    if (!bone.parent) return m;
+    tmpE.set(...(bone.rot || [0, 0, 0]));
+    m.compose(tmpP.set(...bone.pos), tmpQ.setFromEuler(tmpE), tmpS.set(1, 1, 1));
+    return m.premultiply(all[index.get(bone.parent)]);
+  });
+}
+
+// The baked batch for one blueprint: body (all solid parts but faces) and glow,
+// each with skinIndex/skinWeight. Null when it would not save a draw.
+function batchFor(blueprint, faced) {
+  if (blueprint.batch !== undefined) return blueprint.batch;
+  const bones = blueprint.bones;
+  let batch = null;
+  if (bones.length > 1 && !bones[0].parent && bones.slice(1).every(bone => bone.parent)) {
+    const rest = restMatrices(bones);
+    const bake = (pick, withNormals) => {
+      const list = bones.map((bone, i) => [pick(bone), i]).filter(([geo]) => geo);
+      if (list.length < 2) return null;
+      let total = 0, indexCount = 0;
+      for (const [geo] of list) { total += geo.attributes.position.count; indexCount += geo.index ? geo.index.count : geo.attributes.position.count; }
+      const position = new Float32Array(total * 3), color = new Float32Array(total * 3);
+      const normal = withNormals ? new Float32Array(total * 3) : null;
+      const shine = list.some(([geo]) => geo.attributes.shine) ? new Float32Array(total) : null;
+      const skinIndex = new Uint16Array(total * 4), skinWeight = new Uint8Array(total * 4);
+      const index = new (total > 65535 ? Uint32Array : Uint16Array)(indexCount);
+      const v = new THREE.Vector3();
+      let offset = 0, at = 0;
+      for (const [geo, bone] of list) {
+        const m = rest[bone], count = geo.attributes.position.count;
+        const src = geo.attributes.position.array, nor = geo.attributes.normal?.array;
+        for (let k = 0; k < count; k++) {
+          v.fromArray(src, k * 3).applyMatrix4(m).toArray(position, (offset + k) * 3);
+          if (normal && nor) v.fromArray(nor, k * 3).transformDirection(m).toArray(normal, (offset + k) * 3);
+          skinIndex[(offset + k) * 4] = bone;
+          skinWeight[(offset + k) * 4] = 255;
+        }
+        color.set(geo.attributes.color.array, offset * 3);
+        if (shine && geo.attributes.shine) shine.set(geo.attributes.shine.array, offset);
+        if (geo.index) for (let k = 0; k < geo.index.count; k++) index[at++] = geo.index.array[k] + offset;
+        else for (let k = 0; k < count; k++) index[at++] = k + offset;
+        offset += count;
+      }
+      const out = new THREE.BufferGeometry();
+      out.setAttribute('position', new THREE.BufferAttribute(position, 3));
+      if (normal) out.setAttribute('normal', new THREE.BufferAttribute(normal, 3));
+      out.setAttribute('color', new THREE.BufferAttribute(color, 3));
+      if (shine) out.setAttribute('shine', new THREE.BufferAttribute(shine, 1));
+      out.setAttribute('skinIndex', new THREE.BufferAttribute(skinIndex, 4));
+      out.setAttribute('skinWeight', new THREE.BufferAttribute(skinWeight, 4, true));
+      out.setIndex(new THREE.BufferAttribute(index, 1));
+      out.computeBoundingSphere();
+      return { geometry: out, bones: list.map(([, bone]) => bone) };
+    };
+    const body = bake(bone => faced.has(bone.name) ? null : bone.solid, true);
+    const glow = bake(bone => bone.glow, false);
+    if (body || glow) batch = { body, glow };
+  }
+  blueprint.batch = batch;
+  return batch;
+}
+
+// Do a blueprint's one-time work (its batch and painted faces) ahead of need,
+// so a figure that appears mid-fight costs no build on that frame.
+export function prepareFigure(blueprint) {
+  const faces = {};
+  for (const decal of blueprint.decals || []) (faces[decal.bone] ||= []).push(decal);
+  for (const list of Object.values(faces)) paintFace(list);
+  if (batching) batchFor(blueprint, new Set(Object.keys(faces)));
+  return blueprint;
+}
+
 // A live rig: a tree of groups whose meshes share the cached geometry.
 export function instantiate(blueprint, { shadows = true, team = '#fff4e0' } = {}) {
   const ghost = !!blueprint.spec.ghost;
@@ -1326,13 +1458,16 @@ export function instantiate(blueprint, { shadows = true, team = '#fff4e0' } = {}
   const faces = {};
   for (const decal of blueprint.decals || []) (faces[decal.bone] ||= []).push(decal);
   const bones = {};
+  const batch = batching ? batchFor(blueprint, new Set(Object.keys(faces))) : null;
+  const order = [];
   for (const bone of blueprint.bones) {
     const group = new THREE.Group();
     group.position.set(...bone.pos);
     if (bone.rot) group.rotation.set(...bone.rot);
     group.userData.rest = group.position.clone();
     bones[bone.name] = group;
-    if (bone.solid) {
+    order.push(group);
+    if (bone.solid && !(batch?.body && !faces[bone.name])) {
       const face = faces[bone.name] ? paintFace(faces[bone.name]) : null;
       let skin = material;
       if (face) { skin = figureMaterial({ ghost, face, team }); materials.push(skin); }
@@ -1340,10 +1475,26 @@ export function instantiate(blueprint, { shadows = true, team = '#fff4e0' } = {}
       mesh.castShadow = shadows;
       group.add(mesh);
     }
-    if (bone.glow) group.add(new THREE.Mesh(bone.glow, glowMaterial));
+    if (bone.glow && !batch?.glow) group.add(new THREE.Mesh(bone.glow, glowMaterial));
     if (bone.parent) bones[bone.parent].add(group);
   }
-  return { root: bones.root, bones, material, materials, glowMaterial, spec: blueprint.spec, dims: blueprint.dims, ghost };
+  const root = order[0];
+  const skeletons = [];
+  if (batch) {
+    root.updateMatrixWorld(true);
+    // Body and glow share one skeleton, so the bones upload once per frame.
+    const skeleton = new RigidSkeleton(order, order.map(group => new THREE.Matrix4().copy(group.matrixWorld).invert()));
+    skeletons.push(skeleton);
+    for (const [part, mat, castShadow] of [[batch.body, material, shadows], [batch.glow, glowMaterial, false]]) {
+      if (!part) continue;
+      const mesh = new RigidSkin(part.geometry, mat, skeleton);
+      mesh.castShadow = castShadow;
+      root.add(mesh);
+      mesh.updateMatrixWorld(true);
+      mesh.bind(mesh.matrixWorld);
+    }
+  }
+  return { root: bones.root, bones, material, materials, glowMaterial, skeletons, spec: blueprint.spec, dims: blueprint.dims, ghost };
 }
 
 export function setRigOpacity(rig, value) {
@@ -1360,6 +1511,7 @@ export function flashRig(rig, amount) {
 export function disposeRig(rig) {
   for (const material of rig.materials) material.dispose();
   rig.glowMaterial.dispose();
+  for (const skeleton of rig.skeletons || []) skeleton.dispose();
 }
 
 // ----- animation -----

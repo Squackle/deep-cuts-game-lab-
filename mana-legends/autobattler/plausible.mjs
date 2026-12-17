@@ -8,6 +8,8 @@ import { ARTIFACTS, artifactAllowance } from './artifacts.mjs';
 import { COMMANDERS } from './commanders.mjs';
 import { ECONOMY, cardById, copiesForStar, incomeFor, levelRow, poolMax, sellValue } from './roster.mjs';
 import { TREASURE_CAP } from './simulate.mjs';
+import { STREAK_CAP } from './economy.mjs';
+import { MAX_PLANE_INCOME, minLevelCost } from './planes.mjs';
 
 // A run is won by beating round 8, and a lost fight there ends it, so no run goes past
 // roundsToWin today; 16 is the protocol ceiling both validators already used.
@@ -26,11 +28,13 @@ function bestRelics(round, field) {
 }
 
 // Every point of mana a run could have earned by the shop phase of a round: winning every
-// fight, holding the maximum interest, Treasure and commander mana, and the best relics.
+// fight, holding the maximum interest, Treasure and commander mana, the best relics, the
+// richest plane and the largest streak bonus.
 export function manaBudgetFor(round) {
   let total = incomeFor(1) + ECONOMY.startBonus;
   for (let next = 2; next <= round; next += 1) {
-    total += incomeFor(next) + ECONOMY.winBonus + ECONOMY.interestMax + TREASURE_CAP + MAX_COMMANDER_TREASURE + bestRelics(next - 1, 'income');
+    total += incomeFor(next) + ECONOMY.winBonus + ECONOMY.interestMax + TREASURE_CAP + MAX_COMMANDER_TREASURE + bestRelics(next - 1, 'income')
+      + MAX_PLANE_INCOME + STREAK_CAP;
   }
   return total;
 }
@@ -42,9 +46,12 @@ function freeXpFor(round) {
   return xp;
 }
 
+// The cheapest Level up on any plane.
+const LEVEL_COST = minLevelCost(ECONOMY.xpBuyCost);
+
 // The level a run could reach by a round with its mana spent on XP.
 export function maxLevelFor(round, mana = manaBudgetFor(round)) {
-  const bought = Math.floor(mana / ECONOMY.xpBuyCost) * ECONOMY.xpBuyAmount;
+  const bought = Math.floor(mana / LEVEL_COST) * ECONOMY.xpBuyAmount;
   return levelRow(freeXpFor(round) + bought).level;
 }
 
@@ -52,7 +59,7 @@ export function maxLevelFor(round, mana = manaBudgetFor(round)) {
 function xpCostFor(round, level) {
   const need = ECONOMY.levelUps.find(row => row.level === level)?.xp ?? 0;
   const missing = Math.max(0, need - freeXpFor(round));
-  return Math.ceil(missing / ECONOMY.xpBuyAmount) * ECONOMY.xpBuyCost;
+  return Math.ceil(missing / ECONOMY.xpBuyAmount) * LEVEL_COST;
 }
 
 // units: [{ cardId, star }]. Returns an error string, or '' when the roster could exist.

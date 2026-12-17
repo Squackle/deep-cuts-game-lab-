@@ -2,6 +2,10 @@
 
 [Mana Legends](https://deep-cuts-game-lab.pages.dev/mana-legends/) is an eight-fight browser auto battler. Pick a commander, recruit creatures with mana, arrange them on the board and watch the fight. Three identical creatures at the same rank merge into one at the next star. Win the eighth fight to win the run. Running out of life ends the expedition early.
 
+## Planes, streaks and the Daily expedition (next release)
+
+Every expedition visits one of six planes, rolled from the run's seed: Ravnica (rerolls cost 1), Innistrad (the first creature to die on each side returns at half life), Zendikar (+1 mana a round, tougher rivals from round 7), Kamigawa (Level up costs 3), Theros (+10% attack for creatures sharing their commander's colors, rivals too) and Dominaria (+15% life against the boss). The plane shows at the start of the run and beside the round; tap it for the list. Two or more wins or losses in a row pay +1 mana next round, and four or more pay +2. **Daily** on the home screen plays today's seed, the same for everyone, offline. The rules are in `autobattler/planes.mjs` and `autobattler/economy.mjs`; styles in `features.css`.
+
 ## 2.9.1 · Six by six
 
 The 6×6 field holds three recruits at level 2 and one more per level up to five at level 4. The bench holds five. Summons can join the battle temporarily. Extra recruits in older runs return to the bench as slots open. Tap the gray star to inspect the color bonus circling either commander.
@@ -60,7 +64,7 @@ Your commander stands on a dais and contributes a passive ability and an automat
 | Atraxa | Praetors’ Voice boosts attack for flying, vigilance, deathtouch or lifelink. | Tezzeret's Gambit grows attack and shields and renews lost protection on keyword allies. |
 | Niv-Mizzet | Parun speeds ability recharge and sparks a random enemy on allied casts. | Ral's Outburst targets the back line. Each spark since the last blast adds 12% damage up to 36%. |
 | Rafiq | Exalted rewards leaving creature slots open with up to +48% life and attack. | Unflinching Courage gives the strongest ally attack and lifelink. Its next attack hits twice. |
-| Korvold | Fae-Cursed turns losses into allied attack and up to two extra mana next round. | Fling sacrifices the lowest-life ally and stuns the strongest foe for three beats. It spares the last ally. |
+| Korvold | Fae-Cursed turns losses into allied attack and up to two extra mana next round. | Fling hits and stuns the strongest foe for three beats. With four or more allies it also hurls the lowest-life ally for extra damage. |
 
 These original game effects use the values in `autobattler/commanders.mjs`. The guide and simulator share the bond definitions in `autobattler/bonds.mjs`.
 
@@ -70,7 +74,7 @@ Every creature explains itself: the shop card shows its ability in a few words, 
 
 ## The arena
 
-Both boards share one 4×8 field. Your board's front row faces the enemy's front row across the middle. Every creature has a reach in cells, counted as a king moves in chess. Wizards, Shamans, Druids, Clerics, Archers and Warlocks reach 3. Dragons reach 2. Everything else reaches 1 and walks one cell at a time toward its target (haste walks faster, flying fastest). Fliers go for the back row and only block other fliers. When a creature is in reach it attacks; otherwise it steps. Creatures have more health than in 1.x, so a typical fight runs about 55 ticks, roughly 7 to 15 seconds at 1×. Speed cycles 1×, 2× and 3×, and Skip jumps to the result.
+Both boards share one 6×6 field: six columns, three rows per side. Your board's front row faces the enemy's front row across the middle. Every creature has a reach in cells, counted as a king moves in chess. Wizards, Shamans, Druids, Clerics, Archers and Warlocks reach 3. Dragons reach 2. Everything else reaches 1 and walks one cell at a time toward its target (haste walks faster, flying fastest). Fliers go for the back row and only block other fliers. When a creature is in reach it attacks; otherwise it steps. Creatures have more health than in 1.x, so a typical fight runs about 55 ticks, roughly 7 to 15 seconds at 1×. Speed cycles 1×, 2× and 3×, and Skip jumps to the result.
 
 The page draws the field with three.js (`arena/stage.mjs`) and original procedural figurines (`arena/figures.mjs` builds them from the per-card recipes in `arena/recipes.mjs`). The camera is fixed and frames the field between the HUD and the shop tray on any screen; on short screens it tilts higher and closer so cells stay big enough for a finger. Transparent buttons sit over each projected cell, so taps, drags and screen readers all use ordinary buttons. A dragged creature floats above your finger and snaps to the nearest open tile. Rendering only plays back the events `simulate()` already produced; it never decides an outcome. If WebGL cannot start, or the browser loses the WebGL context, the field falls back to a flat grid of cards and fights resolve at once. With reduced motion on, fights also resolve at once.
 
@@ -98,7 +102,7 @@ The AI opponent follows an explicit curve (`OPPONENT_CURVE` in `autobattler/econ
 
 ## Performance
 
-Battery saver (Settings) lowers resolution and disables field shadows and outlines. It defaults on for devices reporting four or fewer logical cores. [docs/PERFORMANCE-2.2.md](docs/PERFORMANCE-2.2.md) lists measured draw calls and triangles and what has not yet been measured on real phones.
+Battery saver (Settings) lowers resolution and disables field shadows and outlines. It defaults on for devices reporting four or fewer logical cores. Until a Graphics option is picked in Settings, the arena also steps its own graphics down (no shadows, then lower resolution) when fights run slower than about 25 fps, and remembers that on the device. The arena renders every frame only during fights and effects; an idle shop renders at 20–35 fps and a menu over the board or a hidden tab renders nothing. Each figure draws in one call. [docs/PERFORMANCE.md](docs/PERFORMANCE.md) has the current measurements, how they were taken and what has not been measured on real phones; [docs/PERFORMANCE-2.2.md](docs/PERFORMANCE-2.2.md) has the older ones.
 
 ## Assets and rights
 

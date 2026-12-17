@@ -17,7 +17,7 @@ function memory(initial = {}) {
 }
 
 test('roster is a swappable file of real creature cards', () => {
-  assert.equal(RULES_VERSION, 'mana-legends-2.9.1-six');
+  assert.equal(RULES_VERSION, 'mana-legends-2.9.4-planes');
   assert.ok(UNITS.length >= 45 && UNITS.length <= 55);
   const names = new Set();
   const colors = new Set();
@@ -264,9 +264,33 @@ test('2.7.0 saves keep Ornithopter and its equipment after the Escort upgrade', 
   const storage = memory({ [SAVE_KEY]: JSON.stringify(legacy) });
   for (const seed of [7, 9]) {
     const loaded = openSave(storage, () => seed);
-    assert.equal(loaded.version, 'mana-legends-2.9.1-six');
+    assert.equal(loaded.version, 'mana-legends-2.9.4-planes');
     assert.deepEqual(loaded.board, legacy.board.map(unit => ({ ...unit, col: unit.col + 1 })));
     assert.deepEqual(loaded.artifacts, legacy.artifacts);
     assert.equal(loaded.commander, legacy.commander);
   }
+});
+
+test('2.9.1 saves carry forward to the planes rules without moving the team', () => {
+  const old = freshRun(4);
+  old.version = 'mana-legends-2.9.1-six';
+  old.commander = 'edgar-markov';
+  old.board = [{ cardId: 'goblin-guide', star: 1, col: 4, row: 2, instanceId: 'u1' }];
+  old.nextId = 2;
+  const storage = memory({ [SAVE_KEY]: JSON.stringify(old) });
+  const loaded = openSave(storage, () => 7);
+  assert.equal(loaded.version, RULES_VERSION);
+  assert.deepEqual(loaded.board, old.board);
+  assert.equal(loaded.lastResult, null);
+});
+
+test('a saved rival standing off the field is swapped for the AI board on load', () => {
+  const run = freshRun(5);
+  run.opponent = { ...run.opponent, units: run.opponent.units.map((unit, i) => i === 0 ? { ...unit, row: ECONOMY.rows } : unit) };
+  run.match = { source: 'player', id: 'old-board', seed: 3 };
+  const storage = memory({ [SAVE_KEY]: JSON.stringify(run) });
+  const loaded = openSave(storage, () => 7);
+  assert.ok(loaded.opponent.units.every(unit => unit.row < ECONOMY.rows), 'every rival on the field');
+  assert.equal(loaded.match.source, 'ai');
+  assert.equal(JSON.parse(storage.getItem(SAVE_KEY)).match.source, 'ai');
 });

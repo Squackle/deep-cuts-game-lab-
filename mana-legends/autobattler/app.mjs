@@ -8,9 +8,11 @@ import { tokenCard } from './tokens.mjs';
 import { installDrag } from './drag.mjs';
 import { ARTIFACTS, MAX_ARTIFACTS, artifactById, isEquipment, relicIncome } from './artifacts.mjs';
 import {
-  BOSS_ROUND, FAMILIAR_WEIGHT, applyOpponent, buy, buyXp, chooseCommander, equip as equipGear, fight, fillBoard, incomePreview, nextRound, pickArtifact, place, recall, reroll,
-  relicsOf, restart, sell, runBoard, toggleLock, unequip,
+  BOSS_ROUND, FAMILIAR_WEIGHT, applyOpponent, buy, buyXp, chooseCommander, equip as equipGear, fight, fillBoard, incomePreview, levelCost, nextRound, pickArtifact, place, recall, reroll,
+  dailyKey, dailyRun, dailySeed, relicsOf, rerollCost, restart, sell, runBoard, streakSummary, toggleLock, unequip,
+  useAiOpponent,
 } from './economy.mjs';
+import { PLANES, planeById, planeFor, planeLabel } from './planes.mjs';
 import { COLOR_SHORT, COMMANDER_GUIDE, DIFFICULTY, EFFECT_LOOK, HOW_TO, ROLE_SHORT } from './guide.mjs';
 import { GUIDE_ART, WHEEL, wheelLines } from './art.mjs';
 import { fightInsights } from './insights.mjs';
@@ -28,9 +30,11 @@ import { fieldCell, previewUnit } from './simulate.mjs';
 import { makeFlask } from './flask.mjs';
 import { makeUpdateWatcher } from './updates.mjs';
 import { makeSound } from './sound.mjs';
+import { flipShop, flyCard, introSteps, playBanner, pulseClass, resultStep } from './feel.mjs'; // game feel hooks
 import { teamTraits } from './traits.mjs';
 import { SHORTCUTS, boardCount, damageReport, shortcutFor, spellCharge } from './view.mjs';
-import { arenaById, ARENAS } from '../arena/environments.mjs';
+import { arenaById, ARENAS } from '../arena/arena-list.mjs';
+import { readAutoLite, writeAutoLite } from '../arena/perf.mjs';
 import { icon } from './icons.mjs';
 
 const sound = makeSound();
@@ -245,6 +249,8 @@ function saveProfile(next) {
   writeProfile(browserStorage, profile);
 }
 const practice = () => state.mode === 'practice';
+// Practice and the daily expedition never touch the server: no recorded rivals, no posts.
+const offline = (run = state) => run?.mode === 'practice' || !!run?.daily;
 
 // ----- the 3D arena -----
 let arena = null;
@@ -289,9 +295,11 @@ function gateBox() {
   const x = v => (v - canvasRect.left) / canvasRect.width * 2 - 1, y = v => 1 - (v - canvasRect.top) / canvasRect.height * 2;
   return { top: y(r.top), bottom: y(r.bottom), left: x(r.left), right: x(r.right) };
 }
-// Default modest devices to the lighter meshes. An explicit choice wins.
+// Default modest devices to the lighter meshes. An explicit choice wins; next,
+// a lighter step the arena took by itself when fights ran slow (arena/perf.mjs).
+function localStore() { try { return globalThis.localStorage; } catch { return null; } }
 function graphics() {
-  return state.settings.quality || (navigator.hardwareConcurrency <= 4 ? 'low' : 'high');
+  return state.settings.quality || (readAutoLite(localStore()) || navigator.hardwareConcurrency <= 4 ? 'low' : 'high');
 }
 async function createArena() {
   try {
@@ -300,6 +308,13 @@ async function createArena() {
       motion: motionOn,
       paused: () => panelDialog.open || settings.open,
       quality: graphics,
+      // Automatic step-down only while Graphics has never been picked in Settings.
+      autoQuality: () => !state.settings.quality,
+      autoLite: () => state.settings.quality ? 0 : readAutoLite(localStore()),
+      onAutoLite: step => {
+        writeAutoLite(localStore(), step);
+        if (step === 1) say('Graphics lowered to keep fights smooth. Settings can change it back.');
+      },
       effects: () => state.settings.effects || 'full',
       arena: currentArena,
       frame: frameBand,
@@ -368,7 +383,10 @@ function findUnit(id) {
 }
 function shownStats(unit, units) {
   const foe = units === state.opponent?.units;
-  return previewUnit(unit, units, foe ? state.opponent.commander : state.commander, foe ? state.opponent.level : state.level);
+  // The plane each board carries adds its start-of-fight twist (Theros, Dominaria) to the numbers shown.
+  return foe
+    ? previewUnit(unit, units, state.opponent.commander, state.opponent.level, state.opponent.plane, false)
+    : previewUnit(unit, units, state.commander, state.level, state.plane, state.opponent?.boss === true);
 }
 function pairHint(unit) {
   if (unit.star >= 3) return null;
@@ -626,8 +644,53 @@ function renderHud() {
   fill(levelNode, el('b', {}, 'Level ' + state.level), el('small', {}, progress ? ' · ' + progress.have + '/' + progress.need + ' XP' : state.level >= MAX_LEVEL ? ' · max' : ''));
   levelNode.style.setProperty('--xp', progress ? (progress.have / progress.need).toFixed(3) : '1');
   const mode = $('#hud-mode');
-  mode.hidden = !practice();
-  mode.textContent = practice() ? 'Practice' : '';
+  mode.hidden = !practice() && !state.daily;
+  mode.textContent = practice() ? 'Practice' : state.daily ? 'Daily' : '';
+  renderRunFeatures();
+}
+// The run's plane and its streak, beside the round. The plane chip opens the
+// list of planes; the streak chip shows only while two or more results match.
+function renderRunFeatures() {
+  const node = $('#hud-feats');
+  if (!node) return;
+  const plane = planeById(state.plane);
+  // While a fight plays, its result is already on the record: leave it out until the fight ends.
+  const path = playing ? (state.record?.path || '').slice(0, -1) : state.record?.path;
+  const streak = streakSummary(path, playing ? 'shop' : state.phase);
+  node.hidden = !plane && !streak;
+  fill(node,
+    plane ? el('button', { type: 'button', class: 'plane-chip', 'data-plane': plane.id, title: planeLabel(plane.id) + '. ' + plane.rule,
+      'aria-label': 'Plane: ' + planeLabel(plane.id) + '. ' + plane.rule + ' Open the list of planes.',
+      onClick: () => { if (!playing) openPlanes(); } },
+    el('i', { 'aria-hidden': 'true' }, plane.icon), el('b', {}, plane.name)) : null,
+    streak ? el('span', { class: 'streak-chip ' + streak.kind + (streak.bonus >= 2 ? ' hot' : ''), role: 'img', title: streak.label, 'aria-label': streak.label },
+      el('i', { 'aria-hidden': 'true' }, streak.kind === 'win' ? '▲' : '▼'), el('b', {}, streak.short), el('small', { 'aria-hidden': 'true' }, '+' + streak.bonus)) : null);
+}
+// Every plane and its rule, the run's own first.
+function openPlanes() {
+  const here = planeById(state.plane);
+  const order = here ? [here, ...PLANES.filter(plane => plane !== here)] : PLANES;
+  openPanel('Planes',
+    el('p', { class: 'guide-lede' }, here ? 'This expedition is on ' + here.name + '. Each run visits one plane, which bends one rule for the whole run.' : 'This run began before planes, so it plays by the plain rules. New runs visit a plane.'),
+    el('ul', { class: 'plane-list' }, ...order.map(plane => el('li', { class: 'plane-row' + (plane === here ? ' here' : ''), 'data-plane': plane.id },
+      el('span', { class: 'plane-sigil', 'aria-hidden': 'true' }, plane.icon),
+      el('span', {}, el('b', {}, plane.name), el('small', {}, plane.title + (plane === here ? ' · this run' : '')), el('span', { class: 'plane-rule' }, plane.rule))))),
+    streakHelp());
+}
+function streakHelp() {
+  return el('p', { class: 'note' }, 'Streaks: two or three wins or losses in a row pay +1 mana at the start of the next round; four or more pay +2.');
+}
+// A short banner when a run arrives on its plane. It never blocks a tap.
+function revealPlane() {
+  const plane = planeById(state.plane);
+  if (!plane) return;
+  document.querySelector('.plane-reveal')?.remove();
+  const banner = el('div', { class: 'plane-reveal', 'data-plane': plane.id, 'aria-hidden': 'true' },
+    el('span', { class: 'plane-sigil' }, plane.icon),
+    el('span', {}, el('small', {}, 'Plane'), el('b', {}, plane.name + ' · ' + plane.title), el('span', {}, plane.rule)));
+  document.body.append(banner);
+  announce('Plane: ' + planeLabel(plane.id) + '. ' + plane.rule);
+  setTimeout(() => banner.remove(), 5200);
 }
 // Wins and losses per round, from this run's record and the current result.
 function roundHistory() {
@@ -925,30 +988,34 @@ function renderBench() {
 function levelButton() {
   const progress = xpProgress(state.xp);
   if (!progress) return el('span', { class: 'tool level-max', 'aria-label': 'Top level' }, 'Max level');
-  const space = capFor(state.level + 1) > capFor(state.level) && progress.have + ECONOMY.xpBuyAmount >= progress.need && state.board.length === capFor(state.level) && state.bench.length && state.mana >= ECONOMY.xpBuyCost;
-  const label = 'Level up for ' + ECONOMY.xpBuyCost + ' mana, ' + progress.have + ' of ' + progress.need + ' XP to level ' + (state.level + 1);
+  const cost = levelCost(state);
+  const space = capFor(state.level + 1) > capFor(state.level) && progress.have + ECONOMY.xpBuyAmount >= progress.need && state.board.length === capFor(state.level) && state.bench.length && state.mana >= cost;
+  const label = 'Level up for ' + cost + ' mana, ' + progress.have + ' of ' + progress.need + ' XP to level ' + (state.level + 1);
+  // Past the last field slot a level only improves the shop, so the button says so.
+  const oddsOnly = capFor(state.level + 1) === capFor(state.level);
   return el('button', {
-    type: 'button', class: 'tool level-up' + (space ? ' opens-slot' : ''), 'aria-label': label + (space ? ', opens a field slot now' : ''), 'aria-keyshortcuts': 'F', title: 'Buy ' + ECONOMY.xpBuyAmount + ' XP (F). Field up to five recruits. Higher levels improve shop odds.',
-    disabled: state.mana < ECONOMY.xpBuyCost, onClick: doLevel,
-  }, el('span', {}, space ? '+1 slot ' : 'Level ', el('b', {}, '◆' + ECONOMY.xpBuyCost)), el('span', { class: 'xp-bar', 'aria-hidden': 'true' }, el('span', { style: 'width:' + pct(progress.have, progress.need) + '%' })));
+    type: 'button', class: 'tool level-up' + (space ? ' opens-slot' : ''), 'aria-label': label + (space ? ', opens a field slot now' : oddsOnly ? ', better shop odds' : ''), 'aria-keyshortcuts': 'F', title: 'Buy ' + ECONOMY.xpBuyAmount + ' XP (F). Field up to five recruits. Higher levels improve shop odds.',
+    disabled: state.mana < cost, onClick: doLevel,
+  }, el('span', {}, space ? '+1 slot ' : oddsOnly ? 'Odds ' : 'Level ', el('b', { class: cost < ECONOMY.xpBuyCost ? 'plane-price' : null }, '◆' + cost)), el('span', { class: 'xp-bar', 'aria-hidden': 'true' }, el('span', { style: 'width:' + pct(progress.have, progress.need) + '%' })));
 }
-function doReroll() { if (state.phase === 'shop' && !playing && act(() => reroll(state))) sound.play('reroll'); }
+function doReroll() { if (state.phase === 'shop' && !playing && act(() => reroll(state))) { sound.play('reroll'); flipShop($('#shop'), feelNow()); } }
 function doLevel() {
   if (state.phase !== 'shop' || playing) return;
   const before = state.level;
-  if (act(() => buyXp(state)) && state.level > before) sound.play('upgrade');
+  if (act(() => buyXp(state)) && state.level > before) { sound.play('levelup'); pulseClass($('#hud-level'), 'feel-pop', 600); }
 }
 function doLock() { if (state.phase === 'shop' && !playing) act(() => toggleLock(state)); }
 
 // The tag on a shop card; the full reason is in its label and info sheet.
 const HINT_LABEL = { front: 'Frontline', ranged: 'Ranged' };
 function renderShop() {
+  const rerollPrice = rerollCost(state);
   fill($('#shop-tools'),
     levelButton(),
     el('button', {
-      type: 'button', class: 'tool reroll', 'aria-label': 'Reroll shop for ' + ECONOMY.rerollCost + ' mana', 'aria-keyshortcuts': 'D', title: 'New offers (D)',
-      disabled: state.mana < ECONOMY.rerollCost, onClick: doReroll,
-    }, el('span', {}, 'Reroll'), el('b', {}, '◆' + ECONOMY.rerollCost)),
+      type: 'button', class: 'tool reroll', 'aria-label': 'Reroll shop for ' + rerollPrice + ' mana', 'aria-keyshortcuts': 'D', title: 'New offers (D)',
+      disabled: state.mana < rerollPrice, onClick: doReroll,
+    }, el('span', {}, 'Reroll'), el('b', { class: rerollPrice < ECONOMY.rerollCost ? 'plane-price' : null }, '◆' + rerollPrice)),
     el('button', {
       type: 'button', class: 'tool lock' + (state.shopLocked ? ' on' : ''), 'aria-pressed': state.shopLocked ? 'true' : 'false',
       'aria-label': 'Lock shop for next round', 'aria-keyshortcuts': 'L', title: 'Keep these offers next round (L)', onClick: doLock,
@@ -969,7 +1036,10 @@ function renderShop() {
       title: card.name + ' — ' + role.name + '. ' + cardSentence(card, 1),
       'data-drag': 'shop:' + index, 'data-color': card.colors[0] || 'C',
       disabled: state.mana < card.cost || blocked,
-      onClick: () => { if (act(() => buy(state, index))) sound.play('buy'); },
+      onClick: event => {
+        const from = event.currentTarget.getBoundingClientRect(), benchBefore = state.bench.length; // feel: for the card's flight
+        if (act(() => buy(state, index))) { sound.play('buy'); buyFeel(from, card, benchBefore); }
+      },
     }, withFigureFallback(el('img', { class: 'shop-print', alt: '', loading: 'eager', fetchpriority: 'high',
       referrerpolicy: 'no-referrer', draggable: 'false', src: card.art }), card),
     el('span', { class: 'cost-pip', 'aria-hidden': 'true' }, String(card.cost)),
@@ -1235,6 +1305,7 @@ function spellBanner(event) {
 function render() {
   renderUpdate();
   document.body.classList.toggle('no-motion', !motionOn());
+  document.body.classList.toggle('low-fx', state.settings.effects === 'low'); // feel.css tones down under Low effects
   document.body.classList.toggle('shop-phase', state.phase === 'shop' && !playing);
   document.body.classList.toggle('battle', playing);
   document.body.className = document.body.className.replace(/\bscreen-\w+/g, '').trim() + ' screen-' + screen;
@@ -1332,14 +1403,22 @@ function toggleSpeed() {
   persist(updateSettings(state, { speed }));
   renderBattleBar();
 }
-let roundTimer = 0;
-function flashRound(text, boss) {
-  const node = $('#round-banner');
-  node.textContent = text;
-  node.className = 'round-banner' + (boss ? ' boss' : '');
-  node.hidden = false;
-  clearTimeout(roundTimer);
-  roundTimer = setTimeout(() => { node.hidden = true; }, 1000);
+// ----- game feel hooks (numbers and helpers in autobattler/feel.mjs) -----
+// The feel settings: reduced motion, Low effects and Battery saver.
+function feelNow() {
+  return { motion: motionOn(), effects: state.settings.effects || 'full', quality: graphics() };
+}
+// Fight banners play in steps ("Round 3", "Fight!", "Round won"), each with its sound.
+let cancelBanner = () => {};
+function showBanner(steps, onStep) {
+  cancelBanner();
+  cancelBanner = playBanner($('#round-banner'), steps, feelNow(), onStep);
+}
+// A bought card arcs from the shop into its bench slot (or the slot it merged into).
+function buyFeel(from, card, benchBefore) {
+  const slots = benchNode.querySelectorAll('.bench-slot');
+  const slot = benchNode.querySelector('.bench-slot.just-merged') || (state.bench.length > benchBefore ? slots[state.bench.length - 1] : null);
+  flyCard(from, slot, { art: card.art, feel: feelNow() });
 }
 
 // ----- fights -----
@@ -1349,7 +1428,18 @@ function onFight() {
   // An empty field with creatures in reserve: place them, then fight.
   if (!state.board.length && state.bench.length && !act(() => fillBoard(state))) return;
   if (!state.board.length) { say('Recruit a creature first.', 'error'); return; }
-  const result = fight(state);
+  let result;
+  try {
+    result = fight(state);
+  } catch (error) {
+    // A recorded opponent that cannot be fought (say, from an older field) must
+    // never leave Fight dead: face this round's AI board instead.
+    console.error('Mana Legends: fight failed', error);
+    if (state.match?.source === 'player') {
+      try { result = fight(useAiOpponent(state)); } catch (again) { console.error('Mana Legends: AI fight failed', again); }
+    }
+    if (!result) { say('That fight could not start. Try again.', 'error'); return; }
+  }
   if (!result.ok) { say(result.error, 'error'); return; }
   selected = null;
   inspected = null;
@@ -1358,7 +1448,7 @@ function onFight() {
   const outcome = result.state;
   persist(outcome);
   afterFightProfile();
-  if (!practice()) void reportFight(outcome);
+  if (!offline()) void reportFight(outcome);
   play(outcome.lastResult, true);
 }
 // While a fresh fight plays, the HUD keeps the life you had going in; the round's
@@ -1392,8 +1482,7 @@ function play(result, fresh) {
   lifeBefore = null;
   render();
   makeMeters(result);
-  flashRound(state.round >= BOSS_ROUND ? 'BOSS ROUND' : 'ROUND ' + state.round, state.round >= BOSS_ROUND);
-  sound.play('round');
+  showBanner(introSteps(state.round, state.round >= BOSS_ROUND, state.settings.speed || 1), (step, index) => sound.play(index ? 'fight' : 'round'));
   arena.play(result, {
     cardFor,
     rimFor: side => (side === 'A' ? rimColor() : null),
@@ -1406,7 +1495,7 @@ function play(result, fresh) {
       else { sound.play(strike.to === 'A' ? 'defeat-hit' : 'shot'); if (strike.to === 'A' && lifeShown !== null) lifeStruck(strike.amount); }
     },
     onEvent(event) {
-      if (event.kind === 'damage') sound.play(event.via === 'shot' || event.via === 'spell' ? 'shot' : 'attack');
+      if (event.kind === 'damage') sound.play(event.amount >= 40 ? 'hit-big' : event.via === 'shot' || event.via === 'spell' ? 'shot' : 'attack'); // 40+: the arena's heavy hit
       else if (event.kind === 'death') sound.play('death');
       else if (event.kind === 'heal') sound.play('heal');
       else if (event.kind === 'shield') sound.play('shield');
@@ -1449,9 +1538,11 @@ function skipFight() {
   if (playing) arena?.skip();
 }
 function fightEndCue(saved) {
-  if (saved.phase === 'victory') sound.play('victory');
+  if (saved.phase === 'victory') { sound.play('victory'); arena?.victoryBurst?.('A'); }
   else if (saved.phase === 'defeat') sound.play('defeat');
-  else sound.play(saved.lastResult?.winner === 'A' ? 'merge' : 'sell');
+  else sound.play(saved.lastResult?.winner === 'A' ? 'round-win' : 'round-loss');
+  // Feel: the result, with the current streak, as a short banner.
+  showBanner([resultStep({ winner: saved.lastResult?.winner, path: saved.record?.path, phase: saved.phase })]);
 }
 function goNext() {
   if (state.phase !== 'resolve') return;
@@ -1462,8 +1553,8 @@ function goNext() {
 }
 
 function seekOpponent() {
-  // Practice and the boss round always face the AI.
-  if (practice() || screen !== 'game' || state.phase !== 'shop' || !state.commander || state.round >= BOSS_ROUND) return;
+  // Practice, the daily expedition and the boss round always face the AI.
+  if (offline() || screen !== 'game' || state.phase !== 'shop' || !state.commander || state.round >= BOSS_ROUND) return;
   const key = state.runId + ':' + state.round + ':' + state.level;
   if (sought === key) return;
   sought = key;
@@ -1499,7 +1590,7 @@ async function reportFight(saved) {
   if (saved.phase === 'victory' || saved.phase === 'defeat') reportBalance(saved);
 }
 function reportBalance(saved) {
-  if (saved?.mode === 'practice' || !saved?.ledger || saved.ledger.reported || !runHasProgress(saved)) return;
+  if (offline(saved) || !saved?.ledger || saved.ledger.reported || !runHasProgress(saved)) return;
   saved.ledger.reported = true;
   // A slow response from a completed run must never replace the new run.
   if (state.runId === saved.runId) {
@@ -1690,7 +1781,7 @@ function renderHome() {
       el('span', { class: 'play-icon', 'aria-hidden': 'true' }, icon('swords')),
       el('span', { class: 'play-text' },
         el('b', {}, 'Continue · Round ' + state.round + (practice() ? ' (practice)' : '')),
-        el('small', {}, shortName(runner.name) + ' · ' + state.health + ' life · ' + (state.record?.wins || 0) + '–' + (state.record?.losses || 0)))));
+        el('small', {}, shortName(runner.name) + ' · ' + state.health + ' life · ' + (state.record?.wins || 0) + '–' + (state.record?.losses || 0) + (planeById(state.plane) ? ' · ' + planeById(state.plane).name : '')))));
   } else if (!featuredOpen) {
     actions.push(el('button', { type: 'button', class: 'play-big locked', onClick: () => openPick('practice') },
       el('span', { class: 'play-icon', 'aria-hidden': 'true' }, icon('lock')),
@@ -1702,6 +1793,7 @@ function renderHome() {
   }
   actions.push(el('div', { class: 'play-row' },
     el('button', { type: 'button', class: 'play-side practice', onClick: () => openPick('practice') }, gem('leaf'), el('span', {}, el('b', {}, 'Practice'), el('small', {}, 'Easier AI · no rewards'))),
+    dailyButton(),
     runInProgress() ? el('button', { type: 'button', class: 'play-side fresh', onClick: () => openPick('expedition') }, gem('play'), el('span', {}, el('b', {}, 'New expedition'), el('small', {}, 'Abandon this run'))) : null));
   fill($('#home-actions'), ...actions);
   // Right rail: the Planar Gate and the next achievement.
@@ -1728,6 +1820,18 @@ function renderHome() {
     tab('book', 'How to play', openHowTo, undefined, 'blue'));
 }
 
+// The daily expedition: today's seed and plane, the same for everyone, played offline.
+function dailyButton() {
+  const key = dailyKey();
+  const plane = planeById(planeFor(dailySeed(key)));
+  const today = state.daily === key && runInProgress();
+  return el('button', { type: 'button', class: 'play-side daily', 'data-plane': plane.id,
+    'aria-label': 'Daily expedition for ' + key + ' on ' + planeLabel(plane.id) + '. Same seed for every player, played offline.' + (today ? ' In progress.' : ''),
+    onClick: () => (today ? showScreen('game') : openPick('daily')) },
+  el('span', { class: 'plane-sigil daily-sigil', 'aria-hidden': 'true' }, plane.icon),
+  el('span', {}, el('b', {}, 'Daily'), el('small', {}, plane.name + (today ? ' · continue' : ' · same for all'))));
+}
+
 // ----- commander screen -----
 function openPick(mode) {
   pickMode = mode;
@@ -1737,7 +1841,8 @@ function openPick(mode) {
   showScreen('pick');
 }
 function renderPick() {
-  $('#pick-mode').textContent = pickMode === 'practice' ? 'Practice' : pickMode === 'expedition' ? 'Expedition · 8 fights' : 'Commanders · ' + profile.heroes.owned.length + ' of ' + COMMANDERS.length + ' unlocked';
+  $('#pick-mode').textContent = pickMode === 'practice' ? 'Practice' : pickMode === 'expedition' ? 'Expedition · 8 fights'
+    : pickMode === 'daily' ? 'Daily expedition · ' + planeById(planeFor(dailySeed(dailyKey()))).name : 'Commanders · ' + profile.heroes.owned.length + ' of ' + COMMANDERS.length + ' unlocked';
   fill($('#commander-list'), ...COMMANDERS.map(commander => {
     const open = commanderOwned(profile, commander.id);
     return el('label', { class: 'commander-option' + (pickId === commander.id ? ' picked' : '') + (open ? '' : ' locked') },
@@ -1798,8 +1903,12 @@ function startRun() {
   if (pickMode === null && runInProgress()) { showScreen('game'); return; }
   const fresh = !state.commander && state.round === 1 && state.board.length === 0 && state.bench.length === 0;
   reportBalance(state);
-  let next = fresh ? structuredClone(state) : restart(state, randomSeed(), mode || 'expedition');
-  next.mode = mode === 'practice' ? 'practice' : 'expedition';
+  let next;
+  if (mode === 'daily') next = dailyRun(state, dailyKey());
+  else {
+    next = fresh ? structuredClone(state) : restart(state, randomSeed(), mode || 'expedition');
+    next.mode = mode === 'practice' ? 'practice' : 'expedition';
+  }
   next = dismissCoach(next);
   const chosen = chooseCommander(next, pickId);
   if (chosen.ok) next = chosen.state;
@@ -1810,7 +1919,8 @@ function startRun() {
   inspected = null;
   sought = '';
   showScreen('game');
-  say(shortName(commanderById(state.commander).name) + (practice() ? ' leads a practice run.' : ' leads. Round 8 is the boss.'), 'good');
+  say(shortName(commanderById(state.commander).name) + (practice() ? ' leads a practice run.' : state.daily ? ' leads the daily expedition. Round 8 is the boss.' : ' leads. Round 8 is the boss.'), 'good');
+  revealPlane();
 }
 $('#start-run').addEventListener('click', startRun);
 $('#pick-back').addEventListener('click', () => showScreen(runInProgress() ? 'game' : 'home'));
@@ -2178,6 +2288,10 @@ function openHowTo() {
         el('tbody', {}, ...ECONOMY.levelUps.map(({ level }) => el('tr', { class: level === state.level ? 'current' : '' },
           el('th', { scope: 'row' }, String(level)), ...shopOdds(level).map(chance => el('td', {}, chance + '%')))))),
       el('p', { class: 'note' }, 'Base odds by mana cost. Within each cost, recruits you hold below 3★ have ' + FAMILIAR_WEIGHT + '× the weight. Empty pools move the roll to another cost. The first shop offers a pair. Fresh shops in round 2 and, if you have no upgrades, round 4 can complete a pair.')),
+    el('h3', {}, 'Planes and streaks'),
+    el('p', { class: 'note' }, 'Each expedition visits one plane, shown under the round. It bends one rule for the whole run: cheaper rerolls on Ravnica, the restless dead of Innistrad, and so on. Tap the plane to read it.'),
+    streakHelp(),
+    el('div', { class: 'actions' }, el('button', { type: 'button', onClick: openPlanes }, 'See every plane')),
     el('h3', {}, 'Roles'),
     el('div', { class: 'role-grid' }, ...roles.map(id => {
       const card = UNITS.find(unit => roleOf(unit).id === id);
@@ -2280,6 +2394,7 @@ settings.querySelector('[name=speed]').addEventListener('change', event => {
 });
 settings.querySelector('[name=quality]').addEventListener('change', async event => {
   persist(updateSettings(state, { quality: event.target.value === 'low' ? 'low' : 'high' }));
+  writeAutoLite(localStore(), 0);
   if (playing) arena?.skip();
   arena?.dispose();
   arena = null;
@@ -2346,7 +2461,7 @@ window.addEventListener('keydown', event => {
   }
 });
 window.addEventListener('pagehide', () => {
-  if (state.mode === 'practice' || !state?.ledger || state.ledger.reported || !runHasProgress(state)) return;
+  if (offline(state) || !state?.ledger || state.ledger.reported || !runHasProgress(state)) return;
   state.ledger.reported = true;
   try { writeSave(browserStorage, state); } catch { /* the page is going away */ }
   sendBalance(payloadFromRun(state), { beacon: true });

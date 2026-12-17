@@ -1,6 +1,6 @@
 // Roster and balance for Mana Legends. The Pages Functions bundler on this project cannot import JSON.
 export default {
-  "rulesVersion": "mana-legends-2.9.1-six",
+  "rulesVersion": "mana-legends-2.9.4-planes",
   "balance": {
     "hpPerToughness": 60,
     "atkPerPower": 8,
