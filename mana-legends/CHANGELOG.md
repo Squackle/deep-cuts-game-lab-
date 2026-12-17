@@ -10,6 +10,7 @@ Screen text only. Rules stay `mana-legends-2.13.0-combos`, nothing in combat or 
 - **Collection and progression:** counts like `3/6` instead of sentences, locks as a lock icon and progress, shorter stat labels, no section notes.
 - **Shop and fight:** mana, life and level as numbers (`Lv 3 2/4`), shop tools as a glyph and a price, no text line on shop cards, no hint line, the board label is a count, the artifact cache and evolution panels lost their lead lines, tutorial step reads `1/6`.
 - **Results:** a short score line (`3–1`, `2 to go`), stat icons, MVP numbers, a `Log` button, `+N` shard rewards.
+
 ## 2.13.1 · Fewer mid-fight hitches from damage numbers
 
 Rules are unchanged (`mana-legends-2.13.0-combos`); saves, replays and online boards are not affected.
