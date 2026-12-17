@@ -191,7 +191,8 @@ export function opponentPlan(seed, round) {
 // mana it builds with, and how many of its creatures start at 2 stars. The
 // curve follows a player who levels on schedule and merges a pair or two, so
 // a careful run can win while a careless one falls behind from round 3.
-// Measured with tools/balance-sim.mjs; see docs/BALANCE-2.2.md.
+// Measured with tools/balance-sim.mjs; see docs/BALANCE-2.2.md. In 2.10 runs
+// draw from a smaller lineup and merge more, so the boss fields one more 2-star.
 export const OPPONENT_CURVE = [
   null,
   { level: 2, mana: 3, stars: 0 },
@@ -201,7 +202,7 @@ export const OPPONENT_CURVE = [
   { level: 4, mana: 12, stars: 1 },
   { level: 4, mana: 16, stars: 1 },
   { level: 5, mana: 20, stars: 1 },
-  { level: 6, mana: 24, stars: 3 },
+  { level: 6, mana: 24, stars: 4 },
 ];
 
 // Practice is offline, unrewarded and deliberately forgiving while learning.
