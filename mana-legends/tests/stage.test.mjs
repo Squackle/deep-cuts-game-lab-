@@ -33,7 +33,9 @@ function fight(arena, { dt = 1000 / 60, limit = 4000 } = {}) {
   return { done, frames, maxCalls };
 }
 
-const BUDGET = { high: { shop: 360, fight: 600 }, low: { shop: 230, fight: 400 } };
+// Draw calls (fake WebGL counts them). Before the frame pacing and figure
+// batching work a round 8 fight peaked near 490 calls on High and 340 on Low.
+const BUDGET = { high: { shop: 200, fight: 330 }, low: { shop: 150, fight: 280 } };
 test('a round 8 fight plays to the end on both graphics settings', () => {
   for (const quality of ['high', 'low']) {
     const arena = makeArena(host.canvas, { quality: () => quality, autoQuality: () => false });
