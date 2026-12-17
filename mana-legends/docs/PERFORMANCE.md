@@ -12,7 +12,7 @@ three.js walks the scene, builds programs and counts every draw call, but
 nothing is drawn. So draw calls, triangles, shader programs, canvases created
 and the pacing of frames are measured. **Frame rates, GPU time, fill rate and
 the visual result are not.** Nothing here has been timed on a real phone yet,
-and the batched figures and instanced beams need a look in a real browser.
+and the batched figures need a look in a real browser.
 
 `node mana-legends/tools/scene-cost.mjs [--quality high|low] [--lite 0|1|2] [--wide] [--seeds 777,4242] [--round 8]`
 prints the numbers below for one round 8 fight between two AI boards (5 v 5
@@ -63,12 +63,12 @@ imports) went from 1213 KB to 436 KB because it no longer pulls in three.js.
   `localStorage['mana-legends-auto-graphics']` (kept out of the run save), a
   toast says so once, and picking any Graphics option in Settings clears it.
   Shadows are switched off after the fight ends, not during it.
-- **Fewer draws in effects.** All attack beams are two instanced meshes
-  instead of two meshes per beam. Projectiles and claw swipes share geometry.
+- **Fewer draws in effects.** The attack beams and target rings are gone
+  (2.9.4), so a strike adds no draws of its own. Projectiles and claw swipes
+  share geometry.
 - **No new canvases or shaders mid-fight.** Floating numbers reuse painted
   textures (64-entry cache). Shader variants that first appeared mid-fight
-  (the plain health-bar sprite, two-sided glows, lightning's line, the beam
-  shader) compile on the arena's first frame. Summoned creatures' figures are
+  (the plain health-bar sprite, two-sided glows, lightning's line) compile on the arena's first frame. Summoned creatures' figures are
   built during the fight intro, one per frame.
 - **Less main-thread work per frame.** Pooled particles and in-place list
   compaction instead of per-frame arrays; one canvas layout read per frame

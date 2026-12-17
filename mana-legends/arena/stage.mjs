@@ -144,120 +144,11 @@ class Particles {
   dispose() { this.scene.remove(this.points); this.geo.dispose(); this.points.material.dispose(); }
 }
 
-// Thick attack beams with an arrow at the target (WebGL ignores line width).
-// Every live beam is one instance of two instanced meshes, shafts and heads,
-// so a busy fight costs two draws for its beams instead of two per beam. Each
-// instance carries its own color and fade (a per-instance alpha attribute).
-const BEAM_SHAFT = new THREE.CylinderGeometry(.07, .09, 1, 7, 1, false);
-BEAM_SHAFT.rotateX(Math.PI / 2);
-BEAM_SHAFT.translate(0, 0, .5);
-const BEAM_HEAD = new THREE.ConeGeometry(.18, .36, 8);
-BEAM_HEAD.rotateX(Math.PI / 2);
-const HEAD_WHITE = new THREE.Color('#fffef6');
 // Shared shapes for frequent effects (scaled per use, never disposed), so a
 // projectile or a claw swipe uploads no new geometry mid-fight.
 const ORB_GEO = new THREE.SphereGeometry(.11, 10, 8);
 const SHARD_GEO = new THREE.OctahedronGeometry(.12, 0).scale(1, 1, 2.2);
 const CLAW_GEO = new THREE.PlaneGeometry(.06, .5);
-class AttackLines {
-  constructor(scene, max) {
-    this.scene = scene;
-    this.free = [];
-    this.live = [];
-    this.temp = new THREE.Object3D();
-    const part = (shape, order, color) => {
-      const geo = shape.clone();
-      const mat = new THREE.MeshBasicMaterial({ transparent: true, depthTest: false, depthWrite: false });
-      mat.onBeforeCompile = shader => {
-        shader.vertexShader = 'attribute float beamAlpha;\nvarying float vBeamAlpha;\n' + shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  vBeamAlpha = beamAlpha;');
-        shader.fragmentShader = 'varying float vBeamAlpha;\n' + shader.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n  diffuseColor.a *= vBeamAlpha;');
-      };
-      mat.customProgramCacheKey = () => 'beam-alpha';
-      const mesh = new THREE.InstancedMesh(geo, mat, max);
-      for (let i = 0; i < max; i++) mesh.setColorAt(i, color);
-      // InstancedBufferAttribute is not in the tree-shaken bundle; borrow it.
-      const alpha = new mesh.instanceColor.constructor(new Float32Array(max), 1);
-      geo.setAttribute('beamAlpha', alpha);
-      mesh.count = 0;
-      mesh.frustumCulled = false;
-      // Drawn once (with no instances) on the first frame so its shader compiles
-      // before the fight instead of on the first attack.
-      mesh.onAfterRender = () => { mesh.onAfterRender = () => {}; if (!this.live.length) mesh.visible = false; };
-      mesh.renderOrder = order;
-      scene.add(mesh);
-      return { mesh, alpha };
-    };
-    this.shafts = part(BEAM_SHAFT, 8, HEAD_WHITE);
-    this.heads = part(BEAM_HEAD, 9, HEAD_WHITE);
-    for (let i = 0; i < max; i++) this.free.push({ shaft: new THREE.Matrix4(), head: new THREE.Matrix4(), color: new THREE.Color(), life: 0, age: 0 });
-  }
-  add(from, to, color, life = .7) {
-    if (!from || !to) return;
-    const slot = this.free.pop() || this.live.shift();
-    if (!slot) return;
-    const dx = to.x - from.x, dy = to.y - from.y, dz = to.z - from.z;
-    const len = Math.max(.2, Math.hypot(dx, dy, dz));
-    const o = this.temp;
-    o.position.set(from.x, from.y, from.z);
-    o.lookAt(to.x, to.y, to.z);
-    o.scale.set(1, 1, Math.max(.12, len - .22));
-    o.updateMatrix();
-    slot.shaft.copy(o.matrix);
-    o.scale.set(1, 1, 1);
-    o.translateZ(len - .16);
-    o.updateMatrix();
-    slot.head.copy(o.matrix);
-    slot.color.set(color);
-    slot.life = life;
-    slot.age = 0;
-    this.live.push(slot);
-    this.write();
-  }
-  write() {
-    const { shafts, heads, live } = this;
-    for (let i = 0; i < live.length; i++) {
-      const slot = live[i], fade = 1 - slot.age / slot.life;
-      shafts.mesh.setMatrixAt(i, slot.shaft);
-      shafts.mesh.setColorAt(i, slot.color);
-      heads.mesh.setMatrixAt(i, slot.head);
-      shafts.alpha.array[i] = heads.alpha.array[i] = fade;
-    }
-    shafts.mesh.instanceColor.needsUpdate = true;
-    for (const { mesh, alpha } of [shafts, heads]) {
-      mesh.count = live.length;
-      mesh.visible = live.length > 0;
-      mesh.instanceMatrix.needsUpdate = true;
-      alpha.needsUpdate = true;
-    }
-  }
-  update(dt) {
-    if (!this.live.length) return;
-    let keep = 0;
-    for (let i = 0; i < this.live.length; i++) {
-      const slot = this.live[i];
-      slot.age += dt;
-      if (slot.age >= slot.life) { this.free.push(slot); continue; }
-      this.live[keep++] = slot;
-    }
-    this.live.length = keep;
-    this.write();
-  }
-  clear() {
-    for (const slot of this.live) this.free.push(slot);
-    this.live = [];
-    this.write();
-  }
-  dispose() {
-    for (const { mesh } of [this.shafts, this.heads]) {
-      this.scene.remove(mesh);
-      mesh.geometry.dispose();
-      mesh.material.dispose();
-      mesh.dispose();
-    }
-    this.free = [];
-    this.live = [];
-  }
-}
 
 // Floating numbers repeat (the same damage, the same heal), so their painted
 // textures are kept in a small cache instead of a new canvas per number. A
@@ -563,7 +454,6 @@ export function makeArena(canvas, options = {}) {
   const swooshGeo = new THREE.RingGeometry(.35, .62, 24, 1, -.9, 1.8);
   const shadowGeo = new THREE.CircleGeometry(.52, 20); shadowGeo.rotateX(-Math.PI / 2);
   const pairGeo = new THREE.TorusGeometry(.5, .02, 6, 28); pairGeo.rotateX(Math.PI / 2);
-  const markGeo = new THREE.RingGeometry(.42, .56, 28); markGeo.rotateX(-Math.PI / 2);
   const discMat = new THREE.MeshToonMaterial({ color: '#243044', gradientMap: toon });
   const shadowMat = new THREE.MeshBasicMaterial({ color: '#140e0c', transparent: true, depthWrite: false, opacity: .38 });
   const gemPacks = new Map();
@@ -591,8 +481,6 @@ export function makeArena(canvas, options = {}) {
     sprite.renderOrder = 30;
     return sprite;
   }
-  // Every live attack beam is an instance of two shared meshes: two draws in all.
-  const attackLines = new AttackLines(scene, 28);
   // Shader variants that otherwise first appear mid-fight (lightning's line,
   // the plain health-bar sprite, two-sided glows) compile with the first frame:
   // invisible stand-ins drawn once, then hidden but kept, so their compiled
@@ -688,7 +576,7 @@ export function makeArena(canvas, options = {}) {
     lift.add(rig.root);
     holder.add(lift);
     const base = new THREE.Group();
-    let pips = null, pairMark = null, gearSprite = null, mark = null;
+    let pips = null, pairMark = null, gearSprite = null;
     if (!commander) {
       const shadow = new THREE.Mesh(shadowGeo, shadowMat);
       shadow.position.y = .02;
@@ -722,10 +610,6 @@ export function makeArena(canvas, options = {}) {
       gearSprite.visible = !!unit.gearIcon;
       gearSprite.renderOrder = 4;
       base.add(gearSprite);
-      mark = new THREE.Mesh(markGeo, new THREE.MeshBasicMaterial({ color: '#fff6d0', transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide }));
-      mark.position.y = .12;
-      mark.visible = false;
-      base.add(mark);
       base.userData = { team, size: .92 + (scale - .9) * .35 };
       base.scale.setScalar(base.userData.size);
     }
@@ -759,13 +643,13 @@ export function makeArena(canvas, options = {}) {
     scene.add(holder);
     return {
       key: unit.key, side: unit.side, commander, holder, lift, rig, base, bar, fill, lag, shield, width, scale, height, bubble, stunRing,
-      pips, pairMark, gearSprite, mark,
+      pips, pairMark, gearSprite,
       hp: unit.hp, maxHp: unit.maxHp || unit.hp || 1, shown: 1, ratio: 1, shieldValue: unit.shield || 0,
       from: holder.position.clone(), to: holder.position.clone(), moveAt: -9, moveDur: 0,
       attack: 1, attackAt: -9, attackDur: .5, hit: 0, hitAt: -9, castAt: -9, walking: 0, phase: Math.random() * 6,
       yaw, yawTarget: yaw, knock: new THREE.Vector3(), knockAt: -9, dead: false, deadAt: -9, cheerUntil: -9, popAt: -9, stunUntil: -9, flashAt: -9, bubbleAt: -9,
       cardId: unit.card.id, star: rank, rim: unit.rim || null, colors: unit.card.colors || [], gear: unit.gearIcon || null,
-      pair: !!unit.pair, markedUntil: -9, castColor: new THREE.Color('#ffe7a8'),
+      pair: !!unit.pair, castColor: new THREE.Color('#ffe7a8'),
     };
   }
 
@@ -1200,15 +1084,10 @@ export function makeArena(canvas, options = {}) {
       sprite.material.opacity = p < .72 ? 1 : 1 - (p - .72) / .28;
     }, () => sprite.material.map.dispose());
   }
-  function linkStrike(from, to, color) {
-    attackLines.add(from, to, color, motion() ? .85 : .7);
-  }
-  function aimAt(actor, color) {
-    if (!actor?.mark) { if (actor) ring(actor.holder.position, color, .85, motion() ? .35 : .45); return; }
-    actor.markedUntil = now() + (motion() ? .42 : .55);
-    actor.mark.material.color.set(color);
-    actor.mark.visible = true;
-  }
+  // Who hit whom reads from the strike itself: the attacker turns and lunges,
+  // the target flashes, is pushed away from the attacker and shows the number,
+  // and the impact sparks take the attacker's side color. No beams or target rings.
+  const STRIKE_SPARK = { A: '#9ff7ee', B: '#ffb4a2' };
   function beginCast(actor, event) {
     if (!actor) return;
     const cue = abilityCue(event);
@@ -1313,7 +1192,7 @@ export function makeArena(canvas, options = {}) {
       knockback(target, source, event.amount);
       const big = event.amount >= 40;
       number(target, String(event.amount) + (big ? '!' : ''), big ? '#ffd35c' : '#ffffff', { big, boost: numberBoost(event.amount) });
-      if (!magic) { flashStar(chestOf(target), '#fff6e0', big ? 1.2 : .8); sparks.burst(chestOf(target), '#ffd8b0', big ? 16 : 9, { speed: 1.6, life: .45 }); }
+      if (!magic) { flashStar(chestOf(target), '#fff6e0', big ? 1.2 : .8); sparks.burst(chestOf(target), (source && STRIKE_SPARK[source.side]) || '#ffd8b0', big ? 16 : 9, { speed: 1.6, life: .45 }); }
       if (big) { feelShake('big'); hitStop('big'); }
     });
   }
@@ -1338,18 +1217,12 @@ export function makeArena(canvas, options = {}) {
         const worn = event.via === 'melee' || event.via === 'shot' ? fight.gear?.get(other(event.side) + ':' + event.sourceId) : null;
         if (worn) after(.12, () => useRelic(other(event.side), worn, source));
         if (event.via === 'commander') { hurt(target, null, event, .55, 'spell'); break; }
-        if (source && target) {
-          face(source, target.holder.position);
-          const tint = source.side === 'A' ? '#14ffe4' : '#ff4a38';
-          linkStrike(chestOf(source), chestOf(target), tint);
-          aimAt(target, tint);
-        }
+        if (source && target) face(source, target.holder.position);
         if (event.via === 'melee' && source) {
           source.attackAt = now(); source.attackDur = strikeTime();
           const strikeAt = source.attackDur * .5;
           const kind = source.rig.spec.attack;
           if (target) after(strikeAt * .9, () => {
-            linkStrike(chestOf(source), chestOf(target), source.side === 'A' ? '#14ffe4' : '#ff4a38');
             if (motion() && (kind === 'claw' || kind === 'bite' || kind === 'gore')) clawMarks(target, kind === 'bite' ? '#ffffff' : '#ffe0c0');
             else if (motion()) swoosh(source, target, source.side === 'A' ? '#dffcff' : '#fff0e6');
           });
@@ -1385,7 +1258,7 @@ export function makeArena(canvas, options = {}) {
       case 'shield': {
         const source = actorFor(event.side, event.sourceId);
         const target = actorFor(event.side, event.targetId);
-        if (source) { beginCast(source, event); if (target && target !== source) { linkStrike(chestOf(source), chestOf(target), '#cfe8ff'); projectile(mouthOf(source), chestOf(target), 'holy'); } }
+        if (source) { beginCast(source, event); if (target && target !== source) projectile(mouthOf(source), chestOf(target), 'holy'); }
         if (target) after(.15, () => { target.shieldValue = event.shield; paintBar(target); target.bubbleAt = now(); ring(target.holder.position, '#cfe8ff', 1, .5); });
         break;
       }
@@ -1396,8 +1269,7 @@ export function makeArena(canvas, options = {}) {
         if (event.icon === '⌛' && event.targetId) {
           const target = actorFor(other(event.side), event.targetId);
           if (target) {
-            aimAt(target, cue.color);
-            if (source) { linkStrike(chestOf(source), chestOf(target), cue.color); projectile(mouthOf(source), chestOf(target), magicOf(source), { size: .8, tint: cue.color }); }
+            if (source) { face(source, target.holder.position); projectile(mouthOf(source), chestOf(target), magicOf(source), { size: .8, tint: cue.color }); }
             after(.3, () => { target.stunUntil = now() + (event.ticks || 6) * tickSeconds(); });
           }
         } else if (event.icon === '⚡' && source) {
@@ -1561,7 +1433,7 @@ export function makeArena(canvas, options = {}) {
     numberLane.clear(); numbersLive = 0; floaters.length = 0;
     for (const item of fx) dropFx(item);
     fx.length = 0;
-    sparks.clear(); puffs.clear(); attackLines.clear();
+    sparks.clear(); puffs.clear();
     for (const relic of relics.values()) relic.glowAt = -9;
     timeScale = 1;
     for (const actor of actors.values()) {
@@ -2112,7 +1984,7 @@ export function makeArena(canvas, options = {}) {
     const kp = k > 0 ? pulse(1 - k, 0, 1) : 0;
     const kx = actor.knock.x * kp, kz = actor.knock.z * kp;
     const c = Math.cos(actor.yaw), s = Math.sin(actor.yaw);
-    const lunge = actor.rig.spec.attack === 'cast' || actor.commander ? 0 : pulse(actor.attack, .35, .75) * .3;
+    const lunge = actor.rig.spec.attack === 'cast' || actor.commander ? 0 : pulse(actor.attack, .35, .75) * .38;
     actor.lift.position.set(kx * c - kz * s, 0, kx * s + kz * c + lunge);
     if (actor.dead) {
       const age = Math.min(1, (t - actor.deadAt) / 1.0);
@@ -2125,7 +1997,6 @@ export function makeArena(canvas, options = {}) {
       if (actor.base.userData.size) actor.base.scale.setScalar(Math.max(.01, (1 - ease(age)) * actor.base.userData.size));
       actor.stunRing.visible = false; actor.bubble.visible = false;
       if (actor.pairMark) actor.pairMark.visible = false;
-      if (actor.mark) actor.mark.visible = false;
       return;
     }
     const cheer = t < actor.cheerUntil ? 1 : 0;
@@ -2144,11 +2015,6 @@ export function makeArena(canvas, options = {}) {
       const show = !!actor.pair && view.shop && !fight;
       actor.pairMark.visible = show;
       if (show) actor.pairMark.material.opacity = motion() ? .32 + Math.sin(t * 3 + actor.phase) * .16 : .5;
-    }
-    if (actor.mark) {
-      const left = actor.markedUntil - t;
-      actor.mark.visible = left > 0;
-      if (left > 0) actor.mark.material.opacity = Math.max(0, Math.min(1, left / .18)) * .9;
     }
     if (actor.width) {
       const planning = view.shop && !fight;
@@ -2248,7 +2114,7 @@ export function makeArena(canvas, options = {}) {
       item.update?.(p);
       if (p >= 1) { dropFx(item); fx.splice(i, 1); }
     }
-    sparks.update(dt); puffs.update(dt); attackLines.update(dt);
+    sparks.update(dt); puffs.update(dt);
     syncPairRings();
     if (!showcase && !gateOn) ambientUpdate(t);
     for (const item of env?.live || []) item.update(t);
@@ -2407,9 +2273,9 @@ export function makeArena(canvas, options = {}) {
       gateView?.dispose();
       disposeEnv();
       for (const item of fx) dropFx(item);
-      sparks.dispose(); puffs.dispose(); attackLines.dispose(); warmGeo.dispose(); warmLineGeo.dispose(); for (const object of warm) object.material.dispose(); dot.dispose(); star.dispose();
+      sparks.dispose(); puffs.dispose(); warmGeo.dispose(); warmLineGeo.dispose(); for (const object of warm) object.material.dispose(); dot.dispose(); star.dispose();
       for (const texture of labels.values()) texture.dispose();
-      for (const geo of [tileGeo, discGeo, rimGeo, bubbleGeo, ringGeo, swooshGeo, shadowGeo, pairGeo, markGeo]) geo.dispose();
+      for (const geo of [tileGeo, discGeo, rimGeo, bubbleGeo, ringGeo, swooshGeo, shadowGeo, pairGeo]) geo.dispose();
       discMat.dispose(); shadowMat.dispose();
       for (const pack of gemPacks.values()) { pack.material.dispose(); pack.map.dispose(); }
       for (const tile of tiles.values()) tile.material.dispose();
