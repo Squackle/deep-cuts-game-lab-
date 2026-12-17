@@ -66,7 +66,7 @@
     </header>
 
     <input type="checkbox" id="sides-open" class="sides-check">
-    <label for="sides-open" class="sides-toggle">Boards</label>
+    <label for="sides-open" class="sides-toggle" title="Boards" aria-label="Boards"><span aria-hidden="true">▦</span></label>
     <div class="side side-a" id="side-a"></div>
     <div class="side side-b" id="side-b"></div>
 
@@ -74,7 +74,7 @@
       <div class="bench-row" data-drop="bench" aria-label="Bench">
         <h2 class="sr-only">Bench</h2>
         <div id="bench" class="bench"></div>
-        <button type="button" class="deploy" id="deploy">Fill board</button>
+        <button type="button" class="deploy" id="deploy" aria-label="Fill board" title="Fill board">Fill</button>
         <button type="button" class="deploy" id="undo" title="Undo the last placement" aria-label="Undo placement">↶</button>
       </div>
       <div class="shop-row" data-drop="shop">
@@ -94,7 +94,6 @@
     <header class="lobby-top" id="home-top" aria-label="Player"></header>
     <div class="lobby-left">
       <div class="home-brand">
-        <p class="home-kicker">Deep Cuts Game Lab</p>
         <h2 id="home-title" class="home-title"><span>Mana</span> <b>Legends</b></h2>
       </div>
       <div class="rail" id="home-rail-left"></div>
@@ -104,17 +103,21 @@
     <div class="home-play" id="home-actions"></div>
     <nav class="home-nav" aria-label="Menu" id="home-menu"></nav>
     <footer class="home-foot">
-      <p>An unofficial fan prototype. Wizards of the Coast, Magic: The Gathering, and their logos are trademarks of Wizards of the Coast LLC. Card art © Wizards of the Coast, shown via Scryfall. 3D figures are original procedural models.</p>
-      <a class="home-back" href="/">Back to Game Lab</a>
-      <!-- REMOVE BEFORE PUBLIC LAUNCH: dev-only button to the model gallery (models/). Delete this link and the models/ folder. -->
-      <a class="dev-model-gallery" href="./models/" style="flex:none;font-size:13px;font-weight:700;color:#1b1200;background:#ffc857;padding:6px 14px;border-radius:999px;text-decoration:none;text-shadow:none">Model gallery (dev)</a>
+      <!-- The fan-content notice: one short line always shown, the full notice a tap away. -->
+      <details class="fan-note">
+        <summary>Unofficial fan content · not affiliated with Wizards of the Coast</summary>
+        <p>An unofficial fan prototype. Wizards of the Coast, Magic: The Gathering, and their logos are trademarks of Wizards of the Coast LLC. Card art © Wizards of the Coast, shown via Scryfall. 3D figures are original procedural models.</p>
+      </details>
+      <a class="home-back" href="/">Game Lab</a>
+      <!-- REMOVE BEFORE PUBLIC LAUNCH: dev-only button to the model gallery (models/). Hidden unless the page runs locally or with ?dev (see app.mjs). Delete this link and the models/ folder. -->
+      <a class="dev-model-gallery" href="./models/" hidden style="flex:none;font-size:13px;font-weight:700;color:#1b1200;background:#ffc857;padding:6px 14px;border-radius:999px;text-decoration:none;text-shadow:none">Model gallery (dev)</a>
     </footer>
   </section>
 
   <section id="pick" class="screen pick" aria-labelledby="pick-title" hidden>
     <div class="pick-head">
       <button type="button" class="ghost-button" id="pick-back">‹ Back</button>
-      <div class="brand"><span>Mana Legends</span><h2 id="pick-title">Choose your commander</h2></div>
+      <div class="brand"><h2 id="pick-title" class="sr-only">Choose your commander</h2></div>
       <span id="pick-mode" class="pick-mode"></span>
     </div>
     <div class="pick-body">
@@ -132,7 +135,7 @@
   <section id="gate" class="screen gate-screen" aria-labelledby="gate-title" hidden>
     <div class="gate-head">
       <button type="button" class="ghost-button" id="gate-back">‹ Back</button>
-      <div class="brand"><span>Mana Legends</span><h2 id="gate-title">Planar Gate</h2></div>
+      <div class="brand"><h2 id="gate-title" class="sr-only">Planar Gate</h2></div>
       <span class="pill shards" id="gate-shards" title="Shards, earned by playing"></span>
     </div>
     <div class="gate-wrap" id="gate-wrap">
@@ -159,7 +162,7 @@
   <p id="sr-status" class="sr-only" role="status" aria-live="polite"></p>
   <div id="update-banner" class="update-banner" role="region" aria-label="Update available" hidden>
     <span class="update-icon" aria-hidden="true">✦</span>
-    <p><b id="update-title">A new version of Mana Legends is ready</b><small>Reload to get the latest update. Your run is saved.</small></p>
+    <p><b id="update-title">Update ready</b><small class="sr-only">Reload to get the latest update. Your run is saved.</small></p>
     <button type="button" class="primary" id="update-reload">Reload</button>
     <button type="button" class="ghost-button" id="update-later">Later</button>
   </div>
@@ -181,11 +184,10 @@
     </fieldset>
     <fieldset>
       <legend>Player</legend>
-      <label>Display name for recorded boards <input name="display-name" maxlength="24" autocomplete="nickname"></label>
+      <label>Display name <input name="display-name" maxlength="24" autocomplete="nickname"></label>
       <button type="button" id="save-name">Save name</button>
       <button type="button" id="replay-tutorial">Replay the tutorial</button>
       <a class="site-profile" href="https://deep-cuts-edh.pages.dev/profile" target="_blank" rel="noopener noreferrer">My Deep Cuts EDH profile ↗</a>
-      <p class="note">Opens your profile on the main site. Mana Legends keeps its progress in this browser and shares nothing with it.</p>
     </fieldset>
     <details class="shortcuts">
       <summary>Keyboard shortcuts</summary>

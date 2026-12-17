@@ -102,3 +102,100 @@ body.no-motion .plane-reveal { animation: none; }
 @media (prefers-reduced-motion: reduce) {
   .plane-reveal, .streak-chip.hot.win { animation: none; }
 }
+
+/* ===== Text trim (2.13.2): icons and numbers first, words in labels and on tap ===== */
+/* Home rail cards: an icon, a count and a bar. */
+.rail-card.trim { gap: 7px; padding: 10px 12px 11px; }
+.rail-card.trim .rail-head { grid-template-columns: auto minmax(0, 1fr) auto; }
+.rail-card.trim .rail-head .gate-count { grid-column: auto; justify-self: start; font-size: 24px; }
+.rail-card.trim .gate-count small { font-size: 14px; }
+.ready-dot { display: none; }
+.gate-card.ready .ready-dot {
+  display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; font: 400 14px/1 var(--display); color: #fff;
+  background: linear-gradient(#ff6b7d, #d63047); border: 2px solid var(--lobby-ink); animation: dot-pop 1.2s ease-in-out infinite alternate;
+}
+@keyframes dot-pop { from { transform: scale(1); } to { transform: scale(1.15); } }
+.no-motion .gate-card.ready .ready-dot { animation: none; }
+@media (prefers-reduced-motion: reduce) { .gate-card.ready .ready-dot { animation: none; } }
+.road-card.trim .road li { font-size: 0; }
+/* Locked commander: padlock, count and bar. */
+.lock-plate.trim { grid-template-columns: auto auto minmax(0, 1fr); width: min(240px, 70%); padding: 6px 12px; }
+.lock-plate.trim > .icon { grid-row: auto; width: 22px; height: 22px; }
+.lock-plate.trim .gauge { grid-column: auto; }
+/* Play: one word, with life and record as chips on a run in progress. */
+.play-big .play-text b { font-size: clamp(28px, 2.8vw, 36px); }
+.play-chips { display: flex; gap: 6px; margin-left: auto; flex: none; }
+.play-chip {
+  display: inline-flex; align-items: center; gap: 3px; padding: 3px 9px 4px; border-radius: 12px; font: 400 16px/1 var(--display); color: #fff;
+  background: #6a3000cc; border: 2px solid #3d1c00; text-shadow: 0 1px 0 #000a;
+}
+.play-chip.life { color: #ff9aa8; }
+.play-chip.life b { color: #fff; }
+.play-side { position: relative; justify-content: center; }
+.side-badge {
+  position: absolute; top: -6px; right: -4px; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%;
+  font-size: 10px; color: #fff; background: linear-gradient(#ff6b7d, #d63047); border: 2px solid var(--lobby-ink);
+}
+/* The dock is icons only; the name is the tooltip and the accessible label. */
+.nav-tab { width: clamp(60px, 6.2vw, 78px); }
+.nav-tab .tab-label { display: none; }
+/* Footer: a one-line fan-content notice; the full notice opens on tap. */
+.fan-note { max-width: 110ch; }
+.fan-note summary { cursor: pointer; list-style: none; opacity: .8; }
+.fan-note summary::-webkit-details-marker { display: none; }
+.fan-note summary::after { content: ' ⓘ'; }
+.fan-note[open] summary::after { content: ' ✕'; }
+.fan-note p { margin: 4px 0 0; }
+@media (max-height: 520px) {
+  .rail-card.trim { padding: 6px 9px 7px; gap: 5px; }
+  .rail-card.trim .rail-head .gate-count { font-size: 17px; }
+  .play-chip { font-size: 13px; padding: 2px 7px 3px; }
+  .nav-tab { width: auto; padding: 3px 5px; }
+}
+@media (max-width: 740px) and (min-height: 521px) {
+  .rail-card.trim .rail-head { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .nav-tab { width: auto; flex: 1 1 0; }
+}
+@media (orientation: portrait) and (max-width: 600px) {
+  .home-nav { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 2px; padding: 4px; }
+  .nav-tab { grid-template-columns: auto; justify-items: center; padding: 3px 0; }
+  .nav-tab .gem { width: 34px; height: 34px; border-radius: 10px; }
+  .nav-tab .count { left: auto; right: 0; }
+  .play-big { min-height: 64px; }
+  .play-chip { font-size: 14px; }
+}
+/* Commander select: lock plate, stars, and the "More" drawer. */
+.unlock-box.trim { gap: 4px; padding: 8px 10px; }
+.unlock-box.trim > b { font-size: 15px; }
+.difficulty { margin-left: 6px; color: var(--gold); letter-spacing: 1px; }
+.mastery-line b { margin-right: 4px; }
+.pick-mode .icon { width: 16px; height: 16px; vertical-align: -3px; margin-right: 4px; }
+#pick-guide .icon { width: 20px; height: 20px; }
+.strategy.more { margin-top: 8px; }
+.strategy.more > summary { cursor: pointer; font-weight: 800; color: var(--gold); list-style: none; }
+.strategy.more > summary::-webkit-details-marker { display: none; }
+.strategy.more > summary::after { content: ' ▾'; }
+.strategy.more[open] > summary::after { content: ' ▴'; }
+/* Gate, collection, rewards: number then shard icon. */
+.gate-open small .icon, .refund .icon, .reward-shards .icon, .rewards .icon { width: 14px; height: 14px; vertical-align: -2px; margin-left: 2px; }
+.refund { margin: 4px 0 0; font-weight: 800; color: var(--gold); }
+.count-line { font-weight: 800; opacity: .85; }
+/* Shop tools: a glyph and a price. */
+.tool-glyph { font-style: normal; margin-right: 4px; }
+/* Results: stat icons, MVP numbers, spell timing, evolution options. */
+.stat-line > span { white-space: nowrap; }
+.mvp-stats { display: flex; gap: 8px; font-size: 12px; font-weight: 800; }
+.spell-time { margin-left: 6px; opacity: .8; }
+.evo-ahead { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.evo-option { padding: 1px 6px; border-radius: 8px; background: #ffffff14; font-size: 12px; }
+.boss-tag { margin: 0; font: 400 15px var(--display); color: #ff9c8a; }
+/* The shop card has no text line under the name any more. */
+@media (max-height: 520px) and (max-width: 900px) {
+  .offer img, .offer img.figure-art { flex: 1 1 auto; height: 0; }
+}
+@media (orientation: portrait) and (max-width: 600px) {
+  .hud-round::after { content: none; }
+  .offer .cell-name { bottom: 4px; }
+  .offer img.figure-art, .offer img { height: 66%; }
+}
+.unlock-how .icon { width: 13px; height: 13px; vertical-align: -2px; margin-right: 2px; }
