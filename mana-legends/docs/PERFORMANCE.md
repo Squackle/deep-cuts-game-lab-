@@ -111,10 +111,17 @@ look the same.
   so it can pulse. `scene.matrixWorldAutoUpdate` is off and the loop updates
   matrices once per frame. A batch that is empty at the start draws one
   zero-size instance once, so its shader compiles before the first fight.
-- **Graphics levels.** Auto (default), High, Balanced, Low. Auto picks Low on
-  four cores or fewer or after a remembered step-down, Balanced when the device
-  reports 4 GB of memory or less, otherwise High. Balanced: no MSAA, 512 px
-  shadow map, pixel ratio cap 1.5 (900k pixels on phones), idle at 24 fps.
+- **Graphics levels.** Auto (default), High, Balanced, Low. Auto picks Low
+  after a remembered step-down, Balanced on iPhone and iPad (Safari reports a
+  capped core count there, so the count says nothing) or when the device
+  reports 4 GB of memory or less, Low on four cores or fewer elsewhere,
+  otherwise High. Balanced: MSAA, 512 px shadow map, pixel ratio cap 1.5
+  (900k pixels on phones), idle at 24 fps. Low has no MSAA.
+- **Fog follows the camera.** On a short phone screen the fitted camera stands
+  about twice as far back as on a PC; fog near and far move back by the same
+  distance (`fogFor` in stage.mjs), so the field is never washed out.
+- **Planar Gate and menu showcases** draw near the screen's density (up to 3x
+  on High, 2x on Low), outside the phone pixel budget, since they draw one figure.
 - **Hysteresis.** The step-down rule is unchanged (median over 40 ms for
   2.5 s). A remembered step is given back only after about 20 s of fight
   frames with a median under 20 ms, never in a session that stepped down,

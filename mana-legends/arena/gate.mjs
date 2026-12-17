@@ -59,10 +59,12 @@ function buildGate(k, P) {
   const { cy, R, n } = ARCH;
   for (let i = 0; i < n; i++) {
     const a = Math.PI * (i + .5) / n;
-    k.add('root', P.box(.36, .33, .42), i % 2 ? stone : pale, { p: [Math.cos(a) * R, cy + Math.sin(a) * R, 0], r: [0, 0, a - Math.PI / 2] });
+    // Neighbouring wedges overlap at the joints, so alternate their depth:
+    // two coplanar faces would flicker in a sawtooth (z-fighting).
+    k.add('root', P.box(.36, .33, i % 2 ? .42 : .45), i % 2 ? stone : pale, { p: [Math.cos(a) * R, cy + Math.sin(a) * R, 0], r: [0, 0, a - Math.PI / 2] });
     k.add('root', P.box(.08, .05, .02), rune, { p: [Math.cos(a) * (R - .2), cy + Math.sin(a) * (R - .2), .2], r: [0, 0, a - Math.PI / 2], glow: true });
   }
-  k.add('root', P.torus(R - .19, .035, 3, 12, Math.PI), gold, { p: [0, cy, 0], shine: .7, thin: true });
+  k.add('root', P.torus(R - .215, .035, 3, 12, Math.PI), gold, { p: [0, cy, 0], shine: .7, thin: true });
   k.add('root', P.box(.42, .5, .48), gold, { p: [0, cy + R + .06, 0], shine: .5 });
   k.add('root', P.gem(.17), rune, { p: [0, cy + R + .08, .25], s: [1, 1.3, .5], glow: true });
   for (const sx of [-1, 1]) k.add('root', P.cone(.07, .24, 4), gold, { p: [sx * .18, cy + R + .38, 0], r: [0, 0, -sx * .35], shine: .6 });
@@ -296,9 +298,11 @@ export function makeGate(ctx) {
   }
   function clearReward() {
     if (!reward) return;
-    holder.remove(reward.rig.root);
+    // The rig sits inside `inner`, which is what holder holds.
+    holder.remove(reward.inner);
     disposeRig(reward.rig);
     reward = null;
+    holder.scale.setScalar(.001);
   }
   function showReward(item) {
     clearReward();

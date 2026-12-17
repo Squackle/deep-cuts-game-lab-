@@ -419,7 +419,7 @@ button.rail-card:active { transform: translateY(3px); box-shadow: inset 0 2px 0 
 /* Panels and labels pick up the dark ink edge. */
 .commander-chip, .bench-row, .shop-row, .board-label { border-color: #050d20; }
 .board-label { font-family: var(--display); font-weight: 400; letter-spacing: .06em; }
-.commander-chip b { font-family: var(--display); font-weight: 400; font-size: 14px; letter-spacing: .01em; }
+.commander-chip b { font-family: var(--display); font-weight: 400; font-size: 14px; letter-spacing: .01em; line-height: 1.3; padding-bottom: 1px; }
 .offer .cell-name { font-family: var(--display); font-weight: 400; letter-spacing: .01em; text-shadow: 0 2px 0 #000; }
 .offer { border-width: 2px; box-shadow: 0 3px 0 #050d20, 0 8px 16px #0007; }
 .offer .cost-pip { font-family: var(--display); font-weight: 400; font-size: 15px; }

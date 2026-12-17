@@ -160,10 +160,19 @@ export function mayRise(storage) {
 // The graphics level Auto picks before any frame is measured: a remembered
 // lighter step or four cores or fewer start on Low, a device reporting 4 GB of
 // memory or less starts on Balanced, everything else on High.
-export function autoQuality({ lite = 0, cores = 8, memory = 0 } = {}) {
-  if (lite > 0 || (cores > 0 && cores <= 4)) return 'low';
+// Safari on iPhone and iPad reports a fixed, small core count whatever the chip
+// (`clamped`), so that number says nothing there: those start on Balanced, and
+// the frame governor still steps down if fights run slow.
+export function autoQuality({ lite = 0, cores = 8, memory = 0, clamped = false } = {}) {
+  if (lite > 0) return 'low';
+  if (clamped) return 'balanced';
+  if (cores > 0 && cores <= 4) return 'low';
   if (memory > 0 && memory <= 4) return 'balanced';
   return 'high';
+}
+// iPhone, iPod and iPad (iPadOS asks for desktop pages as a Mac with touch).
+export function clampedCores({ userAgent = '', maxTouchPoints = 0 } = {}) {
+  return /iP(hone|od|ad)/.test(userAgent) || (/Macintosh/.test(userAgent) && maxTouchPoints > 1);
 }
 export const QUALITIES = ['high', 'balanced', 'low'];
 
