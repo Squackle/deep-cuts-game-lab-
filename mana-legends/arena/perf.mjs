@@ -17,11 +17,19 @@ export const MAX_LITE = LITE_STEPS.length - 1;
 // for a few seconds. Stalls (a hidden tab, a long task) and the first second
 // of each fight (shader warm-up, actor builds) are ignored, so one hitch never
 // counts. A 30 fps cap (iOS Low Power Mode) stays under the default threshold.
-export function makeFrameGovernor({ slowMs = 40, minSamples = 45, minSeconds = 2.5, warmup = 1, maxGap = 250, step = 0, maxStep = MAX_LITE } = {}) {
+//
+// With canRise, a remembered lighter step can also be given back: the median
+// must stay under fastMs (well under slowMs, so the two never chase each
+// other) for riseSeconds of fight time. A rise is reported once and then the
+// governor stops judging for the session; the stage keeps its current look and
+// the next stage is built at the new step. A governor that has stepped down
+// never rises in the same session.
+export function makeFrameGovernor({ slowMs = 40, fastMs = 20, riseSeconds = 20, minSamples = 45, minSeconds = 2.5, warmup = 1, maxGap = 250, step = 0, maxStep = MAX_LITE, canRise = false } = {}) {
   const size = minSamples * 2;
   const ring = new Float32Array(size), scratch = new Float32Array(size);
   let count = 0, head = 0, seconds = 0, warm = 0, since = 0, current = Math.max(0, Math.min(maxStep, step | 0));
-  function clear() { count = 0; head = 0; seconds = 0; since = 0; }
+  let pending = 0, quick = 0, fell = false, rose = false;
+  function clear() { count = 0; head = 0; seconds = 0; since = 0; pending = 0; }
   function median() {
     for (let i = 0; i < count; i++) scratch[i] = ring[(head - count + i + size) % size];
     const view = scratch.subarray(0, count).sort();
@@ -29,23 +37,41 @@ export function makeFrameGovernor({ slowMs = 40, minSamples = 45, minSeconds = 2
   }
   return {
     get step() { return current; },
+    // True once the governor has given a step back this session.
+    get rose() { return rose; },
     // Start of a new busy stretch (a fight): forget old samples and warm up again.
+    // Fast seconds already counted toward a rise are kept across fights.
     reset() { clear(); warm = 0; },
     // One frame interval in milliseconds. Returns the new step when it changes.
     sample(ms) {
-      if (current >= maxStep || !(ms > 0) || ms > maxGap) return null;
+      if (rose || !(ms > 0) || ms > maxGap) return null;
+      const mayRise = canRise && !fell && current > 0;
+      if (current >= maxStep && !mayRise) return null;
       if (warm < warmup) { warm += ms / 1000; return null; }
       ring[head] = ms; head = (head + 1) % size;
       if (count < size) count += 1;
       seconds += ms / 1000;
+      pending += ms / 1000;
       // Judge the latest window of frames, a few times a second at most.
       since += 1;
       if (count < minSamples || seconds < minSeconds || since < 15) return null;
       since = 0;
-      if (median() <= slowMs) return null;
-      current += 1;
-      // Give the lighter settings half a second to settle before judging again.
-      clear(); warm = warmup - .5;
+      const m = median(), judged = pending;
+      pending = 0;
+      if (m > slowMs) {
+        quick = 0;
+        if (current >= maxStep) return null;
+        current += 1;
+        fell = true;
+        // Give the lighter settings half a second to settle before judging again.
+        clear(); warm = warmup - .5;
+        return current;
+      }
+      if (!mayRise) return null;
+      quick = m <= fastMs ? quick + judged : 0;
+      if (quick < riseSeconds) return null;
+      current -= 1;
+      rose = true;
       return current;
     },
   };
@@ -100,18 +126,68 @@ export function makeLru(limit, onEvict = () => {}) {
 
 // Remembered automatic quality, kept apart from the run save so a new run or
 // a save migration never drops it. An explicit Graphics choice in Settings
-// clears it and turns the automatic step-down off.
+// clears it and turns the automatic step-down off. `drops` counts automatic
+// step-downs on this device: a step is given back at most once, so a device
+// that is slow again after a rise keeps the lighter step for good.
 export const AUTO_QUALITY_KEY = 'mana-legends-auto-graphics';
-export function readAutoLite(storage) {
+export function readAutoState(storage) {
   try {
-    const value = Number(JSON.parse(storage?.getItem(AUTO_QUALITY_KEY) || 'null')?.lite);
-    return Number.isInteger(value) && value > 0 && value <= MAX_LITE ? value : 0;
-  } catch { return 0; }
+    const raw = JSON.parse(storage?.getItem(AUTO_QUALITY_KEY) || 'null');
+    const value = Number(raw?.lite), drops = Number(raw?.drops);
+    return {
+      lite: Number.isInteger(value) && value > 0 && value <= MAX_LITE ? value : 0,
+      drops: Number.isInteger(drops) && drops > 0 ? Math.min(drops, 9) : 0,
+    };
+  } catch { return { lite: 0, drops: 0 }; }
 }
-export function writeAutoLite(storage, lite) {
+export function readAutoLite(storage) {
+  return readAutoState(storage).lite;
+}
+export function writeAutoLite(storage, lite, { drops = 0 } = {}) {
   try {
-    if (!lite) storage?.removeItem(AUTO_QUALITY_KEY);
-    else storage?.setItem(AUTO_QUALITY_KEY, JSON.stringify({ lite: Math.max(1, Math.min(MAX_LITE, lite | 0)) }));
+    const step = Math.max(0, Math.min(MAX_LITE, lite | 0)), count = Math.max(0, Math.min(9, drops | 0));
+    if (!step && !count) storage?.removeItem(AUTO_QUALITY_KEY);
+    else storage?.setItem(AUTO_QUALITY_KEY, JSON.stringify(count ? { lite: step, drops: count } : { lite: step }));
     return true;
   } catch { return false; }
+}
+// May a remembered step be given back? Only once per device (see above).
+export function mayRise(storage) {
+  const { lite, drops } = readAutoState(storage);
+  return lite > 0 && drops < 2;
+}
+
+// The graphics level Auto picks before any frame is measured: a remembered
+// lighter step or four cores or fewer start on Low, a device reporting 4 GB of
+// memory or less starts on Balanced, everything else on High.
+export function autoQuality({ lite = 0, cores = 8, memory = 0 } = {}) {
+  if (lite > 0 || (cores > 0 && cores <= 4)) return 'low';
+  if (memory > 0 && memory <= 4) return 'balanced';
+  return 'high';
+}
+export const QUALITIES = ['high', 'balanced', 'low'];
+
+// A fixed-size ring of recent samples (frame intervals, update and render
+// times) with percentiles on demand. No allocation per sample; percentiles
+// sort a scratch copy, so call them a few times a second at most.
+export function makeSampleRing(size = 240) {
+  const ring = new Float32Array(size), scratch = new Float32Array(size);
+  let count = 0, head = 0, sum = 0;
+  return {
+    get count() { return count; },
+    get last() { return count ? ring[(head - 1 + size) % size] : 0; },
+    push(value) {
+      if (count === size) sum -= ring[head]; else count += 1;
+      ring[head] = value; sum += value; head = (head + 1) % size;
+    },
+    mean() { return count ? sum / count : 0; },
+    // Several percentiles from one sort: percentiles([.5, .95, .99]).
+    percentiles(ps) {
+      if (!count) return ps.map(() => 0);
+      for (let i = 0; i < count; i++) scratch[i] = ring[i];
+      const view = scratch.subarray(0, count).sort();
+      return ps.map(p => view[Math.min(count - 1, Math.floor(count * p))]);
+    },
+    clear() { count = 0; head = 0; sum = 0; },
+  };
 }

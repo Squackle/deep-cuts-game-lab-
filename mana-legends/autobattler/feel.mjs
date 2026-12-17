@@ -6,7 +6,7 @@
 // simulate(), the economy or a saved run, and fight outcomes never change.
 //
 // Settings: every helper takes `feel`, a plain object
-//   { motion: bool, effects: 'full' | 'low', quality: 'high' | 'low' }
+//   { motion: bool, effects: 'full' | 'low', quality: 'high' | 'balanced' | 'low' }
 // - motion false (reduced motion): no shake, no hit-stop, no pop, no squash,
 //   no extra particles, no flights, no flashes.
 // - effects 'low' (Low effects): half shake, fewer particles, no flashes.

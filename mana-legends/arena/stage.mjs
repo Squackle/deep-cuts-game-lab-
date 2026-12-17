@@ -10,7 +10,8 @@ import { ARTIFACT_LOOK, artifactBlueprint } from './artifact-models.mjs';
 import { STAR_METAL, abilityCue, placeCastLabel } from './cues.mjs';
 import { paintMaterial } from './paint.mjs';
 import { installBoardMergeBadgeHider, pairedUnitIds } from './board-badge.mjs';
-import { LITE_STEPS, frameAction, makeFrameGovernor, makeLru, shadowDue } from './perf.mjs';
+import { makeBatch, makeSpriteBatch } from './batch.mjs';
+import { LITE_STEPS, frameAction, makeFrameGovernor, makeLru, makeSampleRing, shadowDue } from './perf.mjs';
 import { FEEL, deathSquash, flashOn, hitStopFor, numberBoost, numberPop, particles, shakeAmount, shardColors } from '../autobattler/feel.mjs';
 
 // Figure portraits outlive one stage (a new stage is built when settings change).
@@ -181,7 +182,11 @@ function textSprite(text, color, { size = 46, outline = '#1b0f12', scale = .8 } 
 
 // ----- the arena -----
 export function makeArena(canvas, options = {}) {
-  const high = (options.quality?.() || 'high') === 'high';
+  // Graphics: High, Balanced (High's look without MSAA, with a smaller
+  // shadow map, a lower resolution cap and a slower idle rate) or Low (Battery
+  // saver: no shadows or ink outlines). None of it touches the simulation.
+  const quality = ['high', 'balanced', 'low'].includes(options.quality?.()) ? options.quality() : 'high';
+  const balanced = quality === 'balanced', high = quality !== 'low';
   let dirty = true;
   // Where each commander's dais stands: behind each end of the board, or
   // beside its corners when the phone is upright (UPRIGHT_DAIS).
@@ -193,7 +198,7 @@ export function makeArena(canvas, options = {}) {
   const daisSpot = side => daisAt(side, upright);
   let renderer;
   try {
-    renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: high && (devicePixelRatio || 1) < 2, powerPreference: 'high-performance' });
+    renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: high && !balanced && (devicePixelRatio || 1) < 2, powerPreference: 'high-performance' });
   } catch {
     return null;
   }
@@ -216,7 +221,7 @@ export function makeArena(canvas, options = {}) {
   scene.add(hemi);
   const sun = new THREE.DirectionalLight('#fff', 2.2);
   sun.castShadow = high;
-  sun.shadow.mapSize.set(1024, 1024);
+  sun.shadow.mapSize.set(balanced ? 512 : 1024, balanced ? 512 : 1024);
   Object.assign(sun.shadow.camera, { left: -11, right: 11, top: 8, bottom: -8, near: 1, far: 50 });
   sun.shadow.bias = -.0006;
   sun.shadow.normalBias = .02;
@@ -259,7 +264,7 @@ export function makeArena(canvas, options = {}) {
   // recompiles shaders, so not mid-fight), ink outlines hide, the resolution
   // drops. The app remembers the step and builds the next stage on Battery saver.
   let lite = Math.max(0, Math.min(LITE_STEPS.length - 1, Number(options.autoLite?.()) | 0));
-  const governor = makeFrameGovernor({ step: lite });
+  const governor = makeFrameGovernor({ step: lite, canRise: !!options.mayRise?.() });
   let governed = null, shadowFrame = 0, shadowsOff = !high, emptyShadows = false;
   function hideInk(root) {
     if (!lite || !root) return;
@@ -456,6 +461,33 @@ export function makeArena(canvas, options = {}) {
   const pairGeo = new THREE.TorusGeometry(.5, .02, 6, 28); pairGeo.rotateX(Math.PI / 2);
   const discMat = new THREE.MeshToonMaterial({ color: '#243044', gradientMap: toon });
   const shadowMat = new THREE.MeshBasicMaterial({ color: '#140e0c', transparent: true, depthWrite: false, opacity: .38 });
+  // Instanced parts (arena/batch.mjs): every creature's ground shadow, base disc,
+  // rim, team ring, star gems and health bar strips are drawn a kind at a time.
+  // ?batch=0 in the URL (options.batch) draws them one by one, as before 2.12.
+  const batching = options.batch?.() !== false;
+  // World matrices are updated once per frame by the loop, before the batches
+  // read them, so the renderer does not walk the scene a second time.
+  scene.matrixWorldAutoUpdate = false;
+  const rimBatchMat = new THREE.MeshBasicMaterial({ name: 'rim-batch', color: '#ffffff' });
+  const teamBatchMat = new THREE.MeshBasicMaterial({ name: 'team-batch', color: '#ffffff', transparent: true, opacity: .85, depthWrite: false });
+  const batches = batching ? {
+    shadow: makeBatch(scene, shadowGeo, shadowMat, { renderOrder: 1 }),
+    disc: makeBatch(scene, discGeo, discMat, { castShadow: high, receiveShadow: true }),
+    rim: makeBatch(scene, rimGeo, rimBatchMat, { color: true }),
+    team: makeBatch(scene, ringGeo, teamBatchMat, { color: true }),
+    bar: makeSpriteBatch(scene, { renderOrder: 10 }),
+  } : null;
+  const gemBatches = new Map();
+  function batchPart(actor, batch, proxy) {
+    if (!batch) return;
+    batch.add(proxy);
+    (actor.batched ||= []).push([batch, proxy]);
+  }
+  function syncBatches() {
+    if (!batches) return;
+    for (const batch of Object.values(batches)) batch.sync(camera);
+    for (const batch of gemBatches.values()) batch.sync(camera);
+  }
   const gemPacks = new Map();
   function gemSprite(color) {
     let pack = gemPacks.get(color);
@@ -475,8 +507,10 @@ export function makeArena(canvas, options = {}) {
       map.colorSpace = THREE.SRGBColorSpace;
       pack = { map, material: new THREE.SpriteMaterial({ map, transparent: true, depthTest: false, depthWrite: false }) };
       gemPacks.set(color, pack);
+      if (batching) gemBatches.set(color, makeSpriteBatch(scene, { map, color: false, renderOrder: 30, capacity: 16 }));
     }
     const sprite = new THREE.Sprite(pack.material);
+    sprite.userData.gem = color;
     sprite.scale.set(.5, .5, 1);
     sprite.renderOrder = 30;
     return sprite;
@@ -489,9 +523,16 @@ export function makeArena(canvas, options = {}) {
   const warm = [
     new THREE.Line(warmLineGeo, new THREE.LineBasicMaterial({ transparent: true, opacity: 0, depthTest: false })),
     new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, opacity: 0, depthTest: false, depthWrite: false })),
+    // A textured sprite (projectile glows). The star gems used to compile it in
+    // the shop; they are instanced now (arena/batch.mjs).
+    new THREE.Sprite(new THREE.SpriteMaterial({ map: dot, transparent: true, opacity: 0, depthWrite: false })),
+    // A plain opaque basic mesh (the creatures' rims drew it in the shop before
+    // 2.12). Opaque, so it is scaled to nothing below instead of faded.
+    Object.assign(new THREE.Mesh(warmGeo, new THREE.MeshBasicMaterial()), { name: 'warm-opaque' }),
     new THREE.Mesh(warmGeo, new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false })),
   ];
   for (const object of warm) {
+    if (object.name === 'warm-opaque') object.scale.setScalar(0);
     object.frustumCulled = false;
     object.onAfterRender = () => { object.onAfterRender = () => {}; object.visible = false; };
     scene.add(object);
@@ -506,7 +547,9 @@ export function makeArena(canvas, options = {}) {
   let shake = 0, timeScale = 1, slowUntil = 0, focus = null, focusUntil = 0;
   let showcase = null;
   const now = () => clock;
-  const frameTimes = [];
+  // Recent frame intervals and the main-thread cost of each drawn frame, split
+  // into updating the scene and rendering it (stats() and the ?perf=1 overlay).
+  const frameTimes = makeSampleRing(240), updateTimes = makeSampleRing(240), renderTimes = makeSampleRing(240);
 
   function barSprite(color) {
     const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ name: 'bar', color, transparent: true, depthTest: false, depthWrite: false }));
@@ -641,7 +684,19 @@ export function makeArena(canvas, options = {}) {
     holder.rotation.y = yaw;
     holder.scale.setScalar(zoomFor(commander));
     scene.add(holder);
+    const parts = { batched: null };
+    if (batches && !commander) {
+      batchPart(parts, batches.shadow, holder.children.find(o => o.geometry === shadowGeo));
+      for (const child of base.children) {
+        if (child.geometry === discGeo) batchPart(parts, batches.disc, child);
+        else if (child.geometry === rimGeo) batchPart(parts, batches.rim, child);
+        else if (child.geometry === ringGeo) batchPart(parts, batches.team, child);
+      }
+      for (const gem of pips?.children || []) batchPart(parts, gemBatches.get(gem.userData.gem), gem);
+      for (const sprite of bar.children) batchPart(parts, batches.bar, sprite);
+    }
     return {
+      batched: parts.batched,
       key: unit.key, side: unit.side, commander, holder, lift, rig, base, bar, fill, lag, shield, width, scale, height, bubble, stunRing,
       pips, pairMark, gearSprite,
       hp: unit.hp, maxHp: unit.maxHp || unit.hp || 1, shown: 1, ratio: 1, shieldValue: unit.shield || 0,
@@ -654,6 +709,7 @@ export function makeArena(canvas, options = {}) {
   }
 
   function disposeActor(actor) {
+    for (const [batch, proxy] of actor.batched || []) batch.remove(proxy);
     scene.remove(actor.holder);
     disposeRig(actor.rig);
     for (const child of actor.base.children) {
@@ -1155,7 +1211,7 @@ export function makeArena(canvas, options = {}) {
   }
   // ----- game feel (numbers in autobattler/feel.mjs) -----
   // Settings-aware: reduced motion turns these off, Low effects tones them down.
-  const feelNow = () => ({ motion: motion(), effects: options.effects?.() || 'full', quality: high ? 'high' : 'low' });
+  const feelNow = () => ({ motion: motion(), effects: options.effects?.() || 'full', quality });
   function feelShake(kind) { shake = Math.max(shake, shakeAmount(kind, feelNow())); }
   let stopReady = 0;
   // Hit-stop: the fight clock nearly freezes for a few frames on a heavy blow.
@@ -1923,10 +1979,10 @@ export function makeArena(canvas, options = {}) {
     const rich = high && !lite, step = LITE_STEPS[lite];
     const [cap, budget, want] = showcase || gateOn
       ? [rich ? 2 : 1.6, rich ? 3200000 : 1800000, Math.max(devicePixelRatio || 1, 1.5)]
-      : [step ? step.cap : rich ? 2 : 1.25, step ? step.budget : rich ? 2600000 : 900000, devicePixelRatio || 1];
+      : [step ? step.cap : rich ? (balanced ? 1.5 : 2) : 1.25, step ? step.budget : rich ? (balanced ? 1600000 : 2600000) : 900000, devicePixelRatio || 1];
     // Limit fill cost on narrow, high-density displays without resizing hit targets.
     const phone = Math.min(w, h) <= 520;
-    const phoneBudget = step && !showcase && !gateOn ? step.phone : rich ? 1400000 : 650000;
+    const phoneBudget = step && !showcase && !gateOn ? step.phone : rich ? (balanced ? 900000 : 1400000) : 650000;
     const dpr = Math.min(cap, want, Math.sqrt(Math.min(budget, phone ? phoneBudget : Infinity) / (w * h)));
     const box = gateOn ? options.gate?.() : showcase ? options.showcase?.() : null;
     const next = w + 'x' + h + 'x' + dpr + (gateOn ? 'g' : '') + (showcase || gateOn ? 's' + (box ? [box.top, box.bottom, box.left, box.right].map(v => v.toFixed(3)).join() : '') : '');
@@ -2037,6 +2093,8 @@ export function makeArena(canvas, options = {}) {
       const picked = view.selected === actor.key;
       team.material.color.copy(picked ? TILE_COLOR.hover : TEAM_COLOR[actor.side] || TILE_COLOR.hover);
       team.material.opacity = picked ? .7 + Math.sin(t * 6) * .25 : .85;
+      // The batch draws every ring at the same opacity; a picked one pulses on its own.
+      batches?.team.solo(team, picked);
       team.scale.setScalar(picked ? .9 + Math.sin(t * 6) * .05 : .82);
     }
   }
@@ -2051,19 +2109,22 @@ export function makeArena(canvas, options = {}) {
     // hidden tab or a menu over the field draws nothing.
     const action = frameAction({
       stopped, hidden: document.hidden, paused: !!options.paused?.() && !portraitQueue.length && !fight,
-      busy: !!fight || portraitQueue.length > 0 || relicsBusy || gateBusy, dirty, motion: motion(), sinceLast: stamp - lastFrame, high, lite,
+      busy: !!fight || portraitQueue.length > 0 || relicsBusy || gateBusy, dirty, motion: motion(), sinceLast: stamp - lastFrame, high: high && !balanced, lite,
     });
     if (action === 'sleep') { lastFrame = stamp; return; }
     if (action === 'wait') return;
     const gap = stamp - lastFrame;
     const real = Math.min(.25, Math.max(0, gap / 1000));
     lastFrame = stamp;
-    frameTimes.push(real); if (frameTimes.length > 120) frameTimes.shift();
+    frameTimes.push(real * 1000);
+    const work0 = performance.now();
     // Fights render every frame: that is when frame times say something.
     if (fight !== governed) { governed = fight; governor.reset(); }
     if (fight && options.autoQuality?.() !== false) {
       const next = governor.sample(gap);
       if (next !== null && next > lite) stepLite(next);
+      // A rise keeps this stage as it is and builds the next one lighter-free.
+      else if (next !== null && next < lite) options.onAutoLite?.(next);
     }
     const wasDirty = dirty;
     frameRect = canvas.getBoundingClientRect();
@@ -2133,7 +2194,12 @@ export function makeArena(canvas, options = {}) {
     // A lighter step switches the shadow light off between fights: that
     // recompiles the lit shaders, which a fight should never wait for.
     if (lite && !shadowsOff && !fight && !emptyShadows) { shadowsOff = true; sun.castShadow = false; }
+    scene.updateMatrixWorld();
+    syncBatches();
+    const work1 = performance.now();
     renderer.render(scene, camera);
+    renderTimes.push(performance.now() - work1);
+    updateTimes.push(work1 - work0);
     frameRect = null;
     canvas.dataset.frames = String((Number(canvas.dataset.frames) || 0) + 1);
   }
@@ -2255,10 +2321,13 @@ export function makeArena(canvas, options = {}) {
     resize() { sizeKey = ''; return resize(); },
     get playing() { return !!fight; },
     stats() {
-      const sorted = [...frameTimes].sort((a, b) => a - b);
-      const avg = frameTimes.reduce((sum, v) => sum + v, 0) / Math.max(1, frameTimes.length);
+      const [p50, p95, p99] = frameTimes.percentiles([.5, .95, .99]);
+      const mean = frameTimes.mean();
       return { calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, geometries: renderer.info.memory.geometries, programs: renderer.info.programs?.length || 0, textures: renderer.info.memory.textures,
-        fps: avg ? Math.round(1 / avg) : 0, p95ms: Math.round((sorted[Math.floor(sorted.length * .95)] || 0) * 1000), actors: actors.size, quality: high ? 'high' : 'low', lite, pixelRatio: renderer.getPixelRatio() };
+        fps: mean ? Math.round(1000 / mean) : 0, p50ms: Math.round(p50 * 10) / 10, p95ms: Math.round(p95 * 10) / 10, p99ms: Math.round(p99 * 10) / 10,
+        updateMs: updateTimes.last, renderMs: renderTimes.last, updateP95: updateTimes.percentiles([.95])[0], renderP95: renderTimes.percentiles([.95])[0],
+        actors: actors.size, particles: sparks.items.length + puffs.items.length, effects: fx.length + later.length, floaters: floaters.length,
+        objects: scene.children.length, fighting: !!fight, quality, lite, pixelRatio: renderer.getPixelRatio() };
     },
     dispose() {
       stopped = true;
@@ -2279,6 +2348,9 @@ export function makeArena(canvas, options = {}) {
       discMat.dispose(); shadowMat.dispose();
       for (const pack of gemPacks.values()) { pack.material.dispose(); pack.map.dispose(); }
       for (const tile of tiles.values()) tile.material.dispose();
+      if (batches) for (const batch of Object.values(batches)) batch.dispose();
+      for (const batch of gemBatches.values()) batch.dispose();
+      rimBatchMat.dispose(); teamBatchMat.dispose();
       renderer.dispose();
     },
   };
