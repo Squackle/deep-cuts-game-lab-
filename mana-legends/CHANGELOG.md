@@ -1,5 +1,12 @@
 # Mana Legends changelog
 
+## 2.13.5 · At most 2 of a creature per shop
+
+Rules stay `mana-legends-2.13.0-combos`; fights play out exactly as before and saves carry over.
+
+- **Shop:** a roll never shows a creature more than twice. A slot that would have been the third copy takes another creature of that cost from the run's lineup and the shared pool. Pairs still appear (about 46% of rolls), so one roll can still make a 2★. Seeded rolls stay the same unless a third copy would have shown.
+- **Measured** with `tools/balance-sim.mjs 2000` (now picks commander evolutions and reports stars): planner win rates move 0.3 to 1.5 points (Rafiq 32.5% to 31.0%), 2★ creatures per run rise slightly (4.8 to 4.9), and runs with any 3★ fall from 1 to 5% to 0 to 2%. Before, about 4% of rolls showed three or more of one creature.
+
 ## 2.13.4 · Labels back on PC
 
 Screen text only. Rules stay `mana-legends-2.13.0-combos`, fights and rewards are unchanged, and saves carry over.

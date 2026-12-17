@@ -43,11 +43,15 @@ function pickTier(rng, level) {
 // (measured with tools/balance-sim.mjs). Copies still come from the pool.
 export const FAMILIAR_WEIGHT = 3;
 
-function offerFrom(rng, pool, level, held = new Set(), cards = UNITS) {
+// One shop roll never shows more than this many copies of a creature. A pair
+// still lets a single roll make a 2-star; a third copy goes to another creature.
+export const SHOP_COPY_CAP = 2;
+
+function offerFrom(rng, pool, level, held = new Set(), cards = UNITS, full = new Set()) {
   const first = pickTier(rng, level);
   for (let step = 0; step < 5; step++) {
     const tier = ((first - 1 + step) % 5) + 1;
-    const choices = cards.filter(card => card.cost === tier && pool[card.id] > 0);
+    const choices = cards.filter(card => card.cost === tier && pool[card.id] > 0 && !full.has(card.id));
     if (!choices.length) continue;
     // One draw either way: with nothing held this is a plain uniform pick.
     const weights = choices.map(card => (held.has(card.id) ? FAMILIAR_WEIGHT : 1));
@@ -75,7 +79,15 @@ export function rollShop(state) {
   const held = new Set([...(state.board || []), ...(state.bench || [])].filter(unit => unit.star < 3).map(unit => unit.cardId));
   // Only the run's lineup is offered (every creature for a run saved before lineups).
   const cards = lineupCards(state.lineup);
-  state.shop = Array.from({ length: ECONOMY.shopSize }, () => offerFrom(rng, state.pool, state.level, held, cards));
+  // Same draws as before; a creature already shown SHOP_COPY_CAP times is left
+  // out of the later slots, which take another creature of that cost.
+  const shown = {};
+  const full = new Set();
+  state.shop = Array.from({ length: ECONOMY.shopSize }, () => {
+    const offer = offerFrom(rng, state.pool, state.level, held, cards, full);
+    if (offer.cardId && (shown[offer.cardId] = (shown[offer.cardId] || 0) + 1) >= SHOP_COPY_CAP) full.add(offer.cardId);
+    return offer;
+  });
   // Give the opening shop a visible pair, then let one early natural roll
   // complete a pair the player actually kept. Never print extra pool copies.
   const seen = new Set(state.shop.map(offer => offer.cardId));
