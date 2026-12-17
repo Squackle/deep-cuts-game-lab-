@@ -15,7 +15,7 @@
 //    levels on a schedule, rerolls when rich, and stands melee in front.
 // Both face the game's own AI opponent (buildOpponent), as an offline run does.
 import { COMMANDERS, commanderFit } from '../autobattler/commanders.mjs';
-import { buildOpponent, equip, buy, buyXp, chooseCommander, fight, freshRun, levelCost, looseGear, nextRound, pickArtifact, place, recall, reroll, rerollCost, sell } from '../autobattler/economy.mjs';
+import { buildOpponent, equip, buy, pickEvolution, buyXp, chooseCommander, fight, freshRun, levelCost, looseGear, nextRound, pickArtifact, place, recall, reroll, rerollCost, sell } from '../autobattler/economy.mjs';
 import { PLANES, isPlane } from '../autobattler/planes.mjs';
 import { mixSeed, mulberry32 } from '../autobattler/rng.mjs';
 import { CENTER_OUT, ECONOMY, UNITS, capFor, cardById, shopOdds } from '../autobattler/roster.mjs';
@@ -42,6 +42,14 @@ function takeCache(state, smart) {
   const offer = state.cache.offer;
   const id = smart ? [...offer].sort((a, b) => PLANNER_PICKS.indexOf(a) - PLANNER_PICKS.indexOf(b))[0] : offer[0];
   return ok(pickArtifact(state, id), state);
+}
+// Commander evolutions (2.13): pick one of the two offered, by the run's seed,
+// so a before/after comparison picks the same way.
+function takeEvolution(state) {
+  if (!state.evolution) return state;
+  const offer = state.evolution.offer;
+  const choice = offer[mixSeed(state.seed, 700000 + state.evolution.tier) % offer.length];
+  return ok(pickEvolution(state, choice.id || choice), state);
 }
 function wearGear(state) {
   let next = state;
@@ -189,6 +197,7 @@ function playRun(commander, seed, smart) {
   const rounds = [];
   for (let guard = 0; guard < 12; guard++) {
     state = takeCache(state, smart);
+    state = takeEvolution(state);
     state = smart ? shopPlanner(state) : shopNovice(state);
     if (!state.board.length) {
       // Nothing affordable on the field: the run still has to fight.
@@ -209,7 +218,10 @@ function playRun(commander, seed, smart) {
     if (state.phase === 'victory' || state.phase === 'defeat') break;
     state = ok(nextRound(state), state);
   }
-  return { victory: state.phase === 'victory', wins: state.record.wins, rounds, ended: rounds.length, health: state.health, reason: state.endReason, plane: state.plane || 'none' };
+  // Highest star each creature reached this run (the ledger keeps it).
+  const stars = Object.values(state.ledger?.stars || {});
+  return { victory: state.phase === 'victory', wins: state.record.wins, rounds, ended: rounds.length, health: state.health, reason: state.endReason, plane: state.plane || 'none',
+    twoStars: stars.filter(star => star >= 2).length, threeStars: stars.filter(star => star >= 3).length };
 }
 
 if (trace) {
@@ -221,7 +233,7 @@ for (const smart of [false, true]) {
   const label = smart ? 'planner' : 'novice';
   report[label] = { commanders: {}, byRound: Array.from({ length: ECONOMY.roundsToWin }, () => ({ played: 0, won: 0 })), planes: {} };
   for (const commander of COMMANDERS) {
-    let victories = 0, wins = 0, ended = 0, lostToLife = 0;
+    let victories = 0, wins = 0, ended = 0, lostToLife = 0, twoStars = 0, threeStars = 0, anyTwo = 0, anyThree = 0;
     for (let index = 0; index < runs; index++) {
       const run = playRun(commander.id, 1000 + index * 7919, smart);
       if (run.victory) victories += 1;
@@ -231,6 +243,10 @@ for (const smart of [false, true]) {
       if (run.reason === 'life') lostToLife += 1;
       wins += run.wins;
       ended += run.ended;
+      twoStars += run.twoStars;
+      threeStars += run.threeStars;
+      if (run.twoStars) anyTwo += 1;
+      if (run.threeStars) anyThree += 1;
       run.rounds.forEach((won, round) => { report[label].byRound[round].played += 1; if (won) report[label].byRound[round].won += 1; });
     }
     report[label].commanders[commander.id] = {
@@ -238,6 +254,11 @@ for (const smart of [false, true]) {
       averageWins: +(wins / runs).toFixed(2),
       averageFights: +(ended / runs).toFixed(2),
       outOfLife: +(lostToLife / runs).toFixed(3),
+      // Distinct creatures that reached 2 or 3 stars, per run, and the share of runs with any.
+      twoStarsPerRun: +(twoStars / runs).toFixed(2),
+      threeStarsPerRun: +(threeStars / runs).toFixed(3),
+      runsWithTwoStar: +(anyTwo / runs).toFixed(3),
+      runsWithThreeStar: +(anyThree / runs).toFixed(3),
     };
   }
 }
@@ -246,9 +267,9 @@ if (asJson) console.log(JSON.stringify({ runs, report }, null, 2));
 else {
   for (const [label, data] of Object.entries(report)) {
     console.log('\n' + label + ' (' + runs + ' runs per commander)');
-    console.log('commander'.padEnd(16) + 'victory  avg wins  avg fights  out of life');
+    console.log('commander'.padEnd(16) + 'victory  avg wins  avg fights  out of life  2★/run  3★/run');
     for (const [id, row] of Object.entries(data.commanders)) {
-      console.log(id.padEnd(16) + (row.victoryRate * 100).toFixed(1).padStart(6) + '%' + row.averageWins.toFixed(2).padStart(10) + row.averageFights.toFixed(2).padStart(12) + (row.outOfLife * 100).toFixed(1).padStart(12) + '%');
+      console.log(id.padEnd(16) + (row.victoryRate * 100).toFixed(1).padStart(6) + '%' + row.averageWins.toFixed(2).padStart(10) + row.averageFights.toFixed(2).padStart(12) + (row.outOfLife * 100).toFixed(1).padStart(12) + '%' + row.twoStarsPerRun.toFixed(2).padStart(8) + row.threeStarsPerRun.toFixed(3).padStart(8));
     }
     console.log('win rate by round: ' + data.byRound.map((row, index) => 'R' + (index + 1) + ' ' + (row.played ? Math.round(row.won / row.played * 100) + '%' : '-')).join('  '));
     console.log('victory by plane: ' + Object.entries(data.planes).sort(([a], [b]) => (a < b ? -1 : 1)).map(([id, row]) => id + ' ' + (row.victories / row.runs * 100).toFixed(1) + '% (' + row.runs + ')').join('  '));

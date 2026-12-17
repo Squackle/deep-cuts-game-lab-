@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { buy, buyXp, fight, freshRun, incomePreview, nextRound, toggleLock } from '../autobattler/economy.mjs';
+import { SHOP_COPY_CAP, buy, buyXp, fight, freshRun, incomePreview, nextRound, rollShop, toggleLock } from '../autobattler/economy.mjs';
 import { ECONOMY, MAX_LEVEL, RULES_VERSION, capFor, incomeFor, interestFor, xpProgress } from '../autobattler/roster.mjs';
 import { SAVE_KEY, openSave, validSave } from '../autobattler/save.mjs';
 import { simulate } from '../autobattler/simulate.mjs';
@@ -122,4 +122,33 @@ test('shortcuts ignore typing and modifier keys', () => {
   assert.equal(shortcutFor({ key: 'd', target: { tagName: 'INPUT' } }), null);
   assert.equal(shortcutFor({ key: 'd', ctrlKey: true, target: {} }), null);
   assert.equal(shortcutFor({ key: 'q', target: {} }), null);
+});
+
+test('a shop roll never shows more than 2 copies of one creature, and stays seeded', () => {
+  assert.equal(SHOP_COPY_CAP, 2);
+  let pairs = 0;
+  for (let seed = 1; seed <= 400; seed++) {
+    for (const level of [1, 4, 7]) {
+      const run = freshRun(seed * 7919);
+      run.level = level;
+      run.round = 3;
+      // Holding a creature makes it 3x as likely in every slot: the case that used to triple up.
+      run.bench = [{ instanceId: 'h1', cardId: run.shop.find(offer => offer.cardId).cardId, star: 1 }];
+      for (let roll = 1; roll <= 4; roll++) {
+        run.shopRolls = roll;
+        const twin = structuredClone(run);
+        rollShop(run);
+        rollShop(twin);
+        assert.deepEqual(run.shop, twin.shop);
+        const counts = {};
+        for (const offer of run.shop) if (offer.cardId) counts[offer.cardId] = (counts[offer.cardId] || 0) + 1;
+        const most = Math.max(...Object.values(counts));
+        assert.ok(most <= SHOP_COPY_CAP, 'seed ' + seed + ' shows ' + most + ' copies');
+        if (most === 2) pairs += 1;
+        for (const [id, count] of Object.entries(run.pool)) assert.ok(count >= 0, id);
+      }
+    }
+  }
+  // Pairs still happen, so one roll can still make a 2-star.
+  assert.ok(pairs > 400, 'pairs ' + pairs);
 });
