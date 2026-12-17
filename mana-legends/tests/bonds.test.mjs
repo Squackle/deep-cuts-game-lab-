@@ -95,7 +95,7 @@ test('six distinct passives and signatures have different tactical outcomes', ()
     switch (c.spell.kind) {
       case 'breath': assert.ok(first.filter(e => e.via === 'commander').length > 1); break;
       case 'thirst': {
-        const drain = simulate(board(['child-of-night', 'runeclaw-bear'], c.id), board(['runeclaw-bear', 'thragtusk']), 2);
+        const drain = simulate(board(['child-of-night', 'runeclaw-bear'], c.id), board(['llanowar-elves', 'thragtusk']), 2);
         assert.ok(drain.log.some(line => line.includes('Blood court grants Vampires')));
         break;
       }

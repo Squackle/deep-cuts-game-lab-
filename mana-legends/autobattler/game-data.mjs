@@ -312,7 +312,7 @@ export default {
       },
       "art": "https://cards.scryfall.io/art_crop/front/6/c/6c37f680-770b-4d0e-8bf7-44ba3449d419.jpg?1783908707",
       "tune": {
-        "hp": 2.2,
+        "hp": 2.4,
         "atk": 1.3
       }
     },
@@ -499,8 +499,8 @@ export default {
       },
       "art": "https://cards.scryfall.io/art_crop/front/3/8/3887af00-a87d-4396-b82b-38b88c084e8e.jpg?1783930429",
       "tune": {
-        "hp": 1.2,
-        "atk": 1.2
+        "hp": 1.35,
+        "atk": 1.35
       }
     },
     {
@@ -674,8 +674,8 @@ export default {
       },
       "art": "https://cards.scryfall.io/art_crop/front/c/e/cee85485-598f-4dfc-aa0b-7b1de86c7788.jpg?1783903786",
       "tune": {
-        "hp": 1.25,
-        "atk": 1.25
+        "hp": 1.4,
+        "atk": 1.4
       }
     },
     {
@@ -695,7 +695,11 @@ export default {
         "kind": "gear_shield",
         "amount": 18
       },
-      "art": "https://cards.scryfall.io/art_crop/front/4/d/4d3473d0-b46f-41f5-ac1e-ba217f7747d4.jpg?1783930209"
+      "art": "https://cards.scryfall.io/art_crop/front/4/d/4d3473d0-b46f-41f5-ac1e-ba217f7747d4.jpg?1783930209",
+      "tune": {
+        "hp": 1.1,
+        "atk": 1.1
+      }
     },
     {
       "id": "spellstutter-sprite",
@@ -765,8 +769,8 @@ export default {
       },
       "art": "https://cards.scryfall.io/art_crop/front/1/1/11cbdf06-f6b5-4bd8-80bf-6d7e57649684.jpg?1783932908",
       "tune": {
-        "hp": 1.55,
-        "atk": 1.55
+        "hp": 1.65,
+        "atk": 1.65
       }
     },
     {
@@ -835,7 +839,11 @@ export default {
       "ability": {
         "kind": "none"
       },
-      "art": "https://cards.scryfall.io/art_crop/front/7/a/7aff07f9-9528-4149-9af0-f4e3c66c9dc5.jpg?1787562825"
+      "art": "https://cards.scryfall.io/art_crop/front/7/a/7aff07f9-9528-4149-9af0-f4e3c66c9dc5.jpg?1787562825",
+      "tune": {
+        "hp": 1.08,
+        "atk": 1.08
+      }
     },
     {
       "id": "guttersnipe",

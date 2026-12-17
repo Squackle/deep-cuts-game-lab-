@@ -1,7 +1,8 @@
 // Plain rules text for every creature: what it does in a fight, with the real
 // numbers for its star level. Built from the same data simulate() reads, so the
 // text can't drift from the rules. Pure: no DOM.
-import { BALANCE } from './roster.mjs';
+import { BALANCE, TRAIT_TABLE } from './roster.mjs';
+import { synergiesOf } from './commanders.mjs';
 import { reachOf, stepTicks } from './simulate.mjs';
 
 const KEYWORDS = {
@@ -104,10 +105,21 @@ export function describeCard(card, star = 1) {
     lines.push({ name: info.name, text });
   }
   if (!lines.length) lines.push({ name: 'Vanilla', text: 'No special ability: a plain fighter. Good value for its cost.' });
+  lines.push({ name: 'Synergy', text: synergyText(card) });
   const firstWord = ORDER.find(word => card.keywords.includes(word));
   const short = ability ? ability.short : firstWord ? KEYWORDS[firstWord].name : 'Plain fighter';
   const pace = stepTicks(card);
   return { role, short, pace, lines };
+}
+
+// The extras a creature brings beyond its own job: the commanders whose plan it
+// feeds and the color tiers it counts toward.
+export function synergyText(card) {
+  const short = name => name.replace(/^The /, '').split(',')[0];
+  const parts = synergiesOf(card).map(row => short(row.name) + ': ' + row.text);
+  const colors = card.colors.map(color => TRAIT_TABLE[color].name);
+  parts.push(colors.length ? 'Counts toward ' + colors.join(' and ') + ' for color tiers and bonds.' : 'Colorless: fits any board without changing its bond.');
+  return parts.join(' ');
 }
 
 // The same rules as one paragraph, for screen readers and tooltips.

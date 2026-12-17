@@ -606,6 +606,15 @@ export function chooseCommander(previous, id) {
   if (previous.commander) return fail(previous, 'Your commander is set for this run.');
   const state = structuredClone(previous);
   state.commander = id;
+  // A run that hasn't recruited or rerolled yet redraws its lineup leaning
+  // toward the commander's plan, then opens its first shop and rival from it.
+  const untouched = state.round === 1 && !state.shopRolls && !state.board.length && !state.bench.length &&
+    !Object.keys(state.ledger?.buys || {}).length && Array.isArray(state.lineup);
+  if (untouched) {
+    state.lineup = drawLineup(state.seed, id);
+    rollShop(state);
+    state.opponent = buildOpponent(state.seed, state.round, state.mode, state.plane, state.lineup);
+  }
   return ok(state);
 }
 
