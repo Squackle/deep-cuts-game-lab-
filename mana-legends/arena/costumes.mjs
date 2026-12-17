@@ -317,18 +317,11 @@ export function insignia(k, spec, B) {
       case 'sakura-tribe-elder':
         lock(k, 'head', paint, [s * 0.47, 0.69, -0.061], [s * 1.35, 1.18, -0.52], 0.211, 0.237, opts);
         break;
-      case 'goblin-guide':
-        lock(k, 'head', '#592919', [s * 0.99, 0.21, 0.119], [0, 0.76, 0.811], 0.123, 0.138, opts);
-        lock(k, 'head', c.trim, [s * 0.64, 0.66, 0.623], [s * 0.97, 0.36, 0.341], 0.16, 0.153, opts);
-        break;
       case 'murderous-redcap':
         lock(k, 'head', c.main, [s * 0.36, 0.63, -0.21], [-0.66, 1.79, -0.94], 0.52, 0.618, opts);
         break;
       case 'thalia-guardian-of-thraben':
         lock(k, 'head', c.trim, [s * 0.89, 0.611, 0.352], [0, 0.43, 1.06], 0.073, 0.081, opts);
-        break;
-      case 'gray-merchant-of-asphodel':
-        lock(k, 'head', '#372c44', [s * 0.3, 1.27, -0.08], [s * 1.159, -0.83, 0.007], 0.49, 0.705, opts);
         break;
       case 'child-of-night':
         lock(k, 'head', c.main, [s * 0.6, 0.76, -0.22], [s * 1.389, 1.279, -0.399], 0.244, 0.326, opts);

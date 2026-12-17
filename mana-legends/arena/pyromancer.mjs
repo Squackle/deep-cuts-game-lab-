@@ -1,12 +1,15 @@
 // Young Pyromancer. The casting palm, flame, hair and striped mantle have
 // independent pivots. Measurements are in the same board units as figures.
-import { boots, facets, lock, loft, mantle, visage } from './facets.mjs';
+import { boots, facets, lock, loft, mantle, tone, visage } from './facets.mjs';
 
 const skin = '#ffc38c',
   red = '#c71d34',
-  // The card shows a dark-haired boy (Svetlin Velinov's art): the hair is near-black.
-  hairTone = '#33241c',
-  hairDeep = '#1a1210',
+  // The card shows a boy with a short dark-red undercut (Mana Legends 2.10.1).
+  hairTone = '#6e1e18',
+  hairDeep = '#3a1210',
+  hairPale = '#94301f',
+  fur = '#eadfca',
+  trousers = '#6e6e76',
   dark = '#841528';
 const gold = '#ffb52c',
   leather = '#794026',
@@ -26,12 +29,12 @@ function head(k) {
       size: 1.17,
       style: 'fierce',
       color: '#ee7517',
-      brow: '#2a1c16',
+      brow: '#4e1612',
       skin,
     },
     { kind: 'mouth', bone: 'head', R, y: -0.105, skin, determined: true },
   );
-  loft(k, 'head', [hairDeep, '#2a1c16', hairTone, '#4a3428'], 8, [
+  loft(k, 'head', [hairDeep, '#4e1612', hairTone, hairPale], 8, [
     [-0.15, 0, 0, 0, -0.07],
     [-0.056, 0.215, 0.18, 0, -0.069],
     [0.073, 0.242, 0.213, 0, -0.031],
@@ -63,30 +66,20 @@ function head(k) {
       { p: [s * 0.197, 0, 0.035] },
     );
     lock(k, 'head', gold, [s * 0.211, -0.04, 0.063], [s * 0.214, -0.112, 0.076], 0.018, 0.017, { shine: 0.8 });
-    lock(k, 'head', '#1e1410', [s * 0.126, 0.19, 0.04], [s * 0.256, -0.049, -0.084], 0.104, 0.125);
+    lock(k, 'head', '#2e0e0c', [s * 0.126, 0.19, 0.04], [s * 0.256, -0.049, -0.084], 0.104, 0.125);
     lock(k, 'head', hairTone, [s * 0.106, 0.179, 0.09], [s * 0.155, -0.163, 0.122], 0.092, 0.099);
-    lock(k, 'head', '#3a2a20', [s * 0.123, 0.148, 0.139], [s * 0.203, -0.091, 0.094], 0.062, 0.072);
+    lock(k, 'head', '#5a1a14', [s * 0.123, 0.148, 0.139], [s * 0.203, -0.091, 0.094], 0.062, 0.072);
     lock(k, 'head', leather, [s * 0.149, 0.128, 0.18], [s * 0.235, 0.066, -0.126], 0.034, 0.019);
   }
-  lock(k, 'head', '#2a1c16', [-0.076, 0.188, 0.126], [-0.135, 0.002, 0.175], 0.085, 0.054);
-  lock(k, 'head', '#3a2820', [0.062, 0.197, 0.118], [-0.063, 0.036, 0.207], 0.088, 0.054);
-  lock(k, 'head', '#4a3428', [0.071, 0.181, 0.113], [0.161, 0.016, 0.157], 0.058, 0.047);
-  // The high knot and the swept-back, layered fan have different silhouettes.
-  lock(k, 'head', hairDeep, [0, 0.137, -0.015], [-0.085, 0.391, -0.082], 0.104, 0.085);
-  lock(k, 'head', hairTone, [0, 0.138, 0.033], [0.117, 0.425, -0.062], 0.109, 0.111);
-  lock(k, 'head', '#4a3428', [0.027, 0.138, 0.057], [0.195, 0.322, -0.061], 0.068, 0.09);
-  k.bone('ponytail', 'head', [0, 0.128, -0.152]);
-  loft(k, 'ponytail', [hairDeep, hairTone, '#4a3428'], 5, [
-    [-0.31, 0, 0, 0.041, -0.205],
-    [-0.076, 0.183, 0.139, 0.043, -0.151],
-    [0.058, 0.139, 0.112, 0.02, -0.082],
-    [0.108, 0, 0, 0, -0.032],
-  ]);
-  for (const s of [-1, 1]) {
-    lock(k, 'ponytail', hairTone, [0, 0.066, 0], [s * 0.22, -0.323, -0.217], 0.126, 0.122);
-    lock(k, 'ponytail', '#3a2a20', [0, 0.067, -0.025], [s * 0.216, 0.012, -0.26], 0.081, 0.064);
-    lock(k, 'ponytail', '#1e1410', [0, 0.032, -0.089], [s * 0.083, -0.231, -0.367], 0.131, 0.107);
-  }
+  lock(k, 'head', '#4e1612', [-0.076, 0.188, 0.126], [-0.135, 0.002, 0.175], 0.085, 0.054);
+  lock(k, 'head', '#5a1a14', [0.062, 0.197, 0.118], [-0.063, 0.036, 0.207], 0.088, 0.054);
+  lock(k, 'head', hairPale, [0.071, 0.181, 0.113], [0.161, 0.016, 0.157], 0.058, 0.047);
+  // A short tuft swept up and back off the crown, like a flame; it keeps the
+  // old 'ponytail' bone so it still bobs as he walks.
+  k.bone('ponytail', 'head', [0, 0.17, 0.02]);
+  lock(k, 'ponytail', hairTone, [0, 0, 0.12], [0.02, 0.15, -0.12], 0.07, 0.05);
+  lock(k, 'ponytail', hairPale, [0.05, -0.01, 0.08], [0.11, 0.12, -0.14], 0.055, 0.04);
+  lock(k, 'ponytail', hairDeep, [-0.05, -0.01, 0.06], [-0.09, 0.1, -0.16], 0.055, 0.04);
 }
 
 function arms(k, star) {
@@ -198,13 +191,13 @@ export function pyromancer(k, spec) {
   k.bone('body', 'root', [0, 0.37, 0]);
   for (const s of [-1, 1]) {
     const leg = k.bone(s < 0 ? 'legL' : 'legR', 'body', [s * 0.112, 0, s * -0.021]);
-    boots(k, leg, 0.37, 0.056, skin, leather, steel, '#888990', 0.095);
+    boots(k, leg, 0.37, 0.056, trousers, leather, steel, '#888990', 0.095);
   }
   k.bone('torso', 'body');
   loft(k, 'torso', [dark, leather, red, '#ac1027', red, red, leather, skin], 8, [
     [-0.095, 0.17, 0.144],
-    [-0.084, 0.245, 0.198],
-    [-0.046, 0.233, 0.191],
+    [-0.084, 0.205, 0.172],
+    [-0.046, 0.198, 0.166],
     [0.039, 0.155, 0.119],
     [0.078, 0.133, 0.118],
     [0.16, 0.178, 0.147],
@@ -245,8 +238,19 @@ export function pyromancer(k, spec) {
     ],
     { r: [Math.PI / 2, 0, 0], p: [0, 0.065, 0.138], shine: 0.84 },
   );
+  // Fur trim at the collar and the hem of the coat.
+  loft(k, 'torso', [fur, tone(fur, 0.85)], 7, [
+    [0.27, 0.16, 0.13],
+    [0.31, 0.185, 0.155],
+    [0.345, 0.1, 0.09],
+  ]);
+  loft(k, 'torso', [tone(fur, 0.85), fur], 8, [
+    [-0.115, 0.21, 0.178],
+    [-0.09, 0.218, 0.184],
+    [-0.06, 0.2, 0.17],
+  ]);
   k.bone('cape', 'torso', [0, 0.305, 0.026]);
-  mantle(k, 'cape', 0.326, 0.569, leather, red, '#af5724', -0.61);
+  mantle(k, 'cape', 0.3, 0.4, dark, fur, red, -0.3);
   head(k);
   arms(k, spec.star);
   return { height: 1.28, headY: 0.867 };

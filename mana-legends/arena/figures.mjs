@@ -12,6 +12,7 @@ import { coat, hairCut, insignia } from './costumes.mjs';
 import { beastFur, drakePlates, featherWing, fins, sail } from './wildlife.mjs';
 import { boots, lock, loft, mantle, visage } from './facets.mjs';
 import { flame, pyromancer, posePyromancer } from './pyromancer.mjs';
+import { MODELS, SIGNATURES } from './signatures.mjs';
 
 const tmpM = new THREE.Matrix4(), tmpQ = new THREE.Quaternion(), tmpE = new THREE.Euler();
 const tmpP = new THREE.Vector3(), tmpS = new THREE.Vector3(), tmpC = new THREE.Color();
@@ -371,6 +372,8 @@ const BUILDS = {
   goblin: { leg: .22, hip: .085, tor: .26, rad: .155, head: .23, arm: .27, limb: .05 },
   child: { leg: .24, hip: .08, tor: .26, rad: .14, head: .21, arm: .25, limb: .046 },
   imp: { leg: .23, hip: .085, tor: .27, rad: .16, head: .22, arm: .27, limb: .05 },
+  // Ouphes (Kitchen Finks): short legs, a small body and long dangling arms.
+  ouphe: { leg: .2, hip: .08, tor: .25, rad: .15, head: .21, arm: .4, limb: .045 },
 };
 
 function head(k, bone, spec, R) {
@@ -382,6 +385,15 @@ function head(k, bone, spec, R) {
     k.add(bone, box(R * 1.2, R * .16, R * .2), INK, { p: [0, R * .05, R * .88] });
     k.add(bone, box(R * .9, R * .07, R * .1), c.glow, { p: [0, R * .05, R * .96], glow: true });
     k.add(bone, box(R * .12, R * .9, R * .3), c.trim, { p: [0, R * .6, R * .5], r: [.5, 0, 0] });
+    return;
+  }
+  if (kind === 'eye') {
+    // A construct's small dome head with one glowing eye, sunk low between the shoulders.
+    k.add(bone, dome(R * .95, .55), c.main, { p: [0, -R * .25, 0], shine: .8 });
+    k.add(bone, cyl(R * .95, R * .9, R * .3, 8), c.second, { p: [0, -R * .4, 0] });
+    k.add(bone, cyl(R * .3, R * .34, R * .2, 6), c.second, { p: [0, -R * .05, R * .82], r: [Math.PI / 2, 0, 0] });
+    k.add(bone, sphere(R * .22), c.glow, { p: [0, -R * .05, R * .92], glow: true });
+    k.add(bone, box(R * .14, R * .5, R * .9), c.trim, { p: [0, R * .55, -R * .05], shine: .7 });
     return;
   }
   if (kind === 'praetor') {
@@ -593,6 +605,7 @@ function biped(k, spec) {
   // Wings, tails and horns.
   if (spec.wings) wingsOn(k, 'torso', spec, [0, T * .78, -rad * .7], spec.wings === 'four' ? 1.2 : 1);
   if (spec.tail) tailOn(k, 'body', spec, [0, -.02, -rad * .7]);
+  SIGNATURES[spec.id]?.(k, spec, { prim, B, T, rad, R });
   upgrades(k, spec, { headBone: 'head', R, torso: 'torso', T, rad });
   return { height: hipY + T + R * 2.3, headY: hipY + T + R };
 }
@@ -1103,9 +1116,10 @@ export function blueprintFor(card, star = 1) {
   lowPoly = true;
   let dims;
   try {
-    const build = spec.model === 'pyromancer' ? pyromancer : BUILDERS[spec.plan] || biped;
+    const custom = MODELS[spec.model];
+    const build = spec.model === 'pyromancer' ? pyromancer : custom ? (k, s) => custom(k, s, { prim, upgradesBeast, wingBone }) : BUILDERS[spec.plan] || biped;
     dims = build(kit, spec);
-    if (['bird', 'fish', 'jelly', 'praetor', 'sphinx', 'rider', 'centaur'].includes(spec.plan)) fins(kit, spec);
+    if (!custom && ['bird', 'fish', 'jelly', 'praetor', 'sphinx', 'rider', 'centaur'].includes(spec.plan)) fins(kit, spec);
   } finally { lowPoly = false; }
   const blueprint = { spec, dims, bones: kit.blueprint(), decals: kit.decals };
   cache.set(key, blueprint);

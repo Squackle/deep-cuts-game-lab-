@@ -1,5 +1,22 @@
 # Mana Legends changelog
 
+## 2.10.1 · Twelve creatures look like their cards
+
+Models only: rules stay `mana-legends-2.10.0-lineups`, and no stats or abilities change.
+
+- **Goblin Guide:** a pale, beaked goblin with a red bony crest, a pack of scrolls, a map and a pickaxe.
+- **Ornithopter:** a copper dome over blue machinery, ringed by twelve canvas sails that flap in four groups.
+- **Ice-Fang Coatl:** a lavender serpent curled in the air, with big pale wings, a gold belly and an open, fanged mouth.
+- **Young Pyromancer:** a boy with a short dark-red undercut, a fur-trimmed red coat and grey trousers.
+- **Steel Overseer:** a tall dark-steel construct with a one-eyed dome head, big pauldrons, a glowing chest disc, a hooked claw and a hammer.
+- **Bloodghast:** bronze armor, a tall pointed helm, a glowing blue skull face and a huge ghostly hand.
+- **Phantom Warrior:** an unarmored man in a grey shirt, his legs fading into blue swirls.
+- **Mayhem Devil:** a red, spiny devil in a stitched sack mask with green eyes and dark horns, a long barbed tail and a fireball in each hand; no wings.
+- **Kitchen Finks:** a shaggy brown ouphe with big ears, long clawed arms and a milk jug.
+- **Gray Merchant of Asphodel:** a gaunt grey-blue man in a gold mask, a red sash and a huge sack of coins.
+- **Consecrated Sphinx:** a bone-white skeletal body, a dark horned mask with white eye slits and bronze bat wings.
+- **Craterhoof Behemoth:** a mossy mammoth with a trunk and four curved tusks crusted in purple crystal.
+
 ## 2.10.0 · Smaller lineups, fairer creatures, stronger White
 
 Rules are now `mana-legends-2.10.0-lineups`. A run saved on 2.9.4 carries on with every creature, as it started; new runs draw a lineup. Recorded player rivals come from 2.10.0 boards only.

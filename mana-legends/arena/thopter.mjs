@@ -1,6 +1,6 @@
 // A clockwork airframe. +Z is forward. All moving parts use the same crank
 // angle so the wing pairs and the wheel stay in sync at any playback speed.
-import { facets, loft, lock } from './facets.mjs';
+import { facets, loft, lock, tone } from './facets.mjs';
 
 const axis = Math.PI / 2;
 const bronze = '#93512a',
@@ -255,4 +255,111 @@ export function poseThopter(B, t, a, wind, strike) {
   B.sailR.rotation.z = front;
   B.vaneL.rotation.z = -rear;
   B.vaneR.rotation.z = rear;
+}
+
+// Ornithopter as its card art draws it: a wide copper dome over a ring of blue
+// machinery, with a ring of canvas sails on long rods all the way round. The
+// sails are split into four groups that flap like the classic airframe's
+// wings (front pair sailL/R, rear pair vaneL/R), and the drive is a toothed
+// wheel under the dome that spins flat.
+export function ornithopter(k, spec) {
+  const c = spec.colors,
+    canvas = '#efe2bd',
+    rod = '#3a3028';
+  k.bone('root', null);
+  k.bone('body', 'root', [0, 0.5, 0]);
+  loft(
+    k,
+    'body',
+    [bronze, c.main, c.main, c.trim],
+    10,
+    [
+      [-0.02, 0.4],
+      [0.04, 0.41],
+      [0.1, 0.36],
+      [0.17, 0.25],
+      [0.215, 0],
+    ],
+    { shine: 0.7 },
+  );
+  lock(k, 'body', c.trim, [0, 0.2, 0], [0, 0.29, 0], 0.03, 0.03, { shine: 0.8 });
+  // Blue machinery ring and a glowing core under the dome.
+  loft(
+    k,
+    'body',
+    [steel, c.second, steel],
+    10,
+    [
+      [-0.12, 0.17],
+      [-0.08, 0.3],
+      [-0.025, 0.33],
+      [-0.02, 0],
+    ],
+    { shine: 0.6 },
+  );
+  loft(
+    k,
+    'body',
+    [c.glow, '#dcffff'],
+    6,
+    [
+      [-0.2, 0],
+      [-0.16, 0.07],
+      [-0.115, 0],
+    ],
+    { glow: true },
+  );
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * 2 * Math.PI;
+    lock(k, 'body', bronze, [Math.sin(a) * 0.19, -0.11, Math.cos(a) * 0.19], [Math.sin(a) * 0.32, -0.04, Math.cos(a) * 0.32], 0.02, 0.018);
+  }
+  // The drive: a flat toothed wheel under the core (rest-tilted so its z spin is level).
+  k.bone('drive', 'body', [0, -0.14, 0], [-axis, 0, 0]);
+  const outline = [],
+    triangles = [];
+  for (let i = 0; i < 16; i++) {
+    const a = (2 * Math.PI * i) / 16,
+      r = i % 2 ? 0.12 : 0.15;
+    outline.push([r * Math.cos(a), r * Math.sin(a), 0]);
+    const j = (i + 1) % 16;
+    triangles.push(i, j, i + 16, j, j + 16, i + 16);
+  }
+  const cap = outline.map(([x, y]) => [x, y, -0.03]);
+  facets(k, 'drive', bronze, [...outline, ...cap], triangles, { shine: 0.6 });
+  facets(k, 'drive', c.trim, [...outline, ...outline.map(([x, y]) => [x * 0.6, y * 0.6, 0.004])], triangles, { shine: 0.85 });
+  // Twelve sails, three in each quarter.
+  for (const s of [-1, 1]) {
+    const suffix = s < 0 ? 'L' : 'R';
+    for (const [name, angles] of [
+      ['sail' + suffix, [15, 45, 75]],
+      ['vane' + suffix, [105, 135, 165]],
+    ]) {
+      const front = angles[0] < 90;
+      const hinge = [s * 0.18, 0.02, front ? 0.1 : -0.1];
+      k.bone(name, 'body', hinge);
+      angles.forEach((deg, n) => {
+        const t = (deg * Math.PI) / 180,
+          d = [s * Math.sin(t), 0, Math.cos(t)],
+          p = [s * Math.cos(t), 0, -Math.sin(t)];
+        // Each canvas stands up off its rod like a fan blade, so it reads from the side too.
+        const at = (u, v, y = 0) => [d[0] * u + p[0] * v * 0.5 - hinge[0], y + v * 0.85 - 0.06 * (u - 0.3), d[2] * u + p[2] * v * 0.5 - hinge[2]];
+        lock(k, name, rod, at(0.3, 0), at(0.9, 0, 0.02), 0.014, 0.012, { shine: 0.4 });
+        const pts = [at(0.38, 0.01), at(0.6, 0.01), at(0.86, 0.01), at(0.82, 0.13, 0.015), at(0.6, 0.12, 0.02), at(0.42, 0.09, 0.01)];
+        const tint = n % 2 ? 0.92 : 1.04;
+        facets(k, name, tone(canvas, tint), pts, [0, 1, 4, 0, 4, 5, 1, 2, 3, 1, 3, 4, 0, 4, 1, 0, 5, 4, 1, 3, 2, 1, 4, 3], {}, [1, 0.94, 1, 1.08, 1.04, 1]);
+        facets(k, name, tone(canvas, 0.72), [at(0.6, 0.01, 0.005), at(0.6, 0.12, 0.025), at(0.61, 0.12, 0.025), at(0.61, 0.01, 0.005)], [0, 1, 2, 0, 2, 3, 0, 2, 1, 0, 3, 2]);
+      });
+      if (spec.star >= 2 && front) lock(k, name, c.glow, at0(hinge, s, 45, 0.88), at0(hinge, s, 45, 0.96), 0.02, 0.02, { glow: true });
+    }
+  }
+  if (spec.star >= 3) for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * 2 * Math.PI;
+    lock(k, 'body', c.glow, [Math.sin(a) * 0.3, 0.1, Math.cos(a) * 0.3], [Math.sin(a) * 0.36, 0.06, Math.cos(a) * 0.36], 0.025, 0.02, { glow: true });
+  }
+  return { height: 0.85, headY: 0.5 };
+}
+
+function at0(hinge, s, deg, u) {
+  const t = (deg * Math.PI) / 180;
+  return [s * Math.sin(t) * u - hinge[0], -0.06 * (u - 0.3), Math.cos(t) * u - hinge[2]];
 }
