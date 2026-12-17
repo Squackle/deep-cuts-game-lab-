@@ -90,7 +90,9 @@ test('Young Pyromancer makes Elementals when your commander casts, and Spellstut
   const elementals = ofKind(pyro, 'spawn').filter(event => event.unit.cardId === 'elemental-token');
   assert.ok(elementals.length >= 1 && elementals.length <= 3);
   const casts = ofKind(pyro, 'commander').filter(event => event.side === 'A' && event.sourceId === 'A-commander' && event.spell !== 'Spark');
-  assert.ok(casts.length >= elementals.length);
+  // Elementals from commander spells; its combo (combos.mjs) also answers allies' abilities.
+  const fromSpells = elementals.filter(event => /makes an Elemental\.$/.test(event.text) && !/-c\d+$/.test(event.unit.instanceId));
+  assert.ok(casts.length >= fromSpells.length);
 
   const mine = board([['thragtusk', 1, 0, 3]], { commander: 'the-ur-dragon' });
   const plain = simulate(mine, board([['rumbling-baloth', 1, 0, 3]], { commander: 'atraxa' }), 5);
@@ -142,7 +144,8 @@ test('equipment changes a creature in the fight', () => {
   assert.equal(opening(split, 'A', 'goblin-guide').gear, 'bonesplitter');
   const sword = simulate(board([['runeclaw-bear', 1, 0, 1, 'sword-of-fire-and-ice']]), board([['goblin-guide', 1, 0, 2]]), 2);
   const bear = simulate(board([['runeclaw-bear', 1, 0, 1]]), board([['goblin-guide', 1, 0, 2]]), 2);
-  assert.equal(opening(sword, 'A', 'runeclaw-bear').hp, opening(bear, 'A', 'runeclaw-bear').hp + 30);
+  // Runeclaw Bear is an equipment champion (combos.mjs): its gear gives 50% more.
+  assert.equal(opening(sword, 'A', 'runeclaw-bear').hp, opening(bear, 'A', 'runeclaw-bear').hp + 45);
   assert.ok(sword.events.some(event => /protection halves/.test(event.text || '')), 'half damage from a red attacker');
   const clamp = simulate(board([['typhoid-rats', 1, 0, 1, 'skullclamp']]), board([['baneslayer-angel', 1, 0, 3]]), 2);
   assert.equal(clamp.treasure.A, 2);

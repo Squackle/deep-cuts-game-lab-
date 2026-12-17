@@ -80,7 +80,7 @@ export function makeLifeTracker(opening) {
       };
       const { target } = eventKeys(event);
       if (event.kind === 'damage' && Number.isFinite(event.hp)) touch(target, { hp: event.hp, ...(Number.isFinite(event.shield) ? { shield: event.shield } : {}) });
-      else if (event.kind === 'heal' && event.hps) for (const [id, hp] of Object.entries(event.hps)) touch(unitKey(event.side, id), { hp });
+      else if (event.kind === 'heal' && event.hps) for (const [id, hp] of Object.entries(event.hps)) touch(unitKey(event.side, id), { hp, ...(Number.isFinite(event.maxHps?.[id]) ? { max: event.maxHps[id] } : {}) });
       else if (event.kind === 'shield' && Number.isFinite(event.shield)) touch(target, { shield: event.shield });
       else if (event.kind === 'ability' && Number.isFinite(event.shield)) touch(target, { shield: event.shield });
       else if (event.kind === 'death') touch(target, { hp: 0, shield: 0 });

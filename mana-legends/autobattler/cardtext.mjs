@@ -4,6 +4,7 @@
 import { BALANCE, TRAIT_TABLE } from './roster.mjs';
 import { synergiesOf } from './commanders.mjs';
 import { reachOf, stepTicks } from './simulate.mjs';
+import { ARCHETYPES, archetypesOf, comboLine, comboPartners } from './combos.mjs';
 
 const KEYWORDS = {
   flying: { name: 'Flying', text: 'Moves fast and goes for the enemy back row. Only fliers can block it.' },
@@ -90,7 +91,7 @@ function abilityLine(card, star) {
 
 // { role, short, lines: [{ name, text }] } for a card at a star level.
 // `short` fits on a shop card: the ability, else the most important keyword.
-export function describeCard(card, star = 1) {
+export function describeCard(card, star = 1, others = []) {
   const reach = reachOf(card);
   const flier = card.keywords.includes('flying');
   const role = card.ability?.target === 'escort' ? 'Flying support · Equipment and buffs can raise its zero attack' : reach > 1 ? (flier ? 'Ranged flier' : 'Ranged') + ': attacks from ' + reach + ' tiles away' : flier ? 'Melee flier' : 'Melee: walks up to fight';
@@ -105,11 +106,30 @@ export function describeCard(card, star = 1) {
     lines.push({ name: info.name, text });
   }
   if (!lines.length) lines.push({ name: 'Vanilla', text: 'No special ability: a plain fighter. Good value for its cost.' });
+  const combo = comboText(card, star);
+  if (combo) lines.push({ name: 'Combo', text: combo });
+  // Connections with the creatures a player already has (board and bench).
+  if (others.length) {
+    const partners = comboPartners(card, others);
+    if (partners.length) lines.push({ name: 'Connects', text: 'Combos with your ' + listNames(partners.map(entry => entry.name)) + '.' });
+  }
   lines.push({ name: 'Synergy', text: synergyText(card) });
   const firstWord = ORDER.find(word => card.keywords.includes(word));
   const short = ability ? ability.short : firstWord ? KEYWORDS[firstWord].name : 'Plain fighter';
   const pace = stepTicks(card);
   return { role, short, pace, lines };
+}
+
+// The combo archetypes a creature belongs to, then what its combo does.
+export function comboText(card, star = 1) {
+  const line = comboLine(card, star);
+  if (!line) return null;
+  const names = archetypesOf(card).map(id => ARCHETYPES[id].name);
+  return names.join(' · ') + '. ' + line;
+}
+function listNames(names) {
+  const unique = [...new Set(names)].slice(0, 4);
+  return unique.length > 1 ? unique.slice(0, -1).join(', ') + ' and ' + unique.at(-1) : unique[0];
 }
 
 // The extras a creature brings beyond its own job: the commanders whose plan it

@@ -1,3 +1,4 @@
+import { validEvolutions } from './evolutions.mjs';
 import { boardSkin } from './boards.mjs';
 import { isCommander } from './commanders.mjs';
 import { ECONOMY, RULES_VERSION, capFor, cardById } from './roster.mjs';
@@ -93,6 +94,12 @@ export function validateBoard(input) {
   const board = { round, level, rulesVersion: RULES_VERSION, units, traits: teamTraits(units, input.commander) };
   if (isCommander(input.commander)) board.commander = input.commander;
   if (relics.length) board.relics = [...relics];
+  // Commander evolutions: this commander's, one per tier, no more than the round has offered.
+  if (input.evolutions !== undefined) {
+    const kept = Array.isArray(input.evolutions) ? validEvolutions(board.commander, input.evolutions, round) : [];
+    if (!Array.isArray(input.evolutions) || kept.length !== input.evolutions.length) return { ok: false, error: 'Those commander evolutions are not playable.' };
+    if (kept.length) board.evolutions = kept;
+  }
   // The run's plane rides along when it is a known one: simulate() reads its combat
   // twist, so the stored board replays the same fight. Anything else is dropped.
   if (isPlane(input.plane)) board.plane = input.plane;

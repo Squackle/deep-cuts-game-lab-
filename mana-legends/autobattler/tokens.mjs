@@ -15,6 +15,16 @@ export const SPAWN_TOKENS = {
     colors: ['B'], cost: 1, power: 2, toughness: 2, keywords: [], life: 0.6, token: true,
   },
   // Wurmcoil Engine: two Wurms when it dies, one with deathtouch, one with lifelink.
+  // Thragtusk: a 3/3 Beast when it leaves the fight.
+  beast: {
+    id: 'beast-token', name: 'Beast token', typeLine: 'Token Creature — Beast',
+    colors: ['G'], cost: 1, power: 3, toughness: 3, keywords: [], life: 0.8, token: true,
+  },
+  // The Ur-Dragon's Brood of Colors evolution: a small flying Dragon.
+  dragon: {
+    id: 'dragon-token', name: 'Dragon whelp token', typeLine: 'Token Creature — Dragon',
+    colors: ['R'], cost: 1, power: 2, toughness: 2, keywords: ['flying'], life: 0.7, token: true,
+  },
   'wurm-deathtouch': {
     id: 'wurm-token', name: 'Wurm token', typeLine: 'Token Artifact Creature — Phyrexian Wurm',
     colors: [], cost: 1, power: 3, toughness: 3, keywords: ['deathtouch'], life: 0.8, token: true,

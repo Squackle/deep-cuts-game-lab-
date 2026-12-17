@@ -3,7 +3,7 @@ import test from 'node:test';
 import { getOpponent, postResult, postSnapshot } from '../../functions/api/mana-legends/service.mjs';
 import { ARTIFACTS, MAX_ARTIFACTS, isEquipment } from '../autobattler/artifacts.mjs';
 import { COMMANDERS } from '../autobattler/commanders.mjs';
-import { applyOpponent, buy, chooseCommander, equip, fight, fillBoard, freshRun, looseGear, mergeAll, nextRound, pickArtifact, runBoard, sell, toBoard, unequip } from '../autobattler/economy.mjs';
+import { applyOpponent, buy, chooseCommander, equip, fight, fillBoard, freshRun, looseGear, mergeAll, nextRound, pickArtifact, pickEvolution, runBoard, sell, toBoard, unequip } from '../autobattler/economy.mjs';
 import { validateBoard, verifyFight } from '../autobattler/online.mjs';
 import { UNITS, capFor } from '../autobattler/roster.mjs';
 import { mulberry32 } from '../autobattler/rng.mjs';
@@ -101,8 +101,9 @@ test('empty and one-sided boards resolve without errors', () => {
 // A real player's board at round 7 with equipment and relics, played through the real economy.
 function gearedRun(seed) {
   let state = chooseCommander(freshRun(seed), 'edgar-markov').state;
-  while (state.round < 7 || state.phase !== 'shop' || state.cache) {
+  while (state.round < 7 || state.phase !== 'shop' || state.cache || state.evolution) {
     if (state.phase === 'resolve') { state = nextRound(state).state; continue; }
+    if (state.evolution) { state = pickEvolution(state, state.evolution.offer[seed % 2]).state; continue; }
     if (state.cache) { state = pickArtifact(state, state.cache.offer.find(id => isEquipment(id)) || state.cache.offer[0]).state; continue; }
     for (let index = 0; index < 5; index += 1) { const bought = buy(state, index); if (bought.ok) state = bought.state; }
     state = fillBoard(state).state;
@@ -135,13 +136,14 @@ test('a saved snapshot with artifacts replays as an opponent with the same fight
   const call = (path, body, method = 'POST') => new Request('https://lab.test' + path, { method, headers: { Origin: 'https://lab.test' }, body: body && JSON.stringify(body) });
   let compared = 0;
   let withArtifacts = 0;
+  let evolved = 0;
   for (let seed = 1; seed <= 12; seed += 1) {
     snapshots.length = 0; matches.length = 0;
     const theirsState = gearedRun(seed);
     const mineState = gearedRun(seed + 100);
     // Both clients number their creatures u1, u2, ... and the two runs may be at different rounds.
     const round = Math.min(theirsState.round, mineState.round);
-    const theirs = toBoard(theirsState.board, round, theirsState.level, theirsState.commander, theirsState.artifacts.filter(id => !isEquipment(id)));
+    const theirs = toBoard(theirsState.board, round, theirsState.level, theirsState.commander, theirsState.artifacts.filter(id => !isEquipment(id)), null, theirsState.evolutions);
     const mine = runBoard({ ...mineState, round });
     const checkedTheirs = validateBoard(JSON.parse(JSON.stringify(theirs)));
     const checkedMine = validateBoard(JSON.parse(JSON.stringify(mine)));
@@ -152,6 +154,8 @@ test('a saved snapshot with artifacts replays as an opponent with the same fight
     if (!offer.opponent) continue;
     assert.deepEqual(offer.opponent.units, checkedTheirs.board.units, 'the opponent is the stored snapshot, equipment included');
     assert.deepEqual(offer.opponent.relics, checkedTheirs.board.relics);
+    assert.deepEqual(offer.opponent.evolutions, checkedTheirs.board.evolutions, 'commander evolutions ride with the snapshot');
+    if (theirs.evolutions?.length) evolved += 1;
     await postSnapshot(store, call('/s', { playerId: A, runId: RUN_A, board: mine }), 12);
     const server = await (await postResult(store, call('/r', { playerId: A, matchId: offer.matchId }), 13)).json();
     const client = simulate(mine, { ...offer.opponent, round }, offer.seed);
@@ -166,6 +170,7 @@ test('a saved snapshot with artifacts replays as an opponent with the same fight
   }
   assert.ok(compared >= 6, 'compared ' + compared);
   assert.ok(withArtifacts >= 4, 'with artifacts ' + withArtifacts);
+  assert.ok(evolved >= 4, 'with evolutions ' + evolved);
 });
 
 test('equipment follows merges, comes back to the rack when its creature is sold, and is never worn twice', () => {

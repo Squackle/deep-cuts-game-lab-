@@ -1,6 +1,7 @@
 // What happened in a fight, read from simulate()'s event log: damage, healing,
 // shields and kills per creature, the MVP, and a few short lines a player can
 // act on. Every number comes from the events. Pure: no DOM.
+import { evolutionById } from './evolutions.mjs';
 import { TREASURE_CAP } from './simulate.mjs';
 
 const other = side => (side === 'A' ? 'B' : 'A');
@@ -72,6 +73,20 @@ function why(unit) {
   return parts.join(' · ') || 'held its ground';
 }
 
+// The combos that fired for a side, as short rows for the results screen:
+// { name, fires, text }. Built from result.combos (simulate.mjs).
+export function comboReport(result, side = 'A') {
+  return (result?.combos?.[side] || []).filter(row => row.fires > 0).map(row => {
+    const parts = [];
+    if (row.damage) parts.push(row.damage + ' damage');
+    if (row.heal) parts.push(row.heal + ' healing');
+    if (row.shield) parts.push(row.shield + ' shields');
+    if (row.grow) parts.push('+' + row.grow + ' attack');
+    if (row.tokens) parts.push(row.tokens + (row.tokens === 1 ? ' token' : ' tokens'));
+    return { cardId: row.cardId, name: row.name, fires: row.fires, text: row.name + ' fired ' + row.fires + (row.fires === 1 ? ' time' : ' times') + (parts.length ? ': ' + parts.join(', ') : '') + '.' };
+  });
+}
+
 // Up to four short lines, from what happened in this fight.
 export function fightInsights(result, side = 'A') {
   const stats = fightStats(result);
@@ -81,6 +96,15 @@ export function fightInsights(result, side = 'A') {
   const threat = mvpOf(stats, foe);
   const won = result?.winner === side;
   if (mvp) lines.push({ tone: 'good', text: 'MVP: ' + mvp.name + ' (' + why(mvp) + ').' });
+  // Combo engines: how often they answered, and who carried the chain.
+  const combos = comboReport(result, side);
+  const fired = combos.reduce((sum, row) => sum + row.fires, 0);
+  if (fired >= 2) lines.push({ tone: 'good', text: (side === 'A' ? 'Your' : 'Their') + ' combos fired ' + fired + ' times. Most: ' + combos[0].text });
+  else if (!won) {
+    const theirs = comboReport(result, foe);
+    const count = theirs.reduce((sum, row) => sum + row.fires, 0);
+    if (count >= 3) lines.push({ tone: 'warn', text: 'Their combos fired ' + count + ' times, led by ' + theirs[0].name + '. Removing it early breaks the chain.' });
+  }
   // Treasure from creatures and Skullclamp pays out next round, up to the cap.
   const treasure = result?.treasure?.[side] | 0;
   if (treasure > 0) lines.push({ tone: 'good', text: (side === 'A' ? 'Your' : 'Their') + ' creatures left ' + treasure + ' Treasure: +' + Math.min(TREASURE_CAP, treasure) + ' mana next round.' });
@@ -97,4 +121,13 @@ export function fightInsights(result, side = 'A') {
   const fielded = stats.units.filter(unit => unit.side === side && !unit.token).length;
   if (!won && fielded && lost === fielded) lines.push({ tone: 'warn', text: (fielded === 1 ? 'Your only creature fell.' : fielded === 2 ? 'Both of your creatures fell.' : 'All ' + fielded + ' of your creatures fell.') + ' Merging copies into stars adds the most power.' });
   return { stats, mvp, threat, lines: lines.slice(0, 4) };
+}
+
+// The commander evolutions a side fought with, and how often each showed in the log.
+export function evolutionReport(result, side) {
+  const ids = result?.evolutions?.[side] || [];
+  return ids.map(evolutionById).filter(Boolean).map(option => {
+    const acted = (result.events || []).filter(event => event.evolution === option.id && event.side === side).length;
+    return { id: option.id, name: option.name, icon: option.icon, acted, text: option.icon + ' ' + option.name + (acted ? ': acted ' + acted + (acted === 1 ? ' time.' : ' times.') : '.') };
+  });
 }
