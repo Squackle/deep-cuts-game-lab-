@@ -46,8 +46,10 @@ export function makeFlask(canvas, { capacity = 20, step = 10, reducedMotion = ()
     return bottom + (top - bottom) * Math.max(0, Math.min(1, fill));
   }
 
-  function draw() {
-    measure();
+  // fresh: read the canvas size from layout. Frames inside one animation skip
+  // it, so the flask never forces a layout while the HUD is changing.
+  function draw(fresh = true) {
+    if (fresh || size.w < 8 || size.h < 8) measure();
     // Hidden (menus) or too small to hold a flask: nothing to draw yet. The
     // next set() or drop() after the HUD returns draws it.
     if (size.w < 8 || size.h < 8) return;
@@ -143,10 +145,11 @@ export function makeFlask(canvas, { capacity = 20, step = 10, reducedMotion = ()
     glow += ((target >= 1 ? 1 : 0) - glow) * Math.min(1, dt * 4);
   }
   function loop(time) {
+    const first = !last;
     const dt = Math.min(.033, last ? (time - last) / 1000 : .016);
     last = time;
     step(dt);
-    draw();
+    draw(first);
     if (energy() > .004) frame = requestAnimationFrame(loop);
     else { frame = 0; last = 0; for (let i = 0; i < COLUMNS; i++) { height[i] = 0; speed[i] = 0; } tilt = tiltSpeed = 0; level = target; draw(); }
   }

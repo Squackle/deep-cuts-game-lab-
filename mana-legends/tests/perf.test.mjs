@@ -130,3 +130,22 @@ test('the app starts without three.js and preloads the arena modules', async () 
   const needed = graph('arena/stage.mjs').filter(file => !app.includes(file)).sort();
   assert.deepEqual(preloaded, needed);
 });
+
+test('the mana flask reads its size once per animation, not every frame', async () => {
+  const { makeFlask } = await import('../autobattler/flask.mjs');
+  const ctx = new Proxy({}, { get: (t, k) => k in t ? t[k] : () => ({ addColorStop() {} }), set: (t, k, v) => { t[k] = v; return true; } });
+  let reads = 0;
+  const canvas = { width: 0, height: 0, getContext: () => ctx, getBoundingClientRect: () => { reads++; return { width: 30, height: 36 }; } };
+  const queue = [];
+  const saved = globalThis.requestAnimationFrame;
+  globalThis.requestAnimationFrame = fn => { queue.push(fn); return queue.length; };
+  try {
+    const flask = makeFlask(canvas, { capacity: 20, step: 10 });
+    flask.set(7);
+    let frames = 0, time = 0;
+    while (queue.length && frames < 2000) { frames++; queue.shift()(time += 16); }
+    assert.ok(frames > 20, 'the slosh animates ' + frames + ' frames');
+    assert.ok(reads <= 2, 'layout reads ' + reads + ' over ' + frames + ' frames');
+    assert.equal(flask.level, 7);
+  } finally { globalThis.requestAnimationFrame = saved; }
+});
