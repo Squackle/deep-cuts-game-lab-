@@ -1,5 +1,16 @@
 # Mana Legends changelog
 
+## 2.13.4 · Labels back on PC
+
+Screen text only. Rules stay `mana-legends-2.13.0-combos`, fights and rewards are unchanged, and saves carry over.
+
+On a wide screen (at least 1000 by 600, such as a PC or a tablet on its side) short labels come back where 2.13.2 left only an icon and a number. Phones keep the 2.13.2 layout.
+
+- **Home:** the dock shows each tab's name; the level shows over the XP bar; the cards read Mastery, Next arena (with arena names), Planar Gate and Achievements, with the next reward, shards still needed and the next achievement under each bar; Play, Practice, Daily and New get a short second line; the commander's plan shows on the nameplate, and a locked one shows how to unlock it.
+- **Commander select and Planar Gate:** headings are back, the mode reads in full, each commander shows its plan, the selected one shows its plan, difficulty, style, mastery, strengths and weaknesses without opening More, and arenas show where they are. The gate shows how many pulls until a rare.
+- **Fight:** mana, life, Bench, Reroll, Lock, Level, Fill board, Speed and Skip are spelled out, shop cards show their one-line ability again, interest and the board labels read in words, and commander chips show their plan.
+- **Results and panels:** the full result line, Combat log, Watch again, MVP and reward words, the damage heading, and short notes in the Artifact Cache, Collection, Progression and Achievements.
+
 ## 2.13.3 · Sharper on phones, Planar Gate fixes
 
 Display only. Rules stay `mana-legends-2.13.0-combos`, fights play out exactly as before, and saves carry over.

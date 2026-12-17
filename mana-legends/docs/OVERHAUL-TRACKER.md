@@ -106,3 +106,9 @@ labels, card info sheets (they are the tap-for-detail layer).
 
 Not checked yet: phone and PC layouts in a real browser; CI screenshots
 only. tests/browser.mjs was updated for the new names but is not run in CI.
+
+2.13.4, from Logan on PC: the trim went too far where there is room. At
+`(min-width: 1000px) and (min-height: 600px)` (features.css, "Room for
+words") short labels come back: `.wide` elements show, `.sr-only.wide-show`
+text becomes visible, `.narrow` short forms hide. Phones are unchanged.
+Not checked in a real browser yet.
