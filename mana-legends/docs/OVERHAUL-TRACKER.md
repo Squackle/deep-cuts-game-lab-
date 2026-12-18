@@ -127,3 +127,24 @@ Not checked in a real browser yet.
 - Known gap: a creature returned during the opening casts (tick 0) is already on the board at the start, so it shows no climb.
 - Phase 1 items already covered before 2.15 (feel.mjs, 2.14): hit-stop, shake, knockback, hit flash and lean, death squash and shards, merge beam, finishing-blow slow motion and camera focus, victory confetti, sound with volume and mute, reduced motion and Low effects.
 - Next: phase 4 planes (plane scenery, ambient sound, lighting, modifiers), then phase 5 expedition rounds and bosses.
+
+## Planar battlefields 2.16.0 (phase 4)
+
+- Three new battlefields (Ravnica rooftops, Kamigawa neon streets, Theros marble temple), so all six planes have one. Each has its own palette, lighting, ambient life (drizzle, petals, glints), music track and a looping air bed (filtered noise on the music bus).
+- Runs fight on their plane's battlefield (Settings > Plane battlefields, on by default; stored only when off). Menus keep the picked battlefield. Only the one battlefield on screen is built.
+- Unlocks at player level 7 / 9 / 12, or from the Planar Gate (three new rare rewards with their own Gate islands).
+- Tests: tests/planar-fields.test.mjs (plane → battlefield, music, unlock, gate reward; air beds; ambient motion bounds; setting carries over), arena test updated to six. 283 pass.
+- Headless counts, `tools/scene-cost.mjs --arena <id>` (390x844@3, round 8, shop calls/tris, fight max calls/tris):
+
+  | arena | high | low |
+  | --- | --- | --- |
+  | dominaria | 101 / 75.9k, 147 / 83.7k | 70 / 41.3k, 116 / 49.2k |
+  | innistrad | 101 / 76.0k, 147 / 83.9k | 72 / 41.6k, 118 / 49.5k |
+  | zendikar | 109 / 82.1k, 155 / 89.9k | 74 / 44.5k, 120 / 52.4k |
+  | ravnica | 102 / 57.6k, 148 / 65.5k | 71 / 32.5k, 117 / 40.4k |
+  | kamigawa | 102 / 69.5k, 148 / 77.4k | 73 / 38.5k, 119 / 46.4k |
+  | theros | 101 / 64.5k, 147 / 72.3k | 72 / 35.8k, 118 / 43.7k |
+
+- perf-bench (Dominaria, headless CPU) before → after p95 ms: reference 2.07→2.14, summons 2.99→3.13, deaths 2.84→2.86, casts 2.85→2.88, longest 2.78→2.84; same draw calls and triangles, 0 programs mid-fight. Within run-to-run noise.
+- Not seen rendered: no GPU or browser in this sandbox, so the new scenery's look is unchecked by eye. Not checked on a real phone.
+- Next: phase 5 expedition depth (round structure, risk-reward encounters, telegraphed bosses).

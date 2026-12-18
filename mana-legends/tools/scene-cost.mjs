@@ -1,7 +1,7 @@
 // Draw calls and triangles of the 3D arena, measured headlessly in Node with
 // a no-op WebGL context (tools/headless-gl.mjs). These counts do not depend on
 // the GPU; frame rates do, and this tool says nothing about them.
-//   node mana-legends/tools/scene-cost.mjs [--quality high|low] [--lite 0|1|2] [--wide] [--seeds 777,4242] [--round 8]
+//   node mana-legends/tools/scene-cost.mjs [--quality high|low] [--lite 0|1|2] [--wide] [--seeds 777,4242] [--round 8] [--arena dominaria]
 import { created, installHeadless } from './headless-gl.mjs';
 
 const arg = (name, fallback) => { const i = process.argv.indexOf('--' + name); return i > 0 ? process.argv[i + 1] : fallback; };
@@ -10,8 +10,9 @@ const lite = Number(arg('lite', 0));
 const wide = process.argv.includes('--wide');
 const [seedA, seedB] = arg('seeds', '777,4242').split(',').map(Number);
 const round = Number(arg('round', 8));
+const arenaId = arg('arena', 'dominaria');
 
-export async function sceneCost({ quality = 'high', lite = 0, wide = false, seedA = 777, seedB = 4242, round = 8, frames = 4000 } = {}) {
+export async function sceneCost({ quality = 'high', lite = 0, wide = false, seedA = 777, seedB = 4242, round = 8, frames = 4000, arenaId = 'dominaria' } = {}) {
   const host = installHeadless(wide ? { width: 1280, height: 800, ratio: 1 } : { width: 390, height: 844, ratio: 3 });
   const { makeArena } = await import('../arena/stage.mjs');
   const { buildOpponent } = await import('../autobattler/economy.mjs');
@@ -19,7 +20,7 @@ export async function sceneCost({ quality = 'high', lite = 0, wide = false, seed
   const { cardById } = await import('../autobattler/roster.mjs');
   const { tokenCard } = await import('../autobattler/tokens.mjs');
   const { commanderById } = await import('../autobattler/commanders.mjs');
-  const arena = makeArena(host.canvas, { quality: () => quality, autoLite: () => lite, autoQuality: () => false, motion: () => true, effects: () => 'full' });
+  const arena = makeArena(host.canvas, { quality: () => quality, autoLite: () => lite, autoQuality: () => false, motion: () => true, effects: () => 'full', arena: () => arenaId });
   const a = buildOpponent(seedA, round), b = buildOpponent(seedB, round);
   const cardFor = unit => tokenCard(unit.cardId) || cardById(unit.cardId);
   const commanderCard = id => { const c = commanderById(id); return c && { id: c.id, name: c.name, typeLine: c.typeLine, colors: c.colors, cost: 6, toughness: 6, keywords: [] }; };
@@ -59,4 +60,4 @@ export async function sceneCost({ quality = 'high', lite = 0, wide = false, seed
   return out;
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) console.log(JSON.stringify(await sceneCost({ quality, lite, wide, seedA, seedB, round })));
+if (import.meta.url === `file://${process.argv[1]}`) console.log(JSON.stringify(await sceneCost({ quality, lite, wide, seedA, seedB, round, arenaId })));

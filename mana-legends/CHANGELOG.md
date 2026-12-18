@@ -1,5 +1,15 @@
 # Mana Legends changelog
 
+## 2.16.0 · Planar battlefields
+
+Scenery and sound only. Rules stay `mana-legends-2.13.0-combos`, fights and rewards are unchanged, and saves carry over.
+
+- **Every plane has a battlefield:** three new dioramas join Dominaria, Innistrad and Zendikar. Ravnica is slate rooftops, lit windows, a spire and guild banners in a light drizzle. Kamigawa is neon towers, a red street gate, paper lanterns and falling cherry petals at night. Theros is a marble temple with golden braziers, olive trees and twinkling light over a bright sky.
+- **Runs fight on their plane:** an expedition now plays on the battlefield of the plane it rolled, with that plane's lighting and music. Your picked battlefield still shows in the menus. Settings > **Plane battlefields** turns this off.
+- **Music and air:** each new plane has its own track, and under it a quiet bed of air: rain hiss on Ravnica, street hum on Kamigawa, sea wind on Theros. Both follow the music volume.
+- **Unlocks:** Ravnica opens at player level 7, Kamigawa at 9, Theros at 12, or earlier from the Planar Gate, which can now show all three.
+- Each new battlefield draws no more than Zendikar already did (headless counts in `docs/OVERHAUL-TRACKER.md`). Low effects hides the falling petals and rain like the other ambient life.
+
 ## 2.15.0 · Combat presentation: commanders, shields, returns
 
 Playback only. Rules stay `mana-legends-2.13.0-combos`, fights and rewards are unchanged, and saves carry over.
