@@ -107,6 +107,17 @@ export const ICONS = {
   collapse: [
     ['M7 3h3v7H3V7h4zM14 3h3v4h4v3h-7zM17 21h-3v-7h7v3h-4zM3 14h7v7H7v-4H3z', 1],
   ],
+  // Sound on: a speaker with two waves. Sound off: the speaker with a cross.
+  sound: [
+    ['M3 9h4l5-4.5v15L7 15H3z', 1],
+    ['M15 8.2a5 5 0 0 1 0 7.6l-1.4-1.4a3 3 0 0 0 0-4.8zM17.6 5.6a8.6 8.6 0 0 1 0 12.8l-1.4-1.4a6.6 6.6 0 0 0 0-10z', 1],
+    ['M4 10h2.5v4H4z', 2],
+  ],
+  mute: [
+    ['M3 9h4l5-4.5v15L7 15H3z', 1],
+    ['M15.2 9.6l1.4-1.4 2.2 2.2 2.2-2.2 1.4 1.4-2.2 2.2 2.2 2.2-1.4 1.4-2.2-2.2-2.2 2.2-1.4-1.4 2.2-2.2z', 1],
+    ['M4 10h2.5v4H4z', 2],
+  ],
 };
 
 const TONES = { 1: 'currentColor', 2: '#ffffffb8', 3: '#00000052' };

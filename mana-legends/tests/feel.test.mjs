@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import {
   FEEL, SHARD_COLOR, deathSquash, flashOn, hitStopFor, introSteps, numberBoost, numberPop, particles, resultStep, shakeAmount, shardColors, streakOf,
+  HAPTICS, chainCall, countAt, hapticFor, killChain, stepPitch,
 } from '../autobattler/feel.mjs';
 
 const full = { motion: true, effects: 'full', quality: 'high' };
@@ -117,4 +118,41 @@ test('every sound the game plays exists, and every cue stays short', async () =>
     assert.ok(span <= 1.4, key + ' lasts ' + span.toFixed(2) + 's');
     assert.ok(cue.level <= .07 && (cue.noiseLevel ?? .05) <= .1 && (cue.thump?.level ?? 0) <= .12, key + ' is not too loud');
   }
+});
+
+test('kill chains count enemy deaths that land close together', () => {
+  const death = (tick, side = 'B') => ({ kind: 'death', tick, side });
+  let chain = null;
+  chain = killChain(chain, death(10)); assert.equal(chain.count, 1);
+  chain = killChain(chain, death(12)); assert.equal(chain.count, 2);
+  chain = killChain(chain, death(12 + FEEL.chain.ticks)); assert.equal(chain.count, 3);
+  assert.equal(killChain(chain, death(40)).count, 1, 'a long gap starts over');
+  assert.equal(killChain(chain, death(18, 'A')), chain, 'our own losses do not count');
+  assert.equal(killChain(chain, { kind: 'attack', tick: 18 }), chain);
+  assert.equal(chainCall(1), null);
+  assert.deepEqual([2, 3, 4, 9].map(n => chainCall(n).level), [2, 3, 4, 4]);
+});
+
+test('combo steps climb in pitch and stop at the cap', () => {
+  assert.equal(stepPitch(0), 1);
+  assert.ok(Math.abs(stepPitch(6) - 2) < 1e-9, 'six whole steps is an octave');
+  assert.equal(stepPitch(FEEL.combo.maxSteps + 5), stepPitch(FEEL.combo.maxSteps));
+  assert.equal(stepPitch(-3), 1);
+});
+
+test('results numbers ease up to their final value', () => {
+  assert.equal(countAt(240, 0), 0);
+  assert.equal(countAt(240, 1), 240);
+  assert.equal(countAt(240, 2), 240);
+  assert.ok(countAt(240, .5) > 120, 'fast start, slow finish');
+});
+
+test('vibration patterns stay short and only fire when allowed', () => {
+  for (const [kind, pattern] of Object.entries(HAPTICS)) {
+    const total = [].concat(pattern).reduce((a, b) => a + b, 0);
+    assert.ok(total <= 400, kind + ' buzzes too long');
+    assert.deepEqual(hapticFor(kind, true), pattern);
+    assert.equal(hapticFor(kind, false), 0);
+  }
+  assert.equal(hapticFor('nope', true), 0);
 });
