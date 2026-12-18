@@ -59,7 +59,10 @@ test('a new run keeps volume and fight speed', () => {
   const next = restart(old, 10);
   assert.deepEqual(next.settings, { sound: true, motion: false, volume: 35, speed: 2 });
   const plain = restart(freshRun(11), 12);
-  assert.deepEqual(plain.settings, { sound: false, motion: true });
+  assert.deepEqual(plain.settings, { sound: true, motion: true });
+  const quiet = freshRun(13);
+  quiet.settings = { sound: false, motion: true, vibrate: false };
+  assert.deepEqual(restart(quiet, 14).settings, { sound: false, motion: true, vibrate: false });
 });
 
 test('events on boards that share instance ids land on the right side', () => {

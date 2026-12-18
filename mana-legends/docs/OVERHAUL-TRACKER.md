@@ -112,3 +112,9 @@ only. tests/browser.mjs was updated for the new names but is not run in CI.
 words") short labels come back: `.wide` elements show, `.sr-only.wide-show`
 text becomes visible, `.narrow` short forms hide. Phones are unchanged.
 Not checked in a real browser yet.
+
+## Polish 2.14
+
+- Dec 18 2026: research on Merge Tactics, TFT, Battlegrounds, Super Auto Pets, Underlords, Backpack Battles, Mechabellum and game-feel writing in `docs/POLISH-RESEARCH-2.14.md`, gaps ranked by player impact.
+- 2.14.0 takes gaps 1 to 4: sound on by default with a HUD/home mute button, kill-chain callouts with rising cues, combo pitch steps and crit cue, vibration (Settings switch), results count-up and an end-of-expedition run recap. Playback and screens only; rules unchanged.
+- Still open: a real phone check (`?perf=1`), and the balance notes (Blue strongest, Black weakest; cost 4/5 rarely reach 3★).

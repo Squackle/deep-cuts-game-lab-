@@ -1,5 +1,16 @@
 # Mana Legends changelog
 
+## 2.14.0 · Polish push: sound, kill chains, vibration, run recap
+
+Feel and screens only. Rules stay `mana-legends-2.13.0-combos`, fights and rewards are unchanged, and saves carry over. Research behind it: `docs/POLISH-RESEARCH-2.14.md`.
+
+- **Sound:** a speaker button sits in the fight HUD and on the home bar, so sound is one tap on or off. New players start with sound on (the browser still waits for the first tap before playing anything). Saves that already have sound off keep it off.
+- **Kill chains:** enemies that fall close together build a chain, with a **Double**, **Triple** or **Rampage** callout over the arena and a cue that climbs in pitch.
+- **Combos and crits:** back-to-back combo triggers from your side play a rising note, and your critical hits get their own sharp cue.
+- **Vibration:** on phones that support it, buying, selling, merging, levelling up, kill chains, crits, lost life and fight results give a short buzz. Settings > Sound has a Vibration switch. Skipping a fight stays silent.
+- **Results:** rows slide in one after another, damage bars grow and numbers count up. When an expedition ends, the card adds a run recap: every fight as a ✓ or ✕ (bosses larger) and your final board with stars.
+- Low effects and reduced motion tone all of this down or turn it off.
+
 ## 2.13.7 · Full screen button
 
 Screen controls only. Rules stay `mana-legends-2.13.0-combos`, fights and rewards are unchanged, and saves carry over.

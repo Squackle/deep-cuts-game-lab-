@@ -44,7 +44,7 @@ test('shop income, reroll, sell, and level follow the mana economy', () => {
   assert.ok(incomeFor(1) < incomeFor(2) && incomeFor(2) < incomeFor(3));
   const opened = freshRun(9);
   assert.equal(opened.mana, incomeFor(1) + ECONOMY.startBonus);
-  assert.equal(opened.settings.sound, false);
+  assert.equal(opened.settings.sound, true);
   assert.equal(opened.level, 2);
   const first = reroll(opened);
   const second = reroll(freshRun(9));
@@ -205,7 +205,7 @@ test('an old save is archived once and a new run starts', () => {
   const save = openSave(storage, () => 5);
   assert.equal(save.version, RULES_VERSION);
   assert.equal(save.seed, 5);
-  assert.equal(save.settings.sound, false);
+  assert.equal(save.settings.sound, true);
   assert.equal(storage.getItem(BACKUP_KEY), old);
   const archived = storage.getItem(BACKUP_KEY);
   const again = openSave(storage, () => 9);
@@ -231,7 +231,7 @@ test('an old save is archived once and a new run starts', () => {
   assert.equal(JSON.parse(current.getItem(SAVE_KEY)).coachSeen, true);
   const kept = restart(first, 15);
   assert.equal(kept.career.wins, first.career.wins);
-  assert.equal(kept.settings.sound, false);
+  assert.equal(kept.settings.sound, true);
 });
 
 test('Walking Ballista alongside Ornithopter: a colorless shooter that deals damage', async () => {

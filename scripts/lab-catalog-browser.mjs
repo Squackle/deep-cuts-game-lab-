@@ -86,7 +86,7 @@ for (const [name, width, height, mobile] of [
       await page.getByText("Round 2", { exact: true }).waitFor();
       if (artifactDir) await page.screenshot({ path: join(artifactDir, name + "-mana-legends-round-2.png") });
       await page.getByRole("button", { name: "Settings", exact: true }).click();
-      assert.equal(await page.getByRole("checkbox", { name: "Sound effects" }).isChecked(), false);
+      assert.equal(await page.getByRole("checkbox", { name: "Sound effects" }).isChecked(), true, "New players start with sound on (2.14.0)");
       await page.getByRole("button", { name: "Close", exact: true }).click();
       assert.deepEqual(errors, [], "Catalog and game boot without runtime errors");
     } finally {
