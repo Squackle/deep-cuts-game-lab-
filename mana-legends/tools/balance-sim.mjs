@@ -2,9 +2,10 @@
 // numbers come from the game itself rather than estimates.
 //
 //   node mana-legends/tools/balance-sim.mjs [runsPerCommander=200] [--json]
-//     [--practice] [--plane=<id>] [--no-planes] [--elite]
+//     [--practice] [--plane=<id>] [--no-planes] [--elite] [--bargain]
 //
 // --elite takes every elite encounter (rounds 4 and 6) instead of the usual rival.
+// --bargain takes every bargain (rounds 2 and 5) it can afford, before shopping.
 //
 // Each run visits the plane its seed rolls, as in the game, and the report
 // splits victories by plane. --plane=<id> puts every run on one plane;
@@ -17,7 +18,7 @@
 //    levels on a schedule, rerolls when rich, and stands melee in front.
 // Both face the game's own AI opponent (buildOpponent), as an offline run does.
 import { COMMANDERS, commanderFit } from '../autobattler/commanders.mjs';
-import { buildOpponent, chooseElite, eliteOffered, equip, buy, pickEvolution, buyXp, chooseCommander, fight, freshRun, levelCost, looseGear, nextRound, pickArtifact, place, recall, reroll, rerollCost, sell } from '../autobattler/economy.mjs';
+import { bargainOffered, buildOpponent, chooseBargain, chooseElite, eliteOffered, equip, buy, pickEvolution, buyXp, chooseCommander, fight, freshRun, levelCost, looseGear, nextRound, pickArtifact, place, recall, reroll, rerollCost, sell } from '../autobattler/economy.mjs';
 import { PLANES, isPlane } from '../autobattler/planes.mjs';
 import { mixSeed, mulberry32 } from '../autobattler/rng.mjs';
 import { CENTER_OUT, ECONOMY, UNITS, capFor, cardById, shopOdds } from '../autobattler/roster.mjs';
@@ -33,6 +34,7 @@ const trace = process.argv.includes('--trace');
 const noArtifacts = process.argv.includes('--no-artifacts');
 const noPlanes = process.argv.includes('--no-planes');
 const elites = process.argv.includes('--elite');
+const bargains = process.argv.includes('--bargain');
 const forcedPlane = (process.argv.find(arg => arg.startsWith('--plane=')) || '').slice('--plane='.length) || null;
 if (forcedPlane && !isPlane(forcedPlane)) throw new Error('Unknown plane ' + forcedPlane + '. Try one of: ' + PLANES.map(plane => plane.id).join(', '));
 
@@ -201,6 +203,7 @@ function playRun(commander, seed, smart) {
   for (let guard = 0; guard < 12; guard++) {
     state = takeCache(state, smart);
     state = takeEvolution(state);
+    if (bargains && bargainOffered(state)) state = ok(chooseBargain(state, true), state);
     state = smart ? shopPlanner(state) : shopNovice(state);
     if (!state.board.length) {
       // Nothing affordable on the field: the run still has to fight.
