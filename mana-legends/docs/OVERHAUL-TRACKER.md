@@ -166,3 +166,14 @@ Not checked in a real browser yet.
 - Tests: tests/expedition.test.mjs (7). Full suite 290 pass; repo tests 342 pass.
 - UI (flame toggle, Elite/Rematch tags, map colors on pips and the home path) is not seen rendered and not browser-tested here: no browser in this sandbox. Not checked on a real phone.
 - Next: boss telegraphs (phase 5, second part).
+
+## Boss moves 2.18.0 (phase 5, second part)
+
+- `autobattler/bosses.mjs`: one move per commander (shape, power as a share of each struck creature's full life, icon, color). `BOSS_TIMING` first mark at tick 8, lands 5 ticks later (about 1.15 s at 1×), then every 14 ticks. Round 8 fights last about 37 ticks, so a boss gets about 2 blows, hitting about 2 creatures each.
+- Aim: the zone in the enemy's half that covers the most living enemies when marked; ties go to the middle. Damage goes through `dealDamage` as the commander (shields, protection and death triggers apply).
+- Only `board.boss === true` with a known `board.bossMove` fights with it. buildOpponent sets it for round 8 from now on, so old replays and the recorded-board pool are untouched: no rules version bump.
+- Tuning (planner, round 8 win): 2.17 boss 28%; move added at 4 upgraded creatures 24–25% whatever the move's power; at 3 upgraded creatures 33–35% with weak moves, 30% with the final powers (.33/.24/.36/.27/.48/.24). Upgraded-creature count dominates; the move adds about 14% of the boss side's damage.
+- Final sim, 300 runs per commander: planner R8 30%, victories 24.7–34.3% (avg 30.1%); novice R8 2%.
+- Stage: marked cells glow and pulse faster until the blow, then flash with rings and a heavy shake; the boss's nameplate shows the move. Counters `data-boss-marks` and `data-boss-blows` on the canvas. Shop: the move chip beside the enemy commander.
+- Tests: tests/bosses.test.mjs (6). Not seen rendered and not browser-tested (no browser here). Not checked on a real phone.
+- Next: risk-reward encounters, then phase 6 (collection and progression).
