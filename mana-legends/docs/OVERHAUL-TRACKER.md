@@ -118,3 +118,12 @@ Not checked in a real browser yet.
 - Dec 18 2026: research on Merge Tactics, TFT, Battlegrounds, Super Auto Pets, Underlords, Backpack Battles, Mechabellum and game-feel writing in `docs/POLISH-RESEARCH-2.14.md`, gaps ranked by player impact.
 - 2.14.0 takes gaps 1 to 4: sound on by default with a HUD/home mute button, kill-chain callouts with rising cues, combo pitch steps and crit cue, vibration (Settings switch), results count-up and an end-of-expedition run recap. Playback and screens only; rules unchanged.
 - Still open: a real phone check (`?perf=1`), and the balance notes (Blue strongest, Black weakest; cost 4/5 rarely reach 3★).
+
+## Combat presentation 2.15 (phase 1, rest of it)
+
+- Dec 18 2026: what 2.14 and earlier left out of phase 1, built in 2.15.0 (playback only, rules unchanged): a distinct entrance and winning flourish for every commander (`arena/flourish.mjs`, styles prism, blood, ward, storm, champion, hoard), shields that crack in three stages and shatter, creatures that return climbing out of the ground, a ground ring under commander spell targets, and a draw-back before melee lunges. New cues: shield-break, revive, entrance, commander-win.
+- Tests: `tests/presentation.test.mjs` (seed 20 fight: entrances, 11 shield breaks, one return and a bow, with full, Low effects and reduced motion; Skip plays none). Shader warm-up gained the crack-textured bubble, so no program compiles mid-fight.
+- `tools/perf-bench.mjs` (headless, CPU only) before vs after: frame CPU p95 1.99 to 1.98 ms (reference), 2.91 to 2.88 (summons), 2.80 to 2.91 (deaths), 2.66 to 2.95 (casts), 2.61 to 2.73 (longest); peak draw calls 143 to 147, 207 to 211, 260 to 270, 244 to 234, 192 to 199; 0 shader programs compiled mid-fight. Not measured on a GPU or phone.
+- Known gap: a creature returned during the opening casts (tick 0) is already on the board at the start, so it shows no climb.
+- Phase 1 items already covered before 2.15 (feel.mjs, 2.14): hit-stop, shake, knockback, hit flash and lean, death squash and shards, merge beam, finishing-blow slow motion and camera focus, victory confetti, sound with volume and mute, reduced motion and Low effects.
+- Next: phase 4 planes (plane scenery, ambient sound, lighting, modifiers), then phase 5 expedition rounds and bosses.
