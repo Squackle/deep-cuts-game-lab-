@@ -2,7 +2,9 @@
 // numbers come from the game itself rather than estimates.
 //
 //   node mana-legends/tools/balance-sim.mjs [runsPerCommander=200] [--json]
-//     [--practice] [--plane=<id>] [--no-planes]
+//     [--practice] [--plane=<id>] [--no-planes] [--elite]
+//
+// --elite takes every elite encounter (rounds 4 and 6) instead of the usual rival.
 //
 // Each run visits the plane its seed rolls, as in the game, and the report
 // splits victories by plane. --plane=<id> puts every run on one plane;
@@ -15,7 +17,7 @@
 //    levels on a schedule, rerolls when rich, and stands melee in front.
 // Both face the game's own AI opponent (buildOpponent), as an offline run does.
 import { COMMANDERS, commanderFit } from '../autobattler/commanders.mjs';
-import { buildOpponent, equip, buy, pickEvolution, buyXp, chooseCommander, fight, freshRun, levelCost, looseGear, nextRound, pickArtifact, place, recall, reroll, rerollCost, sell } from '../autobattler/economy.mjs';
+import { buildOpponent, chooseElite, eliteOffered, equip, buy, pickEvolution, buyXp, chooseCommander, fight, freshRun, levelCost, looseGear, nextRound, pickArtifact, place, recall, reroll, rerollCost, sell } from '../autobattler/economy.mjs';
 import { PLANES, isPlane } from '../autobattler/planes.mjs';
 import { mixSeed, mulberry32 } from '../autobattler/rng.mjs';
 import { CENTER_OUT, ECONOMY, UNITS, capFor, cardById, shopOdds } from '../autobattler/roster.mjs';
@@ -30,6 +32,7 @@ const trace = process.argv.includes('--trace');
 // --no-artifacts skips every Artifact Cache, for comparison with 2.6.
 const noArtifacts = process.argv.includes('--no-artifacts');
 const noPlanes = process.argv.includes('--no-planes');
+const elites = process.argv.includes('--elite');
 const forcedPlane = (process.argv.find(arg => arg.startsWith('--plane=')) || '').slice('--plane='.length) || null;
 if (forcedPlane && !isPlane(forcedPlane)) throw new Error('Unknown plane ' + forcedPlane + '. Try one of: ' + PLANES.map(plane => plane.id).join(', '));
 
@@ -206,6 +209,7 @@ function playRun(commander, seed, smart) {
       state = arrange(state, smart);
     }
     state = wearGear(state);
+    if (elites && eliteOffered(state)) state = ok(chooseElite(state, true), state);
     if (legacy) state = { ...state, opponent: legacyOpponent(state.seed, state.round) };
     const result = fight(state);
     if (!result.ok) break;
