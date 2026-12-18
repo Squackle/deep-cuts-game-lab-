@@ -114,7 +114,7 @@ test("browser gate freezes the frame loop and retains replay-rules version",()=>
  assert.match(main,/showMutationDraft\([^\n]*state\.run\.mode\)/);
  assert.match(html,/id="mutationResume"[^>]*hidden/);
  assert.match(html,/SESSION BEST/);
- assert.match(html,/KEYBOARD 1 \/ 2 \/ 3 · MOVEMENT KEYS IGNORE THIS MENU/);
+ assert.match(html,/class="mutation-hint kbd-hint"[^>]*>KEYS 1 \/ 2 \/ 3</);
  assert.doesNotMatch(html,/TAP TO SELECT · W \/ A \/ S/);
  assert.match(html,/2\.0 · DOMINION/); // Presentation release; engine remains hive-1.5.4.
  assert.equal(RULES_VERSION,"hive-1.5.4","Dominion retains the existing hive-1.5.4 rules");
@@ -151,7 +151,7 @@ test("Instinct Ready can resume with a safe mobile swipe, not a reverse or tap",
  const main=readFileSync(new URL("../src/main.js",import.meta.url),"utf8");
  const html=readFileSync(new URL("../hive-run/index.html",import.meta.url),"utf8");
  assert.match(main,/awaitingMutationResume\s*\?\s*resumeMutationByKey\(SWIPE_RESUME_KEYS\[heading\]\)\s*:\s*handleDirection\(heading\)/);
- assert.match(html,/SWIPE OR PRESS A MOVEMENT KEY TO RESUME/);
+ assert.match(html,/MOVE TO RESUME<\/span><small><span class="touch-hint">SWIPE ON THE ARENA/);
 });
 
 test("mutation HUD preserves badge nodes on unchanged state and updates on effect, mode and reset",()=>{
