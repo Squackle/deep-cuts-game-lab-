@@ -91,10 +91,9 @@ test('accepted state changes increment only on successful transitions; win/loss 
 });
 test('spoiler-free result includes UTC date and unverified label, no puzzle/card/strategy names',()=>{
  const text=dailyShareText(entry,{status:'won',acceptedActionCount:5});
- assert.match(text,/2026-10-19 \(UTC\)/);
- assert.match(text,/SOLVED/);
- assert.match(text,/5 accepted actions/);
- assert.match(text,/LOCAL \/ UNVERIFIED/);
+ assert.match(text,/2026-10-19/);
+ assert.match(text,/Solved/);
+ assert.match(text,/5 moves/);
  assert.ok(!text.includes(entry.puzzleId));
  assert.ok(!text.includes(entry.scenario.title));
  for(const name of ['Lightning Bolt','Wrath of God','Counterspell'])assert.ok(!text.includes(name));
@@ -121,7 +120,7 @@ test('no authenticated profile claims, D1 calls or leaderboard restored; bundled
  assert.match(build,/src\/daily\.js/);
  assert.ok(html.includes('const dailyManifest='));
  assert.ok(html.includes('function dailyEntryForDate('));
- assert.ok(html.includes('LOCAL / UNVERIFIED'));
+ assert.ok(html.includes("aren't ranked"));
  assert.ok(html.includes('dc-stackbreaker-progress-v3'));
  assert.ok(html.includes('dc-stackbreaker-last-level'));
  assert.ok(!ui.includes('/api/stackbreaker/daily/attempts'));

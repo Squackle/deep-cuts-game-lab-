@@ -27,7 +27,7 @@ with sync_playwright() as pw:
         page.route('https://api.scryfall.com/cards/collection',collection)
         page.route('https://cards.scryfall.io/**',lambda route:route.fulfill(status=200,body=img_bytes,content_type='image/jpeg'))
         page.set_content(html,wait_until='load',timeout=20000)
-        page.wait_for_function("() => document.querySelector('#artStatus').textContent === 'SCRYFALL IMAGES'",timeout=7000)
+        page.wait_for_function("() => document.querySelector('#artStatus').textContent === ''",timeout=7000)
         page.locator('#scenarioSelect').select_option('2')
         assert page.locator('.battle-card').count()==1
         assert page.locator('.battle-card .pt,.battle-card .pt-replacement').count()==0,(width,'printed state has overlay')

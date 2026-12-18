@@ -162,7 +162,7 @@ test('reduced-motion vetoes cosmetic FX without suppressing actual game effects'
 });
 test('local gallery, safety copy, builder and standalone bundle preserve all prior modes',()=>{
  const html=read('index.html'),template=read('template.html'),css=read('observatory.css'),ui=read('src/ui.js'),builder=read('build.py');
- for(const s of ['id="cosmeticsPanel"','id="cosmeticGallery"','id="cosmeticsPreview"','LOCAL / UNVERIFIED'])
+ for(const s of ['id="cosmeticsPanel"','id="cosmeticGallery"','id="cosmeticsPreview"','Looks only'])
   assert.ok(template.includes(s),s);
  assert.ok(css.includes('prefers-reduced-motion'));
  assert.ok(css.includes('.cosmetics-preview[data-frame="prismatic"]'));

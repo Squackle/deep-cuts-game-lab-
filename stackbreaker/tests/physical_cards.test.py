@@ -42,9 +42,9 @@ with sync_playwright() as pw:
  assert page.locator('#playPrompt').is_hidden(),'Direct spell drop must not show target prompt' 
  assert page.locator('.stack-entry').count()==5
  for _ in range(15):
-  if 'CASE SOLVED' in page.locator('#resultEyebrow').inner_text():break
+  if '✓ Solved' in page.locator('#resultEyebrow').inner_text():break
   page.locator('#passButton').click()
- assert 'CASE SOLVED' in page.locator('#resultEyebrow').inner_text()
+ assert '✓ Solved' in page.locator('#resultEyebrow').inner_text()
  page.locator('#nextButton').click();assert page.locator('#missionNum').inner_text().startswith('1.1-7')
  print('Final Exchange: drag directly to life and stack spell target, solve and next case: passed')
  # Generic mana is chosen AFTER dropping when multiple pools can legally pay.

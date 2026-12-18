@@ -59,9 +59,9 @@ with sync_playwright() as pw:
  page.locator('[data-drag-card="dispel"]').drag_to(page.locator('[data-stack-target="theircounter"]'),force=True)
  assert page.locator('.stack-entry').count()==5 and page.locator('#playPrompt').is_hidden(),('dispel direct stack targeting')
  for i in range(15):
-  if 'CASE SOLVED' in page.locator('#resultEyebrow').inner_text():break
+  if '✓ Solved' in page.locator('#resultEyebrow').inner_text():break
   page.locator('#passButton').click()
- assert 'CASE SOLVED' in page.locator('#resultEyebrow').inner_text()
+ assert '✓ Solved' in page.locator('#resultEyebrow').inner_text()
  page.locator('#nextButton').click();assert page.locator('#missionNum').inner_text().startswith('1.1-7')
  print('PASS level 6: direct-life and direct-stack drop, solve puzzle, next case')
  page.locator('#scenarioSelect').select_option('3')

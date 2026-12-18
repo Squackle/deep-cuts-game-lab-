@@ -31,9 +31,9 @@ with sync_playwright() as pw:
  assert page.locator('.response-card').count()==1,'Cast spell did not leave the hand'
  assert page.locator('#manaPool .U').count()==0
  for _ in range(10):
-  if 'CASE SOLVED' in page.locator('#resultEyebrow').inner_text():break
+  if '✓ Solved' in page.locator('#resultEyebrow').inner_text():break
   page.locator('#passButton').click()
- assert 'CASE SOLVED' in page.locator('#resultEyebrow').inner_text()
+ assert '✓ Solved' in page.locator('#resultEyebrow').inner_text()
  assert page.locator('#nextButton').is_visible()
  page.locator('#nextButton').click()
  assert page.locator('#scenarioTitle').inner_text()=='A Bear Against Lightning'
@@ -49,9 +49,9 @@ with sync_playwright() as pw:
  page.locator('[data-drag-card="dispel"]').drag_to(page.locator('#stackDrop'))
  assert page.locator('.stack-entry').count()==5
  for _ in range(15):
-  if 'CASE SOLVED' in page.locator('#resultEyebrow').inner_text():break
+  if '✓ Solved' in page.locator('#resultEyebrow').inner_text():break
   page.locator('#passButton').click()
- assert 'CASE SOLVED' in page.locator('#resultEyebrow').inner_text()
+ assert '✓ Solved' in page.locator('#resultEyebrow').inner_text()
  print('Level six Final Exchange: real land payment, targets, drag and win: passed')
  page.close()
  # Simulated touch pointer drag uses the same interaction path as mobile browsers.
