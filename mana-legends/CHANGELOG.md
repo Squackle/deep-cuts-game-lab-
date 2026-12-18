@@ -1,5 +1,15 @@
 # Mana Legends changelog
 
+## 2.18.0 · Boss moves
+
+Rules stay `mana-legends-2.13.0-combos`: only round 8 boss boards built from now on carry a move, so saved fights and recorded boards replay as they were. A run already in round 8's shop meets its boss without a move.
+
+- **Each boss has a move:** the Ur-Dragon's **Cataclysm** burns two lanes, Edgar Markov's **Blood Moon** and Korvold's **Gorge** hit a 3×3 patch, Atraxa's **Final Verdict** a whole line, Niv-Mizzet's **Storm Grid** a lane and a line, Rafiq's **Duelist's End** one heavy lane.
+- **It warns first:** the boss names its move and your cells glow, pulsing faster, for about a second before the blow lands. It aims where your creatures stand thickest at that moment; creatures that walk out are spared. The first mark comes early in the fight and then every few seconds.
+- **See it coming:** in round 8's shop the boss's move sits beside its commander (icon; name on wide screens; hover for what it does). Spreading out takes fewer hits.
+- **Balance:** the boss fields one fewer upgraded creature (3, was 4) to make room for its move. In the balance sim a careful player beats the boss about 30% of the time (28% before); the move deals about 14% of the boss side's damage.
+- New sounds for the mark and the blow; the blow vibrates like a critical hit.
+
 ## 2.17.0 · Expedition map: elites and the rematch
 
 Rules stay `mana-legends-2.13.0-combos` (fights are unchanged) and saves carry over; who you meet on rounds 4, 6 and 7 is new.
