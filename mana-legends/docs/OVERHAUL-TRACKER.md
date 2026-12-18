@@ -177,3 +177,14 @@ Not checked in a real browser yet.
 - Stage: marked cells glow and pulse faster until the blow, then flash with rings and a heavy shake; the boss's nameplate shows the move. Counters `data-boss-marks` and `data-boss-blows` on the canvas. Shop: the move chip beside the enemy commander.
 - Tests: tests/bosses.test.mjs (6). Not seen rendered and not browser-tested (no browser here). Not checked on a real phone.
 - Next: risk-reward encounters, then phase 6 (collection and progression).
+
+## Bargains 2.19.0 (phase 5, last part)
+
+- `autobattler/bargains.mjs`: `BARGAIN_ROUNDS` [2, 5]; the run's seed picks one of four deals per round (`bargainFor`). `state.bargain` = `{ round, id }` while taken, `lost` added when All in loses; cleared by `nextRound`. Saves check the deal matches seed and round.
+- Deals: Blood price (−6 life, +3 mana), Forbidden study (−7 life, +4 XP), All in (win +2 mana next round, loss −8 more life), Borrowed mana (+6 mana now, −6 next round). Taking it back refunds while the mana is unspent (and, for XP, while the field still fits the lower level).
+- No combat change, no rules bump: server fight checks and recorded boards are untouched.
+- Tuning, 200 runs per commander, planner: baseline victory 29.2% avg, out of life 3.2%. Forcing one deal on both rounds: Blood price 33.4% / 10.9% out of life; Forbidden study 33.7% / 12.8%; All in 30.1% / 6.7%; Borrowed mana (6/6, measured at 150 runs) about 28% / 2%. First tries (4 life → 4 mana, 3 life → 4 XP, All in +5/−4) gave +4 to +5 points with almost no extra life outs, so life costs went up and rewards down.
+- Random deals, every bargain taken: planner 31.2% victory (R8 32%), out of life 8.2%; novice 1.9% victory (2.0%), out of life 72% (60%).
+- Not seen rendered; not checked on a real phone.
+- Next: phase 6 (collection and progression).
+

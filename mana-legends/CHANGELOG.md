@@ -1,5 +1,15 @@
 # Mana Legends changelog
 
+## 2.19.0 · Bargains
+
+Rules stay `mana-legends-2.13.0-combos`: bargains change only your mana, life and XP, never a fight, so saved fights and recorded boards replay as they were. Saves carry over.
+
+- **A bargain on rounds 2 and 5:** a dashed button sits under Fight with the deal as icons and numbers. Press to take it, press again to give it back while what it paid is still unspent. The run's seed picks the deal, so a daily expedition offers everyone the same one.
+- **The four deals:** 🩸 **Blood price** pays 6 life for 3 mana now. 📜 **Forbidden study** pays 7 life for 4 XP now. 🎲 **All in** pays 2 more mana if you win this fight and costs 8 more life if you lose it. ⏳ **Borrowed mana** gives 6 mana now and next round pays 6 less.
+- **Round map:** bargain rounds are marked gold on the round pips and the home screen's path.
+- **Balance:** in the balance sim a careful player who takes every bargain wins the expedition about 31% of the time (29% without) but runs out of life about 8% of the time (3%). A careless player gains nothing and runs out of life more often (72%, was 60%).
+- `tools/balance-sim.mjs --bargain` takes every bargain, for comparison.
+
 ## 2.18.0 · Boss moves
 
 Rules stay `mana-legends-2.13.0-combos`: only round 8 boss boards built from now on carry a move, so saved fights and recorded boards replay as they were. A run already in round 8's shop meets its boss without a move.
