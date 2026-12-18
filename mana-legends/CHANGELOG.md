@@ -1,5 +1,17 @@
 # Mana Legends changelog
 
+## 2.15.0 · Combat presentation: commanders, shields, returns
+
+Playback only. Rules stay `mana-legends-2.13.0-combos`, fights and rewards are unchanged, and saves carry over.
+
+- **Commander entrances:** each commander enters the fight its own way while the round banner reads: the Ur-Dragon climbs five color rings, Edgar Markov draws in blood mist, Atraxa closes a pale ward, Niv-Mizzet calls blue and red lightning, Rafiq stands in a gold beam and Korvold throws up treasure in a ring of fire. Yours first, then the rival.
+- **Winning bow:** the winning side's commander repeats its flourish, larger, after the round's life strike lands.
+- **Shields:** a shield cracks as it soaks damage (whole, cracked, about to break, warming in color), then shatters into glass shards with its own sound.
+- **Returns:** a creature brought back to the fight (not a token) climbs out of the ground in pale light, with its own sound.
+- **Spell targets:** a ring closes in on the ground under a commander spell's target before it lands (red on an enemy, gold on an ally).
+- **Strikes:** melee creatures draw back a little before they lunge.
+- Reduced motion shows only a ring for each of these; Low effects thins the particles. Skip plays none of them.
+
 ## 2.14.0 · Polish push: sound, kill chains, vibration, run recap
 
 Feel and screens only. Rules stay `mana-legends-2.13.0-combos`, fights and rewards are unchanged, and saves carry over. Research behind it: `docs/POLISH-RESEARCH-2.14.md`.
