@@ -116,10 +116,10 @@ async function fetchScryfallCatalog(){
  try{const saved=JSON.parse(localStorage.getItem(CARD_CACHE_KEY)||'null');
   if(saved?.at>Date.now()-CARD_CACHE_MS&&saved?.cards){
    for(const [name,c] of Object.entries(saved.cards))if(names.includes(name)&&c?.images)scryfallCatalog.set(name,c);
-   if(names.every(n=>scryfallCatalog.has(n))){assetStatus('SCRYFALL IMAGES');refreshScryfallCards();return;}
+   if(names.every(n=>scryfallCatalog.has(n))){assetStatus('');refreshScryfallCards();return;}
   }
  }catch{}
- assetStatus('LOADING SCRYFALL…');
+ assetStatus('Loading art…');
  try{
   // Scryfall collection accepts at most 75 identifiers; use 50-card
   // requests to accommodate creature/enchantment/artifact-heavy decks.
@@ -147,7 +147,7 @@ async function fetchScryfallCatalog(){
   }
  }
  try{localStorage.setItem(CARD_CACHE_KEY,JSON.stringify({at:Date.now(),cards:Object.fromEntries(scryfallCatalog)}));}catch{}
- assetStatus(scryfallCatalog.size===names.length?'SCRYFALL IMAGES':`SCRYFALL ${scryfallCatalog.size}/${names.length}`);
+ assetStatus(scryfallCatalog.size===names.length?'':`Art ${scryfallCatalog.size}/${names.length}`);
  refreshScryfallCards();
 }
 let previewName='';
@@ -196,7 +196,7 @@ const save=()=>{try{localStorage.setItem(progressKey,JSON.stringify(progress))}c
 function pips(obj,raw=false){let out=[];for(const c of ['generic','W','U','B','R','G','C']){const n=obj?.[c]||0;
  if(c==='generic'){if(n)out.push(`<span class="mana-pip generic" title="${n} generic">${n}</span>`);continue;}
  for(let j=0;j<n;j++)out.push(`<span class="mana-pip ${c}" title="${c} mana">${glyph[c]}</span>`);
- }return out.join('')||(raw?'':'<span class="empty-mana">EMPTY</span>');}
+ }return out.join('')||(raw?'':'<span class="empty-mana">0</span>');}
 function titleForTarget(id){return id==null?'No target':labelTarget(game,id)}
 function objectiveText(s){const o=s.objective;if(o.type==='winKeepUnit')return`Defeat the opponent and keep ${s.units.find(u=>u.id===o.unitId)?.card||'the required creature'} on your battlefield.`;if(o.type==='survive')return'Survive with at least 1 life.';
  if(o.type==='win')return'Deal lethal damage to the opponent and survive.';
@@ -219,7 +219,7 @@ function shortCard(u){
  // over its printed corner, with separately visible counters and stat boosts.
  // Marked damage is tracked separately and never reduces toughness.
  const stat=presentCreaturePT(u,printed,power,toughness);
- const flags=[u.indestructible?'INDESTRUCTIBLE':'',u.hexproof?'HEXPROOF':'',u.damage?`${u.damage} DAMAGE`:''].filter(Boolean).join(' · ');
+ const flags=[u.indestructible?'Indestructible':'',u.hexproof?'Hexproof':'',u.damage?`${u.damage} damage`:''].filter(Boolean).join(' · ');
  const statBadges=stat.badges.length?
   `<span class="pt-badges" data-pt-badges aria-hidden="true">${stat.badges.map(b=>`<span class="pt-modifier ${b.kind==='counter'?'pt-counter':'pt-boost'}" data-pt-modifier="${esc(b.kind)}">${esc(b.text)}</span>`).join('')}</span>`:'';
  const currentPT=stat.showCurrent?
@@ -231,7 +231,7 @@ function shortCard(u){
 function landCard(l){const c=LANDS[l.card],m=c.mana;return `<button class="land-card ${m} ${l.tapped?'tapped':''}" type="button" data-land="${esc(l.id)}" ${l.tapped||game.status!=='playing'?'disabled':''} title="${esc(l.card+' — '+c.oracle)}" aria-label="${l.tapped?'Tapped':'Tap'} ${esc(l.card)} for ${m} mana">${thumb(l.card,'normal','land-image')}<span class="tap-label">${l.tapped?'TAPPED':`TAP · ${m}`}</span></button>`;}
 function stackCard(item,i){
  const ability=printedText(item.card)||'';
- return `<li class="stack-entry ${i===0?'on-top':''}" data-stack-target="${esc(item.id)}"><span class="stack-rank">${i===0?'TOP':i+1}</span><span class="stack-art">${thumb(item.card,'art','stack-art-image')}</span><div class="stack-details"><b>${esc(item.card)}${item.spell===false?' · ABILITY':''}</b><span class="stack-oracle">${esc(ability)}</span><small>${item.controller==='player'?'YOU':'OPPONENT'}${item.targetId?' → '+esc(labelTarget(game,item.targetId)):''}</small></div></li>`;
+ return `<li class="stack-entry ${i===0?'on-top':''}" data-stack-target="${esc(item.id)}"><span class="stack-rank">${i===0?'Top':i+1}</span><span class="stack-art">${thumb(item.card,'art','stack-art-image')}</span><div class="stack-details"><b>${esc(item.card)}${item.spell===false?' · ability':''}</b><span class="stack-oracle">${esc(ability)}</span><small>${item.controller==='player'?'You':'Opponent'}${item.targetId?' → '+esc(labelTarget(game,item.targetId)):''}</small></div></li>`;
 }
 function handCard(a){
  const card=CARDS[a.card],land=!!LANDS[a.card];
@@ -341,17 +341,17 @@ function updateDragFeedback(element){
  }
  if(valid)valid.classList.add(cls);
 }
-function render(){closeCardPreview();const s=game,p=scenarios[index],worldIndex=Math.floor(index/10),galaxyIndex=Math.floor(index/50),localLevel=index%10+1; $('missionTier').textContent='GALAXY '+(galaxyIndex+1)+' · WORLD '+(worldIndex%5+1);$('missionNum').textContent=(galaxyIndex+1)+'.'+(worldIndex%5+1)+'-'+localLevel;$('scenarioTitle').textContent=p.title;
+function render(){closeCardPreview();const s=game,p=scenarios[index],worldIndex=Math.floor(index/10),galaxyIndex=Math.floor(index/50),localLevel=index%10+1; $('missionTier').textContent='Galaxy '+(galaxyIndex+1)+' · world '+(worldIndex%5+1);$('missionNum').textContent=(galaxyIndex+1)+'.'+(worldIndex%5+1)+'-'+localLevel;$('scenarioTitle').textContent=p.title;
  $('scenarioSelect').innerHTML=scenarios.map((o,i)=>`<option value="${i}" ${i===index?'selected':''}>${Math.floor(i/50)+1}.${Math.floor(i%50/10)+1}-${i%10+1} ${esc(o.title)}${progress[o.id]?' ★':''}</option>`).join('');
  $('playerLife').textContent=s.life.player;$('opponentLife').textContent=s.life.opponent;$('manaPool').innerHTML=pips(s.mana);
- $('priority').textContent=s.status==='playing'?'● PRIORITY: YOU':s.status==='won'?'✓ SURVIVED':'✕ DEFEATED';$('objective').textContent=objectiveText(s);$('objectiveShort').textContent=p.difficulty?.discipline?`G${p.difficulty.galaxy} · ${p.difficulty.discipline.toUpperCase()}`:p.tier.toUpperCase();
+ $('priority').textContent=s.status==='playing'?'● Your priority':s.status==='won'?'✓ Survived':'✕ Defeated';$('objective').textContent=objectiveText(s);$('objectiveShort').textContent=p.difficulty?.discipline?`G${p.difficulty.galaxy} · ${p.difficulty.discipline}`:p.tier;
  const activeCreatures=s.units.filter(u=>u.zone==='battlefield'),activeEnchantments=(s.enchantments||[]).filter(e=>e.zone==='battlefield');
  $('battlefield').innerHTML=[...activeCreatures.map(shortCard),...activeEnchantments.map(e=>`<div class="battle-card" role="img" aria-label="${esc(e.card)}, enchantment on battlefield">${thumb(e.card,'normal','battle-image')}</div>`)].join('')||'<span class="empty-creatures">No permanents in this case</span>';
  $('lands').innerHTML=s.lands.length?s.lands.map(landCard).join(''):'<span class="empty-creatures">No lands needed — activate your creature’s ability</span>';
  $('stackCount').textContent=String(s.stack.length).padStart(2,'0');$('stack').innerHTML=s.stack.length?[...s.stack].reverse().map(stackCard).join(''):'<li class="stack-empty">Empty stack</li>';
- const remaining=s.hand.filter(a=>!a.sourceId&&!s.used.includes(a.id));$('handCount').textContent=remaining.length+' CARDS';$('hand').classList.toggle('many',remaining.length>3);$('hand').innerHTML=remaining.map(handCard).join('')||'<span class="empty-creatures">Your hand is empty</span>';
- $('passButton').disabled=s.status!=='playing'||(dailyRoute&&!dailyReady());$('undoButton').disabled=!history.length||(dailyRoute&&dailySession!=='practice');$('prevButton').disabled=dailyRoute||index===0;$('prevButton').textContent='← PREV';$('nextButton').disabled=dailyRoute||index===scenarios.length-1;$('nextButton').textContent=index%10===9?'NEXT WORLD →':'NEXT →';$('mapButton').setAttribute('aria-label',`Open chapter map for ${chapters[worldIndex].name}`);
- $('resultMini').className='result-mini'+(s.status==='won'?' won':s.status==='lost'?' lost':'');$('resultEyebrow').textContent=s.status==='won'?'✓ CASE SOLVED':s.status==='lost'?'✕ TRY AGAIN':'YOUR MOVE';
+ const remaining=s.hand.filter(a=>!a.sourceId&&!s.used.includes(a.id));$('handCount').textContent=String(remaining.length);$('hand').classList.toggle('many',remaining.length>3);$('hand').innerHTML=remaining.map(handCard).join('')||'<span class="empty-creatures">Your hand is empty</span>';
+ $('passButton').disabled=s.status!=='playing'||(dailyRoute&&!dailyReady());$('undoButton').disabled=!history.length||(dailyRoute&&dailySession!=='practice');$('prevButton').disabled=dailyRoute||index===0;$('prevButton').textContent='← Prev';$('nextButton').disabled=dailyRoute||index===scenarios.length-1;$('nextButton').textContent=index%10===9?'Next world →':'Next →';$('mapButton').setAttribute('aria-label',`Open chapter map for ${chapters[worldIndex].name}`);
+ $('resultMini').className='result-mini'+(s.status==='won'?' won':s.status==='lost'?' lost':'');$('resultEyebrow').textContent=s.status==='won'?'✓ Solved':s.status==='lost'?'✕ Try again':'Your move';
  $('resultTitle').textContent=s.status==='won'?(index%10===9?'★ Chapter completed — claim your flag on the map!':'Next case is ready'):s.status==='lost'?'Reset or undo to retry':'Tap lands, drag a spell, or activate a creature';
  if(dailyRoute){
   $('scenarioSelect').disabled=true;$('mapButton').disabled=true;
@@ -363,7 +363,7 @@ function render(){closeCardPreview();const s=game,p=scenarios[index],worldIndex=
  $('scenarioIntro').textContent=p.intro;$('objectiveLong').textContent=objectiveText(s);$('hintText').hidden=!hint;$('hintText').textContent=p.hint;$('hintButton').setAttribute('aria-expanded',String(hint));
  $('resultExplanation').textContent=s.status==='playing'?'Complete the case to see the rules explanation.':p.explanation;
  if(s.status==='won'){const par=p.par||2,stars=s.used.length<=par?3:s.used.length===par+1?2:1;if(!dailyRoute){progress[p.id]=Math.max(progress[p.id]||0,stars);save();}$('resultStars').textContent='★'.repeat(stars)+'☆'.repeat(3-stars);}else $('resultStars').textContent='';
- renderPlayPrompt();$('completed').textContent=Object.keys(progress).filter(id=>scenarios.some(s=>s.id===id)).length+' / '+scenarios.length+' SOLVED';$('log').innerHTML=s.log.slice(-14).reverse().map(x=>`<li>${esc(x)}</li>`).join('');$('version').textContent=RULES_VERSION;$('live').textContent=s.log.at(-1)||'Tap a land to produce mana.';
+ renderPlayPrompt();$('completed').textContent=Object.keys(progress).filter(id=>scenarios.some(s=>s.id===id)).length+' / '+scenarios.length;$('log').innerHTML=s.log.slice(-14).reverse().map(x=>`<li>${esc(x)}</li>`).join('');$('version').textContent=RULES_VERSION;$('live').textContent=s.log.at(-1)||'Tap a land to produce mana.';
  if(dragSession)paintLegalDragTargets();
  refreshHandArrows();
  renderMasteryPanel();
@@ -376,14 +376,14 @@ function renderMasteryPanel(){
  if(!panel)return;
  const items=evaluateMastery(masteryLedger);
  const won=items.filter(x=>x.unlocked);
- $('masteryCount').textContent=won.length+' / '+items.length+' LOCAL MILESTONES';
+ $('masteryCount').textContent=won.length+' / '+items.length+'';
  $('masterySummary').textContent=Object.keys(masteryLedger.wins).length+
-  ' unique Classic puzzles recorded since mastery was introduced · LOCAL / UNVERIFIED';
+  ' puzzles solved';
  $('masteryList').innerHTML=items.map(a=>{
   const title=esc(a.name);
   const description=esc(a.description);
-  const state=a.lockedReason?'FUTURE · '+esc(a.lockedReason):
-   a.unlocked?'UNLOCKED LOCALLY':a.progress+' / '+a.threshold;
+  const state=a.lockedReason?'Later · '+esc(a.lockedReason):
+   a.unlocked?'✓':a.progress+' / '+a.threshold;
   return '<li class="mastery-item '+(a.unlocked?'is-unlocked':a.lockedReason?'is-locked':'')+'">'+
    '<span class="mastery-symbol" aria-hidden="true">'+(a.unlocked?'✦':a.lockedReason?'◇':'✧')+'</span>'+
    '<span class="mastery-info"><strong>'+title+'</strong><small>'+description+'</small></span>'+
@@ -402,8 +402,8 @@ function renderCosmeticGallery(){
  $('cosmeticsTitle').textContent=appearance.label;
  $('cosmeticsPreviewText').textContent=
   (appearance.frame==='none'?'Default':'Equipped '+appearance.frame)+' frame · '+
-  (appearance.vfx==='none'?'default':'Equipped '+appearance.vfx)+' spell effects · LOCAL / UNVERIFIED';
- const titles={title:'TITLES',frame:'MANA FRAMES',vfx:'SPELL EFFECT STYLES'};
+  (appearance.vfx==='none'?'default':'Equipped '+appearance.vfx)+' spell effects';
+ const titles={title:'Titles',frame:'Frames',vfx:'Spell styles'};
  gallery.innerHTML=COSMETIC_TYPES.map(type=>{
   const options=[{id:null,name:'Default',achievementId:null},...cosmeticChoices(type)];
   return '<section class="cosmetics-group" aria-label="'+titles[type]+'"><h3>'+titles[type]+'</h3><div class="cosmetics-options">'+
@@ -411,7 +411,7 @@ function renderCosmeticGallery(){
     const id=option.id;
     const owned=id===null||hasCosmeticGrant(masteryLedger,type,id);
     const selected=localCosmetics[type]===id;
-    const lockedLabel=owned?(selected?'EQUIPPED':option.starter?'STARTER · EQUIP':'EQUIP'):'LOCKED';
+    const lockedLabel=owned?(selected?'Equipped':option.starter?'Free · equip':'Equip'):'Locked';
     const action=id===null?'':esc(id);
     const swatch=type==='title'?'✧':'✦';
     return '<button type="button" class="cosmetic-choice" data-cosmetic-type="'+type+
@@ -430,8 +430,8 @@ function equipSelectedCosmetic(type,id){
  }
  localCosmetics=result.equip;
  renderCosmeticGallery();
- $('cosmeticStatus').textContent=id===null?'Default '+type+' restored · LOCAL / UNVERIFIED':
-  (COSMETIC_META[id]||id)+' equipped locally · LOCAL / UNVERIFIED';
+ $('cosmeticStatus').textContent=id===null?'Default '+type+' restored':
+  (COSMETIC_META[id]||id)+' equipped';
 }
 function decoratedSpellEvent(event){
  if(!event)return event;
@@ -459,20 +459,20 @@ function renderDailyStatus(){
   'No dated puzzle is published for this UTC date. A new manifest is needed.';
  $('dailyStart').disabled=siteRanked||!active;$('dailyPractice').disabled=siteRanked||!active;
  if(siteRanked){$('dailyStart').hidden=true;$('dailyPractice').hidden=true;$('dailyCopy').hidden=true;}
- $('dailyStart').textContent=dailyRecord?dailyRecord.status==='playing'?'RESUME LOCAL SCORED ATTEMPT':'VIEW RECORDED ATTEMPT':'START LOCAL SCORED ATTEMPT';
+ $('dailyStart').textContent=dailyRecord?dailyRecord.status==='playing'?'Resume scored attempt':'View your attempt':'Start scored attempt';
  $('scenarioSelect').closest('.mission-picker')?.classList.toggle('daily-picker-locked',true);
  const summary=dailySession==='scored'&&dailyRecord?
-  (dailyRecord.status==='playing'?'Scored attempt in progress':dailyRecord.status==='won'?'Daily solved locally':dailyRecord.status==='expired'?'Attempt expired at UTC midnight':'Daily attempt ended without a win')+
-  ' · '+dailyRecord.acceptedActionCount+' accepted actions · LOCAL / UNVERIFIED':
-  dailySession==='practice'?'Unlimited practice · '+dailyPracticeMoves+' accepted actions · hints, undo, and reset allowed · NO SCORE':
-  dailyRecord?'Local scored start already saved for today. Resume or practice freely.':
-  'Choose unlimited practice or start one local scored attempt (no hints, undo or retry).';
+  (dailyRecord.status==='playing'?'Scored attempt in progress':dailyRecord.status==='won'?'Solved':dailyRecord.status==='expired'?'Attempt expired at UTC midnight':'Daily attempt ended without a win')+
+  ' · '+dailyRecord.acceptedActionCount+' moves':
+  dailySession==='practice'?'Unlimited practice · '+dailyPracticeMoves+' moves · not scored':
+  dailyRecord?'Scored attempt started today. Resume or practice.':
+  'Practice freely, or start one scored attempt (no hints, undo or retry).';
  $('dailyStatus').textContent=summary;
  const result=dailySession==='scored'?dailyRecord:
   dailySession==='practice'&&game?.status!=='playing'?{status:game.status,acceptedActionCount:dailyPracticeMoves}:null;
  $('dailyResult').hidden=!result;
  if(result){
-  $('dailyActions').textContent=result.acceptedActionCount+' accepted actions · '+result.status.toUpperCase();
+  $('dailyActions').textContent=result.acceptedActionCount+' moves · '+result.status;
   $('dailyShareText').value=dailyShareText(dailyBound,result);
  }
 }
@@ -481,7 +481,7 @@ function startDailyPractice(){
  if(!dailyBound||dailyExpired)return;
  dailySession='practice';dailyPracticeMoves=0;
  changeCase(dailyIndex,true);
- notify('Unlimited local practice. Does not earn a verified daily score.');
+ notify('Practice mode. Not scored.');
 }
 function startDailyScored(){
  if(siteRanked){notify('Use the website verified-attempt control. A local result cannot grant ranked credit.');return;}
@@ -498,14 +498,14 @@ function startDailyScored(){
  }
  dailySession='scored';spellVfx.cancel();clearDragFeedback();game=initial;
  history=[];hint=false;pendingPlay=null;armedCard=null;
- render();notify('Local scored attempt started. No hints, undo, or resets. Unverified preview.');
+ render();notify('Scored attempt started. No hints, undo or resets.');
 }
 async function copyDailyShare(){
  const text=$('dailyShareText').value;if(!text)return;
  try{
   if(navigator.clipboard?.writeText)await navigator.clipboard.writeText(text);
   else{$('dailyShareText').focus();$('dailyShareText').select();if(!document.execCommand('copy'))throw Error('Manual copy needed');}
-  notify('Spoiler-free LOCAL / UNVERIFIED result copied.');
+  notify('Result copied.');
  }catch{notify('Select the result text and copy it manually.');}
 }
 
@@ -551,7 +551,7 @@ function pushState(s,instruction=null){
  history.push(structuredClone(game));game=s;pendingPlay=null;armedCard=null;render();
  if(unlocked.length){
   const names=unlocked.map(id=>MASTERY_CATALOG.achievements.find(a=>a.id===id)?.name||id);
-  notify('✦ LOCAL MASTERY UNLOCK: '+names.join(', ')+' · UNVERIFIED PREVIEW');
+  notify('✦ Unlocked: '+names.join(', '));
  }
 }
 function applyLand(id){
@@ -663,7 +663,7 @@ function renderWorldMap(){
  return `<button type="button" class="map-level ${absolute===index?'active':''} ${score?'cleared':''} ${boss?'boss':''}" data-level-index="${absolute}" aria-label="Galaxy ${selectedGalaxy+1} World ${selectedWorld%5+1} level ${i+1}: ${esc(p.title)}" ${absolute===index?'aria-current="step"':''}><span class="map-node"><span>${boss?'♜':score?'⚑':i+1}</span></span><b>${selectedGalaxy+1}.${selectedWorld%5+1}-${i+1}</b><span class="map-stars">${score?'★'.repeat(score)+'☆'.repeat(3-score):boss?'BOSS':'OPEN'}</span></button>`;
  }).join('');
  $('worldStage').style.setProperty('--world-color',world.color);$('worldStage').dataset.terrain=world.terrain;
- $('worldStage').innerHTML=`<div class="world-sky" aria-hidden="true"><span>${galaxy.icon}</span><i>✦</i><i>✧</i></div><div class="world-heading"><small>GALAXY ${selectedGalaxy+1}/5 · WORLD ${selectedWorld%5+1}/5</small><h3>${esc(world.name)}</h3><p>${esc(galaxy.subtitle)} · ${esc(world.subtitle)}</p></div><div class="world-levels">${nodes}</div><div class="world-boss">${cleared===10?'★ WORLD COMPLETE':'⚑ '+cleared+' / 10 FLAGS PLANTED'} · ${esc(world.boss)}</div>`;
+ $('worldStage').innerHTML=`<div class="world-sky" aria-hidden="true"><span>${galaxy.icon}</span><i>✦</i><i>✧</i></div><div class="world-heading"><small>Galaxy ${selectedGalaxy+1}/5 · world ${selectedWorld%5+1}/5</small><h3>${esc(world.name)}</h3><p>${esc(galaxy.subtitle)} · ${esc(world.subtitle)}</p></div><div class="world-levels">${nodes}</div><div class="world-boss">${cleared===10?'★ World complete':'⚑ '+cleared+' / 10'} · ${esc(world.boss)}</div>`;
  $('worldMapProgress').textContent=Object.keys(progress).filter(id=>scenarios.some(p=>p.id===id)).length+' / '+scenarios.length+' levels cleared';
 }
 function openWorldMap(){

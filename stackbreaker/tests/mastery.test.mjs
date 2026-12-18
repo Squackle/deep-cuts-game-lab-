@@ -176,7 +176,7 @@ test('the runtime view cannot grant real profiles or count daily practice as a v
  assert.match(ui,/completeMasteryWin\(masteryLedger,scenarios\[index\],s,masteryRun,scenarios\)/);
  assert.match(ui,/renderMasteryPanel\(\)/);
  assert.match(template,/id="masteryPanel"/);
- assert.match(template,/LOCAL \/ UNVERIFIED/);
+ assert.match(template,/Saved on this device/);
  assert.match(css,/\.mastery-list/);
  assert.match(build,/'src\/mastery\.js','src\/cosmetics\.js','src\/ui\.js'/);
  assert.ok(html.includes('function evaluateMastery('));

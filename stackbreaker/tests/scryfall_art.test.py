@@ -24,7 +24,7 @@ with sync_playwright() as pw:
   page.route('https://api.scryfall.com/cards/collection',collection)
   page.route('https://cards.scryfall.io/**',lambda route:route.fulfill(status=200,body=fake_bytes,content_type='image/jpeg',headers={'access-control-allow-origin':'*'}))
   page.set_content(html,wait_until='load',timeout=16000)
-  page.wait_for_function("() => document.querySelector('#artStatus').textContent === 'SCRYFALL IMAGES'",timeout=7000)
+  page.wait_for_function("() => document.querySelector('#artStatus').textContent === ''",timeout=7000)
   assert len(requests)==1,(width,requests)
   assert len(requests[0]['identifiers'])>=26,len(requests[0]['identifiers'])
   for scene in (0,5,11):

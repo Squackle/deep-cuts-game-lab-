@@ -60,7 +60,7 @@ export function equipLocalCosmetic(raw,ledger,type,id,catalog=MASTERY_CATALOG){
  if(!COSMETIC_TYPES.includes(type))return {ok:false,reason:'Unknown cosmetic category',equip:previous};
  if(id!==null&&!hasCosmeticGrant(ledger,type,id,catalog))
   return {ok:false,reason:'Cosmetic not unlocked locally',equip:previous};
- return {ok:true,reason:'LOCAL / UNVERIFIED preview saved',
+ return {ok:true,reason:'Saved',
   equip:{...previous,[type]:id}};
 }
 export function readCosmeticEquip(store,ledger){

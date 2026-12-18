@@ -99,8 +99,8 @@ export function writeLocalDaily(store,record){
 }
 export function dailyShareText(entry,result){
  if(!entry||!result)return '';
- const status=result.status==='won'?'✅ SOLVED':result.status==='lost'?'❌ UNSOLVED':'◇ IN PROGRESS';
+ const status=result.status==='won'?'✅ Solved':result.status==='lost'?'❌ Unsolved':'◇ In progress';
  const actions=Number.isSafeInteger(result.acceptedActionCount)?result.acceptedActionCount:0;
- return 'Stackbreaker Daily · '+entry.utcDate+' (UTC)\n'+
-  entry.difficulty+' · '+status+' · '+actions+' accepted actions\nLOCAL / UNVERIFIED · Deep Cuts Game Lab';
+ return 'Stackbreaker Daily · '+entry.utcDate+'\n'+
+  entry.difficulty+' · '+status+' · '+actions+' moves\nDeep Cuts Game Lab';
 }
