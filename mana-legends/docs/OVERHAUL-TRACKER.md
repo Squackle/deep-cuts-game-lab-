@@ -148,3 +148,21 @@ Not checked in a real browser yet.
 - perf-bench (Dominaria, headless CPU) before → after p95 ms: reference 2.07→2.14, summons 2.99→3.13, deaths 2.84→2.86, casts 2.85→2.88, longest 2.78→2.84; same draw calls and triangles, 0 programs mid-fight. Within run-to-run noise.
 - Not seen rendered: no GPU or browser in this sandbox, so the new scenery's look is unchecked by eye. Not checked on a real phone.
 - Next: phase 5 expedition depth (round structure, risk-reward encounters, telegraphed bosses).
+
+## Expedition map 2.17.0 (phase 5, first part)
+
+- Rounds now: 1–3 rising rivals, Cache entering 3/5/7, evolution entering 4/7, elite on offer at 4 and 6, rematch at 7, boss at 8. The roadmap's sketch put the Cache on 2/4/6 and the rival showdown on 7; the Cache and evolution schedule stayed where it was, since moving it shifts every balance number measured so far.
+- Elite: same rival, same curve, one more 2★ (`ELITE_STARS`), +3 mana if beaten (`ELITE_REWARD`). Optional (flame button under Fight), toggled back freely before the fight. Chosen elites never get replaced by a saved board.
+- Rematch: round 7's rival takes the commander of the first rival that beat you (unbeaten: round 6's). Same curve, only the commander changes. Each fight's foe is stored in the save as `foes` (optional; older saves recompute the AI's draw).
+- No rules version bump: `simulate` is unchanged, saves load as they are.
+- Balance sim, 200 runs per commander, planner:
+
+  | | R4 win | R6 win | R7 win | victory (avg of 6) |
+  | --- | --- | --- | --- | --- |
+  | usual rivals | 93% | 78% | 70% | 28.4% |
+  | every elite taken | 71% | 59% | 70% | 28.2% |
+
+  Taking elites trades life for mana: runs ended by life go up (planner 3.3% → 10.0% on average) while victories hold. Novice: elites are mostly losses (R4 31%, R6 10%), so they're a choice for a strong board.
+- Tests: tests/expedition.test.mjs (7). Full suite 290 pass; repo tests 342 pass.
+- UI (flame toggle, Elite/Rematch tags, map colors on pips and the home path) is not seen rendered and not browser-tested here: no browser in this sandbox. Not checked on a real phone.
+- Next: boss telegraphs (phase 5, second part).

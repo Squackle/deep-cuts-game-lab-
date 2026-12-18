@@ -1,5 +1,14 @@
 # Mana Legends changelog
 
+## 2.17.0 · Expedition map: elites and the rematch
+
+Rules stay `mana-legends-2.13.0-combos` (fights are unchanged) and saves carry over; who you meet on rounds 4, 6 and 7 is new.
+
+- **Elites, your choice:** on rounds 4 and 6 a flame button sits under Fight. Press it to face that round's rival with one more upgraded creature; beat it for **+3 mana** next round. Press again to go back to the usual rival. In the balance sim a careful player wins round 4 about 71% of the time against the elite (93% against the usual rival) and round 6 about 59% (78%); taking both leaves the overall win rate about where it was, with more runs lost to life.
+- **Round 7 rematch:** the commander who beat you first comes back for round 7 at full round 7 strength. Unbeaten, you meet your round 6 rival again. Its side reads **Rematch**.
+- **Round map:** the round pips and the home screen's path mark the elite rounds (orange) and the rematch (violet) ahead of the boss. Elite and rematch rivals are always this run's own AI, never a saved board.
+- `tools/balance-sim.mjs --elite` plays every elite, for comparison.
+
 ## 2.16.0 · Planar battlefields
 
 Scenery and sound only. Rules stay `mana-legends-2.13.0-combos`, fights and rewards are unchanged, and saves carry over.
