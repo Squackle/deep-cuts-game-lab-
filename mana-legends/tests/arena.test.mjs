@@ -280,10 +280,10 @@ test('buried triangles are culled and nothing visible is', async () => {
   assert.ok(tris(build(true)) < 36 && tris(build(true)) >= 12 + 6, 'culled ' + tris(build(true)));
 });
 
-test('the three arenas are cosmetic scenery with their own music', async () => {
+test('the six arenas are scenery with their own music', async () => {
   const { ARENAS, arenaById, buildArena } = await import('../arena/environments.mjs');
   const { MUSIC_TRACKS } = await import('../autobattler/sound.mjs');
-  assert.deepEqual(ARENAS.map(arena => arena.id), ['dominaria', 'innistrad', 'zendikar']);
+  assert.deepEqual(ARENAS.map(arena => arena.id), ['dominaria', 'innistrad', 'zendikar', 'ravnica', 'kamigawa', 'theros']);
   for (const arena of ARENAS) {
     assert.equal(arenaById(arena.id), arena);
     assert.ok(MUSIC_TRACKS.includes(arena.music), arena.id);
