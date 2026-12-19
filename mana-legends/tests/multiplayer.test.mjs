@@ -97,7 +97,7 @@ test('board validation rejects unknown cards, illegal stars, and crowded levels'
 });
 
 test('opponent matching prefers another player at the same level and falls back by one', () => {
-  const led = { commander: 'rafiq', units: [] };
+  const led = { ...board('typhoid-rats'), rulesVersion: RULES_VERSION, commander: 'rafiq' };
   const rows = [
     { playerId: A, round: 1, level: 2, createdAt: 5, board: led },
     { playerId: B, round: 1, level: 3, createdAt: 9, board: led },
@@ -106,20 +106,20 @@ test('opponent matching prefers another player at the same level and falls back 
   ];
   assert.equal(pickOpponent(rows, A, 1, 2, () => 0).createdAt, 4);
   assert.equal(pickOpponent(rows.filter(row => row.playerId === B), B, 1, 2, () => 0), null);
-  assert.equal(pickOpponent([{ playerId: B, round: 1, level: 1, createdAt: 3, board: led }], A, 1, 2, () => 0).level, 1);
+  assert.equal(pickOpponent([{ playerId: B, round: 1, level: 2, createdAt: 3, board: led }], A, 1, 3, () => 0).level, 2);
 });
 
 test('boards recorded without a commander are never served or applied', () => {
   // An older client could record a board with no commander. Facing it left the
   // enemy commander's dais empty, so the server skips it and the client keeps its AI.
   const rows = [
-    { playerId: B, round: 1, level: 2, createdAt: 9, board: { units: [] } },
-    { playerId: B, round: 1, level: 2, createdAt: 4, board: { commander: 'korvold', units: [] } },
+    { playerId: B, round: 1, level: 2, createdAt: 9, board: { ...board('typhoid-rats'), rulesVersion: RULES_VERSION, commander: null } },
+    { playerId: B, round: 1, level: 2, createdAt: 4, board: { ...board('typhoid-rats'), rulesVersion: RULES_VERSION, commander: 'korvold' } },
   ];
   assert.equal(pickOpponent(rows, A, 1, 2, () => 0).createdAt, 4);
   assert.equal(pickOpponent(rows.slice(0, 1), A, 1, 2, () => 0), null);
   const run = freshRun(8);
-  const bare = { opponent: { round: 1, level: 2, units: [{ instanceId: 'x', cardId: 'typhoid-rats', star: 1, col: 0, row: 0 }] }, matchId: 'm1', seed: 5 };
+  const bare = { opponent: { rulesVersion: RULES_VERSION, round: 1, level: 2, units: [{ instanceId: 'x', cardId: 'typhoid-rats', star: 1, col: 0, row: 0 }] }, matchId: 'm1', seed: 5 };
   assert.equal(applyOpponent(run, bare), run);
   const led = applyOpponent(run, { ...bare, opponent: { ...bare.opponent, commander: 'korvold' } });
   assert.equal(led.opponent.commander, 'korvold');
@@ -130,7 +130,7 @@ test('boards recorded on the older four-row field are never served or applied', 
   // Before the 6x6 field each side had a fourth row. Fighting such a board threw
   // in simulate(), so Fight did nothing. The server skips them, the client keeps
   // its AI, and a saved run already holding one can still fight the AI board.
-  const old = { round: 1, level: 2, commander: 'korvold', units: [{ instanceId: 'x', cardId: 'mayhem-devil', star: 1, col: 3, row: 3 }] };
+  const old = { rulesVersion: RULES_VERSION, round: 1, level: 2, commander: 'korvold', units: [{ instanceId: 'x', cardId: 'mayhem-devil', star: 1, col: 3, row: 3 }] };
   const fits = { ...old, units: [{ ...old.units[0], row: 2 }] };
   assert.equal(fitsField(old), false);
   assert.equal(fitsField(fits), true);
@@ -259,4 +259,19 @@ test('the leaderboard marks your row and tells you where you stand, without expo
   assert.equal(anon.rows.some(row => row.you), false);
   const fresh = await (await getLeaderboard(store, request('/api/mana-legends/leaderboard?playerId=77777777-7777-4777-8777-777777777777', undefined, 'GET'))).json();
   assert.equal(fresh.me, null, 'a player the server has never seen');
+});
+
+test('snapshot selection rejects stale and mismatched boards and gives each eligible player one seat', () => {
+  const led = { ...board('typhoid-rats'), rulesVersion: RULES_VERSION };
+  const row = { playerId: B, round: 1, level: 2, createdAt: 4, board: led };
+  const third = { ...row, playerId: '33333333-3333-4333-8333-333333333333', createdAt: 1 };
+  const rows = [row, { ...row, createdAt: 5 }, { ...row, createdAt: 6 }, third];
+  assert.equal(pickOpponent(rows, A, 1, 2, () => .51), third);
+  assert.equal(pickOpponent(rows, A, 1, 2, () => .01).createdAt, 6);
+  const run = freshRun(8);
+  for (const bad of [{ rulesVersion: undefined }, { rulesVersion: 'obsolete' }, { round: 2 }, { level: 5 }]) {
+    const opponent = { ...led, ...bad };
+    assert.equal(pickOpponent([{ ...row, board: opponent }], A, 1, 2), null);
+    assert.equal(applyOpponent(run, { opponent, matchId: 'm1', seed: 5 }), run);
+  }
 });

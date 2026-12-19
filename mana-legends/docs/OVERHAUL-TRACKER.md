@@ -4,6 +4,25 @@ Progress on the master development and performance overhaul, one section per
 workstream. Each section is kept by the work that owns it; add a section for
 new work rather than editing another one.
 
+## 2.20.0 release candidate
+
+Integrated on Game Lab 2.19.0 (`ad177ee71309e8f4691784aea52a48b0753313b5`). The first pass used 2.13.3. The comparisons linked here use the newer base. The combat version remains `mana-legends-2.13.0-combos`. No new service, public score or production profile writes.
+
+| Phase | Delivered or retained | Remaining verification |
+|---|---|---|
+| 0 | Retained fixed combat ticks, Auto and manual quality, instanced bases and developer overlay. Added uncapped frame intervals, measured simulation time, pooled effects and labels, bounded prewarming, cheaper adaptive settings and removal of fully faded actors from draws. | See [measurements](PERFORMANCE-2.20.md). CPU p95 and peak draws fell across ten cases. Software browser startup regressed. Some text canvases still paint mid-fight. |
+| 1 | Added six commander poses and distinct family movement, hit and recovery timing, ordered impacts and death effects, separate sound levels and boss sound hooks. Kept upstream entrances, shield wear, boss marks and revivals. | Inspect dense fights with audio and reduced effects on physical phones. |
+| 2–3 | Kept the event queue, 37 combo recruits, six commander engines, two tiers of two evolution choices and gated timing prototype. [Audited all 51 recruits](ROSTER-AUDIT.md). | Manual timing stays disabled in competition. Check Edgar versus The Ur-Dragon, Zendikar and formation play on held-out seeds. |
+| 4–5 | Retained six plane scenes and scores, two optional elites, two bargains, round-seven rematch and six boss moves. Added a seeded route forecast with boss move, lineup, upgrades and counterplay. | Tune only with playtest evidence. No second encounter system or combat rebalance. |
+| 6 | Added merge receipts, creature battle records, medals, titles and cosmetic rim effects. Gate odds, old profile fields and practice isolation are preserved. | New skins and broader Gate catalogs need cleared assets. |
+| 7 | Added version checks, distinct-player draws, local replay history, beat review, formation sharing and two-leg exhibitions. Tested elite, rematch and legacy boss replays. Kept the offline daily and server-off modes. | Records are local. Cross-device defense, ranked and live seasons need a trusted server. |
+| 8 | Tested touch layout with synthetic phone, tablet and desktop viewports. Repaired portrait action rows, equipment access, shop readability and WebKit reduced-motion resize. | Physical Safari, Android touch, safe areas and thermal endurance are outstanding. |
+| 9–10 | [Staging plan, competition design, integration and licensing](FUTURE.md). | Expansion waits for performance validation. Public integration and licensing review remain separate. |
+
+The paired audit reproduced all 2,592 expedition summaries per build across 144 seeds, six planes, six commanders and three pilots. The 180-run soak checked 1,391 complete replay results. See the README for reproducible test commands. Local browser tests block remote art and API requests and exercise the fallback presentation.
+
+**Next implementation step.** Record the same seed-21 opening on a lower-end Android phone and an iPhone with Safari, starting from a warm cache. Capture navigation to first usable shop, input to next paint, long tasks and `?perf=1` frame distributions during merge and fight. Repeat five times per device. Trace initial model and program preparation separately from network and GPU waits, then move the largest measured blocking startup work to idle time and compare the same samples. Keep simulation inputs unchanged. Verify the 3 s warm-load, 100 ms input, 50 ms long-task and 16.7/33.3 ms frame targets before adding more assets.
+
 ## Performance (priority zero)
 
 Status: first pass live in 2.12.0 (approved by Logan on Dec 17 2026). Second

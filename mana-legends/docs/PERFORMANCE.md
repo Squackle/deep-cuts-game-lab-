@@ -1,5 +1,7 @@
 # Mana Legends performance notes
 
+See the [2.20.0 comparison against 2.19.0](PERFORMANCE-2.20.md) for the latest browser and headless measurements.
+
 The goal is no lag on phones. The 2.12 work (batched bases, gems and health
 bars, Graphics levels, the developer overlay and repeatable stress fights) is
 first; the 2.9.3 notes follow. Older measurements are in

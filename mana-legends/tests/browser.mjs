@@ -132,7 +132,12 @@ async function play(viewport, reduced, touch = false) {
     assert.equal(await page.getByRole('link', { name: /My Deep Cuts EDH profile/ }).first().getAttribute('href'), 'https://deep-cuts-edh.pages.dev/profile');
     await page.getByRole('button', { name: /^Continue · Round 2/ }).click();
     await page.getByRole('button', { name: 'Settings', exact: true }).click();
-    assert.equal(await page.getByRole('checkbox', { name: 'Sound effects' }).isChecked(), false);
+    const sound = page.getByRole('checkbox', { name: 'Sound effects' });
+    assert.equal(await sound.isChecked(), preparedSave().settings.sound);
+    await sound.uncheck();
+    assert.equal(await page.evaluate(() => window.__manaLegends.state.settings.sound), false);
+    await page.getByRole('slider', { name: 'Music volume' }).fill('25');
+    assert.equal(await page.evaluate(() => window.__manaLegends.state.settings.music), 25);
     await page.getByRole('button', { name: 'Close', exact: true }).click();
     const width = await page.evaluate(() => document.documentElement.scrollWidth);
     assert.ok(width <= viewport.width, 'horizontal overflow ' + width + ' > ' + viewport.width);
@@ -555,6 +560,8 @@ test('home features a live commander, mana flies into the flask, and the loser i
     page.on('pageerror', error => errors.push(error.message));
     const save = preparedSave();
     save.settings.speed = 3;
+    // A one-star elf falls before the first spell on this seed.
+    save.bench[1].star = 2;
     await seed(page, save);
     await page.goto(base, { waitUntil: 'domcontentloaded' });
     // The mana pill holds the flask.
@@ -585,6 +592,13 @@ test('home features a live commander, mana flies into the flask, and the loser i
     await page.getByRole('button', { name: 'Previous commander' }).click();
     await page.getByRole('button', { name: /^Continue · Round 1/ }).click();
     // Fight with what is left. Whoever loses life is struck by the other commander's spell.
+    if (diskRoot) await page.evaluate(() => {
+      const banner = document.querySelector('#spell-banner');
+      window.localSpellCues = [];
+      new MutationObserver(() => {
+        if (banner.childElementCount) window.localSpellCues.push(!!banner.querySelector('svg.spell-glyph') && !banner.querySelector('img'));
+      }).observe(banner, { childList: true });
+    });
     await page.getByRole('button', { name: /^Bench 1: Llanowar Elves/ }).click();
     await page.getByRole('button', { name: 'Place on front, column 1' }).click();
     await page.getByRole('button', { name: 'Fight', exact: true }).click();
@@ -592,6 +606,10 @@ test('home features a live commander, mana flies into the flask, and the loser i
     const loss = await page.evaluate(() => window.__manaLegends.state.lastResult.healthLoss);
     const struck = Number(await page.locator('#arena').getAttribute('data-strikes') || 0);
     assert.equal(struck, (loss.A > 0 ? 1 : 0) + (loss.B > 0 ? 1 : 0));
+    if (diskRoot) {
+      const cues = await page.evaluate(() => window.localSpellCues);
+      assert.ok(cues.length && cues.every(Boolean), 'offline spells use local symbols');
+    }
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();
@@ -721,4 +739,77 @@ test('the Artifact Cache opens after fight 2, and equipment goes on by tap and b
   } finally {
     await browser.close();
   }
+});
+
+test('follow the route from the first Cache to the seeded boss, then scrub and challenge offline', { timeout: 100000 }, async () => {
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined, args: ['--disable-webgl'] });
+  try {
+    const page = await newPage(browser, { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, reducedMotion: 'reduce' });
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    const save = cacheSave();
+    const { bossPreview } = await import('../autobattler/encounters.mjs');
+    const boss = bossPreview(save);
+    await seed(page, save);
+    await page.goto(base, { waitUntil: 'domcontentloaded' });
+    page.setDefaultTimeout(8000);
+    const read = () => page.evaluate(key => JSON.parse(localStorage.getItem(key)), SAVE_KEY);
+    const press = name => page.getByRole('button', { name, exact: typeof name === 'string' }).click();
+    const shot = async name => {
+      if (!shots) return;
+      await mkdir(shots, { recursive: true });
+      await page.screenshot({ path: join(shots, name + '.png') });
+    };
+    for (let round = 3; round <= 8; round++) {
+      if ([3, 5, 7].includes(round)) {
+        await page.getByRole('dialog', { name: 'Artifact Cache' }).getByRole('button', { name: /^Take / }).first().click();
+      }
+      if ([4, 7].includes(round)) {
+        await page.getByRole('dialog', { name: /evolves/ }).getByRole('button', { name: /^Choose / }).first().click();
+        assert.equal((await read()).evolutions.length, round === 4 ? 1 : 2);
+      }
+      if (round === 3) {
+        await page.locator('.hud-round').tap();
+        await page.getByText('Scout the formation').click();
+        await page.getByText(boss.lineup, { exact: true }).waitFor();
+        await shot('route');
+        await press('Close');
+      }
+      if (round === 5) await shot('bargain');
+      assert.equal((await read()).round, round);
+      if (await page.locator('.info-sheet:visible').count()) await press('Done');
+      if (round === 7) {
+        // Both racks and every route control must stay tappable in late play.
+        for (const width of [320, 390]) {
+          await page.setViewportSize({ width, height: width === 320 ? 568 : 844 });
+          await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+          await shot("late-" + width);
+          const covered = await page.locator('.rack-chip,.hud-round,.plane-chip,.bond-open').evaluateAll(nodes =>
+            nodes.filter(n => {
+              const rect = n.getBoundingClientRect();
+              return !n.contains(document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2));
+            }).map(n => { const r = n.getBoundingClientRect(); return [n.getAttribute('aria-label'), document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)?.outerHTML.slice(0,130)]; }));
+          assert.deepEqual(covered, [], 'Round seven controls at ' + width);
+        }
+      }
+      if ([4, 7, 8].includes(round)) await shot('round-' + round);
+      if (round === 8) assert.equal((await read()).opponent.commander, boss.commander);
+      await press('Fight');
+      if (round < 8) await press('Next round');
+    }
+    await press('Replays & sharing');
+    await page.getByRole('slider', { name: 'Replay beat' }).press('End');
+    const result = (await read()).lastResult;
+    await page.getByText('Beat ' + result.ticks + ' of ' + result.ticks).waitFor();
+    assert.equal(await page.locator('select[aria-label="Recorded fight"] option').count(), 6);
+    await page.getByText('Share or challenge a friend').click();
+    const profileBefore = await page.evaluate(key => localStorage.getItem(key), PROFILE_KEY);
+    await press('Copy mine');
+    assert.match(await page.getByLabel('Formation code').inputValue(), /^ML1\./);
+    await press('Challenge');
+    await page.getByText(/Recent local defenses/).waitFor();
+    await shot('review');
+    assert.equal(await page.evaluate(key => localStorage.getItem(key), PROFILE_KEY), profileBefore);
+    assert.deepEqual(errors, []);
+  } finally { await browser.close(); }
 });

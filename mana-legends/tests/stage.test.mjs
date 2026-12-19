@@ -63,7 +63,7 @@ test('an idle shop draws below the display rate and a menu over it draws nothing
   const arena = makeArena(host.canvas, { quality: () => 'high', paused: () => paused });
   arena.setScene({ units: shopUnits(), commanders, shop: true });
   host.frame();
-  const count = () => Number(host.canvas.dataset.frames) || 0;
+  const count = () => arena.stats().frameCount;
   const start = count();
   for (let i = 0; i < 60; i++) host.frame(1000 / 60);
   const idle = count() - start;
@@ -85,13 +85,16 @@ test('reduced motion draws only when something changes', () => {
   const arena = makeArena(host.canvas, { quality: () => 'low', motion: () => false });
   arena.setScene({ units: shopUnits(), commanders, shop: true });
   host.frame();
-  const count = () => Number(host.canvas.dataset.frames) || 0;
+  const count = () => arena.stats().frameCount;
   const start = count();
   for (let i = 0; i < 60; i++) host.frame(1000 / 60);
   assert.equal(count(), start);
   arena.setView({ hover: '0:0' });
   host.frame();
   assert.equal(count(), start + 1);
+  arena.resize();
+  for (let i = 0; i < 30; i++) host.frame();
+  assert.equal(count(), start + 3, 'a resized canvas settles once, then sleeps');
   arena.dispose();
 });
 
@@ -247,4 +250,75 @@ test('a gate pull clears the reward of the pull before it', async () => {
   gate.reset();
   assert.equal(count(), empty);
   gate.dispose();
+});
+
+test('a slow frame is measured in full even when catch-up is capped', () => {
+  const arena = makeArena(host.canvas, { quality: () => 'low' });
+  try {
+    arena.setScene({ units: shopUnits(), commanders, shop: true });
+    host.frame();
+    host.frame(700);
+    assert.equal(arena.stats().p99ms, 700);
+    assert.ok(arena.stats().calls < 115);
+  } finally { arena.dispose(); }
+});
+
+test('sparse frames finish both impacts before death and skip suppresses impact cues', () => {
+  const arena = makeArena(host.canvas, { quality: () => 'low' });
+  try {
+    const result = simulate(a, b, 99);
+    const sourceId = result.opening.find(u => u.side === 'A').instanceId;
+    const targetId = result.opening.find(u => u.side === 'B').instanceId;
+    const hit = { tick: 0, side: 'B', sourceId, targetId, kind: 'damage', amount: 7 };
+    result.events = [{ ...hit, via: 'shot', hp: 7 }, { ...hit, via: 'melee', hp: 0 }, { tick: 0, side: 'B', kind: 'death', targetId }];
+    const cues = [];
+    const hooks = { cardFor, commanders, speed: () => 3, onImpact: e => cues.push(e.via),
+      onDeath: () => cues.push('death'), onDone: () => cues.push('done'),
+      onEvent: (event, skipped) => { if (skipped) cues.push('skip'); } };
+    arena.play(result, hooks);
+    for (let i = 0; i < 140 && !cues.includes('done'); i++) host.frame(245);
+    assert.deepEqual(cues, ['melee', 'shot', 'death', 'done']);
+    cues.length = 0;
+    arena.play(result, hooks);
+    arena.skip();
+    for (let i = 0; i < 10; i++) host.frame(245);
+    assert.deepEqual(cues, ['skip', 'skip', 'skip', 'done']);
+    assert.equal(arena.stats().visibleActors, result.opening.length + commanders.length - 1, 'fully faded actors stop drawing');
+    arena.play(result, hooks);
+    assert.equal(arena.stats().visibleActors, result.opening.length + commanders.length, 'replay restores hidden actors');
+  } finally { arena.dispose(); }
+});
+
+test('selecting a fielded creature and hovering a placement cell share the gold cursor color', () => {
+  for (const batch of [true, false]) {
+    const arena = makeArena(host.canvas, { quality: () => 'low', batch: () => batch });
+    try {
+      const units = shopUnits();
+      arena.setScene({ units, commanders, shop: true });
+      host.frame();
+      const initial = arena.stats().frameCount;
+      arena.setView({ selected: units[0].key, hover: '1:0', targets: true });
+      host.frame();
+      assert.ok(arena.stats().frameCount > initial);
+      arena.setView({ selected: null, hover: null, targets: false });
+      host.frame();
+    } finally { arena.dispose(); }
+  }
+});
+
+test('boss warning and impact reach the sound hook exactly once and stay silent on skip', () => {
+  const arena = makeArena(host.canvas, { quality: () => 'low' });
+  try {
+    const result = simulate(a, b, 99);
+    const mark = { side: 'B', move: b.bossMove, cells: [{ x: 2, y: 2 }], lands: 5 };
+    result.events = [{ ...mark, tick: 0, kind: 'boss-warn' }, { ...mark, tick: 5, kind: 'boss-move' }];
+    const cues = [];
+    const hooks = { cardFor, commanders, onBossMove: (_, phase) => cues.push(phase) };
+    arena.play(result, hooks);
+    for (let i = 0; i < 100; i++) host.frame(100);
+    assert.deepEqual(cues, ['warn', 'hit']);
+    arena.play(result, hooks);
+    arena.skip();
+    assert.deepEqual(cues, ['warn', 'hit']);
+  } finally { arena.dispose(); }
 });
