@@ -236,9 +236,9 @@ test('the sample ring reports percentiles of its latest samples', () => {
 test('the developer overlay prints every counter the arena reports', async () => {
   const { formatStats } = await import('../arena/perf-overlay.mjs');
   const text = formatStats({ calls: 120, triangles: 81234, geometries: 60, programs: 22, textures: 40, fps: 59, p50ms: 16.7, p95ms: 18.2, p99ms: 25.1,
-    updateMs: .21, renderMs: 1.1, updateP95: .3, renderP95: 1.6, actors: 12, particles: 140, effects: 9, floaters: 4, objects: 88, fighting: true, quality: 'balanced', lite: 1, pixelRatio: 1.5 },
+    simulationMs: 2.91, updateMs: .21, renderMs: 1.1, updateP95: .3, renderP95: 1.6, actors: 12, particles: 140, effects: 9, floaters: 4, objects: 88, fighting: true, quality: 'balanced', lite: 1, pixelRatio: 1.5 },
   { heap: 20 * 1048576, longTasks: 2, worstTask: 73 });
-  for (const part of ['FPS 59', 'p50 16.7', 'p95 18.2', 'p99 25.1', 'draws 120', 'triangles 81.2k', 'particles 140', 'objects 88', 'graphics balanced (auto step 1)', 'JS heap 20.0 MB', 'long tasks 2 (worst 73 ms)'])
+  for (const part of ['simulate 2.91 ms', 'FPS 59', 'p50 16.7', 'p95 18.2', 'p99 25.1', 'draws 120', 'triangles 81.2k', 'particles 140', 'objects 88', 'graphics balanced (auto step 1)', 'JS heap 20.0 MB', 'long tasks 2 (worst 73 ms)'])
     assert.ok(text.includes(part), part + ' in\n' + text);
   assert.match(formatStats(null), /flat board/);
 });

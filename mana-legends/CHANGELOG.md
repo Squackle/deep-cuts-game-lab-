@@ -1,5 +1,14 @@
 # Mana Legends changelog
 
+## 2.20.0 · Scouting, mastery and replays
+
+- Tap Round to scout the final formation, boss move, evolutions and counterplay.
+- Replay fights by beat, share a formation and play a same-round friend challenge from both sides. Local history holds up to 16 fights and eight recent challenge results.
+- Track individual creature records, mastery medals and ally titles. Equipped commander rims color the entrance and victory effects.
+- Pooled effects, shorter prewarming batches and fewer updates to the page during combat. The developer overlay now reports actual simulation time.
+- Revised attack timing and impacts, offline spell symbols, separate sound and music volume, and more room for touch controls.
+- Recorded rivals must match the rules and round and be within one level. Combat rules stay `mana-legends-2.13.0-combos` and saves carry over.
+
 ## 2.19.0 · Bargains
 
 Rules stay `mana-legends-2.13.0-combos`: bargains change only your mana, life and XP, never a fight, so saved fights and recorded boards replay as they were. Saves carry over.

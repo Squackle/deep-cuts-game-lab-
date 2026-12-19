@@ -58,7 +58,7 @@ test('a daily run saves with its date and a practice restart does not keep it', 
 test('the page keeps the daily expedition offline: no recorded rivals, no posts', () => {
   const source = readFileSync(new URL('../autobattler/app.mjs', import.meta.url), 'utf8');
   assert.match(source, /const offline = \(run = state\) => run\?\.mode === 'practice' \|\| !!run\?\.daily;/);
-  assert.match(source, /if \(!offline\(\)\) void reportFight\(outcome\);/);
+  assert.match(source, /if \(!offline\(saved\)\) void reportFight\(saved\);/);
   assert.match(source, /if \(offline\(\) \|\| screen !== 'game'/, 'seekOpponent');
   assert.match(source, /function reportBalance\(saved\) \{\n {2}if \(offline\(saved\)/);
   assert.match(source, /addEventListener\('pagehide', \(\) => \{\n {2}if \(offline\(state\)/);
