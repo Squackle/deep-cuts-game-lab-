@@ -208,9 +208,32 @@ export function impact(path, rail, db, cleared) {
     hits: [...hits.values()],
   };
 }
-export const uses = ["Apartments", "Offices", "Retail", "Mixed use"];
+export const uses = [
+  "Apartments",
+  "Offices",
+  "Retail",
+  "Mixed use",
+  "Park & ride",
+];
 export function project(m2, { use, stories, coverage, share }) {
   const floor = ((m2 * sqft * coverage) / 100) * stories;
+  if (use === 4) {
+    const spaces = Math.floor(floor / 340),
+      hard = (spaces * (stories === 1 ? 7500 : 32000)) / 1e6;
+    return {
+      spaces,
+      name: uses[4],
+      floor,
+      homes: 0,
+      jobs: 0,
+      residents: 0,
+      hard,
+      soft: hard * 0.2,
+      cost: hard * 1.2,
+      rent: 0,
+      time: stories === 1 ? 4 : 9 + 2 * stories,
+    };
+  }
   const res = use === 0 ? 1 : use === 3 ? share / 100 : 0;
   const retail = use === 2 ? 1 : use === 3 ? Math.min(1 / stories, 1 - res) : 0;
   const office = Math.max(0, 1 - res - retail);

@@ -1,3 +1,4 @@
+import { parking, income } from "./operations.mjs";
 // Distances in metres, capital in millions USD, time in minutes.
 export const modes = [
   // name, km/h including stops, $M/km, $M/stop, minutes between departures, $/vehicle hour, capacity
@@ -83,7 +84,7 @@ export function census(zones, flows) {
 }
 
 // Choose the lowest generalized time direct ride. Each OD pair contributes once.
-export function forecast({ lines, sites, owned }, data) {
+export function forecast({ lines, sites, owned, manager }, data) {
   const { zones, home, work, links } = data;
   const stats = lines.map((l) => ({ ...quote(l, owned), rides: 0, market: 0 }));
   const served = new Map();
@@ -117,8 +118,8 @@ export function forecast({ lines, sites, owned }, data) {
       }
     });
     const a = added.get(id) || [0, 0];
-    a[0] += s.residents;
-    a[1] += s.jobs;
+    a[0] += s.residents * (s.occupancy ?? 1);
+    a[1] += s.jobs * (s.occupancy ?? 1);
     added.set(id, a);
   }
   function assign(a, b, n) {
@@ -172,6 +173,7 @@ export function forecast({ lines, sites, owned }, data) {
         if (total) assign(k ? b : id, k ? id : b, (count * weights[b]) / total);
     });
   }
+  const lots = parking(sites, lines, stats);
   let rides = 0,
     farebox = 0,
     ops = 0;
@@ -182,7 +184,12 @@ export function forecast({ lines, sites, owned }, data) {
     farebox += s.revenue;
     ops += s.expense;
   });
-  const rent = sites.reduce((a, s) => a + (s.phase === "open" ? s.rent : 0), 0);
+  const rent = sites.reduce(
+    (a, s) => a + (s.phase === "open" && !s.spaces ? income(s) : 0),
+    0,
+  );
+  const fee = manager ? rent * 0.06 : 0,
+    parkingNet = [...lots.values()].reduce((sum, v) => sum + v.net, 0);
   const grant = 4 + Math.min(32, rides * 0.00045);
   return {
     stats,
@@ -191,6 +198,9 @@ export function forecast({ lines, sites, owned }, data) {
     ops,
     rent,
     grant,
-    net: grant + farebox + rent - ops,
+    fee,
+    lots,
+    parkingNet,
+    net: grant + farebox + rent - ops - fee + parkingNet,
   };
 }

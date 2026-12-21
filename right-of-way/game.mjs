@@ -1,3 +1,6 @@
+import { advance, lease, income, labels } from "./operations.mjs";
+import { movement } from "./movement.mjs";
+let sync;
 import { streets } from "./streets.mjs";
 import {
   area,
@@ -154,6 +157,7 @@ async function start() {
   s.cleared = [...cleared];
   map = createMap(canvas, { ...base, ...streetMap }, data, s, ui);
   $("notice").hidden = true;
+  sync = movement(map, s, ui);
   setup();
   refresh();
 }
@@ -169,6 +173,7 @@ function status() {
 }
 function refresh() {
   results = forecast(s, data);
+  sync(results);
   if (results.rides >= 10000 && !s.bonus) {
     s.cash += 500;
     s.bonus = true;
@@ -184,20 +189,37 @@ function month() {
   s.cash += results.net;
   let change = false;
   for (const lot of s.sites)
+    if (lot.phase === "open" && !lot.spaces) {
+      const rentBefore = income(lot);
+      if (advance(lot, s.manager) || rentBefore !== income(lot)) change = true;
+      if (!s.manager && lot.term === 3)
+        notify("Leases due soon · Develop → Portfolio");
+    }
+  for (const lot of s.sites)
     if (lot.phase === "building" && lot.opens <= s.month) {
       lot.phase = "open";
       change = true;
       notify(lot.name + " opened");
     }
-  if (change) refresh();
-  else {
+  if (change) {
+    const editing =
+      document.activeElement?.tagName === "INPUT" ||
+      (ui.site?.phase === "ready" && !ui.portfolio);
+    if (editing) {
+      results = forecast(s, data);
+      sync(results);
+      status();
+      save();
+    } else refresh();
+  } else {
     status();
     save();
-    if (ui.tab === 3 && ui.site?.phase === "building") panel();
+    if (ui.tab === 3 && (ui.portfolio || ui.site?.phase === "building"))
+      panel();
   }
 }
 function play(n) {
-  speed = n;
+  speed = ui.speed = n;
   $("speed").innerHTML = [
     icon("M8 5v14M16 5v14"),
     icon("M7 4l12 8-12 8z"),
@@ -512,7 +534,8 @@ function network() {
     "<h2>My network</h2><small>Monthly ledger</small>" +
     row("Transit grants", money(r.grant)) +
     row("Fare revenue", money(r.farebox)) +
-    row("Net rental income", money(r.rent)) +
+    row("Rent after management", money(r.rent - r.fee)) +
+    row("Net parking", money(r.parkingNet)) +
     row("Operating costs", money(-r.ops)) +
     '<div class="hint">' +
     (s.bonus
@@ -692,6 +715,7 @@ function designer(lot) {
       button("construct", "Start construction", "primary"),
   );
   function drawBudget() {
+    $("stories").max = spec.use === 4 ? 8 : 60;
     $("labelshare").style.display = spec.use === 3 ? "flex" : "none";
     const valid = ["stories", "coverage", "share"].every(
       (k) => $(k).value && $(k).validity.valid,
@@ -699,26 +723,42 @@ function designer(lot) {
     $("construct").disabled = !valid;
     if (!valid) {
       $("budget").textContent =
-        "Choose 1–60 storeys, 15–85% coverage and 10–90% housing.";
+        spec.use === 4
+          ? "Choose 1–8 parking levels and 15–85% coverage."
+          : "Choose 1–60 storeys, 15–85% coverage and 10–90% housing.";
       return;
     }
     const q = project(size, spec);
-    $("budget").innerHTML =
-      (spec.use === 3
-        ? '<p class="note">Retail occupies up to one floor. Remaining nonresidential space becomes offices.</p>'
-        : "") +
-      row("Gross floor area", num(q.floor) + " ft²") +
-      row("Homes · jobs", num(q.homes) + " · " + num(q.jobs)) +
-      row("Hard cost / ft²", "$" + num(q.rate)) +
-      row("Construction", money(q.hard)) +
-      row("Soft costs · 24%", money(q.soft)) +
-      row("Total incl. site", money(q.cost + lot.cost + lot.clear)) +
-      row("Net rent / month", money(q.rent)) +
-      row("Build time", q.time + " months");
+    $("stories").max = spec.use === 4 ? 8 : 60;
+    if (spec.use === 4 && (spec.stories > 8 || q.spaces < 1)) {
+      $("construct").disabled = true;
+      $("budget").textContent =
+        "Use 1–8 levels with at least 340 ft² of parking.";
+      return;
+    }
+    $("budget").innerHTML = q.spaces
+      ? row("Parking spaces", num(q.spaces)) +
+        row("Build time", q.time + " months") +
+        row("Total incl. site", money(q.cost + lot.cost + lot.clear)) +
+        '<p class="note">One level builds surface parking. More levels build a garage. Set daily fees in Portfolio.</p>'
+      : (spec.use === 3
+          ? '<p class="note">Retail occupies up to one floor. Remaining nonresidential space becomes offices.</p>'
+          : "") +
+        row("Gross floor area", num(q.floor) + " ft²") +
+        row("Homes · jobs", num(q.homes) + " · " + num(q.jobs)) +
+        row("Hard cost / ft²", "$" + num(q.rate)) +
+        row("Construction", money(q.hard)) +
+        row("Soft costs · 24%", money(q.soft)) +
+        row("Total incl. site", money(q.cost + lot.cost + lot.clear)) +
+        row("Net rent / month", money(q.rent)) +
+        row("Build time", q.time + " months");
     $("construct").textContent = "Build · " + money(q.cost);
     $("construct").onclick = () =>
       pay(q.cost, () => {
         Object.assign(lot, {
+          spaces: q.spaces,
+          occupancy: 0.75,
+          term: 12,
           name: q.name,
           residents: q.residents,
           jobs: q.jobs,
@@ -740,16 +780,138 @@ function designer(lot) {
   }
   drawBudget();
 }
+function portfolio() {
+  $("panel").innerHTML =
+    "<h2>Property portfolio</h2>" +
+    button("returnLand", "← Develop land") +
+    row("Rent / month", money(results.rent)) +
+    row("Net parking", money(results.parkingNet)) +
+    row("Management", money(-results.fee)) +
+    row("Net / month", money(results.rent + results.parkingNet - results.fee)) +
+    button(
+      "manager",
+      s.manager ? "Dismiss manager" : "Hire manager · 6% of rent",
+      "primary",
+    ) +
+    '<p class="note">Managers adjust rent and renew leases automatically. Unrenewed leases lose 25% of tenants. Marketing costs 10% of full monthly rent and fills up to 18 percentage points.</p>' +
+    (s.sites.length
+      ? ""
+      : "<p>Build your first development to start collecting rent.</p>");
+  on("returnLand", () => {
+    ui.portfolio = false;
+    panel();
+  });
+  on("manager", () => {
+    s.manager = !s.manager;
+    refresh();
+  });
+  s.sites.forEach((v, i) => {
+    const p = results.lots.get(v);
+    const title =
+      v.plan && ["building", "open"].includes(v.phase)
+        ? labels[v.plan.use]
+        : "Land";
+    appendPanel(
+      "<hr><h3>" +
+        (i + 1) +
+        " · " +
+        title +
+        "</h3>" +
+        button("loc" + i, "Locate") +
+        (v.phase !== "open"
+          ? row(
+              "Status",
+              v.phase === "building"
+                ? num(v.opens - s.month) + " months left"
+                : v.phase === "ready"
+                  ? "Cleared"
+                  : "Acquired",
+            )
+          : p
+            ? row("Parked / spaces", num(p.cars) + " / " + num(v.spaces)) +
+              row("Weekday rides", num(2 * p.cars)) +
+              row("Net / month", money(p.net)) +
+              row(
+                "Daily fee",
+                button("less" + i, "−") +
+                  " $" +
+                  num(v.fee || 0) +
+                  " " +
+                  button("more" + i, "+"),
+              )
+            : row("Monthly income", money(income(v))) +
+              row("Leased", num((v.occupancy ?? 1) * 100) + "%") +
+              row("Renew in", num(v.term ?? 12) + " months") +
+              (s.manager
+                ? row("Managed rent", num((v.price ?? 1) * 100) + "%")
+                : '<div class="pair">' +
+                  [0.85, 1, 1.2]
+                    .map((price, j) =>
+                      button(
+                        "rate" + i + "-" + j,
+                        num(price * 100) + "% rent",
+                        (v.price ?? 1) === price ? "active" : "",
+                      ),
+                    )
+                    .join("") +
+                  button("renew" + i, "Renew", "", (v.term ?? 12) > 3) +
+                  button(
+                    "fill" + i,
+                    "Market · " + money(v.rent * 0.1),
+                    "",
+                    (v.occupancy ?? 1) >= 1,
+                  ) +
+                  "</div>")),
+    );
+    on("loc" + i, () => {
+      ui.portfolio = false;
+      ui.site = v;
+      ui.drawing = false;
+      map.focus([v.p]);
+      panel();
+    });
+    if (v.phase !== "open") return;
+    if (p) {
+      for (const [name, step] of [
+        ["less", -1],
+        ["more", 1],
+      ])
+        on(name + i, () => {
+          v.fee = Math.max(0, Math.min(30, (v.fee || 0) + step));
+          refresh();
+        });
+    } else if (!s.manager) {
+      [0.85, 1, 1.2].forEach((price, j) =>
+        on("rate" + i + "-" + j, () => {
+          lease(v, price);
+          refresh();
+        }),
+      );
+      on("renew" + i, () => {
+        lease(v, "renew");
+        refresh();
+      });
+      on("fill" + i, () => pay(v.rent * 0.1, () => lease(v, "market")));
+    }
+  });
+}
 function land() {
+  if (ui.portfolio) return portfolio();
   const lot = ui.site;
   $("panel").innerHTML =
     "<h2>Develop land</h2>" +
+    button("portfolio", "Portfolio · " + s.sites.length) +
+    " " +
     button(
       "draw",
       ui.drawing ? "Cancel outline" : "Draw polygon",
       ui.drawing ? "active" : "",
     ) +
     '<p class="note">Zoom in and click corners around land near an open stop. Select a purchased site to continue.</p>';
+  on("portfolio", () => {
+    ui.portfolio = true;
+    panel();
+  });
   on("draw", () => {
     ui.site = null;
     ui.ring = [];
@@ -841,8 +1003,10 @@ function land() {
         ) +
         row("Homes · jobs", num(lot.homes) + " · " + num(lot.jobs)) +
         row(
-          phase === "open" ? "Net rent / month" : "Time to open",
-          phase === "open" ? money(lot.rent) : lot.opens - s.month + " months",
+          phase === "open" ? "Income / month" : "Time to open",
+          phase === "open"
+            ? money(results.lots.get(lot)?.net ?? income(lot))
+            : lot.opens - s.month + " months",
         ),
     );
     $("projectName").textContent = lot.name;
@@ -874,7 +1038,10 @@ function click(p) {
   else if (!s.owned.includes(k))
     return notify("Locked tile · use Expand to purchase it");
   else if (ui.tab === 0) selectStation(p);
-  else pickLot(p);
+  else {
+    ui.portfolio = false;
+    pickLot(p);
+  }
   panel();
   map.render();
 }

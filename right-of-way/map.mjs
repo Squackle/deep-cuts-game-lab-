@@ -419,6 +419,22 @@ export function createMap(canvas, geo, data, s, ui) {
         c.fillStyle = "white";
         c.fillText(i + 1, a, b + 3);
       }
+    for (const site of s.sites) {
+      if (!["building", "open"].includes(site.phase)) continue;
+      const [a, b] = screen(site.p);
+      const park = site.spaces;
+      dot(
+        site.p,
+        10,
+        site.phase === "building" ? "#995719" : park ? "#135aa3" : "#134e45",
+        "white",
+        2,
+      );
+      c.textAlign = "center";
+      c.font = "bold 13px system-ui";
+      c.fillStyle = "#fff";
+      c.fillText(["⌂", "▥", "$", "M", "P"][site.plan.use] || "·", a, b + 4);
+    }
     if (ui.review)
       for (const v of ui.review.hits) polygon(v.ring, "#f0652bbe", "#a1330d");
     clearance();
@@ -444,7 +460,7 @@ export function createMap(canvas, geo, data, s, ui) {
   function focus(points) {
     x = points[0][0];
     y = points[0][1];
-    z = 0.08;
+    z = points.length === 1 ? 0.52 : 0.08;
     render();
   }
   function water([x, y]) {
