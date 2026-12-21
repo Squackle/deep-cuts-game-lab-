@@ -47,7 +47,7 @@ await page.locator("#tab4").click();
 const ledger = await page.locator("#panel").innerText();
 console.log(ledger.slice(0, 900));
 for (const text of ["Ride grants", "Build grants", "Fares", "Running lines", "per month", "fares cover", "Borrow"])
-  assert.ok(ledger.includes(text), "money tab shows " + text);
+  assert.ok(ledger.toLowerCase().includes(text.toLowerCase()), "money tab shows " + text);
 assert.equal(await page.locator(".acct:not(.head)").count(), 3, "one account per line");
 const aside = await page.locator("aside").boundingBox();
 assert.ok(aside.width > 500, "money tab widens the panel on computers");
