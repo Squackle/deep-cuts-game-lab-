@@ -356,6 +356,9 @@ function district(k) {
     cost: Math.min(75, 1 + Math.round((h + w) / 1400)),
   });
 }
+function appendPanel(markup) {
+  $("panel").insertAdjacentHTML("beforeend", markup);
+}
 function expand() {
   const k = ui.selected,
     open = s.owned.includes(k);
@@ -365,21 +368,22 @@ function expand() {
     "<p>Click a 4 × 4 km tile anywhere in the corridor. Use the city list to jump between metros. Darker land lies outside the study area.</p>";
   if (k) {
     const { h, w, cost } = district(k);
-    $("panel").innerHTML +=
-      "<hr><small>District " +
-      k +
-      "</small>" +
-      row("Resident workers", num(h)) +
-      row("Jobs", num(w)) +
-      button(
-        "unlock",
-        open ? "Already unlocked" : "Unlock · " + money(cost),
-        "primary",
-        open,
-      );
+    appendPanel(
+      '<hr><small id="districtName"></small>' +
+        row("Resident workers", num(h)) +
+        row("Jobs", num(w)) +
+        button(
+          "unlock",
+          open ? "Already unlocked" : "Unlock · " + money(cost),
+          "primary",
+          open,
+        ),
+    );
   }
-  $("panel").innerHTML +=
-    '<div class="hint">Regional and high-speed lines can cross locked tiles with corridor rights. Unlock both station areas.</div>';
+  appendPanel(
+    '<div class="hint">Regional and high-speed lines can cross locked tiles with corridor rights. Unlock both station areas.</div>',
+  );
+  if (k) $("districtName").textContent = "District " + k;
   if (k && !open)
     on("unlock", () => pay(district(k).cost, () => s.owned.push(k)));
 }
@@ -395,19 +399,20 @@ function land() {
     "<h2>Station development</h2><p>Click within 900 m of an open stop to inspect a simulated 2-acre lot. Zoom in to select nearby sites.</p>";
   if (!lot) return;
   const { phase, cost, occupied } = lot;
-  $("panel").innerHTML +=
+  appendPanel(
     "<hr><small>" +
-    (occupied ? "Redevelopment" : "Greenfield") +
-    " · " +
-    phase +
-    "</small>" +
-    row("Nearby workers at home", num(lot.h)) +
-    row("Nearby jobs", num(lot.w));
+      (occupied ? "Redevelopment" : "Greenfield") +
+      ' · <span id="phase"></span></small>' +
+      row("Nearby workers at home", num(lot.h)) +
+      row("Nearby jobs", num(lot.w)),
+  );
+  $("phase").textContent = phase;
   if (phase === "listed") {
-    $("panel").innerHTML +=
+    appendPanel(
       row(occupied ? "Owner buyout" : "Land purchase", money(cost)) +
-      row(occupied ? "Demolition" : "Site utilities", money(lot.clear)) +
-      button("buy", "Acquire · " + money(cost), "primary");
+        row(occupied ? "Demolition" : "Site utilities", money(lot.clear)) +
+        button("buy", "Acquire · " + money(cost), "primary"),
+    );
     on("buy", () =>
       pay(cost, () => {
         lot.phase = "owned";
@@ -415,28 +420,32 @@ function land() {
       }),
     );
   } else if (phase === "owned") {
-    $("panel").innerHTML += button(
-      "clear",
-      (occupied ? "Demolish" : "Add utilities") + " · " + money(lot.clear),
-      "primary",
+    appendPanel(
+      button(
+        "clear",
+        (occupied ? "Demolish" : "Add utilities") + " · " + money(lot.clear),
+        "primary",
+      ),
     );
     on("clear", () => pay(lot.clear, () => (lot.phase = "ready")));
   } else if (phase === "ready") {
-    $("panel").innerHTML += projects
-      .map(
-        ([name, c, r, j, rent, time], i) =>
-          button("p" + i, name + " · " + money(c), "primary") +
-          "<p>" +
-          r +
-          " workers · " +
-          j +
-          " jobs · " +
-          time +
-          " months<br>" +
-          money(rent) +
-          " net rent / month</p>",
-      )
-      .join("");
+    appendPanel(
+      projects
+        .map(
+          ([name, c, r, j, rent, time], i) =>
+            button("p" + i, name + " · " + money(c), "primary") +
+            "<p>" +
+            r +
+            " workers · " +
+            j +
+            " jobs · " +
+            time +
+            " months<br>" +
+            money(rent) +
+            " net rent / month</p>",
+        )
+        .join(""),
+    );
     projects.forEach(([name, c, residents, jobs, rent, time], i) =>
       on("p" + i, () =>
         pay(c, () =>
@@ -451,16 +460,17 @@ function land() {
         ),
       ),
     );
-  } else
-    $("panel").innerHTML +=
-      "<h3>" +
-      lot.name +
-      "</h3>" +
-      row("Workers · jobs", lot.residents + " · " + lot.jobs) +
-      row(
-        phase === "open" ? "Net rent / month" : "Time to open",
-        phase === "open" ? money(lot.rent) : lot.opens - s.month + " months",
-      );
+  } else {
+    appendPanel(
+      '<h3 id="projectName"></h3>' +
+        row("Workers · jobs", num(lot.residents) + " · " + num(lot.jobs)) +
+        row(
+          phase === "open" ? "Net rent / month" : "Time to open",
+          phase === "open" ? money(lot.rent) : lot.opens - s.month + " months",
+        ),
+    );
+    $("projectName").textContent = lot.name;
+  }
 }
 function panel() {
   for (let i = 0; i < 4; i++)
