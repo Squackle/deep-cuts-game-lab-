@@ -296,6 +296,11 @@ const shot = async (page, name) => {
   if (!process.env.ROW_SHOTS) return;
   mkdirSync(process.env.ROW_SHOTS, { recursive: true });
   await page.screenshot({ path: process.env.ROW_SHOTS + "/" + name + ".png" });
+  // Logs carry a small copy for readers who can't download artifacts.
+  if (process.env.ROW_SHOTS_LOG) {
+    const jpg = await page.screenshot({ type: "jpeg", quality: 55 });
+    console.log("SHOT " + name + " " + jpg.toString("base64"));
+  }
 };
 
 test("deleting a station: lines skip it, a one-stop line retires, no refund", async () => {

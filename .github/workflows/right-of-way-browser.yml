@@ -34,6 +34,7 @@ jobs:
           export PLAYWRIGHT_MODULE="$RUNNER_TEMP/row-browser/node_modules/playwright-core/index.mjs"
           export ROW_URL=http://127.0.0.1:4183/right-of-way/
           export ROW_SHOTS="$RUNNER_TEMP/row-shots"
+          export ROW_SHOTS_LOG=1
           node --test --test-concurrency=1 scripts/right-of-way-browser.mjs
       - name: Upload screenshots
         if: always()
