@@ -1,4 +1,5 @@
 import { parking, income } from "./operations.mjs";
+import { grants, interest, intercity, rules, uplift } from "./economy.mjs";
 // Distances in metres, capital in millions USD, time in minutes.
 export const modes = [
   // name, km/h including stops, $M/km, $M/stop, minutes between departures, $/vehicle hour, capacity
@@ -84,7 +85,8 @@ export function census(zones, flows) {
 }
 
 // Choose the lowest generalized time direct ride. Each OD pair contributes once.
-export function forecast({ lines, sites, owned, manager }, data) {
+export function forecast(state, data) {
+  const { lines, sites, owned, manager, month = 0, cut } = state;
   const { zones, home, work, links } = data;
   const stats = lines.map((l) => ({ ...quote(l, owned), rides: 0, market: 0 }));
   const served = new Map();
@@ -173,6 +175,12 @@ export function forecast({ lines, sites, owned, manager }, data) {
         if (total) assign(k ? b : id, k ? id : b, (count * weights[b]) / total);
     });
   }
+  intercity(lines, stats, data);
+  if (cut)
+    for (const t of stats) {
+      t.rides *= rules.cutRides;
+      t.expense *= rules.cutCost;
+    }
   const lots = parking(sites, lines, stats);
   let rides = 0,
     farebox = 0,
@@ -185,12 +193,17 @@ export function forecast({ lines, sites, owned, manager }, data) {
     ops += s.expense;
   });
   const rent = sites.reduce(
-    (a, s) => a + (s.phase === "open" && !s.spaces ? income(s) : 0),
+    (a, s) =>
+      a +
+      (s.phase === "open" && !s.spaces
+        ? income(s, uplift(s.p, lines, month))
+        : 0),
     0,
   );
   const fee = manager ? rent * 0.06 : 0,
     parkingNet = [...lots.values()].reduce((sum, v) => sum + v.net, 0);
-  const grant = 4 + Math.min(32, rides * 0.00045);
+  const { ride: grant, build } = grants(lines, stats),
+    owed = interest(state);
   return {
     stats,
     rides,
@@ -198,9 +211,11 @@ export function forecast({ lines, sites, owned, manager }, data) {
     ops,
     rent,
     grant,
+    build,
+    interest: owed,
     fee,
     lots,
     parkingNet,
-    net: grant + farebox + rent - ops - fee + parkingNet,
+    net: grant + build + farebox + rent - ops - fee + parkingNet - owed,
   };
 }
