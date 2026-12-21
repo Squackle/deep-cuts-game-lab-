@@ -780,6 +780,7 @@ function selectStation(p) {
       }
       d.via = [];
       sound.play("place");
+      save();
     };
     if (!last || !routed())
       return attach(last ? drawn(last, bored() ? d.via : [], pos) : null);
