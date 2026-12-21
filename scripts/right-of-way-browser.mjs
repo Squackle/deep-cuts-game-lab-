@@ -637,20 +637,23 @@ for (const [name, opts] of [
     };
     const buy = page.locator("#buy");
     await page.click("#tab2");
-    // Tiles east and west of the four starting districts.
+    // Tiles beside the four starting districts. A phone shows only the west
+    // column clear of the map buttons.
     const [east, northEast, west, northWest] = [
       [4200, 1500],
       [4200, -1500],
       [-4200, 1500],
       [-4200, -1500],
     ];
-    await tap(east);
-    await tap(northEast);
+    const [one, two] = opts.hasTouch ? [west, northWest] : [east, northEast];
+    await tap(one);
+    await tap(two);
     assert.match(await buy.innerText(), /Buy 2 · \$94\.00M/);
-    await tap(northEast);
+    await tap(two);
     assert.match(await buy.innerText(), /Buy 1 · \$47\.00M/, "a second tap drops the tile");
-    // Without drag to pick, a one-finger drag only moves the map.
+    let bought;
     if (!opts.hasTouch) {
+      // Without drag to pick, a one-finger drag only moves the map.
       await drag([0, 3000], [-2000, 3000]);
       assert.match(await buy.innerText(), /Buy 1 /);
       await page.click("#unpick");
@@ -659,22 +662,28 @@ for (const [name, opts] of [
       await ready(page);
       await page.click("#tab2");
       await tap(east);
-      // Shift-drag on a PC picks a rectangle without the button.
+      // Shift-drag on a PC picks a rectangle without the button. It covers
+      // 8 tiles; the 4 starting ones are already owned.
       await drag(northWest, east, true);
+      assert.match(await buy.innerText(), /Buy 4 · \$188\.00M/);
+      bought = ["-2,-1", "-2,0", "1,-1", "1,0"];
     } else {
+      // The rectangle starts on an unpicked tile, so it adds: 4 tiles, 2 owned.
       await page.click("#lasso");
-      await drag(northWest, east);
+      await drag(northWest, [-200, 1500]);
+      assert.match(await buy.innerText(), /Buy 2 · \$94\.00M/);
+      bought = ["-2,-1", "-2,0"];
     }
-    // The rectangle covers 8 tiles; the 4 starting ones are already owned.
-    assert.match(await buy.innerText(), /Buy 4 · \$188\.00M/);
     await shot(page, name + "-districts-picked");
     const before = (await saved(page)).cash;
     await buy.click();
     const s = await saved(page);
-    for (const k of ["-2,-1", "-2,0", "1,-1", "1,0"])
-      assert.ok(s.owned.includes(k), k + " bought");
-    assert.equal(s.owned.length, 8);
-    assert.ok(Math.abs(before - 188 - s.cash) < 0.01, "paid once for all four");
+    for (const k of bought) assert.ok(s.owned.includes(k), k + " bought");
+    assert.equal(s.owned.length, 4 + bought.length);
+    assert.ok(
+      Math.abs(before - 47 * bought.length - s.cash) < 0.01,
+      "paid once for all of them",
+    );
     assert.equal(await buy.count(), 0, "the basket empties");
     await shot(page, name + "-districts-bought");
     assert.deepEqual(errors, []);

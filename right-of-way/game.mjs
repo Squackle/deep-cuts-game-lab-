@@ -1629,7 +1629,7 @@ function expand() {
     panel();
     map.render();
   });
-  on("buy", () => checkout(picks, cost));
+  if (picks.length) on("buy", () => checkout(picks, cost));
 }
 function checkout(picks, cost) {
   if (!picks.length) return;
