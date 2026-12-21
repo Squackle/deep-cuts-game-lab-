@@ -227,13 +227,19 @@ def valuation():
     lon = lambda x: x / 96500 - 97.743
     lat = lambda y: 30.267 - y / 110900
     l, t, r, b = AREA.bounds
+    # The service is slow, so sampling stops after a time budget and saves what it
+    # has; cells already asked are listed in rates-tried.json and skipped next run.
+    tried_file = Path('rates-tried.json')
+    tried = set(json.loads(tried_file.read_text())) if tried_file.exists() else set()
+    import time, os
+    deadline = time.time() + 60 * float(os.environ.get('VALUATION_MINUTES', '40'))
     jobs = []
     for i in range(int(l // 2000), int(r // 2000) + 1):
         for j in range(int(t // 2000), int(b // 2000) + 1):
             x, y = i * 2000 + 1000, j * 2000 + 1000
-            if f'{i},{j}' not in rates and keep(x, y) and not old_playable(x, y):
+            if f'{i},{j}' not in rates and f'{i},{j}' not in tried and keep(x, y) and not old_playable(x, y):
                 jobs.append((i, j))
-    print('parcel cells to sample', len(jobs), flush=True)
+    print('parcel cells to sample', len(jobs), 'already tried', len(tried), flush=True)
     def read(cell):
         i, j = cell
         q = dict(f='json', where='1=1', geometryType='esriGeometryEnvelope', inSR='4326', outSR='4326',
@@ -241,16 +247,24 @@ def valuation():
                  geometry=f'{lon(i * 2000)},{lat(j * 2000 + 2000)},{lon(i * 2000 + 2000)},{lat(j * 2000)}',
                  outFields='LAND_VALUE,GIS_AREA,GIS_AREA_UNIT,TAX_YEAR')
         req = urllib.request.Request(url, data=urllib.parse.urlencode(q).encode(), headers={'Content-Type': 'application/x-www-form-urlencoded'})
-        for attempt in range(3):
+        for attempt in range(2):
             try:
-                return cell, json.load(urllib.request.urlopen(req, timeout=60)).get('features', [])
+                return cell, json.load(urllib.request.urlopen(req, timeout=30)).get('features', [])
             except Exception as e:
                 err = e
         return cell, None
     cells = defaultdict(list); years = Counter(); failed = 0
-    with ThreadPoolExecutor(8) as pool:
-        for n, ((i, j), feats) in enumerate(pool.map(read, jobs)):
+    results = []
+    with ThreadPoolExecutor(16) as pool:
+        for start in range(0, len(jobs), 320):
+            if time.time() > deadline:
+                print('parcel time budget spent; left', len(jobs) - start, flush=True)
+                break
+            results += pool.map(read, jobs[start:start + 320])
+            print('parcel cells done', len(results), flush=True)
+    for n, ((i, j), feats) in enumerate(results):
             if feats is None: failed += 1; continue
+            tried.add(f'{i},{j}')
             for parcel in feats:
                 v = parcel['attributes']
                 year = str(v.get('TAX_YEAR'))
@@ -263,8 +277,8 @@ def valuation():
                 if not c: continue
                 x, y = xy(c['x'], c['y'])
                 if x // 2000 == i and y // 2000 == j: cells[f'{i},{j}'].append(price)
-            if n % 500 == 0: print('parcel cells done', n, 'failed', failed, flush=True)
     print('parcel cells failed', failed, flush=True)
+    tried_file.write_text(json.dumps(sorted(tried)))
     from statistics import median
     added = {k: round(median(v), 2) for k, v in cells.items() if len(v) >= 5 and k not in rates}
     print('tax years', years, 'new rate cells', len(added), flush=True)
