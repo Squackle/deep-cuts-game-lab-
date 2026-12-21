@@ -251,6 +251,7 @@ export function createMoney(ctx) {
       v = ui.money;
     if (ui.fareTest && ui.fareTest.key !== fareKey(s)) ui.fareTest = null;
     const scale = Math.max(flowAll.totalIn, flowAll.totalOut, 1e-6);
+    if (s.sandbox && v.view === "cash") v.view = "net";
     const svg = chart(ledger, { view: v.view, span: v.span });
     $("panel").innerHTML =
       "<h2>Money</h2>" +
@@ -267,8 +268,12 @@ export function createMoney(ctx) {
         cover >= rules.recovery ? "" : "neg",
         "Fares as a share of running costs, whole network",
       ) +
-      tile("debt", money(s.debt || 0), "", "Loans at 5% a year") +
-      (left < Infinity
+      (s.sandbox
+        ? ""
+        : tile("debt", money(s.debt || 0), "", "Loans at 5% a year")) +
+      (s.sandbox
+        ? ""
+        : left < Infinity
         ? tile(
             "months of cash",
             left < 1 ? "<1" : Math.floor(left),
@@ -288,6 +293,8 @@ export function createMoney(ctx) {
         ["cash", "Cash"],
         ["rides", "Rides"],
       ]
+        // The sandbox has no cash to chart.
+        .filter(([k]) => !s.sandbox || k !== "cash")
         .map(([k, n]) => button("mv" + k, n, v.view === k ? "active" : ""))
         .join("") +
       '<span class="gap"></span>' +
@@ -323,8 +330,10 @@ export function createMoney(ctx) {
       "</b></h3>" +
       flow(flowAll.costs, scale, "out") +
       "</div>" +
-      "<hr>" +
-      row("Debt · 5% a year", money(s.debt || 0)) +
+      (s.sandbox
+        ? ""
+        : "<hr>" +
+          row("Debt · 5% a year", money(s.debt || 0)) +
       (r.interest ? row("Interest per month", money(-r.interest)) : "") +
       row("Can still borrow", money(credit(s, r))) +
       '<div class="row">' +
@@ -340,7 +349,7 @@ export function createMoney(ctx) {
         "",
         !s.debt || s.cash <= 0,
       ) +
-      "</div>" +
+      "</div>") +
       '<details class="rules"><summary>How money works</summary><p class="note">Loans cost 5% a year. Below zero, cash costs 18% a year, building stops, and after 3 months service is cut by a quarter. Each line earns the full ride grant ($' +
       rules.rideGrant +
       " a ride) only when its fares cover " +
@@ -357,18 +366,21 @@ export function createMoney(ctx) {
           "</div>"
         : "<p>Open a line in Build to set its fare here.</p>");
 
-    for (const [k] of [["net"], ["cash"], ["rides"]])
-      on("mv" + k, () => ((v.view = k), ctx.panel()));
+    for (const k of ["net", "cash", "rides"])
+      if (document.getElementById("mv" + k))
+        on("mv" + k, () => ((v.view = k), ctx.panel()));
     for (const k of [24, 0]) on("ms" + k, () => ((v.span = k), ctx.panel()));
-    on("borrow", () => {
-      const n = borrow(s, r);
-      if (n) ctx.notify("Borrowed " + money(n));
-      ctx.refresh();
-    });
-    on("repay", () => {
-      repay(s);
-      ctx.refresh();
-    });
+    if (!s.sandbox) {
+      on("borrow", () => {
+        const n = borrow(s, r);
+        if (n) ctx.notify("Borrowed " + money(n));
+        ctx.refresh();
+      });
+      on("repay", () => {
+        repay(s);
+        ctx.refresh();
+      });
+    }
     if (!s.lines.length) return;
     on("fallDown", () => (scaleFares(s.lines, 0.9), ctx.refresh()));
     on("fallUp", () => (scaleFares(s.lines, 1.1), ctx.refresh()));
