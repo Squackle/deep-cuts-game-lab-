@@ -286,7 +286,8 @@ test("a drawn tunnel costs and takes time along its path, not the straight line"
   const direct = quote(tunnel([]), null),
     bent = quote(tunnel([[2000, 1500]]), null);
   assert.equal(direct.km.toFixed(2), "4.00");
-  assert.equal(bent.km.toFixed(2), "5.00");
+  // The bend is rounded into a curve, a little shorter than the corner.
+  assert.ok(bent.km > 4.9 && bent.km < 5, String(bent.km));
   assert.ok(bent.cost > direct.cost);
   assert.ok(bent.times[1] > direct.times[1]);
 });
