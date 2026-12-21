@@ -90,4 +90,4 @@ h1 em,.game-title em{color:var(--gold);font-style:italic}
 @media(min-width:621px) and (max-width:900px){
  .game-grid{gap:8px}.game-title{font-size:18px}.game-index{font-size:9px}
 }
-@media(max-width:620px){.game-grid{min-height:572px}}
+@media(max-width:620px){.lab-shell{min-height:780px}.game-grid{min-height:572px}}
