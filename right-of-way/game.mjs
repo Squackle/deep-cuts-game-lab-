@@ -24,7 +24,17 @@ import {
   distance,
   inside,
 } from "./engine.mjs";
-import { createMap, colors } from "./map.mjs";
+import { createMap } from "./map.mjs";
+import { makeUpdateWatcher } from "./updates.mjs";
+import {
+  addStop,
+  create,
+  editCost,
+  insertion,
+  migrate,
+  nextColor,
+  removeStop,
+} from "./lines.mjs";
 import {
   borrow,
   credit,
@@ -77,10 +87,14 @@ const initial = {
   month: 0,
   bonus: false,
 };
-let s = initial;
+let s = initial,
+  fresh = true;
 try {
-  s = JSON.parse(localStorage.getItem(key)) || initial;
+  const saved = localStorage.getItem(key);
+  fresh = !saved;
+  s = JSON.parse(saved) || initial;
 } catch {}
+migrate(s);
 s.stations ??= s.lines.flatMap((l) => l.points.map((p) => ({ p })));
 const cleared = new Set(s.cleared || []);
 let roads, db;
@@ -97,7 +111,9 @@ for (const lot of s.sites)
     lot.homes = Math.round((lot.residents || 0) / 1.25);
     lot.legacy = true;
   }
+let resetting = false;
 function save() {
+  if (resetting) return;
   try {
     localStorage.setItem(key, JSON.stringify(s));
   } catch {
@@ -119,14 +135,27 @@ const ui = {
   actual: false,
   marker: -1,
   site: null,
+  edits: [],
 };
 const d = ui.draft;
+let reviewed = "",
+  reviewCache = null;
 let speed = 0,
   results,
   data,
   map,
   collapsed = false;
 const canvas = $("map");
+// The route being drawn is saved with the game, so a reload keeps it.
+if (
+  Array.isArray(s.draft?.points) &&
+  s.draft.points.length &&
+  s.draft.legs?.length === s.draft.points.length - 1
+) {
+  Object.assign(d, s.draft);
+  ui.placing = false;
+}
+s.draft = d;
 async function file(path) {
   const res = await fetch(path);
   if (!res.ok) throw Error(path);
@@ -168,10 +197,107 @@ async function start() {
   map = createMap(canvas, { ...base, ...streetMap }, data, s, ui);
   $("notice").hidden = true;
   sync = movement(map, s, ui);
+  try {
+    sim = new Worker(new URL("simulation.mjs", import.meta.url), {
+      type: "module",
+    });
+    sim.onmessage = heard;
+    sim.onerror = () => (sim = null);
+    sim.postMessage({ kind: "load", zones, od, graph: graph.slice(0) });
+  } catch {
+    sim = null;
+  }
   setup();
   refresh();
 }
+// Forecasts in the background worker. Each request has an id, and only the newest
+// request may replace results or fill a preview, so slow answers never overwrite
+// a newer plan. Anything that needs results before the answer arrives computes
+// them on the spot from the same snapshot, so the economics never change.
+let sim = null,
+  asked = 0,
+  pending = null;
+const latest = {};
+const zoneIndex = new Map();
+function ask(message) {
+  const id = ++asked;
+  sim.postMessage({ ...message, id });
+  return id;
+}
+function heard({ data: m }) {
+  if (pending?.id === m.id) {
+    const p = pending;
+    pending = null;
+    applyForecast(m.result, p);
+  } else
+    for (const [k, v] of Object.entries(latest))
+      if (v.id === m.id) {
+        delete latest[k];
+        v.done(m.result ? m.result.stats.at(-1) : m.leg);
+      }
+}
+function applyForecast(r, p) {
+  const at = (i) =>
+    p.sites[typeof i === "number" ? i : p.state.sites.indexOf(i)];
+  r.lots = new Map([...r.lots].map(([i, v]) => [at(i), v]));
+  results = r;
+  finish(p.quiet);
+}
+function now() {
+  if (pending) {
+    const p = pending;
+    pending = null;
+    applyForecast(forecast(p.state, data), p);
+  }
+  return results;
+}
+function finish(quiet) {
+  sync(results);
+  if (quiet) {
+    status();
+    save();
+    return;
+  }
+  if (!s.bonus && earnsMilestone(results)) {
+    s.cash += 500;
+    s.bonus = true;
+    notify("10,000 rides! Regional grant awarded · $500M");
+  }
+  status();
+  panel();
+  map.render();
+  save();
+}
+// Monthly updates: forecast in the background, then update panels when it lands.
+function refreshLater(quiet = false) {
+  const state = structuredClone({
+    lines: s.lines,
+    sites: s.sites,
+    owned: s.owned,
+    manager: s.manager,
+    month: s.month,
+    cash: s.cash,
+    debt: s.debt,
+    cut: s.cut,
+  });
+  pending = { state, sites: [...s.sites], quiet };
+  if (!sim) return now();
+  pending.id = ask({ state });
+  save();
+}
+// Ridership previews while planning. Only the latest request fills the panel.
+function preview({ lines, sites, owned, manager, month, cash, debt, cut }, done) {
+  const state = { lines, sites, owned, manager, month, cash, debt, cut };
+  if (!sim) return done(forecast(state, data).stats.at(-1));
+  latest.preview = { done, id: ask({ state: structuredClone(state) }) };
+}
+// Road routing for a new leg. Returns through done(leg); null when no path.
+function route(from, to, owned, done) {
+  if (!sim) return done(roads.route(from, to, owned));
+  latest.route = { done, id: ask({ kind: "route", from, to, owned }) };
+}
 function status() {
+  const results = now();
   $("cash").textContent = money(s.cash);
   $("cash").style.color = s.cash < 0 ? "#ff9678" : "";
   $("rides").textContent = num(results.rides);
@@ -183,22 +309,14 @@ function status() {
   );
 }
 function refresh() {
+  pending = null;
   results = forecast(s, data);
-  sync(results);
-  if (!s.bonus && earnsMilestone(results)) {
-    s.cash += 500;
-    s.bonus = true;
-    notify("10,000 rides! Regional grant awarded · $500M");
-  }
-  status();
-  panel();
-  map.render();
-  save();
+  finish(false);
 }
 function month() {
   s.month++;
   const cut = s.cut;
-  for (const note of settle(s, results)) notify(note);
+  for (const note of settle(s, now())) notify(note);
   let change = cut !== s.cut;
   for (const lot of s.sites)
     if (lot.phase === "open" && !lot.spaces) {
@@ -217,12 +335,7 @@ function month() {
     const editing =
       document.activeElement?.tagName === "INPUT" ||
       (ui.site?.phase === "ready" && !ui.portfolio);
-    if (editing) {
-      results = forecast(s, data);
-      sync(results);
-      status();
-      save();
-    } else refresh();
+    refreshLater(editing);
   } else {
     status();
     save();
@@ -287,10 +400,100 @@ const methods = {
 function routed() {
   return d.mode < 2 || d.method === "cut";
 }
+let drafts = 0;
 function resetRoute() {
+  drafts++;
   d.points = [];
   d.legs = [];
+  delete d.editing;
+  delete d.color;
+  ui.edits = [];
   ui.review = null;
+}
+const lineName = (l) => modes[l.mode][0] + " " + (l.id | 0);
+// A line's colour for markup; saves are user-editable, so only colour syntax passes.
+const ink = (l) =>
+  /^(#[0-9a-f]{6}|hsl\(\d{1,3} \d{1,3}% \d{1,3}%\))$/.test(l.color)
+    ? l.color
+    : "#5b6b70";
+// The line open for editing, if any.
+function edited() {
+  if (!d.editing) return null;
+  const l = s.lines.find((v) => v.id === d.editing);
+  if (!l) resetRoute();
+  return l || null;
+}
+// The network with the draft as its last line, in place of the line being
+// edited if there is one. Previews read the last line's figures.
+function withDraft() {
+  const l = edited();
+  return { ...s, lines: [...s.lines.filter((v) => v !== l), d] };
+}
+function leg(a, b) {
+  return routed()
+    ? roads.route(
+        roads.snap(a, 0),
+        roads.snap(b, 0),
+        d.mode < 3 ? s.owned : null,
+      )
+    : [a, b];
+}
+// Editing an open line: a new station goes where it adds the least track,
+// a station already on the line comes off it.
+function editStop(pos) {
+  const k = d.points.findIndex((a) => distance(a, pos) < 1);
+  if (k < 0 && routed() && roads.snap(pos, 0) < 0)
+    return notify(
+      "Choose a road station. Place in Bus or Cut & cover mode to snap.",
+    );
+  const next =
+    k >= 0
+      ? removeStop(d, k, leg)
+      : addStop(d, pos, insertion(d.points, pos), leg);
+  if (typeof next === "string") return notify(next);
+  if (
+    d.method === "surface" &&
+    d.mode >= 2 &&
+    next.points.some(
+      (v, i) =>
+        i && s.sites.some((l) => l.ring && band(next.points[i - 1], v, l.ring)),
+    )
+  )
+    return notify("Track conflicts with a project. Choose another alignment.");
+  if (d.mode < 3 && quote({ ...d, ...next }, s.owned).rights)
+    return notify("Unlock the districts between stations first.");
+  ui.edits.push({ points: d.points, legs: d.legs });
+  Object.assign(d, next);
+  save();
+}
+function editLine(l) {
+  if (
+    d.points.length &&
+    d.editing !== l.id &&
+    !confirm("Drop the route you are drawing?")
+  )
+    return;
+  const copy = (v) => structuredClone(v);
+  resetRoute();
+  Object.assign(d, {
+    points: copy(l.points),
+    legs: copy(
+      l.legs?.length === l.points.length - 1
+        ? l.legs
+        : l.points.slice(1).map((p, j) => [l.points[j], p]),
+    ),
+    mode: l.mode,
+    method: l.method,
+    fare: l.fare,
+    editing: l.id,
+    color: l.color,
+  });
+  ui.placing = false;
+  ui.tab = 0;
+  collapsed = false;
+  save();
+  panel();
+  map.focus(l.points);
 }
 function selectStation(p) {
   const found = s.stations
@@ -310,6 +513,7 @@ function selectStation(p) {
   } else {
     if (!found)
       return notify("Select a station dot, or choose Place to add one.");
+    if (d.editing) return editStop(found.p);
     const pos = found.p,
       last = d.points.at(-1);
     if (last && distance(last, pos) < 150)
@@ -320,34 +524,59 @@ function selectStation(p) {
       return notify(
         "Choose a road station. Place in Bus or Cut & cover mode to snap.",
       );
-    if (last) {
-      const leg = routed()
-        ? roads.route(
-            roads.snap(last, 0),
-            roads.snap(pos, 0),
-            d.mode < 3 ? s.owned : null,
-          )
-        : [last, pos];
-      if (!leg)
-        return notify(
-          "No connected road path. Check unlocked districts and station locations.",
-        );
-      if (
-        d.method === "surface" &&
-        d.mode >= 2 &&
-        s.sites.some((v) => v.ring && band(last, pos, v.ring))
-      )
-        return notify(
-          "Track conflicts with a project. Choose another alignment.",
-        );
-      d.legs.push(leg);
-    }
-    d.points.push(pos);
-    if (d.mode < 3 && quote(d, s.owned).rights) {
-      d.points.pop();
-      d.legs.pop();
-      return notify("Unlock the districts between stations first.");
-    }
+    const attach = (leg) => {
+      if (last) {
+        if (!leg)
+          return notify(
+            "No connected road path. Check unlocked districts and station locations.",
+          );
+        if (
+          d.method === "surface" &&
+          d.mode >= 2 &&
+          s.sites.some((v) => v.ring && band(last, pos, v.ring))
+        )
+          return notify(
+            "Track conflicts with a project. Choose another alignment.",
+          );
+        d.legs.push(leg);
+      }
+      d.points.push(pos);
+      if (d.mode < 3 && quote(d, s.owned).rights) {
+        d.points.pop();
+        d.legs.pop();
+        return notify("Unlock the districts between stations first.");
+      }
+    };
+    if (!last || !routed()) return attach(last ? [last, pos] : null);
+    // Long road routes are found in the worker; ignore the answer if the plan moved on.
+    const plan = [
+      drafts,
+      d.points.length,
+      String(d.points.at(-1)),
+      d.mode,
+      d.method,
+    ].join();
+    route(
+      roads.snap(last, 0),
+      roads.snap(pos, 0),
+      d.mode < 3 ? s.owned : null,
+      (leg) => {
+        if (
+          plan !==
+          [
+            drafts,
+            d.points.length,
+            String(d.points.at(-1)),
+            d.mode,
+            d.method,
+          ].join()
+        )
+          return;
+        attach(leg);
+        panel();
+        map.render();
+      },
+    );
   }
 }
 function impactRows(v) {
@@ -361,23 +590,31 @@ function impactRows(v) {
   );
 }
 function build() {
+  const line = edited();
+  if (!line) d.color = nextColor(s.lines);
   const q = quote(d, s.owned),
     ready = d.points.length >= 2;
-  const estimate = ready
-    ? forecast({ ...s, lines: [...s.lines, d] }, data).stats.at(-1)
-    : null;
-  const review = (ui.review =
-    ready && d.mode >= 2 && d.method === "surface"
-      ? impact(d.points, true, db, cleared)
-      : null);
-  const sum = q.cost + (review ? review.cost + review.clear : 0);
+  const surface = ready && d.mode >= 2 && d.method === "surface";
+  const plan = surface ? d.points.join(";") + "|" + cleared.size : "";
+  // The buyout review only changes when the route or clearances change.
+  if (plan !== reviewed) {
+    reviewed = plan;
+    reviewCache = surface ? impact(d.points, true, db, cleared) : null;
+  }
+  const review = (ui.review = surface ? reviewCache : null);
+  const works = line ? editCost(quote(line, s.owned), q) : q.cost;
+  const sum = works + (review ? review.cost + review.clear : 0);
   const occupied = s.stations.filter(
     (v) =>
       !s.lines.some((l) => l.points.some((p) => distance(p, v.p) < 1)) &&
       !d.points.some((p) => distance(p, v.p) < 1),
   );
   $("panel").innerHTML =
-    '<h2>Build a line</h2><div class="pair">' +
+    "<h2>" +
+    (line
+      ? '<span style="color:' + ink(line) + '">●</span> Edit ' + lineName(line)
+      : "Build a line") +
+    '</h2><div class="pair">' +
     button("place", "1 · Place stations", ui.placing ? "active" : "") +
     button("connect", "2 · Connect", !ui.placing ? "active" : "") +
     "</div>" +
@@ -387,19 +624,26 @@ function build() {
           ? "Click near a street to snap a station to the road."
           : "Click on land to place rail stations.") +
         " Switch to Connect when ready."
-      : "Click station dots in travel order. " +
-        (routed()
-          ? "The line follows mapped roads."
-          : "Track runs directly between stations.")) +
+      : line
+        ? "Tap a station to add it where it fits best. Tap a stop on the line to remove it."
+        : "Click station dots in travel order. " +
+          (routed()
+            ? "The line follows mapped roads."
+            : "Track runs directly between stations.")) +
     "</div>" +
-    '<div class="modes">' +
-    modes
-      .map(([name], i) =>
-        button("mode" + i, name, d.mode === i ? "active" : ""),
-      )
-      .join("") +
-    "</div>" +
-    (d.mode >= 2
+    (line
+      ? row(
+          "Service",
+          modes[d.mode][0] + (d.mode >= 2 ? " · " + methods[d.method] : ""),
+        )
+      : '<div class="modes">' +
+        modes
+          .map(([name], i) =>
+            button("mode" + i, name, d.mode === i ? "active" : ""),
+          )
+          .join("") +
+        "</div>") +
+    (d.mode >= 2 && !line
       ? '<small>Track construction</small><div class="pair methods">' +
         Object.entries(methods)
           .map(([k, v]) => button(k, v, d.method === k ? "active" : ""))
@@ -415,37 +659,54 @@ function build() {
     fare(d, "ticket") +
     row("Connected · " + q.km.toFixed(2) + " km", d.points.length) +
     (ready
-      ? row(
-          "Weekday rides",
-          '<span id="pred">' + num(estimate.rides) + "</span>",
-        ) +
-        row(
-          "Farebox / month",
-          '<span id="box">' + money(estimate.revenue) + "</span>",
-        ) +
+      ? row("Weekday rides", '<span id="pred">…</span>') +
+        row("Farebox / month", '<span id="box">…</span>') +
         row("Operations / month", money(q.expense)) +
-        row("Track, platforms & fleet", money(q.cost - q.rights * 2)) +
-        (q.rights ? row("Corridor rights", money(q.rights * 2)) : "") +
+        (line
+          ? row("New track, platforms & fleet", money(works))
+          : row("Track, platforms & fleet", money(q.cost - q.rights * 2)) +
+            (q.rights ? row("Corridor rights", money(q.rights * 2)) : "")) +
         (review
           ? "<hr><small>20 m right of way</small>" + impactRows(review)
           : "")
       : "") +
     (d.points.length
       ? '<div class="row">' +
-        button("undoStop", "Undo stop") +
-        button("cancel", "Clear route") +
+        button(
+          "undoStop",
+          line ? "Undo" : "Undo stop",
+          "",
+          !!line && !ui.edits.length,
+        ) +
+        button("cancel", line ? "Stop editing" : "Clear route") +
         "</div>"
       : "") +
     (ready
       ? button(
           "open",
-          (review?.hits.length ? "Clear & open" : "Open line") +
+          (line
+            ? review?.hits.length
+              ? "Clear & save"
+              : "Save changes"
+            : review?.hits.length
+              ? "Clear & open"
+              : "Open line") +
             " · " +
             money(sum),
           "primary",
         )
       : "") +
-    '<p class="note">Stations are planned for free. Each service pays for its platforms when it opens. Changing service or construction resets the route but keeps stations.</p>';
+    '<p class="note">' +
+    (line
+      ? "New track, platforms and vehicles are paid when you save. Removed track is not refunded."
+      : "Stations are planned for free. Each service pays for its platforms when it opens. Changing service or construction resets the route but keeps stations.") +
+    "</p>";
+  const estimate = (t) => {
+    if (!$("pred")) return;
+    $("pred").textContent = num(t.rides);
+    $("box").textContent = money(t.revenue);
+  };
+  if (ready) preview(withDraft(), estimate);
   function update() {
     panel();
     map.render();
@@ -464,16 +725,17 @@ function build() {
       save();
       update();
     });
-  modes.forEach((m, i) =>
-    on("mode" + i, () => {
-      if (i === d.mode) return;
-      resetRoute();
-      d.mode = i;
-      d.fare = [1.25, 2, 2.5, 6, 25][i];
-      update();
-    }),
-  );
-  if (d.mode >= 2)
+  if (!line)
+    modes.forEach((m, i) =>
+      on("mode" + i, () => {
+        if (i === d.mode) return;
+        resetRoute();
+        d.mode = i;
+        d.fare = [1.25, 2, 2.5, 6, 25][i];
+        update();
+      }),
+    );
+  if (d.mode >= 2 && !line)
     for (const k of Object.keys(methods))
       on(k, () => {
         if (k !== d.method) {
@@ -486,22 +748,24 @@ function build() {
     const n = $("ticket").valueAsNumber;
     if (Number.isFinite(n) && n >= 0 && n <= 250) {
       d.fare = Math.round(n * 100) / 100;
-      if (ready) {
-        const t = forecast({ ...s, lines: [...s.lines, d] }, data).stats.at(-1);
-        $("pred").textContent = num(t.rides);
-        $("box").textContent = money(t.revenue);
-      }
+      if (ready) preview(withDraft(), estimate);
     }
   };
   $("ticket").onchange = () => readFare("ticket", d);
   if (d.points.length) {
     on("undoStop", () => {
-      d.points.pop();
-      d.legs.pop();
+      if (line) Object.assign(d, ui.edits.pop());
+      else {
+        d.points.pop();
+        d.legs.pop();
+      }
+      save();
       update();
     });
     on("cancel", () => {
+      if (line) ui.tab = 1;
       resetRoute();
+      save();
       update();
     });
   }
@@ -534,20 +798,34 @@ function build() {
         return;
       pay(sum, () => {
         if (review) demolish(review.hits, d.points);
-        s.lines.push({
-          ...d,
-          method: d.mode < 2 ? "road" : d.method,
-          cost: sum,
-          opened: s.month,
-        });
+        if (line) {
+          Object.assign(line, {
+            points: d.points,
+            legs: d.legs,
+            fare: d.fare,
+            cost: (line.cost || 0) + sum,
+          });
+          notify(lineName(line) + " updated");
+        } else {
+          const l = create(s, {
+            points: d.points,
+            legs: d.legs,
+            mode: d.mode,
+            fare: d.fare,
+            method: d.mode < 2 ? "road" : d.method,
+            cost: sum,
+            opened: s.month,
+          });
+          s.lines.push(l);
+          notify(lineName(l) + " open · press play to advance time");
+        }
         resetRoute();
         ui.tab = 1;
-        notify("Line " + s.lines.length + " open · press play to advance time");
       });
     });
 }
 function network() {
-  const r = results;
+  const r = now();
   $("panel").innerHTML =
     "<h2>My network</h2><small>Monthly ledger</small>" +
     row("Ride grants", money(r.grant)) +
@@ -590,11 +868,9 @@ function network() {
         const t = r.stats[i];
         return (
           '<hr><h3><span style="color:' +
-          colors[i % 6] +
+          ink(l) +
           '">●</span> ' +
-          modes[l.mode][0] +
-          " " +
-          (i + 1) +
+          lineName(l) +
           " · " +
           t.km.toFixed(1) +
           " km</h3>" +
@@ -614,7 +890,8 @@ function network() {
           (t.intercity ? row("Intercity trips", num(t.intercity)) : "") +
           '<div class="row">' +
           button("show" + i, "Locate") +
-          button("close" + i, "Retire line") +
+          button("edit" + i, d.editing === l.id ? "Editing" : "Edit") +
+          button("close" + i, "Retire") +
           "</div>"
         );
       })
@@ -633,8 +910,10 @@ function network() {
       if (readFare("fare" + i, l)) refresh();
     };
     on("show" + i, () => map.focus(l.points));
+    on("edit" + i, () => editLine(l));
     on("close" + i, () => {
-      if (confirm("Retire this line permanently? No refund.")) {
+      if (confirm("Retire " + lineName(l) + " permanently? No refund.")) {
+        if (d.editing === l.id) resetRoute();
         s.lines.splice(i, 1);
         refresh();
       }
@@ -840,6 +1119,7 @@ function designer(lot) {
   drawBudget();
 }
 function portfolio() {
+  const results = now();
   $("panel").innerHTML =
     "<h2>Property portfolio</h2>" +
     button("returnLand", "← Develop land") +
@@ -1088,7 +1368,7 @@ function land() {
           phase === "open" ? "Income / month" : "Time to open",
           phase === "open"
             ? money(
-                results.lots.get(lot)?.net ??
+                now().lots.get(lot)?.net ??
                   income(lot, uplift(lot.p, s.lines, s.month)),
               )
             : lot.opens - s.month + " months",
@@ -1165,6 +1445,18 @@ function draw(p) {
   }
   map.render();
 }
+// Worker and job counts for the 500 m cell under a screen point.
+function inspect(at) {
+  if (!zoneIndex.size)
+    data.zones.forEach((z, i) => zoneIndex.set(z[0] + "," + z[1], i));
+  const [x, y] = map.world(at).map((v) => Math.floor(v / 500) * 500 + 250);
+  const id = zoneIndex.get(x + "," + y) ?? -1;
+  $("inspect").textContent =
+    num(data.home[id] || 0) +
+    " resident workers · " +
+    num(data.work[id] || 0) +
+    " jobs";
+}
 function pointers() {
   let start, last, moved, painting;
   const touches = new Map();
@@ -1186,17 +1478,7 @@ function pointers() {
   };
   canvas.onpointermove = (e) => {
     if (!touches.has(e.pointerId)) {
-      if (ui.heat) {
-        const [x, y] = map
-          .world(point(e))
-          .map((v) => Math.floor(v / 500) * 500 + 250);
-        const id = data.zones.findIndex((z) => z[0] === x && z[1] === y);
-        $("inspect").textContent =
-          num(data.home[id] || 0) +
-          " resident workers · " +
-          num(data.work[id] || 0) +
-          " jobs";
-      }
+      if (ui.heat) inspect(point(e));
       return;
     }
     const p = point(e);
@@ -1221,8 +1503,11 @@ function pointers() {
   canvas.onpointerup = canvas.onpointercancel = (e) => {
     touches.delete(e.pointerId);
     if (painting) save();
-    else if (!moved && e.type === "pointerup" && e.button === 0)
+    else if (!moved && e.type === "pointerup" && e.button === 0) {
+      // A tap reads the heatmap cell too, since touch has no hover.
+      if (ui.heat) inspect(point(e));
       click(map.world(point(e)));
+    }
     if (touches.size) last = [...touches.values()][0];
     painting = false;
     moved = true;
@@ -1304,6 +1589,10 @@ function setup() {
             : e.target.checked;
       if (!ui.ink) marker(-1);
       $("inspect").hidden = !ui.heat;
+      if (name === "heat" && ui.heat)
+        $("inspect").textContent = matchMedia("(hover: none)").matches
+          ? "Tap a cell for its counts"
+          : "Point at a cell for its counts";
       map.render();
     };
   on("help", () => {
@@ -1313,12 +1602,16 @@ function setup() {
   on("close", () => document.querySelector("dialog").close());
   on("reset", () => {
     if (confirm("Delete your local Right of Way save and start again?")) {
+      resetting = true;
       localStorage.removeItem(key);
       location.reload();
     }
   });
   pointers();
+  watchUpdates();
   play(0);
+  // New players start with the guide open.
+  if (fresh) document.querySelector("dialog").showModal();
   let elapsed = 0;
   setInterval(() => {
     if (speed && ++elapsed >= (speed === 1 ? 5 : 1)) {
@@ -1327,6 +1620,30 @@ function setup() {
     }
   }, 1000);
 }
+// Offers a reload when a new version is deployed while the game is open.
+function watchUpdates() {
+  const box = $("update");
+  const updates = makeUpdateWatcher({
+    onUpdate: () => (box.hidden = false),
+  });
+  on("reload", () => {
+    save();
+    location.reload();
+  });
+  on("later", () => (box.hidden = true));
+  updates.check({ force: true });
+  setInterval(() => updates.check(), 5 * 60 * 1000);
+  addEventListener("focus", () => updates.check());
+  addEventListener("online", () => updates.check());
+  window.__rightOfWay = {
+    checkForUpdate: () => updates.check({ force: true }),
+  };
+}
+addEventListener("pagehide", save);
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) save();
+  else if (window.__rightOfWay) window.__rightOfWay.checkForUpdate();
+});
 start().catch((e) => {
   console.error(e);
   $("notice").textContent = "Could not load the regional map. Reload to retry.";

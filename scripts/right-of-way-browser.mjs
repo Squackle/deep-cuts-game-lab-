@@ -1,0 +1,235 @@
+// Right of Way browser checks in headless Chromium against a local static server:
+// first-visit guide, update popup, a half-built route surviving reload, stable line
+// numbers and colours, editing an open line, and the heatmap readout by tap.
+//   ROW_URL=http://127.0.0.1:4183/right-of-way/ node --test scripts/right-of-way-browser.mjs
+// PLAYWRIGHT_MODULE points at playwright-core's index.mjs (as in lab-browser-smoke).
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+const { chromium } = await import(
+  process.env.PLAYWRIGHT_MODULE || "playwright-core"
+);
+const url = process.env.ROW_URL || "http://127.0.0.1:4183/right-of-way/";
+const root = new URL("../right-of-way/", import.meta.url);
+const { streets } = await import(new URL("streets.mjs", root));
+const KEY = "right-of-way.tx.1";
+
+const bytes = readFileSync(new URL("streets.bin", root));
+const road = streets(
+  bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.length),
+);
+const owned = ["-1,-1", "0,-1", "-1,0", "0,0"];
+const stop = (p) => road.point(road.snap(p, 180, owned));
+const leg = (a, b) => road.route(road.snap(a, 0), road.snap(b, 0), owned);
+// South Congress, Downtown and UT Austin, snapped to roads like the game does.
+const [south, downtown, ut] = [
+  [-850, 2410],
+  [-10, -300],
+  [500, -2050],
+].map(stop);
+const bus = (points, extra = {}) => ({
+  points,
+  legs: points.slice(1).map((p, k) => leg(points[k], p)),
+  mode: 0,
+  fare: 1.25,
+  method: "road",
+  ...extra,
+});
+const save = (lines, more = {}) =>
+  JSON.stringify({
+    cash: 900,
+    owned,
+    lines,
+    sites: [],
+    drawings: [],
+    month: 1,
+    bonus: false,
+    stations: [south, downtown, ut].map((p) => ({ p })),
+    ...more,
+  });
+
+let browser;
+test.before(async () => (browser = await chromium.launch()));
+test.after(() => browser?.close());
+
+async function open(state, opts = {}) {
+  const page = await browser.newPage({
+    viewport: { width: 1280, height: 800 },
+    ...opts,
+  });
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  page.on("dialog", (d) => d.accept());
+  await page.addInitScript(
+    ([key, s]) => {
+      if (s !== null && !sessionStorage.getItem("seeded")) {
+        localStorage.setItem(key, s);
+        sessionStorage.setItem("seeded", "1");
+      }
+      HTMLCanvasElement.prototype.setPointerCapture = () => {};
+    },
+    [KEY, state],
+  );
+  await page.goto(url);
+  await ready(page);
+  return { page, errors };
+}
+const ready = (page) =>
+  page.waitForFunction(
+    () =>
+      document.querySelector("#notice")?.hidden &&
+      /\d/.test(document.querySelector("#rides")?.textContent || ""),
+    null,
+    { timeout: 180000 },
+  );
+// World metres to page pixels for the opening Austin view (map.go(0)).
+async function at(page, [px, py]) {
+  const box = await page.locator("#map").boundingBox();
+  const z = Math.min((box.width - 340) / 8800, box.height / 8500);
+  return [(box.width + 320) / 2 + px * z, box.y + box.height / 2 + py * z];
+}
+const saved = (page) =>
+  page.evaluate((key) => JSON.parse(localStorage.getItem(key)), KEY);
+
+test("a new player starts with the guide open; a returning one does not", async () => {
+  const first = await open(null);
+  assert.ok(await first.page.locator("dialog").evaluate((d) => d.open));
+  await first.page.click("#close");
+  assert.deepEqual(first.errors, []);
+  await first.page.close();
+  const back = await open(save([]));
+  assert.equal(
+    await back.page.locator("dialog").evaluate((d) => d.open),
+    false,
+  );
+  await back.page.close();
+});
+
+test("a new deploy shows the reload popup, and Reload keeps the save", async () => {
+  const { page, errors } = await open(save([bus([south, downtown])]));
+  // Watcher requests for style.css carry ?v=; serve the real file, plus a
+  // comment once the "deploy" happens. The local server sends no ETag, so the
+  // watcher hashes the body.
+  let version = "";
+  await page.route(/style\.css\?v=/, async (route) => {
+    if (route.request().method() === "HEAD")
+      return route.fulfill({ status: 200, contentType: "text/css", body: "" });
+    const real = await (await route.fetch()).text();
+    await route.fulfill({
+      status: 200,
+      contentType: "text/css",
+      body: real + (version ? "/*" + version + "*/" : ""),
+    });
+  });
+  await page.evaluate(() => window.__rightOfWay.checkForUpdate());
+  await page.evaluate(() => window.__rightOfWay.checkForUpdate());
+  assert.ok(
+    await page.locator("#update").isHidden(),
+    "no popup without a change",
+  );
+  version = "b";
+  await page.evaluate(() => window.__rightOfWay.checkForUpdate());
+  await page.locator("#update").waitFor({ state: "visible" });
+  await page.click("#later");
+  assert.ok(await page.locator("#update").isHidden());
+  version = "c";
+  await page.evaluate(() => window.__rightOfWay.checkForUpdate());
+  await page.locator("#update").waitFor({ state: "visible" });
+  await Promise.all([page.waitForEvent("load"), page.click("#reload")]);
+  await ready(page);
+  assert.equal((await saved(page)).lines.length, 1);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test("a half-built route survives a reload", async () => {
+  const { page, errors } = await open(save([]));
+  await page.click("#connect");
+  await page.mouse.click(...(await at(page, south)));
+  await page.mouse.click(...(await at(page, downtown)));
+  await page.locator("#open").waitFor();
+  await page.reload();
+  await ready(page);
+  await page.locator("#open").waitFor();
+  assert.equal((await saved(page)).draft.points.length, 2);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test("lines keep their number and colour when another retires; colours don't repeat", async () => {
+  const lines = Array.from({ length: 8 }, () => bus([south, downtown]));
+  const { page, errors } = await open(save(lines));
+  await page.click("#tab1");
+  const names = () =>
+    page.$$eval("#panel h3", (hs) =>
+      hs.map((h) => [
+        h.textContent.split(" · ")[0].slice(2),
+        h.querySelector("span").style.color,
+      ]),
+    );
+  const before = await names();
+  assert.equal(new Set(before.map(([, c]) => c)).size, 8, "8 lines, 8 colours");
+  await page.click("#close1");
+  const after = await names();
+  assert.deepEqual(
+    after,
+    before.filter((_, i) => i !== 1),
+  );
+  assert.ok(after.some(([n]) => n === "Bus 8"));
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test("an open line can be extended and shortened", async () => {
+  const { page, errors } = await open(
+    save([bus([south, downtown])], { cash: 900 }),
+  );
+  await page.click("#tab1");
+  await page.click("#edit0");
+  await page.locator("#panel h2", { hasText: "Edit Bus 1" }).waitFor();
+  await page.click("#center");
+  assert.equal(
+    await page.locator("#mode0").count(),
+    0,
+    "service is fixed while editing",
+  );
+  await page.mouse.click(...(await at(page, ut)));
+  await page.locator("#open", { hasText: "Save changes" }).waitFor();
+  const cash = (await saved(page)).cash;
+  await page.click("#open");
+  let s = await saved(page);
+  assert.equal(s.lines[0].points.length, 3);
+  assert.equal(s.lines[0].legs.length, 2);
+  assert.equal(s.lines[0].id, 1);
+  assert.ok(s.cash < cash, "the extension was paid for");
+  // Remove the middle stop again: no refund.
+  await page.click("#edit0");
+  await page.click("#center");
+  await page.mouse.click(...(await at(page, downtown)));
+  await page.click("#open");
+  s = await saved(page);
+  assert.equal(s.lines[0].points.length, 2);
+  assert.equal(s.lines[0].legs.length, 1);
+  assert.ok(s.cash <= cash);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test("the heatmap readout works by tap on a phone", async () => {
+  const { page, errors } = await open(save([]), {
+    viewport: { width: 390, height: 844 },
+    isMobile: true,
+    hasTouch: true,
+  });
+  await page.click("#layers");
+  await page.selectOption("#heat", "home");
+  await page.click("#layers");
+  const box = await page.locator("#map").boundingBox();
+  await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 3);
+  await page.waitForFunction(() =>
+    /resident workers/.test(document.querySelector("#inspect").textContent),
+  );
+  assert.ok(await page.locator("#inspect").isVisible());
+  assert.deepEqual(errors, []);
+  await page.close();
+});

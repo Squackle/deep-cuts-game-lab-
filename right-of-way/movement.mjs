@@ -73,7 +73,7 @@ export function movement(map, s, ui) {
         const legs = l.points
           .slice(1)
           .map((p, k) => path(l.legs?.[k] || [l.points[k], p]));
-        return { i, stops, legs, rail: l.mode >= 2 };
+        return { i, stops, legs, rail: l.mode >= 2, color: l.color };
       });
     }
     for (const r of routes) {
@@ -87,9 +87,12 @@ export function movement(map, s, ui) {
   let oldX, oldY, oldZ;
   function frame(t) {
     requestAnimationFrame(frame);
-    if (t - last < 32 || document.hidden) return;
+    if (document.hidden) return;
     const [ox, oy] = map.screen([0, 0]),
       z = map.screen([1, 0])[0] - ox;
+    // Follow the camera every frame while it moves; animate at about 30 FPS otherwise.
+    const still = ox === oldX && oy === oldY && z === oldZ;
+    if (still && t - last < 32) return;
     const base = document.querySelector("#map");
     const w = base.clientWidth,
       h = base.clientHeight;
@@ -129,7 +132,7 @@ export function movement(map, s, ui) {
           // One batch alights at this stop while another walks toward the next departure.
           if (time < 2) {
             const [u, v] = map.screen(r.stops[forward ? k : k + 1].p);
-            c.fillStyle = "#234556";
+            c.fillStyle = "#142b37";
             for (let i = 0; i < Math.min(22, r.rides); i++) {
               const f = Math.max(0, 1 - (time - 0.55 - i * 0.035) * 2);
               if (f)
@@ -180,7 +183,7 @@ export function movement(map, s, ui) {
               const sx = a + dx * f + jitter,
                 sy = b + dy * f + ((seed % 17) - 8) * 0.6;
               if (sx < 0 || sy < 0 || sx > w || sy > h) continue;
-              c.fillStyle = i % 3 ? "#142b37" : "#b63b18";
+              c.fillStyle = "#142b37";
               c.fillRect(sx | 0, sy | 0, z > 0.45 ? 3 : 2, z > 0.45 ? 5 : 3);
               remaining--;
             }
@@ -195,7 +198,7 @@ export function movement(map, s, ui) {
         c.fillRect(-size, -5, size * 2, 11);
         c.fillStyle = "#fff";
         c.fillRect(1 - size, -4, size * 2 - 2, 8);
-        c.fillStyle = colors[r.i % colors.length];
+        c.fillStyle = r.color || colors[r.i % colors.length];
         c.fillRect(2 - size, -3, size * 2 - 7, 6);
         c.fillStyle = "#153446";
         c.fillRect(size - 4, -3, 2, 6);

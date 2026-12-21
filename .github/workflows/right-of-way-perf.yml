@@ -1,0 +1,39 @@
+name: Right of Way pan benchmark
+on:
+  pull_request:
+    paths:
+      - 'right-of-way/**'
+      - 'scripts/right-of-way-pan-bench.mjs'
+      - '.github/workflows/right-of-way-perf.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: right-of-way-perf-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  pan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+      - name: Install pinned isolated browser driver
+        run: |
+          npm install --prefix "$RUNNER_TEMP/row-bench" --no-save --no-package-lock --ignore-scripts playwright-core@1.56.1
+          node "$RUNNER_TEMP/row-bench/node_modules/playwright-core/cli.js" install --with-deps chromium
+      - name: Compare main with this change (headless Chromium, not a real phone)
+        run: |
+          git worktree add "$RUNNER_TEMP/main" origin/main
+          python3 -m http.server 4181 --bind 127.0.0.1 --directory "$RUNNER_TEMP/main" > "$RUNNER_TEMP/main.log" 2>&1 &
+          python3 -m http.server 4182 --bind 127.0.0.1 > "$RUNNER_TEMP/head.log" 2>&1 &
+          curl --fail --silent --retry 5 --retry-connrefused http://127.0.0.1:4181/right-of-way/ > /dev/null
+          curl --fail --silent --retry 5 --retry-connrefused http://127.0.0.1:4182/right-of-way/ > /dev/null
+          export PLAYWRIGHT_MODULE="$RUNNER_TEMP/row-bench/node_modules/playwright-core/index.mjs"
+          node scripts/right-of-way-pan-bench.mjs main=http://127.0.0.1:4181/right-of-way/ change=http://127.0.0.1:4182/right-of-way/
