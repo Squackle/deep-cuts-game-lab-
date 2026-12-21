@@ -1,0 +1,7 @@
+023130033 23.9MB https://minedbuildings.z5.web.core.windows.net/global-buildings/2026-02-03/global-buildings.geojsonl/RegionName=UnitedStates/quadkey=023130033/part-00004-4feead82-d499-422b-94cb-c036c212127a.c000.csv.gz
+023130120 40.6MB https://minedbuildings.z5.web.core.windows.net/global-buildings/2026-02-03/global-buildings.geojsonl/RegionName=UnitedStates/quadkey=023130120/part-00140-4feead82-d499-422b-94cb-c036c212127a.c000.csv.gz
+023130121 32.7MB https://minedbuildings.z5.web.core.windows.net/global-buildings/2026-02-03/global-buildings.geojsonl/RegionName=UnitedStates/quadkey=023130121/part-00189-4feead82-d499-422b-94cb-c036c212127a.c000.csv.gz
+023130122 35.0MB https://minedbuildings.z5.web.core.windows.net/global-buildings/2026-02-03/global-buildings.geojsonl/RegionName=UnitedStates/quadkey=023130122/part-00123-4feead82-d499-422b-94cb-c036c212127a.c000.csv.gz
+023130123 7.6MB https://minedbuildings.z5.web.core.windows.net/global-buildings/2026-02-03/global-buildings.geojsonl/RegionName=UnitedStates/quadkey=023130123/part-00197-4feead82-d499-422b-94cb-c036c212127a.c000.csv.gz
+023130211 46.6MB https://minedbuildings.z5.web.core.windows.net/global-buildings/2026-02-03/global-buildings.geojsonl/RegionName=UnitedStates/quadkey=023130211/part-00183-4feead82-d499-422b-94cb-c036c212127a.c000.csv.gz
+023130300 19.5MB https://minedbuildings.z5.web.core.windows.net/global-buildings/2026-02-03/global-buildings.geojsonl/RegionName=UnitedStates/quadkey=023130300/part-00148-4feead82-d499-422b-94cb-c036c212127a.c000.csv.gz

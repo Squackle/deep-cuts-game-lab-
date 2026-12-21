@@ -1,0 +1,238 @@
+import { distance, tile } from "./engine.mjs";
+export const sqft = 10.76391;
+export function area(p) {
+  let a = 0;
+  for (let i = 0, j = p.length - 1; i < p.length; j = i++)
+    a += p[j][0] * p[i][1] - p[i][0] * p[j][1];
+  return Math.abs(a / 2);
+}
+export function contains(ring, [x, y]) {
+  let yes = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [a, b] = ring[i],
+      [c, d] = ring[j];
+    if (b > y !== d > y && x < ((c - a) * (y - b)) / (d - b) + a) yes = !yes;
+  }
+  return yes;
+}
+function cross(a, b, p) {
+  return (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]);
+}
+function intersects(a, b, c, d) {
+  for (let k = 0; k < 2; k++)
+    if (
+      Math.max(a[k], b[k]) < Math.min(c[k], d[k]) ||
+      Math.min(a[k], b[k]) > Math.max(c[k], d[k])
+    )
+      return false;
+  return (
+    cross(a, b, c) * cross(a, b, d) <= 0 && cross(c, d, a) * cross(c, d, b) <= 0
+  );
+}
+function pointDist(a, b, p) {
+  const x = b[0] - a[0],
+    y = b[1] - a[1];
+  const t = Math.min(
+    1,
+    Math.max(0, ((p[0] - a[0]) * x + (p[1] - a[1]) * y) / (x * x + y * y || 1)),
+  );
+  return Math.hypot(p[0] - a[0] - t * x, p[1] - a[1] - t * y);
+}
+export function band(a, b, ring, r = 10) {
+  if (contains(ring, a) || contains(ring, b)) return true;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const c = ring[i],
+      d = ring[j];
+    if (
+      intersects(a, b, c, d) ||
+      pointDist(a, b, c) <= r ||
+      pointDist(c, d, a) <= r ||
+      pointDist(c, d, b) <= r
+    )
+      return true;
+  }
+  return false;
+}
+export function overlaps(a, b) {
+  return (
+    contains(a, b[0]) || a.some((p, i) => band(p, a[(i + 1) % a.length], b, 0))
+  );
+}
+export function bounds(p) {
+  const xs = p.map((v) => v[0]),
+    ys = p.map((v) => v[1]);
+  return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+}
+export function validSite(p, s, water) {
+  if (p.length < 3 || area(p) < 150)
+    return "Draw at least 150 m² with three or more corners.";
+  if (area(p) > 300000) return "Keep the selection below 30 hectares.";
+  const [l, t, r, b] = bounds(p);
+  if (r - l > 1800 || b - t > 1800) return "Sites can span up to 1.8 km.";
+  for (let i = 0; i < p.length; i++) {
+    const a = p[i],
+      c = p[(i + 1) % p.length];
+    if (distance(a, c) < 3)
+      return "Keep corners 3 m apart. Use Review to close the outline.";
+    for (let j = i + 2; j < p.length; j++) {
+      if (!i && j === p.length - 1) continue;
+      if (intersects(a, c, p[j], p[(j + 1) % p.length]))
+        return "The outline crosses itself. Undo a corner.";
+    }
+    const steps = Math.ceil(distance(a, c) / 10);
+    for (let j = 0; j < steps; j++) {
+      const q = a.map((x, k) => x + ((c[k] - x) * j) / steps);
+      if (!s.owned.includes(tile(q)))
+        return "Unlock every affected tile first.";
+      if (water(q)) return "Move the boundary away from water.";
+    }
+  }
+  for (let x = l; x < r; x += 25)
+    for (let y = t; y < b; y += 25)
+      if (contains(p, [x, y]) && water([x, y]))
+        return "The site contains water.";
+  if (s.sites.some((v) => (v.ring ? overlaps(v.ring, p) : contains(p, v.p))))
+    return "Another project already owns this area.";
+  if (s.stations.some((v) => contains(p, v.p)))
+    return "Keep the station outside your project.";
+  for (const line of s.lines)
+    if (
+      line.method === "surface" &&
+      line.points.some((v, i) => i && band(line.points[i - 1], v, p))
+    )
+      return "Keep clear of surface track.";
+  return "";
+}
+
+// The compact database stores one cell per first vertex, in metres relative to its 250 m grid.
+// No individual building objects are retained outside the viewport or impact review.
+export function footprints(buffer) {
+  const a = new Int16Array(buffer),
+    cells = new Map();
+  for (let i = 0; i < a.length;) {
+    const count = (a[i + 2] & 65535) + 65536 * (a[i + 3] & 65535);
+    cells.set(a[i] * 4096 + a[i + 1], i);
+    i += 4 + count;
+  }
+  function query([l, t, r, b], fn, pad = 750) {
+    for (
+      let x = Math.floor((l - pad) / 250);
+      x <= Math.floor((r + pad) / 250);
+      x++
+    )
+      for (
+        let y = Math.floor((t - pad) / 250);
+        y <= Math.floor((b + pad) / 250);
+        y++
+      ) {
+        const h = cells.get(x * 4096 + y);
+        if (h === undefined) continue;
+        const end = h + 4 + (a[h + 2] & 65535) + 65536 * (a[h + 3] & 65535);
+        for (let i = h + 4; i < end;) {
+          const id = i,
+            n = a[i++],
+            height = a[i++];
+          const ring = [];
+          for (let j = 0; j < n; j++)
+            ring.push([250 * x + a[i++], 250 * y + a[i++]]);
+          fn({ id, ring, height });
+        }
+      }
+  }
+  return { query };
+}
+import { rates } from "./rates.mjs";
+const key = ([x, y]) => [Math.floor(x / 2000), Math.floor(y / 2000)].join(",");
+export function hasRate(p) {
+  return key(p) in rates;
+}
+export function landRate([x, y]) {
+  if (hasRate([x, y])) return rates[key([x, y])];
+  const km =
+    Math.min(Math.hypot(x, y), Math.hypot(x + 72200, y - 93500)) / 1000;
+  const town =
+    Math.min(
+      Math.hypot(x + 19200, y - 42500),
+      Math.hypot(x + 36700, y - 62700),
+      Math.hypot(x - 6200, y + 26700),
+    ) / 1000;
+  return (
+    1.8 +
+    175 * Math.exp(-km / 1.8) +
+    20 * Math.exp(-km / 10) +
+    24 * Math.exp(-town / 3)
+  );
+}
+export function impact(path, rail, db, cleared) {
+  const hits = new Map();
+  let land = 0;
+  if (rail) {
+    for (let i = 1; i < path.length; i++) {
+      const a = path[i - 1],
+        b = path[i],
+        n = Math.ceil(distance(a, b) / 500);
+      for (let j = 0; j < n; j++) {
+        const p = a.map((v, k) => v + ((b[k] - v) * (j + 0.5)) / n);
+        land += (landRate(p) * distance(a, b) * 20 * sqft) / n;
+        db.query([p[0] - 260, p[1] - 260, p[0] + 260, p[1] + 260], (v) => {
+          if (!cleared.has(v.id) && !hits.has(v.id) && band(a, b, v.ring))
+            hits.set(v.id, v);
+        });
+      }
+    }
+  } else {
+    land =
+      (area(path) * sqft * path.reduce((a, v) => a + landRate(v), 0)) /
+      path.length;
+    db.query(bounds(path), (v) => {
+      if (!cleared.has(v.id) && overlaps(path, v.ring)) hits.set(v.id, v);
+    });
+  }
+  let improvements = 0,
+    clear = 0,
+    floor = 0;
+  for (const v of hits.values()) {
+    const footprint = area(v.ring) * sqft;
+    const stories = v.height || (footprint > 12000 ? 2 : 1);
+    const sf = footprint * stories;
+    floor += sf;
+    improvements += sf * (stories >= 6 ? 190 : footprint > 25000 ? 85 : 125);
+    clear += Math.max(10000, sf * (stories >= 6 ? 24 : stories >= 3 ? 15 : 8));
+  }
+  return {
+    land: land / 1e6,
+    improvements: improvements / 1e6,
+    cost: ((land + improvements) * 1.1) / 1e6,
+    clear: clear / 1e6,
+    floor,
+    hits: [...hits.values()],
+  };
+}
+export const uses = ["Apartments", "Offices", "Retail", "Mixed use"];
+export function project(m2, { use, stories, coverage, share }) {
+  const floor = ((m2 * sqft * coverage) / 100) * stories;
+  const res = use === 0 ? 1 : use === 3 ? share / 100 : 0;
+  const retail = use === 2 ? 1 : use === 3 ? Math.min(1 / stories, 1 - res) : 0;
+  const office = Math.max(0, 1 - res - retail);
+  const rate =
+    (res * 198 + retail * 175 + office * 238) *
+    (stories <= 4 ? 1 : stories <= 7 ? 1.17 : stories <= 15 ? 1.43 : 1.75);
+  const hard = (floor * rate) / 1e6,
+    soft = 0.24 * hard;
+  const homes = Math.floor((res * floor) / 1050),
+    jobs = Math.floor(floor * (office / 225 + retail / 440));
+  return {
+    name: uses[use],
+    floor,
+    homes,
+    jobs,
+    residents: Math.round(homes * 1.25),
+    hard,
+    soft,
+    rate,
+    cost: hard + soft,
+    rent:
+      ((homes * 1550 + floor * (office * 2.45 + retail * 1.9)) * 0.62) / 1e6,
+    time: 10 + Math.ceil(stories * 1.6 + m2 / 3000),
+  };
+}
