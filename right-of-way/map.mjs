@@ -1,5 +1,5 @@
 import { inside, tile } from "./engine.mjs";
-import { airports, daily, runways } from "./airports.mjs";
+import { fieldLabels, runways } from "./airports.mjs";
 export const colors = [
   "#ed5027",
   "#2365cf",
@@ -34,13 +34,9 @@ const labels = [
   ["Buda", -9400, 20200],
   ["Schertz", -51600, 78700],
   ["Pflugerville", 12100, -19200],
-  // Passenger airports: code and real trips a day, beside the terminal.
-  ...airports.map((a) => [
-    "✈ " + a.code + " " + Math.round(daily(a) / 1000) + "k/day",
-    a.p[0] + 130,
-    a.p[1] - 260,
-  ]),
 ];
+// Airfields are labelled at every zoom, since their runways always show.
+const fields = fieldLabels();
 export function createMap(canvas, geo, data, s, ui) {
   const c = canvas.getContext("2d");
   let w,
@@ -721,6 +717,9 @@ export function createMap(canvas, geo, data, s, ui) {
         g.restore();
       }
     }
+    for (const [name, a, v, short] of fields)
+      if (near([a, v], l, t, r, b, pad))
+        text(z > 0.034 ? name : short, [a, v], z > 0.09 ? 13 : 10, "#111");
     if (z > 0.034) {
       for (const [name, a, v] of labels)
         if (
