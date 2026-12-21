@@ -1,4 +1,5 @@
-import { distance, tile } from "./engine.mjs";
+import { distance, inside, tile } from "./engine.mjs";
+import { rules } from "./economy.mjs";
 export const sqft = 10.76391;
 export function area(p) {
   let a = 0;
@@ -174,6 +175,30 @@ export function landRate([x, y]) {
     175 * Math.exp(-km / 1.8) +
     20 * Math.exp(-km / 10) +
     24 * Math.exp(-town / 3)
+  );
+}
+// Appraised land value of a 4 × 4 km district in $M: one sample per square
+// kilometre, counting only land inside the study area.
+const values = new Map();
+export function districtLand(k) {
+  if (values.has(k)) return values.get(k);
+  const [x, y] = k.split(",").map((v) => v * 4000);
+  let v = 0;
+  for (let a = 500; a < 4000; a += 1000)
+    for (let b = 500; b < 4000; b += 1000) {
+      const p = [x + a, y + b];
+      if (inside(p)) v += landRate(p) * sqft;
+    }
+  values.set(k, v);
+  return v;
+}
+// What unlocking a district costs, in whole $M. people: its resident workers
+// plus jobs.
+export function districtPrice(k, people = 0) {
+  return Math.max(
+    rules.districtMin,
+    Math.round(districtLand(k) * rules.districtShare),
+    Math.round(people / rules.districtPeople),
   );
 }
 export function impact(path, rail, db, cleared) {

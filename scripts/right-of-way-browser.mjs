@@ -2,7 +2,8 @@
 // first-visit guide, update popup, a half-built route surviving reload, stable line
 // numbers and colours, editing an open line, the heatmap readout by tap, the
 // sound button, deleting stations, drawing a deep tunnel by hand and planning,
-// building and assigning new stations and track (PC and phone). Screenshots go
+// building and assigning new stations and track (PC and phone), and picking
+// districts by tap and drag for one checkout (PC and phone). Screenshots go
 // to ROW_SHOTS when set.
 //   ROW_URL=http://127.0.0.1:4183/right-of-way/ node --test scripts/right-of-way-browser.mjs
 // PLAYWRIGHT_MODULE points at playwright-core's index.mjs (as in lab-browser-smoke).
@@ -589,6 +590,112 @@ test("riders walk between two lines' stations a few hundred metres apart", async
   }
   await shot(page, "walking-transfer");
   assert.ok(hits > 0, "riders seen walking between the stations");
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+for (const [name, opts] of [
+  ["PC", {}],
+  [
+    "phone",
+    { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true },
+  ],
+])
+  test(name + ": districts are picked by tap and drag, then bought in one checkout", async () => {
+    const { page, errors } = await open(save([]), opts);
+    const tap = async (p) => {
+      const [x, y] = await spot(page, p);
+      if (opts.hasTouch) await page.touchscreen.tap(x, y);
+      else await page.mouse.click(x, y);
+    };
+    // One finger (or the mouse) from a to b, as pointer events.
+    const drag = async (a, b, shiftKey = false) => {
+      const [p, q] = [await spot(page, a), await spot(page, b)];
+      await page.evaluate(
+        ([p, q, touch, shiftKey]) => {
+          const c = document.querySelector("#map");
+          const ev = (type, [x, y]) =>
+            c.dispatchEvent(
+              new PointerEvent(type, {
+                pointerId: 9,
+                pointerType: touch ? "touch" : "mouse",
+                clientX: x,
+                clientY: y,
+                button: 0,
+                buttons: type === "pointerup" ? 0 : 1,
+                shiftKey,
+                bubbles: true,
+              }),
+            );
+          ev("pointerdown", p);
+          for (let i = 1; i <= 12; i++)
+            ev("pointermove", [p[0] + ((q[0] - p[0]) * i) / 12, p[1] + ((q[1] - p[1]) * i) / 12]);
+          ev("pointerup", q);
+        },
+        [p, q, !!opts.hasTouch, shiftKey],
+      );
+    };
+    const buy = page.locator("#buy");
+    await page.click("#tab2");
+    // Tiles east and west of the four starting districts.
+    const [east, northEast, west, northWest] = [
+      [4200, 1500],
+      [4200, -1500],
+      [-4200, 1500],
+      [-4200, -1500],
+    ];
+    await tap(east);
+    await tap(northEast);
+    assert.match(await buy.innerText(), /Buy 2 · \$94\.00M/);
+    await tap(northEast);
+    assert.match(await buy.innerText(), /Buy 1 · \$47\.00M/, "a second tap drops the tile");
+    // Without drag to pick, a one-finger drag only moves the map.
+    if (!opts.hasTouch) {
+      await drag([0, 3000], [-2000, 3000]);
+      assert.match(await buy.innerText(), /Buy 1 /);
+      await page.click("#unpick");
+      assert.equal(await buy.count(), 0);
+      await page.reload();
+      await ready(page);
+      await page.click("#tab2");
+      await tap(east);
+      // Shift-drag on a PC picks a rectangle without the button.
+      await drag(northWest, east, true);
+    } else {
+      await page.click("#lasso");
+      await drag(northWest, east);
+    }
+    // The rectangle covers 8 tiles; the 4 starting ones are already owned.
+    assert.match(await buy.innerText(), /Buy 4 · \$188\.00M/);
+    await shot(page, name + "-districts-picked");
+    const before = (await saved(page)).cash;
+    await buy.click();
+    const s = await saved(page);
+    for (const k of ["-2,-1", "-2,0", "1,-1", "1,0"])
+      assert.ok(s.owned.includes(k), k + " bought");
+    assert.equal(s.owned.length, 8);
+    assert.ok(Math.abs(before - 188 - s.cash) < 0.01, "paid once for all four");
+    assert.equal(await buy.count(), 0, "the basket empties");
+    await shot(page, name + "-districts-bought");
+    assert.deepEqual(errors, []);
+    await page.close();
+  });
+
+test("a checkout the cash can't cover buys nothing", async () => {
+  const { page, errors } = await open(save([], { cash: 60 }));
+  await page.click("#tab2");
+  for (const p of [
+    [4200, 1500],
+    [4200, -1500],
+  ]) {
+    const [x, y] = await spot(page, p);
+    await page.mouse.click(x, y);
+  }
+  await page.click("#buy");
+  assert.match(await page.locator("#notice").innerText(), /Insufficient funds/);
+  const s = await saved(page);
+  assert.equal(s.owned.length, 4);
+  assert.equal(s.cash, 60);
   assert.deepEqual(errors, []);
   await page.close();
 });

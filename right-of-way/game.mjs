@@ -14,6 +14,7 @@ import {
   project,
   uses,
   validSite,
+  districtPrice,
 } from "./land.mjs";
 import {
   modes,
@@ -158,7 +159,10 @@ function save() {
 }
 const ui = {
   tab: 0,
-  selected: "",
+  // Expand: districts picked for checkout, and the rectangle being dragged.
+  picks: new Set(),
+  box: null,
+  lasso: false,
   draft: { points: [], legs: [], via: [], mode: 0, fare: fares[0], method: "cut" },
   placing: true,
   erasing: false,
@@ -1548,42 +1552,99 @@ function district(k) {
       w += data.work[i];
     }
   });
-  return (districts[k] = {
-    h,
-    w,
-    cost: Math.min(75, 1 + Math.round((h + w) / 1400)),
-  });
+  return (districts[k] = { h, w, cost: districtPrice(k, h + w) });
 }
 function appendPanel(markup) {
   $("panel").insertAdjacentHTML("beforeend", markup);
 }
+// Districts that can still be bought: inside the study area and not yet owned.
+const buyable = (k) =>
+  !s.owned.includes(k) &&
+  inside(k.split(",").map((v) => v * 4000 + 2000));
+// Tiles covered by the dragged rectangle, or none.
+function boxed(box = ui.box) {
+  if (!box) return [];
+  const out = [];
+  for (let x = Math.min(box[0], box[2]); x <= Math.max(box[0], box[2]); x++)
+    for (let y = Math.min(box[1], box[3]); y <= Math.max(box[1], box[3]); y++)
+      if (buyable(x + "," + y)) out.push(x + "," + y);
+  return out;
+}
+// The picks the map and checkout show: during a drag, the rectangle is added
+// (or, when it started on a picked tile, taken away) as a preview.
+function shownPicks() {
+  const out = new Set([...ui.picks].filter(buyable));
+  for (const k of boxed()) ui.box[4] ? out.add(k) : out.delete(k);
+  return out;
+}
+ui.shown = shownPicks;
+ui.price = (k) => district(k).cost;
+const selectIcon = "M4 4h4M4 4v4M20 4h-4M20 4v4M4 20h4M4 20v-4M20 20h-4M20 20v-4M9 12h6M12 9v6";
 function expand() {
-  const k = ui.selected,
-    open = s.owned.includes(k);
+  const picks = [...shownPicks()];
+  let cost = 0,
+    h = 0,
+    w = 0;
+  for (const k of picks) {
+    const v = district(k);
+    cost += v.cost;
+    h += v.h;
+    w += v.w;
+  }
   $("panel").innerHTML =
     "<h2>Expand territory</h2>" +
     row("Owned districts", s.owned.length) +
-    "<p>Click a 4 × 4 km tile anywhere in the corridor. Use the city list to jump between metros. Darker land lies outside the study area.</p>";
-  if (k) {
-    const { h, w, cost } = district(k);
-    appendPanel(
-      '<hr><small id="districtName"></small>' +
+    '<div class="pair">' +
+    button(
+      "lasso",
+      icon(selectIcon) + "<span>Drag to pick</span>",
+      ui.lasso ? "active" : "",
+    ) +
+    button("unpick", "Clear", "", !picks.length) +
+    "</div>" +
+    '<div class="hint">' +
+    (ui.lasso
+      ? "Drag across 4 × 4 km tiles to pick them. Drag from a picked tile to drop. Two fingers move the map."
+      : "Tap tiles to pick or drop them. Turn on Drag to pick, or Shift-drag, for many at once.") +
+    "</div>" +
+    (picks.length
+      ? '<div id="basket">' +
+        row("Tiles", picks.length) +
         row("Resident workers", num(h)) +
         row("Jobs", num(w)) +
         button(
-          "unlock",
-          open ? "Already unlocked" : "Unlock · " + money(cost),
+          "buy",
+          "Buy " + picks.length + " · " + money(cost),
           "primary",
-          open,
-        ),
-    );
-  }
-  appendPanel(
-    '<div class="hint">Regional and high-speed lines can cross locked tiles with corridor rights. Unlock both station areas.</div>',
+        ) +
+        "</div>"
+      : "") +
+    '<div class="hint">Price: 1.5% of 2024 appraised land value, or $1M per 1,000 residents and jobs if more. Regional and high-speed lines can cross locked tiles with corridor rights; unlock both station areas.</div>';
+  on("lasso", () => {
+    ui.lasso = !ui.lasso;
+    panel();
+  });
+  on("unpick", () => {
+    ui.picks.clear();
+    panel();
+    map.render();
+  });
+  on("buy", () => checkout(picks, cost));
+}
+function checkout(picks, cost) {
+  if (!picks.length) return;
+  const short = shortfall(cost);
+  if (short) return notify(short);
+  s.cash -= cost;
+  s.owned.push(...picks);
+  ui.picks.clear();
+  sound.play("built");
+  notify(
+    (picks.length === 1 ? "District" : picks.length + " districts") +
+      " unlocked · " +
+      money(cost),
   );
-  if (k) $("districtName").textContent = "District " + k;
-  if (k && !open)
-    on("unlock", () => pay(district(k).cost, () => s.owned.push(k)));
+  refresh();
 }
 const plan = { use: 3, stories: 5, coverage: 55, share: 70 };
 function demolish(hits, ring) {
@@ -2021,8 +2082,10 @@ function click(p) {
   ui.cursor = null;
   if ((ui.tab === 0 || ui.tab === 3) && !free && map.water(p))
     return notify("Choose a site on dry land");
-  if (ui.tab === 2) ui.selected = k;
-  else if (ui.tab === 1 || ui.tab === 4) return;
+  if (ui.tab === 2) {
+    if (s.owned.includes(k)) return notify("Already yours");
+    ui.picks.has(k) ? ui.picks.delete(k) : ui.picks.add(k);
+  } else if (ui.tab === 1 || ui.tab === 4) return;
   else if (!free && !s.owned.includes(k))
     return notify("Locked tile · use Expand to purchase it");
   else if (ui.tab === 0) selectStation(p);
@@ -2081,7 +2144,8 @@ function inspect(at) {
     " jobs";
 }
 function pointers() {
-  let start, last, moved, painting;
+  let start, last, moved, painting, picking;
+  const tileAt = (q) => tile(map.world(q)).split(",").map(Number);
   const touches = new Map();
   const point = (e) => [
     e.clientX,
@@ -2093,6 +2157,23 @@ function pointers() {
     touches.set(e.pointerId, last);
     moved = touches.size > 1;
     painting = ui.marker >= 0 && !moved && e.button === 0;
+    // Expand: drag picks a rectangle of tiles (Drag to pick on, or Shift on a PC).
+    picking =
+      ui.tab === 2 &&
+      !collapsed &&
+      !painting &&
+      !moved &&
+      e.button === 0 &&
+      (ui.lasso || e.shiftKey);
+    if (touches.size > 1 && ui.box) {
+      ui.box = null;
+      panel();
+      map.render();
+    }
+    if (picking) {
+      const [x, y] = tileAt(start);
+      ui.box = [x, y, x, y, !ui.picks.has(x + "," + y)];
+    }
     if (painting) {
       remember();
       if (ui.marker < 5) s.drawings.push([inks[ui.marker]]);
@@ -2121,6 +2202,15 @@ function pointers() {
         distance(p, o) / Math.max(1, distance(touches.get(e.pointerId), o)),
         o,
       );
+    } else if (picking) {
+      if (distance(start, p) > 4) moved = true;
+      const [x, y] = tileAt(p);
+      if (ui.box && (x !== ui.box[2] || y !== ui.box[3])) {
+        ui.box[2] = x;
+        ui.box[3] = y;
+        panel();
+        map.render();
+      }
     } else if (painting) {
       const n = Math.ceil(distance(p, last) / 4);
       for (let j = 1; j <= n; j++)
@@ -2135,13 +2225,22 @@ function pointers() {
   canvas.onpointerup = canvas.onpointercancel = (e) => {
     touches.delete(e.pointerId);
     if (painting) save();
-    else if (!moved && e.type === "pointerup" && e.button === 0) {
+    else if (picking && ui.box && moved && e.type === "pointerup") {
+      for (const k of boxed()) ui.box[4] ? ui.picks.add(k) : ui.picks.delete(k);
+      ui.box = null;
+      panel();
+      map.render();
+    } else if (!moved && e.type === "pointerup" && e.button === 0) {
       // A tap reads the heatmap cell too, since touch has no hover.
       if (ui.heat) inspect(point(e));
       click(map.world(point(e)));
     }
     if (touches.size) last = [...touches.values()][0];
-    painting = false;
+    if (picking && ui.box) {
+      ui.box = null;
+      map.render();
+    }
+    painting = picking = false;
     moved = true;
   };
   canvas.onpointerleave = () => {

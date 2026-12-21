@@ -647,7 +647,8 @@ export function createMap(canvas, geo, data, s, ui) {
     g.save();
     g.translate(ox, oy);
     g.scale(z, z);
-    const cells = ui.grid || ui.tab === 2;
+    const cells = ui.grid || ui.tab === 2,
+      picks = ui.tab === 2 && ui.shown ? ui.shown() : null;
     for (let a = Math.floor(l / 4000); a <= Math.floor(r / 4000); a++)
       for (let v = Math.floor(t / 4000); v <= Math.floor(b / 4000); v++) {
         const key = [a, v].join(","),
@@ -663,12 +664,23 @@ export function createMap(canvas, geo, data, s, ui) {
           g.setLineDash([5 / z, 4 / z]);
           g.strokeRect(a * 4000, v * 4000, 4000, 4000);
         }
-        if (ui.tab === 2 && key === ui.selected) {
-          g.fillStyle = "#ffa12845";
+        if (picks?.has(key)) {
+          g.fillStyle = "#ffa12852";
           g.fillRect(a * 4000, v * 4000, 4000, 4000);
+          g.strokeStyle = "#e07b00";
+          g.lineWidth = 2 / z;
+          g.setLineDash([]);
+          g.strokeRect(a * 4000 + 1 / z, v * 4000 + 1 / z, 4000 - 2 / z, 4000 - 2 / z);
         }
       }
     g.restore();
+    // Price on each picked tile once tiles are big enough to read it.
+    if (picks?.size && 4000 * z > 56)
+      for (const key of picks) {
+        const [a, v] = key.split(",").map((n) => n * 4000 + 2000);
+        if (near([a, v], l, t, r, b, 2000 + pad))
+          text("$" + ui.price(key) + "M", [a, v], z * 4000 > 140 ? 15 : 12, "#8a4a00");
+      }
     if (z > 0.06) {
       for (const [name, a, v, angle] of [
         ["Lady Bird Lake", 1250, 1090, 0.6],
@@ -811,7 +823,7 @@ export function createMap(canvas, geo, data, s, ui) {
       z,
       ui.tab,
       ui.grid,
-      ui.selected,
+      ui.tab === 2 && ui.shown ? [...ui.shown()].join(";") : "",
       ui.erasing,
       s.owned.length,
       s.stations.length,
