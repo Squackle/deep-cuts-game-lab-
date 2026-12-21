@@ -938,6 +938,49 @@ export function createMap(canvas, geo, data, s, ui) {
     drawn++;
     return tile;
   }
+  // Travel-time area (timing.mjs): the union of walking circles from the spot
+  // and from every stop reached, drawn at quarter size so the edges come out
+  // soft when scaled up. Blue: reached now. Orange: added by the line being
+  // drawn. One small canvas, filled each frame while the view is open.
+  let shade = null;
+  function reached() {
+    const r = ui.reach?.result;
+    if (!r) return;
+    const k = 4,
+      W = Math.ceil(w / k),
+      H = Math.ceil(h / k);
+    shade ||= document.createElement("canvas");
+    if (shade.width !== W || shade.height !== H) {
+      shade.width = W;
+      shade.height = H;
+    }
+    const q = shade.getContext("2d");
+    const fill = (circles, color) => {
+      q.beginPath();
+      for (let i = 0; i < circles.length; i += 3) {
+        const [sx, sy] = screen([circles[i], circles[i + 1]]),
+          rr = circles[i + 2] * z;
+        if (sx + rr < 0 || sy + rr < 0 || sx - rr > w || sy - rr > h) continue;
+        q.moveTo((sx + rr) / k, sy / k);
+        q.arc(sx / k, sy / k, Math.max(0.5, rr / k), 0, Math.PI * 2);
+      }
+      q.fillStyle = color;
+      q.fill();
+    };
+    q.globalCompositeOperation = "source-over";
+    q.clearRect(0, 0, W, H);
+    fill(r.now.circles, "#2367e0");
+    if (r.plan) {
+      q.globalCompositeOperation = "destination-over";
+      fill(r.plan.circles, "#f08a24");
+      q.globalCompositeOperation = "source-over";
+    }
+    c.save();
+    c.globalAlpha = 0.3;
+    c.imageSmoothingEnabled = true;
+    c.drawImage(shade, 0, 0, W * k, H * k);
+    c.restore();
+  }
   const scale = document.querySelector("#scale");
   let scaleText = "";
   function paint() {
@@ -951,6 +994,7 @@ export function createMap(canvas, geo, data, s, ui) {
     blit("base");
     if (ui.heat) blit(ui.heat);
     if (ui.actual) blit("transit", ui.opacity);
+    reached();
     ox = cx - x * z;
     oy = cy - y * z;
     g = c;
@@ -996,6 +1040,10 @@ export function createMap(canvas, geo, data, s, ui) {
       for (const v of via) dot(v, 4, "white", "#18a46f", 2);
     }
     route(draft, s.lines.length, true);
+    if (ui.reach) {
+      dot(ui.reach.origin, 7, "#132d38", "white", 3);
+      dot(ui.reach.origin, 2, "white");
+    }
     if (ui.review)
       for (const v of ui.review.hits) polygon(v.ring, "#f0652bbe", "#a1330d");
     clearance();
