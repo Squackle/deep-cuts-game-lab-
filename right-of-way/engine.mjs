@@ -5,6 +5,7 @@ import { ramp } from "./goals.mjs";
 import { cycleOf, every, vehicles } from "./fleet.mjs";
 import { airports, air, daily } from "./airports.mjs";
 import { region } from "./region.mjs";
+import { curve, slowdown } from "./curves.mjs";
 // Distances in metres, capital in millions USD, time in minutes.
 export const modes = [
   // name, km/h including stops, $M/km, $M/stop, minutes between departures, $/vehicle hour, capacity
@@ -88,8 +89,14 @@ export function quote(line, owned) {
     stop + (mode < 2 ? 0 : { cut: 32, deep: 75, elevated: 16 }[method] || 0);
   const times = [0],
     mine = new Set(owned);
+  // Rail runs the curves fitted to its bends, slowing for tight ones.
+  let lost = 0;
   for (let i = 1; i < points.length; i++) {
-    const leg = legs?.[i - 1] || [points[i - 1], points[i]];
+    let leg = legs?.[i - 1] || [points[i - 1], points[i]];
+    if (mode >= 2 && leg.length > 2) {
+      leg = curve(leg, mode);
+      lost += slowdown(legs[i - 1], cruise).lost;
+    }
     for (let j = 1; j < leg.length; j++) {
       const a = leg[j - 1],
         b = leg[j],
@@ -107,7 +114,7 @@ export function quote(line, owned) {
         )
           rights += length / n;
     }
-    times.push((km * 60) / cruise + i * dwell);
+    times.push((km * 60) / cruise + i * dwell + lost);
   }
   // Build cost buys the standard fleet. Running costs and capacity follow the
   // line's own minutes between departures (fleet.mjs), which change with demand.
@@ -131,6 +138,7 @@ export function quote(line, owned) {
     cycle,
     every: minutes,
     fleet: running,
+    curves: lost,
   };
 }
 

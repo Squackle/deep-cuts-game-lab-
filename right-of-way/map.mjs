@@ -1,4 +1,6 @@
-import { inside, tile } from "./engine.mjs";
+import { inside, service, tile } from "./engine.mjs";
+import { track } from "./lines.mjs";
+import { curve, slow } from "./curves.mjs";
 import { fieldLabels, runways } from "./airports.mjs";
 import { region } from "./region.mjs";
 export const colors = [
@@ -648,10 +650,22 @@ export function createMap(canvas, geo, data, s, ui) {
     }
     return out;
   }
+  // A line's track as drawn, rail bends rounded into curves. Kept while its
+  // legs are the same (the draft grows its legs in place, so count them too).
+  const ways = new WeakMap();
+  function way(l) {
+    if (!l.legs?.length) return l.points;
+    const got = ways.get(l.legs);
+    if (got && got.n === l.legs.length && got.last === l.legs.at(-1))
+      return got.path;
+    const path = track(l);
+    ways.set(l.legs, { n: l.legs.length, last: l.legs.at(-1), path });
+    return path;
+  }
   function route(l, i, dashed, box) {
     if (!l.points.length) return;
     const col = l.color || colors[i % colors.length];
-    const runs = pieces(l.legs?.length ? l.legs.flat() : l.points, box);
+    const runs = pieces(way(l), box);
     const stroke = (color, width) => {
       for (const run of runs) {
         g.lineDashOffset = -run.offset;
@@ -678,6 +692,35 @@ export function createMap(canvas, geo, data, s, ui) {
       if (!box || near(p, box[0], box[1], box[2], box[3], 0))
         dot(p, 5, "white", col, 3);
   }
+  // Rail bends on the route being drawn: a handle to drag on each, and the
+  // speed of any curve that slows trains below their running speed.
+  function bends(draft) {
+    const cruise = service[draft.mode][0];
+    g.font = "bold 11px system-ui";
+    g.textAlign = "center";
+    for (const leg of draft.legs) {
+      // Track traced along real rail has many points; show them spaced out.
+      let last = sp(leg[0]);
+      for (let k = 1; k < leg.length - 1; k++) {
+        const q = sp(leg[k]);
+        if (Math.hypot(q[0] - last[0], q[1] - last[1]) < 18) continue;
+        dot(leg[k], 6, "white", "#18a46f", 2.5);
+        last = q;
+      }
+      for (const b of slow(leg, cruise)) {
+        const [x, y] = sp(b.mid),
+          t = String(b.kmh),
+          w = t.length * 7 + 8;
+        g.fillStyle = b.kmh < cruise * 0.6 ? "#c8283f" : "#d28700";
+        g.beginPath();
+        g.roundRect(x - w / 2, y - 24, w, 15, 7);
+        g.fill();
+        g.fillStyle = "#fff";
+        g.fillText(t, x, y - 13);
+      }
+    }
+    g.textAlign = "start";
+  }
   const near = (p, l, t, r, b, pad) =>
     p[0] >= l - pad && p[0] <= r + pad && p[1] >= t - pad && p[1] <= b + pad;
   let extents = new WeakMap();
@@ -685,7 +728,7 @@ export function createMap(canvas, geo, data, s, ui) {
     let e = extents.get(l);
     if (!e) {
       e = [Infinity, Infinity, -Infinity, -Infinity];
-      for (const p of l.legs?.length ? l.legs.flat() : l.points) {
+      for (const p of way(l)) {
         e[0] = Math.min(e[0], p[0]);
         e[1] = Math.min(e[1], p[1]);
         e[2] = Math.max(e[2], p[0]);
@@ -1077,13 +1120,15 @@ export function createMap(canvas, geo, data, s, ui) {
       if (end) pending.push(end);
       if (pending.length > 1) {
         c.setLineDash([6, 6]);
-        path(pending, "#18a46f", 4);
+        path(curve(pending, draft.mode), "#18a46f", 4);
         c.setLineDash([]);
       }
       // Points that follow real track sit between the tapped bends.
       for (const v of via) if (v.length < 3) dot(v, 4, "white", "#18a46f", 2);
     }
     route(draft, s.lines.length, true);
+    if (ui.tab === 0 && draft.mode >= 2 && !ui.placing && !ui.erasing)
+      bends(draft);
     if (ui.reach) {
       dot(ui.reach.origin, 7, "#132d38", "white", 3);
       dot(ui.reach.origin, 2, "white");

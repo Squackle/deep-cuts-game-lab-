@@ -24,8 +24,11 @@ import {
   tile,
   distance,
   inside,
+  adoption,
 } from "./engine.mjs";
+import { forecast as forecastPlan, outlook, years } from "./outlook.mjs";
 import { createMap } from "./map.mjs";
+import { curve, moved } from "./curves.mjs";
 import { railGraph, nearest, follow } from "./rails.mjs";
 import { compare } from "./reach.mjs";
 import { createTiming } from "./timing.mjs";
@@ -51,6 +54,7 @@ import {
   migrate,
   nextColor,
   removeStop,
+  splitLeg,
   withoutStation,
   drawn,
   joined,
@@ -126,6 +130,10 @@ const bin = "M4 7h16M10 11v6M14 11v6M5 7l1 13h12l1-13M9 7V4h6v3";
 const pin = "M12 21s-6-5.5-6-11a6 6 0 0 1 12 0c0 5.5-6 11-6 11zM12 10h.01";
 const clock = "M12 3a9 9 0 1 0 0 18 9 9 0 1 0 0-18M12 7v5l3 2";
 const crane = "M4 21h8M7 21V4l13 3M7 4l5 3M20 7v4M18 11h4v3h-4zM7 9h5";
+// Rider (weekday riders) and coin stack (profit a month).
+const rider = "M9 7a3 3 0 1 0 6 0a3 3 0 1 0-6 0M5 21v-1a7 7 0 0 1 14 0v1";
+const coins =
+  "M4 7c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3M4 7v5c0 1.7 3.6 3 8 3s8-1.3 8-3V7M4 12v5c0 1.7 3.6 3 8 3s8-1.3 8-3v-5";
 // The month a build finishes, as "Jul 2027".
 const readyOn = (m) =>
   new Date(2026, m, 1).toLocaleDateString("en-US", {
@@ -431,11 +439,13 @@ function refreshLater(quiet = false) {
 }
 // Ridership previews while planning. Only the latest request per slot answers.
 // whole: done gets the full result instead of the new line's stats.
+// settle: the last line is a plan, forecast at the service it would settle at.
 function preview(
   { lines, sites, owned, manager, month, traffic, cash, debt, cut },
   done,
   whole = false,
   slot = "preview",
+  settle = false,
 ) {
   const state = {
     lines,
@@ -449,10 +459,14 @@ function preview(
     cut,
   };
   if (!sim) {
-    const r = forecast(state, data);
+    const r = (settle ? forecastPlan : forecast)(state, data);
     return done(whole ? r : r.stats.at(-1));
   }
-  latest[slot] = { done, whole, id: ask({ state: structuredClone(state) }) };
+  latest[slot] = {
+    done,
+    whole,
+    id: ask({ state: structuredClone(state), settle }),
+  };
 }
 // Travel time from a spot, now and with the line being drawn (reach.mjs).
 let timing = null;
@@ -995,11 +1009,11 @@ function editStop(pos) {
       ? removeStop(d, k, leg, d.mode >= 2)
       : addStop(d, pos, insertion(d.points, pos), leg, d.mode >= 2);
   if (typeof next === "string") return notify(next);
-  if (crossesSite(track(next)))
+  if (crossesSite(track({ ...next, mode: d.mode })))
     return notify("Track conflicts with a project. Choose another alignment.");
   // Only new track is checked; older saves may already cross a runway.
   const strip = blocked(
-    next.legs.filter((v) => !d.legs.includes(v)),
+    next.legs.filter((v) => !d.legs.includes(v)).map((v) => curve(v, d.mode)),
     d.mode,
     d.method,
   );
@@ -1011,6 +1025,109 @@ function editStop(pos) {
   d.via = [];
   sound.play("place");
   save();
+}
+// Rail bends on the route being drawn can be dragged. A drag on the track
+// itself starts a new bend there; a tap on a bend removes it.
+const shaping = () =>
+  ui.tab === 0 &&
+  d.mode >= 2 &&
+  !ui.placing &&
+  !ui.erasing &&
+  !collapsed &&
+  ui.marker < 0;
+// The bend under screen point q: { j, k } on leg j, or { via: k } for one not
+// yet joined to a station. Else a new bend on the track under q, { j, k, fresh }.
+function grab(q) {
+  if (!shaping()) return null;
+  let best = null,
+    gap = reach * 0.8;
+  d.legs.forEach((leg, j) => {
+    for (let k = 1; k < leg.length - 1; k++) {
+      const g = distance(map.screen(leg[k]), q);
+      if (g < gap) ((gap = g), (best = { j, k }));
+    }
+  });
+  d.via.forEach((v, k) => {
+    const g = distance(map.screen(v), q);
+    if (g < gap) ((gap = g), (best = { via: k }));
+  });
+  if (best) return best;
+  // Not from a station: those are tapped to edit the stops.
+  if (d.points.some((v) => distance(map.screen(v), q) < reach)) return null;
+  gap = reach * 0.45;
+  d.legs.forEach((leg, j) => {
+    const way = curve(leg, d.mode).map(map.screen);
+    for (let i = 1; i < way.length; i++)
+      if (band2(way[i - 1], way[i], q) < gap) {
+        gap = band2(way[i - 1], way[i], q);
+        best = { j, fresh: true };
+      }
+  });
+  if (best) best.k = splitLeg(d.legs[best.j], map.world(q))[0].length - 1;
+  return best;
+}
+// Distance from point q to segment a–b.
+function band2(a, b, q) {
+  const x = b[0] - a[0],
+    y = b[1] - a[1],
+    t = Math.max(
+      0,
+      Math.min(1, ((q[0] - a[0]) * x + (q[1] - a[1]) * y) / (x * x + y * y || 1)),
+    );
+  return Math.hypot(q[0] - a[0] - t * x, q[1] - a[1] - t * y);
+}
+// Moves the grabbed bend to world point p (a new bend is put in first).
+function moveBend(hold, p) {
+  const pos = p.map(Math.round);
+  if (hold.via != null) {
+    d.via = d.via.slice();
+    d.via[hold.via] = pos;
+  } else {
+    const leg = d.legs[hold.j].slice();
+    if (hold.fresh) {
+      leg.splice(hold.k, 0, pos);
+      hold.fresh = false;
+    } else leg[hold.k] = pos;
+    d.legs = d.legs.slice();
+    d.legs[hold.j] = leg;
+  }
+  map.render();
+}
+// Why the route as it now stands can't be built, or "".
+function shapeFault(legs) {
+  const ways = legs.map((v) => curve(v, d.mode));
+  if (ways.some(crossesSite))
+    return "Track conflicts with a project. Bend around it.";
+  const strip = blocked(ways, d.mode, d.method);
+  if (strip) return why(strip, d.mode);
+  if (d.mode < 3 && quote(d, s.owned).rights)
+    return "Unlock the districts on the way first.";
+  return "";
+}
+// A drag or tap on a bend has ended: keep the change if it can be built.
+function shaped(hold, before, dragged) {
+  if (!dragged) {
+    if (hold.fresh) return false;
+    if (hold.via != null) d.via = d.via.filter((_, k) => k !== hold.via);
+    else {
+      d.legs = d.legs.slice();
+      d.legs[hold.j] = d.legs[hold.j].filter((_, k) => k !== hold.k);
+    }
+  }
+  const changed =
+    hold.via != null ? [] : d.legs.filter((v, j) => v !== before.legs[j]);
+  const fault = changed.length ? shapeFault(changed) : "";
+  if (fault) {
+    Object.assign(d, before);
+    notify(fault);
+  } else {
+    if (hold.via == null) ui.edits.push({ points: before.points, legs: before.legs });
+    sound.play("place");
+    save();
+  }
+  panel();
+  map.render();
+  return true;
 }
 function editLine(l) {
   if (workOn(s, l.id))
@@ -1086,9 +1203,9 @@ function selectStation(p) {
           return notify(
             "No connected road path. Check unlocked districts and station locations.",
           );
-        if (crossesSite(leg))
+        if (crossesSite(curve(leg, d.mode)))
           return notify("Track conflicts with a project. Bend around it.");
-        const strip = blocked([leg], d.mode, d.method);
+        const strip = blocked([curve(leg, d.mode)], d.mode, d.method);
         if (strip) return notify(why(strip, d.mode));
         d.legs.push(leg);
       }
@@ -1162,7 +1279,7 @@ function forecastDraft(extra, done, slot) {
         legs: [...d.legs, drawn(d.points.at(-1), d.via, extra)],
       }
     : d;
-  if (line.points.length < 2) return done(null);
+  if (line.points.length < 2) return done(null, line);
   const base = now(),
     key =
       [
@@ -1173,10 +1290,14 @@ function forecastDraft(extra, done, slot) {
         s.month,
         d.editing,
         extra ? d.via.flat().join() : "",
+        // Dragged bends change the track without changing the stops.
+        line.mode >= 2
+          ? line.legs.map((v) => v.slice(1, -1).flat().join(" ")).join("/")
+          : "",
       ].join() + line.points.flat().join();
   if (previews.get("base") !== base) previews.clear();
   previews.set("base", base);
-  if (previews.has(key)) return done(previews.get(key));
+  if (previews.has(key)) return done(previews.get(key), line);
   if (previews.size > 12) (previews.clear(), previews.set("base", base));
   const state = withDraft();
   state.lines[state.lines.length - 1] = line;
@@ -1184,10 +1305,11 @@ function forecastDraft(extra, done, slot) {
     state,
     (r) => {
       previews.set(key, r);
-      done(r);
+      done(r, line);
     },
     true,
     slot,
+    true,
   );
 }
 // Share of each area's commuters who would leave the car for this line.
@@ -1200,6 +1322,53 @@ function shift(r) {
   ui.shift = v;
 }
 const gain = (r) => "+" + num(r.settled - now().settled);
+// What confirming a drawn line costs now and how long it takes to build, as
+// the Build panel works it out (the panel adds any surface buyout).
+function costOf(plan) {
+  const old = edited(),
+    q = quote(plan, s.owned),
+    before = old ? quote(old, s.owned) : null,
+    adds =
+      !old ||
+      q.km > before.km + 0.005 ||
+      plan.points.some((p) => !old.points.some((v) => distance(v, p) < 1));
+  return {
+    spend: old ? editCost(before, q) : q.cost,
+    months: adds
+      ? buildMonths(plan.mode, plan.method, old ? Math.max(0, q.km - before.km) : q.km)
+      : 0,
+  };
+}
+// Riders, profit a month and payback for a drawn line, from its forecast.
+// Other lines gain feeders or lose riders to it; that counts too.
+function judge(r, plan, spend, months) {
+  if (!r?.stats?.length) return null;
+  const old = edited(),
+    base = now(),
+    i = old ? s.lines.indexOf(old) : -1,
+    net = (t) => (t.revenue || 0) + (t.grant || 0) - (t.expense || 0);
+  let others = 0;
+  for (const t of r.stats.slice(0, -1)) others += net(t);
+  base.stats.forEach((t, j) => {
+    if (j !== i) others -= net(t);
+  });
+  return outlook({
+    line: {
+      ...plan,
+      cost: (old?.cost || 0) + spend,
+      granted: old?.granted || 0,
+    },
+    t: r.stats.at(-1),
+    before: old ? base.stats[i] : null,
+    grown: old ? adoption(old, s.month) : 1,
+    spend,
+    months,
+    others,
+  });
+}
+const profitText = (o) => (o.profit < 0 ? "" : "+") + money(o.profit);
+// Payback only means something when confirming costs money.
+const paybackText = (o, spend) => (spend > 0 ? years(o.payback) : "–");
 function hover(e, p) {
   const tag = $("gain"),
     found = s.stations
@@ -1235,10 +1404,14 @@ function hover(e, p) {
   }
   forecastDraft(
     found.p,
-    (r) => {
+    (r, plan) => {
       if (ui.hovered !== found) return;
       shift(r);
-      tag.textContent = gain(r);
+      const { spend, months } = costOf(plan),
+        o = judge(r, plan, spend, months);
+      tag.textContent =
+        gain(r) +
+        (o ? " · " + profitText(o) + "/mo · " + paybackText(o, spend) : "");
       tag.hidden = false;
       map.render();
     },
@@ -1253,6 +1426,16 @@ const adopted = (t) => t.potential ?? t.rides;
 // Shown only once the engine reports settled rides (adoption layer live).
 const growth = (n) =>
   results?.settled === undefined ? num(n) : num(n * ramp(0)) + " → " + num(n);
+// Kilometres of the edited route off the line's present track, remembered
+// while the route is unchanged.
+let realignedKey = "",
+  realignedKm = 0;
+function realigned(line) {
+  const key = JSON.stringify(d.legs);
+  if (key !== realignedKey)
+    ((realignedKey = key), (realignedKm = moved(track(line), track(d))));
+  return realignedKm;
+}
 function build() {
   const line = edited();
   if (!line) d.color = nextColor(s.lines);
@@ -1270,15 +1453,20 @@ function build() {
   }
   const review = (ui.review = surface ? reviewCache : null);
   const before = line ? quote(line, s.owned) : null;
-  const works = line ? editCost(before, q) : q.cost;
+  // Track moved to a new alignment is built again, even when no longer.
+  const shifted = line && d.mode >= 2 ? realigned(line) : 0;
+  const works = line
+    ? Math.max(editCost(before, q), shifted * q.rate)
+    : q.cost;
   const sum = works + (review ? review.cost + review.clear : 0);
   // New track or stops are built before they carry riders; an edit that only
   // drops stops takes effect at once.
   const adds =
     !line ||
     q.km > before.km + 0.005 ||
+    shifted > 0.01 ||
     d.points.some((p) => !line.points.some((v) => distance(v, p) < 1));
-  const newKm = line ? Math.max(0, q.km - before.km) : q.km;
+  const newKm = line ? Math.max(0, q.km - before.km, shifted) : q.km;
   // In the sandbox, Instant build skips construction time.
   const instant = sandbox && s.instant;
   const months = adds && !instant ? buildMonths(d.mode, d.method, newKm) : 0;
@@ -1317,11 +1505,11 @@ function build() {
         : line
           ? "Tap a station to add it where it fits best. Tap a stop on the line to remove it." +
             (d.mode >= 2
-              ? " Tap the map first to bend an extension from the last stop."
+              ? " Drag the track or a bend to reshape it; tap a bend to remove it. Tap the map first to bend an extension from the last stop."
               : "")
           : routed()
             ? "Tap stations in travel order. Tap a street between them to steer the route."
-            : "Tap a station, tap the map to bend the track around buildings or along a rail corridor, then tap the next station.") +
+            : "Tap a station, tap the map to bend the track around buildings or along a rail corridor, then tap the next station. Drag bends to ease tight curves.") +
     "</div>" +
     (line
       ? row(
@@ -1364,11 +1552,20 @@ function build() {
       : "") +
     fare(d, "ticket") +
     row("Connected · " + q.km.toFixed(2) + " km", d.points.length) +
+    (q.curves >= 0.05
+      ? row("Curves", "+" + q.curves.toFixed(1) + " min")
+      : "") +
     (ready
-      ? row("Weekday rides", '<span id="pred">…</span>') +
-        row("Network gain", '<span id="gainRow">…</span>') +
-        row("Farebox / month", '<span id="box">…</span>') +
-        row("Operations / month", money(q.expense)) +
+      ? // Riders once built up, network gain, profit a month, payback.
+        '<div class="facts outlook"><span title="Weekday riders once they build up">' +
+        icon(rider) +
+        '<b id="pred">…</b></span><span id="gainRow" title="Riders gained across the network">…</span>' +
+        '<span title="Profit a month once riders build up, other lines included">' +
+        icon(coins) +
+        '<b id="profit">…</b></span><span title="Years to pay back, from when you confirm">' +
+        icon(clock) +
+        '<b id="payback">…</b></span></div>' +
+        '<div id="split" class="split">…</div>' +
         (line
           ? row("New track, platforms & fleet", money(works))
           : row("Track, platforms & fleet", money(q.cost - q.rights * 2)) +
@@ -1427,14 +1624,31 @@ function build() {
       ? "New track and stops are paid when you confirm, built over a few months, then added to the line in Lines. Removed track is not refunded."
       : "Plan stations and track for free. Confirm to pay and start building; once it is built, put it on a line in Lines. Changing service or construction resets the route but keeps stations.") +
     "</p>";
-  const estimate = (r) => {
+  const estimate = (r, plan) => {
     shift(r);
     map.render();
     if (!r || !$("pred")) return;
-    const t = r.stats.at(-1);
-    $("pred").textContent = growth(t.rides);
+    const t = r.stats.at(-1),
+      o = judge(r, plan, sum, months);
     $("gainRow").textContent = gain(r);
-    $("box").textContent = money(t.revenue);
+    if (o) {
+      $("pred").textContent = num(o.riders);
+      $("profit").textContent = profitText(o);
+      $("profit").parentNode.classList.toggle("neg", o.profit < 0);
+      $("payback").textContent = paybackText(o, sum);
+      $("split").textContent =
+        "Opens " +
+        num(o.riders * ramp(0)) +
+        " · fares " +
+        money(o.fares) +
+        " + grants " +
+        money(o.grant) +
+        " − " +
+        o.vehicles +
+        " vehicles " +
+        money(o.costs) +
+        " a month";
+    }
     if ($("openRides"))
       $("openRides").textContent = growth(t.rides) + " rides";
   };
@@ -1502,6 +1716,9 @@ function build() {
         while (d.via.at(-1)?.length > 2) d.via.pop();
       }
       else if (line) Object.assign(d, ui.edits.pop());
+      // A dragged bend since the last stop was added.
+      else if (ui.edits.at(-1)?.points.length === d.points.length)
+        Object.assign(d, ui.edits.pop());
       else {
         d.points.pop();
         d.legs.pop();
@@ -2612,7 +2829,7 @@ function inspect(at) {
     " jobs";
 }
 function pointers() {
-  let start, last, moved, painting, picking;
+  let start, last, moved, painting, picking, holding, before;
   const tileAt = (q) => tile(map.world(q)).split(",").map(Number);
   const touches = new Map();
   const point = (e) => [
@@ -2642,6 +2859,20 @@ function pointers() {
       const [x, y] = tileAt(start);
       ui.box = [x, y, x, y, !ui.picks.has(x + "," + y)];
     }
+    // Rail bends: drag one, or drag the track to make one.
+    if (holding && touches.size > 1) {
+      Object.assign(d, before);
+      holding = null;
+      map.render();
+    } else if (!painting && !picking && !moved && e.button === 0) {
+      holding = grab(start);
+      if (holding)
+        before = {
+          points: d.points.slice(),
+          legs: d.legs.slice(),
+          via: d.via.slice(),
+        };
+    }
     if (painting) {
       remember();
       if (ui.marker < 5) s.drawings.push([inks[ui.marker]]);
@@ -2670,6 +2901,9 @@ function pointers() {
         distance(p, o) / Math.max(1, distance(touches.get(e.pointerId), o)),
         o,
       );
+    } else if (holding) {
+      if (distance(start, p) > 4) moved = true;
+      if (moved) moveBend(holding, map.world(p));
     } else if (picking) {
       if (distance(start, p) > 4) moved = true;
       const [x, y] = tileAt(p);
@@ -2692,7 +2926,14 @@ function pointers() {
   };
   canvas.onpointerup = canvas.onpointercancel = (e) => {
     touches.delete(e.pointerId);
-    if (painting) save();
+    const hold = holding;
+    holding = null;
+    if (hold && e.type !== "pointerup") {
+      Object.assign(d, before);
+      map.render();
+    }
+    if (hold && e.type === "pointerup" && shaped(hold, before, moved));
+    else if (painting) save();
     else if (picking && ui.box && moved && e.type === "pointerup") {
       for (const k of boxed()) ui.box[4] ? ui.picks.add(k) : ui.picks.delete(k);
       ui.box = null;
