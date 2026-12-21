@@ -29,6 +29,7 @@ import {
 } from "./engine.mjs";
 import { forecast as forecastPlan, outlook, years } from "./outlook.mjs";
 import { createMap } from "./map.mjs";
+import { curve, moved } from "./curves.mjs";
 import { railGraph, nearest, follow } from "./rails.mjs";
 import { compare } from "./reach.mjs";
 import { createTiming } from "./timing.mjs";
@@ -54,6 +55,7 @@ import {
   migrate,
   nextColor,
   removeStop,
+  splitLeg,
   withoutStation,
   drawn,
   joined,
@@ -1027,7 +1029,11 @@ function editStop(pos) {
   // Only new track is checked; older saves may already cross a runway.
   for (const [i, v] of next.legs.entries()) {
     if (d.legs.includes(v)) continue;
-    const strip = blocked([v], d.mode, kindAt({ ...d, ...next }, i));
+    const strip = blocked(
+      [curve(v, d.mode)],
+      d.mode,
+      kindAt({ ...d, ...next }, i),
+    );
     if (strip) return notify(why(strip, d.mode));
   }
   if (d.mode < 3 && quote({ ...d, ...next }, s.owned).rights)
@@ -1037,6 +1043,116 @@ function editStop(pos) {
   d.via = [];
   sound.play("place");
   save();
+}
+// Rail bends on the route being drawn can be dragged. A drag on the track
+// itself starts a new bend there; a tap on a bend removes it.
+const shaping = () =>
+  ui.tab === 0 &&
+  d.mode >= 2 &&
+  !ui.placing &&
+  !ui.erasing &&
+  !collapsed &&
+  ui.marker < 0;
+// The bend under screen point q: { j, k } on leg j, or { via: k } for one not
+// yet joined to a station. Else a new bend on the track under q, { j, k, fresh }.
+function grab(q) {
+  if (!shaping()) return null;
+  let best = null,
+    gap = reach * 0.8;
+  d.legs.forEach((leg, j) => {
+    for (let k = 1; k < leg.length - 1; k++) {
+      const g = distance(map.screen(leg[k]), q);
+      if (g < gap) ((gap = g), (best = { j, k }));
+    }
+  });
+  d.via.forEach((v, k) => {
+    const g = distance(map.screen(v), q);
+    if (g < gap) ((gap = g), (best = { via: k }));
+  });
+  if (best) return best;
+  // Not from a station: those are tapped to edit the stops.
+  if (d.points.some((v) => distance(map.screen(v), q) < reach)) return null;
+  gap = reach * 0.45;
+  d.legs.forEach((leg, j) => {
+    const way = curve(leg, d.mode).map(map.screen);
+    for (let i = 1; i < way.length; i++)
+      if (band2(way[i - 1], way[i], q) < gap) {
+        gap = band2(way[i - 1], way[i], q);
+        best = { j, fresh: true };
+      }
+  });
+  if (best) best.k = splitLeg(d.legs[best.j], map.world(q))[0].length - 1;
+  return best;
+}
+// Distance from point q to segment a–b.
+function band2(a, b, q) {
+  const x = b[0] - a[0],
+    y = b[1] - a[1],
+    t = Math.max(
+      0,
+      Math.min(1, ((q[0] - a[0]) * x + (q[1] - a[1]) * y) / (x * x + y * y || 1)),
+    );
+  return Math.hypot(q[0] - a[0] - t * x, q[1] - a[1] - t * y);
+}
+// Moves the grabbed bend to world point p (a new bend is put in first).
+function moveBend(hold, p) {
+  const pos = p.map(Math.round);
+  if (hold.via != null) {
+    d.via = d.via.slice();
+    d.via[hold.via] = pos;
+  } else {
+    const leg = d.legs[hold.j].slice();
+    if (hold.fresh) {
+      leg.splice(hold.k, 0, pos);
+      hold.fresh = false;
+    } else leg[hold.k] = pos;
+    d.legs = d.legs.slice();
+    d.legs[hold.j] = leg;
+  }
+  map.render();
+}
+// Why the route as it now stands can't be built, or "". changed: the
+// numbers of the legs that moved.
+function shapeFault(changed) {
+  // Each stretch is checked as it is built: ground, viaduct or tunnel.
+  for (const j of changed) {
+    const way = curve(d.legs[j], d.mode);
+    if (crossesSite(way, kindAt(d, j)))
+      return "Track conflicts with a project. Bend around it.";
+    const strip = blocked([way], d.mode, kindAt(d, j));
+    if (strip) return why(strip, d.mode);
+  }
+  if (d.mode < 3 && quote(d, s.owned).rights)
+    return "Unlock the districts on the way first.";
+  return "";
+}
+// A drag or tap on a bend has ended: keep the change if it can be built.
+function shaped(hold, before, dragged) {
+  if (!dragged) {
+    if (hold.fresh) return false;
+    if (hold.via != null) d.via = d.via.filter((_, k) => k !== hold.via);
+    else {
+      d.legs = d.legs.slice();
+      d.legs[hold.j] = d.legs[hold.j].filter((_, k) => k !== hold.k);
+    }
+  }
+  const changed =
+    hold.via != null
+      ? []
+      : d.legs.flatMap((v, j) => (v !== before.legs[j] ? [j] : []));
+  const fault = changed.length ? shapeFault(changed) : "";
+  if (fault) {
+    Object.assign(d, before);
+    notify(fault);
+  } else {
+    if (hold.via == null)
+      ui.edits.push({ points: before.points, legs: before.legs, kinds: d.kinds });
+    sound.play("place");
+    save();
+  }
+  panel();
+  map.render();
+  return true;
 }
 function editLine(l) {
   if (workOn(s, l.id))
@@ -1115,9 +1231,9 @@ function selectStation(p) {
           return notify(
             "No connected road path. Check unlocked districts and station locations.",
           );
-        if (crossesSite(leg))
+        if (crossesSite(curve(leg, d.mode)))
           return notify("Track conflicts with a project. Bend around it.");
-        const strip = blocked([leg], d.mode, d.method);
+        const strip = blocked([curve(leg, d.mode)], d.mode, d.method);
         if (strip) return notify(why(strip, d.mode));
         d.legs.push(leg);
         d.kinds.push(d.method);
@@ -1205,6 +1321,10 @@ function forecastDraft(extra, done, slot) {
         s.month,
         d.editing,
         extra ? d.via.flat().join() : "",
+        // Dragged bends change the track without changing the stops.
+        line.mode >= 2
+          ? line.legs.map((v) => v.slice(1, -1).flat().join(" ")).join("/")
+          : "",
       ].join() + line.points.flat().join();
   if (previews.get("base") !== base) previews.clear();
   previews.set("base", base);
@@ -1337,6 +1457,16 @@ const adopted = (t) => t.potential ?? t.rides;
 // Shown only once the engine reports settled rides (adoption layer live).
 const growth = (n) =>
   results?.settled === undefined ? num(n) : num(n * ramp(0)) + " → " + num(n);
+// Kilometres of the edited route off the line's present track, remembered
+// while the route is unchanged.
+let realignedKey = "",
+  realignedKm = 0;
+function realigned(line) {
+  const key = JSON.stringify(d.legs);
+  if (key !== realignedKey)
+    ((realignedKey = key), (realignedKm = moved(track(line), track(d))));
+  return realignedKm;
+}
 function build() {
   const line = edited();
   if (!line) d.color = nextColor(s.lines);
@@ -1356,15 +1486,20 @@ function build() {
   }
   const review = (ui.review = surface ? reviewCache : null);
   const before = line ? quote(line, s.owned) : null;
-  const works = line ? editCost(before, q) : q.cost;
+  // Track moved to a new alignment is built again, even when no longer.
+  const shifted = line && d.mode >= 2 ? realigned(line) : 0;
+  const works = line
+    ? Math.max(editCost(before, q), shifted * q.rate)
+    : q.cost;
   const sum = works + (review ? review.cost + review.clear : 0);
   // New track or stops are built before they carry riders; an edit that only
   // drops stops takes effect at once.
   const adds =
     !line ||
     q.km > before.km + 0.005 ||
+    shifted > 0.01 ||
     d.points.some((p) => !line.points.some((v) => distance(v, p) < 1));
-  const newKm = line ? Math.max(0, q.km - before.km) : q.km;
+  const newKm = line ? Math.max(0, q.km - before.km, shifted) : q.km;
   // In the sandbox, Instant build skips construction time.
   const instant = sandbox && s.instant;
   // Tunnels and viaducts take longer; only new legs count.
@@ -1408,11 +1543,11 @@ function build() {
         : line
           ? "Tap a station to add it where it fits best. Tap a stop on the line to remove it." +
             (d.mode >= 2
-              ? " Tap the map first to bend an extension from the last stop."
+              ? " Drag the track or a bend to reshape it; tap a bend to remove it. Tap the map first to bend an extension from the last stop."
               : "")
           : routed()
             ? "Tap stations in travel order. Tap a street between them to steer the route."
-            : "Tap a station, tap the map to bend the track around buildings or along a rail corridor, then tap the next station.") +
+            : "Tap a station, tap the map to bend the track around buildings or along a rail corridor, then tap the next station. Drag bends to ease tight curves.") +
     "</div>" +
     (line
       ? row(
@@ -1469,6 +1604,9 @@ function build() {
       : "") +
     fare(d, "ticket") +
     row("Connected · " + q.km.toFixed(2) + " km", d.points.length) +
+    (q.curves >= 0.05
+      ? row("Curves", "+" + q.curves.toFixed(1) + " min")
+      : "") +
     (ready
       ? // Riders once built up, network gain, profit a month, payback.
         '<div class="facts outlook"><span title="Weekday riders once they build up">' +
@@ -1635,6 +1773,9 @@ function build() {
         while (d.via.at(-1)?.length > 2) d.via.pop();
       }
       else if (line) Object.assign(d, ui.edits.pop());
+      // A dragged bend since the last stop was added.
+      else if (ui.edits.at(-1)?.points.length === d.points.length)
+        Object.assign(d, ui.edits.pop());
       else {
         d.points.pop();
         d.legs.pop();
@@ -2816,7 +2957,7 @@ function inspect(at) {
     " jobs";
 }
 function pointers() {
-  let start, last, moved, painting, picking;
+  let start, last, moved, painting, picking, holding, before;
   const tileAt = (q) => tile(map.world(q)).split(",").map(Number);
   const touches = new Map();
   const point = (e) => [
@@ -2845,6 +2986,20 @@ function pointers() {
     if (picking) {
       const [x, y] = tileAt(start);
       ui.box = [x, y, x, y, !ui.picks.has(x + "," + y)];
+    }
+    // Rail bends: drag one, or drag the track to make one.
+    if (holding && touches.size > 1) {
+      Object.assign(d, before);
+      holding = null;
+      map.render();
+    } else if (!painting && !picking && !moved && e.button === 0) {
+      holding = grab(start);
+      if (holding)
+        before = {
+          points: d.points.slice(),
+          legs: d.legs.slice(),
+          via: d.via.slice(),
+        };
     }
     if (painting) {
       remember();
@@ -2878,6 +3033,9 @@ function pointers() {
         distance(p, o) / Math.max(1, distance(touches.get(e.pointerId), o)),
         o,
       );
+    } else if (holding) {
+      if (distance(start, p) > 4) moved = true;
+      if (moved) moveBend(holding, map.world(p));
     } else if (picking) {
       if (distance(start, p) > 4) moved = true;
       const [x, y] = tileAt(p);
@@ -2900,7 +3058,14 @@ function pointers() {
   };
   canvas.onpointerup = canvas.onpointercancel = (e) => {
     touches.delete(e.pointerId);
-    if (painting) save();
+    const hold = holding;
+    holding = null;
+    if (hold && e.type !== "pointerup") {
+      Object.assign(d, before);
+      map.render();
+    }
+    if (hold && e.type === "pointerup" && shaped(hold, before, moved));
+    else if (painting) save();
     else if (picking && ui.box && moved && e.type === "pointerup") {
       for (const k of boxed()) ui.box[4] ? ui.picks.add(k) : ui.picks.delete(k);
       ui.box = null;

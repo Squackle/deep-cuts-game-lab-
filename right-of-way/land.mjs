@@ -1,6 +1,7 @@
 import { distance, inside, tile } from "./engine.mjs";
 import { rules } from "./economy.mjs";
 import { kindAt } from "./depth.mjs";
+import { curve } from "./curves.mjs";
 export const sqft = 10.76391;
 export function area(p) {
   let a = 0;
@@ -213,7 +214,7 @@ export function grounded(line) {
   legs.forEach((leg, i) => {
     if (kindAt(line, i) !== "surface") return (run = null);
     if (!run) out.push((run = [leg[0]]));
-    run.push(...leg.slice(1));
+    run.push(...curve(leg, line.mode).slice(1));
   });
   return out;
 }

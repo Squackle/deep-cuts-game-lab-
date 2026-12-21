@@ -1,6 +1,7 @@
 // Line identity and route editing. Pure functions, so they are testable
 // without a map or a page.
 import { distance } from "./engine.mjs";
+import { curve } from "./curves.mjs";
 
 // Routes may carry kinds: how each leg is built (depth.mjs). Edits keep them
 // in step with the legs; a new end leg takes the route's chosen method.
@@ -178,15 +179,16 @@ export const drawn = (a, via, b) => [
 export const joined = (parts) =>
   parts.reduce((a, b) => a.concat(b.slice(1)), [parts[0][0]]);
 
-// A route's track as one path: the stations joined through each leg's bends.
-export function track({ points, legs }) {
+// A route's track as one path: the stations joined through each leg's bends,
+// rounded into curves on rail (curves.mjs).
+export function track({ points, legs, mode }) {
   if (
     !legs?.length ||
     legs.length !== points.length - 1 ||
     !legs.every((l) => l?.length > 1)
   )
     return points.slice();
-  return joined(legs);
+  return joined(legs.map((l) => curve(l, mode)));
 }
 
 // Cuts a leg at p, a new stop beside it: up to the nearest stretch, then on
