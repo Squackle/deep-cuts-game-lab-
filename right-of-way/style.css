@@ -1515,6 +1515,111 @@ nav button.badge::after {
   }
 }
 
+/* Stations tab. Cards on phones, a table on computers, like Money. */
+.stnsort {
+  flex-wrap: wrap;
+}
+.stns {
+  margin-top: 8px;
+}
+.stn {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2px 8px;
+  width: 100%;
+  padding: 7px 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+  background: transparent;
+  font-size: 12px;
+  font-weight: 400;
+  text-align: left;
+  justify-items: stretch;
+}
+.stn:hover {
+  background: #f6f8f7;
+}
+.stn.open {
+  background: #f3f6f4;
+}
+.stn .nm {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.stn .nm i {
+  font-style: normal;
+  margin-right: 1px;
+}
+.stn .nm b {
+  margin-left: 4px;
+  font-weight: 650;
+}
+.stn .ms {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+}
+.stn .m {
+  font-variant-numeric: tabular-nums;
+  color: #3d5258;
+  white-space: nowrap;
+}
+.stn .m::before {
+  content: attr(data-k) " ";
+  color: #8a9a9d;
+  font-size: 10px;
+}
+.stn .m.part {
+  color: #b56b00;
+}
+.stn .m.no {
+  color: #c4401c;
+  font-weight: 650;
+}
+.stn .m em {
+  font-style: normal;
+  font-size: 10px;
+}
+.stn.head {
+  display: none;
+}
+.stnmore {
+  background: #f3f6f4;
+  padding: 0 8px 8px;
+  border-radius: 0 0 10px 10px;
+  font-size: 12px;
+}
+@media (min-width: 761px) {
+  aside.wide .stn {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+  }
+  aside.wide .stn .ms {
+    display: grid;
+    grid-template-columns: repeat(4, 46px) 42px 34px 54px 84px;
+    gap: 0 4px;
+  }
+  aside.wide .stn .m {
+    text-align: right;
+  }
+  aside.wide .stn .m::before {
+    content: none;
+  }
+  aside.wide .stn.head {
+    display: grid;
+    border-top: 0;
+    padding: 0 0 2px;
+    font-size: 10px;
+    color: #63777b;
+    text-transform: uppercase;
+    letter-spacing: 0.4px;
+  }
+  aside.wide .stn.head .m {
+    color: #63777b;
+  }
+}
 /* Develop tab: open developments by kind and what each nets a month. */
 .glance {
   display: grid;

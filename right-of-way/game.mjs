@@ -61,6 +61,8 @@ import {
 import { condition, fit, refitCost, rentRoll } from "./market.mjs";
 import { fares, migrateFares, record } from "./finance.mjs";
 import { createMoney } from "./money.mjs";
+import { createStations } from "./stations.mjs";
+import { adjust, standardFleet } from "./fleet.mjs";
 import {
   advanceWorks,
   assign,
@@ -200,6 +202,24 @@ const moneyTab = createMoney({
   refreshLater: (q) => refreshLater(q),
   panel: () => panel(),
   notify: (t) => notify(t),
+  $,
+  row,
+  money,
+  num,
+  button,
+  on,
+  icon,
+  lineName: (l) => lineName(l),
+  ink: (l) => ink(l),
+});
+const stationsTab = createStations({
+  ui,
+  s: () => s,
+  now: () => now(),
+  data: () => data,
+  refreshLater: (q) => refreshLater(q),
+  panel: () => panel(),
+  focus: (pts) => map.focus(pts),
   $,
   row,
   money,
@@ -350,6 +370,7 @@ function refreshLater(quiet = false) {
     cash: s.cash,
     debt: s.debt,
     cut: s.cut,
+    detail: true,
   });
   pending = { state, sites: [...s.sites], quiet };
   if (!sim) return now();
@@ -476,7 +497,7 @@ function status() {
 }
 function refresh() {
   pending = null;
-  results = forecast(s, data);
+  results = forecast({ ...s, detail: true }, data);
   finish(false);
 }
 function goals() {
@@ -551,11 +572,32 @@ function month() {
   s.month++;
   const cut = s.cut,
     booked = now();
+  // Vehicles follow last month's riders; running costs follow the vehicles.
+  const fleet = adjust(s, booked);
+  if (fleet.length) {
+    const sign = (n) => (n > 0 ? "+" : "−") + Math.abs(n),
+      up = fleet.filter((f) => f.added > 0),
+      down = fleet.filter((f) => f.added < 0),
+      sum = (list) => list.reduce((a, f) => a + f.added, 0);
+    notify(
+      "Vehicles · " +
+        (fleet.length <= 2
+          ? fleet.map((f) => lineName(f.line) + " " + sign(f.added)).join(", ")
+          : [
+              up.length && sign(sum(up)) + " on " + up.length + " lines",
+              down.length && sign(sum(down)) + " on " + down.length + " lines",
+            ]
+              .filter(Boolean)
+              .join(", ")),
+    );
+  }
   for (const note of settle(s, booked)) notify(note);
   record(s, booked);
   // Lines still building up riders need a fresh forecast each month.
   let change =
-    cut !== s.cut || s.lines.some((l) => s.month - l.opened <= rampMonths);
+    fleet.length > 0 ||
+    cut !== s.cut ||
+    s.lines.some((l) => s.month - l.opened <= rampMonths);
   goals();
   let refits = 0,
     refitSpend = 0;
@@ -615,6 +657,7 @@ function month() {
     save();
     if (
       ui.tab === 4 ||
+      ui.tab === 5 ||
       (ui.tab === 3 &&
         (ui.portfolio || ui.site?.phase !== "ready") &&
         document.activeElement?.tagName !== "INPUT") ||
@@ -1580,6 +1623,31 @@ function network() {
           ) +
           (t.transfers ? row("Changing lines", num(t.transfers)) : "") +
           row(
+            icon(vehicle) + " Vehicles",
+            '<span title="Every ' +
+              Math.round(t.every * 10) / 10 +
+              " minutes. Vehicles are added when they fill up and dropped when they run near empty at a loss.\">" +
+              num(t.fleet) +
+              (t.fleet > standardFleet(l.mode, t.cycle)
+                ? ' <span class="pos" title="More than standard service">▲</span>'
+                : t.fleet < standardFleet(l.mode, t.cycle)
+                  ? ' <span class="neg" title="Less than standard service">▼</span>'
+                  : "") +
+              " · " +
+              Math.round(t.every * 10) / 10 +
+              " min · " +
+              money(t.expense) +
+              "/mo</span>",
+          ) +
+          row(
+            "Full",
+            '<span class="' +
+              (t.limit && t.demand / t.limit > 0.85 ? "neg" : "") +
+              '">' +
+              (t.limit ? Math.round((100 * (t.demand ?? t.rides)) / t.limit) : 0) +
+              "%</span>",
+          ) +
+          row(
             "Fares cover",
             num((t.recovery || 0) * 100) +
               "% · " +
@@ -2284,16 +2352,19 @@ function land() {
 function panel() {
   ui.review = null;
   ui.cursor = null;
-  for (let i = 0; i < 5; i++)
+  for (let i = 0; i < 6; i++)
     $("tab" + i).classList.toggle("active", ui.tab === i && !collapsed);
-  $("tabs").parentNode.classList.toggle("wide", ui.tab === 4 && !collapsed);
+  $("tabs").parentNode.classList.toggle(
+    "wide",
+    (ui.tab === 4 || ui.tab === 5) && !collapsed,
+  );
   if (collapsed) {
     $("panel").innerHTML = "";
     return coachUpdate();
   }
   const pos = $("panel").scrollTop,
     outer = $("tabs").parentNode.scrollTop;
-  [build, network, expand, land, moneyTab.render][ui.tab]();
+  [build, network, expand, land, moneyTab.render, stationsTab.render][ui.tab]();
   $("panel").scrollTop = pos;
   $("tabs").parentNode.scrollTop = outer;
   coachUpdate();
@@ -2313,6 +2384,9 @@ function click(p) {
   if (ui.tab === 2) {
     if (s.owned.includes(k)) return notify("Already yours");
     ui.picks.has(k) ? ui.picks.delete(k) : ui.picks.add(k);
+  } else if (ui.tab === 5) {
+    stationsTab.pick((q) => distance(map.screen(q), map.screen(p)), reach * 1.5);
+    return;
   } else if (ui.tab === 1 || ui.tab === 4) return;
   else if (!free && !s.owned.includes(k))
     return notify("Locked tile · use Expand to purchase it");
@@ -2481,6 +2555,8 @@ function pointers() {
     map.zoom(Math.exp(-Math.sign(e.deltaY) * 0.2), point(e));
   };
 }
+const vehicle =
+  "M6 3h12a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM4 11h16M8 21l2-4M16 21l-2-4";
 const car =
   "M5 17h14M6 17v2M18 17v2M4 17v-5l2-5h12l2 5v5M4 12h16M8 14.5h.01M16 14.5h.01";
 function setup() {
@@ -2494,9 +2570,14 @@ function setup() {
     "M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 17h7m-3.5-3.5v7",
     "M2 21h20M4 20V8h6v12M10 20V3h9v17M14 7h1m-1 4h1m-1 4h1",
     "M12 3a9 9 0 1 0 0 18 9 9 0 1 0 0-18M15 9.5c-.5-1-1.6-1.5-3-1.5-1.7 0-3 .8-3 2s1.3 1.8 3 2 3 .8 3 2-1.3 2-3 2c-1.4 0-2.5-.5-3-1.5M12 6v2m0 8v2",
+    "M6 3h12a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM4 11h16M8 21l2-4M16 21l-2-4M8 14h.01M16 14h.01",
   ];
-  $("tabs").innerHTML = ["Build", "Lines", "Expand", "Develop", "Money"]
-    .map((n, i) => button("tab" + i, icon(shapes[i]) + "<span>" + n + "</span>"))
+  const tabNames = ["Build", "Lines", "Expand", "Develop", "Money", "Stations"];
+  // Stations sits after Lines; tab numbers stay as they were.
+  $("tabs").innerHTML = [0, 1, 5, 2, 3, 4]
+    .map((i) =>
+      button("tab" + i, icon(shapes[i]) + "<span>" + tabNames[i] + "</span>"),
+    )
     .join("");
   worksBadge();
   // The monthly net in the header opens the Money tab.
