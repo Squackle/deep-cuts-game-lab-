@@ -160,7 +160,7 @@ function mass(data, p, r) {
   return m;
 }
 export const travel = { gravity: 0.005, minKm: 40, rampKm: 20, scale: 18 };
-export function intercity(lines, stats, data) {
+export function intercity(lines, stats, data, scale = []) {
   const best = new Map();
   lines.forEach((l, i) => {
     const pts = l.points;
@@ -183,7 +183,8 @@ export function intercity(lines, stats, data) {
         const t =
           access + wait + Math.abs(times[b] - times[a]) + l.fare * 1.2,
           car = (km * 60) / 95 + 20,
-          rides = trips / (1 + Math.exp((t - car) / travel.scale));
+          rides =
+            (trips * (scale[i] ?? 1)) / (1 + Math.exp((t - car) / travel.scale));
         const cell = (p) => Math.floor(p[0] / 10000) + ":" + Math.floor(p[1] / 10000),
           key = [cell(pts[a]), cell(pts[b])].sort().join("|");
         if (!(best.get(key)?.rides >= rides)) best.set(key, { i, rides });
