@@ -969,6 +969,7 @@ a {
   background: #0f2f2b;
   color: #7ef0b8;
   font: 700 13px system-ui;
+  white-space: nowrap;
   box-shadow: 0 2px 8px #0005;
 }
 .row span svg {
@@ -1404,6 +1405,40 @@ details.rules summary {
   height: 17px;
   color: #c47a14;
 }
+/* Riders, network gain, profit a month and payback while a line is drawn. */
+.outlook {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  margin: 8px 0 2px;
+  font-weight: 700;
+  font-size: 14px;
+  color: #142f3a;
+}
+.outlook span {
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+.outlook svg {
+  width: 16px;
+  height: 16px;
+  color: #c47a14;
+}
+.outlook #gainRow {
+  color: #1f7a52;
+}
+.outlook .neg {
+  color: #b3261e;
+}
+.split {
+  font-size: 12px;
+  line-height: 1.35;
+  color: #5b6b70;
+  margin-bottom: 6px;
+}
 .confirm .pair {
   display: grid;
   grid-template-columns: 1fr 2fr;
@@ -1651,6 +1686,74 @@ nav button.badge::after {
   font-weight: 700;
   font-size: 12px;
 }
+/* Travel time from a spot (timing.mjs) */
+#reach {
+  position: absolute;
+  left: calc(50% + 160px);
+  bottom: 84px;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: #fffefa;
+  box-shadow: var(--shadow);
+  border-radius: 12px;
+  padding: 4px 4px 4px 10px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  z-index: 2;
+}
+#reach[hidden] {
+  display: none;
+}
+#reach button {
+  border: none;
+  background: transparent;
+  padding: 6px 8px;
+}
+#reach button:hover {
+  background: #eef3f2;
+}
+#reach #reachMinutes {
+  padding-left: 0;
+  border-right: 1px solid var(--line);
+  border-radius: 0;
+}
+#reach #reachOff {
+  font-size: 18px;
+  line-height: 1;
+}
+#reach .sw {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+}
+#reach .sw.a {
+  background: #2367e0;
+}
+#reach .sw.b {
+  background: #f08a24;
+}
+#reach em {
+  font-style: normal;
+  font-weight: 700;
+  color: #b85a00;
+}
+#reach span {
+  color: #63777b;
+}
+@media (max-width: 760px) {
+  #reach {
+    left: 50%;
+    top: 104px;
+    bottom: auto;
+    max-width: calc(100% - 96px);
+    font-size: 12px;
+    padding-left: 8px;
+  }
+  #reach > svg {
+    display: none;
+  }
 
 /* Sandbox: a different header with a striped edge and a badge, so it never
    passes for the city. */

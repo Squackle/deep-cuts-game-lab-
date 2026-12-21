@@ -24,8 +24,13 @@ import {
   tile,
   distance,
   inside,
+  adoption,
 } from "./engine.mjs";
+import { forecast as forecastPlan, outlook, years } from "./outlook.mjs";
 import { createMap } from "./map.mjs";
+import { railGraph, nearest, follow } from "./rails.mjs";
+import { compare } from "./reach.mjs";
+import { createTiming } from "./timing.mjs";
 import { blocked, runwayAt, why } from "./airports.mjs";
 import {
   checkGoals,
@@ -122,6 +127,10 @@ const bin = "M4 7h16M10 11v6M14 11v6M5 7l1 13h12l1-13M9 7V4h6v3";
 const pin = "M12 21s-6-5.5-6-11a6 6 0 0 1 12 0c0 5.5-6 11-6 11zM12 10h.01";
 const clock = "M12 3a9 9 0 1 0 0 18 9 9 0 1 0 0-18M12 7v5l3 2";
 const crane = "M4 21h8M7 21V4l13 3M7 4l5 3M20 7v4M18 11h4v3h-4zM7 9h5";
+// Rider (weekday riders) and coin stack (profit a month).
+const rider = "M9 7a3 3 0 1 0 6 0a3 3 0 1 0-6 0M5 21v-1a7 7 0 0 1 14 0v1";
+const coins =
+  "M4 7c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3M4 7v5c0 1.7 3.6 3 8 3s8-1.3 8-3V7M4 12v5c0 1.7 3.6 3 8 3s8-1.3 8-3v-5";
 // The month a build finishes, as "Jul 2027".
 const readyOn = (m) =>
   new Date(2026, m, 1).toLocaleDateString("en-US", {
@@ -203,6 +212,7 @@ const ui = {
   opacity: 0.3,
   heat: "",
   actual: false,
+  rails: localStorage.getItem("right-of-way.rails") === "on",
   marker: -1,
   site: null,
   edits: [],
@@ -341,7 +351,15 @@ function heard({ data: m }) {
     for (const [k, v] of Object.entries(latest))
       if (v.id === m.id) {
         delete latest[k];
-        v.done(m.result ? (v.whole ? m.result : m.result.stats.at(-1)) : m.leg);
+        v.done(
+          "reach" in m
+            ? m.reach
+            : m.result
+              ? v.whole
+                ? m.result
+                : m.result.stats.at(-1)
+              : m.leg,
+        );
       }
 }
 function applyForecast(r, p) {
@@ -361,6 +379,7 @@ function now() {
 }
 function finish(quiet) {
   s.traffic = results.traffic;
+  timing?.update();
   sync(results);
   goals();
   if (quiet) {
@@ -394,11 +413,13 @@ function refreshLater(quiet = false) {
 }
 // Ridership previews while planning. Only the latest request per slot answers.
 // whole: done gets the full result instead of the new line's stats.
+// settle: the last line is a plan, forecast at the service it would settle at.
 function preview(
   { lines, sites, owned, manager, month, traffic, cash, debt, cut },
   done,
   whole = false,
   slot = "preview",
+  settle = false,
 ) {
   const state = {
     lines,
@@ -412,10 +433,23 @@ function preview(
     cut,
   };
   if (!sim) {
-    const r = forecast(state, data);
+    const r = (settle ? forecastPlan : forecast)(state, data);
     return done(whole ? r : r.stats.at(-1));
   }
-  latest[slot] = { done, whole, id: ask({ state: structuredClone(state) }) };
+  latest[slot] = {
+    done,
+    whole,
+    id: ask({ state: structuredClone(state), settle }),
+  };
+}
+// Travel time from a spot, now and with the line being drawn (reach.mjs).
+let timing = null;
+function travelTime(message, done) {
+  if (!sim)
+    return done(
+      compare(message.lines, message.plan, data, message.origin, message.opts),
+    );
+  latest.reach = { done, id: ask({ kind: "reach", ...message }) };
 }
 // Road routing for a new leg. Returns through done(leg); null when no path.
 function route(from, to, owned, done) {
@@ -772,21 +806,55 @@ const crossesSite = (path) =>
   s.sites.some(
     (l) => l.ring && path.some((v, i) => i && band(path[i - 1], v, l.ring)),
   );
+// Real rail lines, loaded the first time they are shown.
+let railNet = null,
+  railLoading = false;
+function showRails() {
+  if (railNet || railLoading || !ui.rails) return;
+  railLoading = true;
+  file("rails.json")
+    .then((data) => {
+      railNet = railGraph(data);
+      map.rails(data);
+    })
+    .catch(() => notify("Real rail lines didn't load. Try again later."))
+    .finally(() => (railLoading = false));
+}
+// World distance covered by a number of screen pixels at the current zoom.
+const onScreen = (px) => distance(map.world([0, 0]), map.world([px, 0]));
+// A station or bend close enough to real track to follow it.
+const railBeside = (p) =>
+  !!(railNet && ui.rails && d.mode >= 2 && nearest(railNet, p, 150));
+// After a bend on real track, the last stretch follows it to a station
+// beside the track too.
+function railTail(from, pos) {
+  if (!railBeside(pos) || !railNet || !nearest(railNet, from, 2)) return [];
+  return follow(railNet, from, pos, 150) || [];
+}
 function bend(p) {
   const via = d.via,
     last = d.points.at(-1),
     from = via.at(-1) || last;
   if (distance(map.screen(from), map.screen(p)) < 12) return;
-  if (via.length >= 40)
+  if (via.filter((v) => v.length < 3).length >= 40)
     return notify("Up to 40 bends. Tap a station to finish.");
-  let pos = p.map(Math.round);
+  let pos = p.map(Math.round),
+    along = [];
   if (routed()) {
     const node = roads.snap(p, 180, d.mode < 3 ? s.owned : null);
     if (node < 0) return notify("Bend on a street · buses follow roads.");
     pos = roads.point(node);
     if (distance(pos, from) < 1) return;
   } else {
-    const piece = [from, pos];
+    // With real rail shown, a bend near it lands on the track, and the route
+    // follows the track there from the last station or bend beside it.
+    const hit = railNet && ui.rails && nearest(railNet, p, onScreen(22));
+    if (hit) {
+      pos = hit.p;
+      along = (railBeside(from) && follow(railNet, from, pos, 150)) || [];
+      if (distance(pos, from) < 1) return;
+    }
+    const piece = [from, ...along, pos];
     if (crossesSite(piece))
       return notify("Track conflicts with a project. Bend around it.");
     const strip = blocked([piece], d.mode, d.method);
@@ -797,13 +865,16 @@ function bend(p) {
         {
           ...d,
           points: [...d.points, pos],
-          legs: [...d.legs, drawn(last, via, pos)],
+          legs: [...d.legs, drawn(last, [...via, ...along], pos)],
         },
         s.owned,
       ).rights
     )
       return notify("Unlock the districts on the way first.");
   }
+  // Points that follow the track carry a third number, so Undo takes them
+  // off with the bend that made them.
+  for (const v of along) via.push([v[0], v[1], 1]);
   via.push(pos);
   sound.play("place");
   save();
@@ -1020,7 +1091,11 @@ function selectStation(p) {
       save();
     };
     if (!last || !routed())
-      return attach(last ? drawn(last, d.via, pos) : null);
+      return attach(
+        last
+          ? drawn(last, [...d.via, ...railTail(d.via.at(-1) || last, pos)], pos)
+          : null,
+      );
     // Long road routes are found in the worker, one stretch between
     // waypoints at a time; ignore the answer if the plan moved on.
     const key = () =>
@@ -1075,7 +1150,7 @@ function forecastDraft(extra, done, slot) {
         legs: [...d.legs, drawn(d.points.at(-1), d.via, extra)],
       }
     : d;
-  if (line.points.length < 2) return done(null);
+  if (line.points.length < 2) return done(null, line);
   const base = now(),
     key =
       [
@@ -1089,7 +1164,7 @@ function forecastDraft(extra, done, slot) {
       ].join() + line.points.flat().join();
   if (previews.get("base") !== base) previews.clear();
   previews.set("base", base);
-  if (previews.has(key)) return done(previews.get(key));
+  if (previews.has(key)) return done(previews.get(key), line);
   if (previews.size > 12) (previews.clear(), previews.set("base", base));
   const state = withDraft();
   state.lines[state.lines.length - 1] = line;
@@ -1097,10 +1172,11 @@ function forecastDraft(extra, done, slot) {
     state,
     (r) => {
       previews.set(key, r);
-      done(r);
+      done(r, line);
     },
     true,
     slot,
+    true,
   );
 }
 // Share of each area's commuters who would leave the car for this line.
@@ -1113,6 +1189,53 @@ function shift(r) {
   ui.shift = v;
 }
 const gain = (r) => "+" + num(r.settled - now().settled);
+// What confirming a drawn line costs now and how long it takes to build, as
+// the Build panel works it out (the panel adds any surface buyout).
+function costOf(plan) {
+  const old = edited(),
+    q = quote(plan, s.owned),
+    before = old ? quote(old, s.owned) : null,
+    adds =
+      !old ||
+      q.km > before.km + 0.005 ||
+      plan.points.some((p) => !old.points.some((v) => distance(v, p) < 1));
+  return {
+    spend: old ? editCost(before, q) : q.cost,
+    months: adds
+      ? buildMonths(plan.mode, plan.method, old ? Math.max(0, q.km - before.km) : q.km)
+      : 0,
+  };
+}
+// Riders, profit a month and payback for a drawn line, from its forecast.
+// Other lines gain feeders or lose riders to it; that counts too.
+function judge(r, plan, spend, months) {
+  if (!r?.stats?.length) return null;
+  const old = edited(),
+    base = now(),
+    i = old ? s.lines.indexOf(old) : -1,
+    net = (t) => (t.revenue || 0) + (t.grant || 0) - (t.expense || 0);
+  let others = 0;
+  for (const t of r.stats.slice(0, -1)) others += net(t);
+  base.stats.forEach((t, j) => {
+    if (j !== i) others -= net(t);
+  });
+  return outlook({
+    line: {
+      ...plan,
+      cost: (old?.cost || 0) + spend,
+      granted: old?.granted || 0,
+    },
+    t: r.stats.at(-1),
+    before: old ? base.stats[i] : null,
+    grown: old ? adoption(old, s.month) : 1,
+    spend,
+    months,
+    others,
+  });
+}
+const profitText = (o) => (o.profit < 0 ? "" : "+") + money(o.profit);
+// Payback only means something when confirming costs money.
+const paybackText = (o, spend) => (spend > 0 ? years(o.payback) : "–");
 function hover(e, p) {
   const tag = $("gain"),
     found = s.stations
@@ -1148,10 +1271,14 @@ function hover(e, p) {
   }
   forecastDraft(
     found.p,
-    (r) => {
+    (r, plan) => {
       if (ui.hovered !== found) return;
       shift(r);
-      tag.textContent = gain(r);
+      const { spend, months } = costOf(plan),
+        o = judge(r, plan, spend, months);
+      tag.textContent =
+        gain(r) +
+        (o ? " · " + profitText(o) + "/mo · " + paybackText(o, spend) : "");
       tag.hidden = false;
       map.render();
     },
@@ -1278,10 +1405,16 @@ function build() {
     fare(d, "ticket") +
     row("Connected · " + q.km.toFixed(2) + " km", d.points.length) +
     (ready
-      ? row("Weekday rides", '<span id="pred">…</span>') +
-        row("Network gain", '<span id="gainRow">…</span>') +
-        row("Farebox / month", '<span id="box">…</span>') +
-        row("Operations / month", money(q.expense)) +
+      ? // Riders once built up, network gain, profit a month, payback.
+        '<div class="facts outlook"><span title="Weekday riders once they build up">' +
+        icon(rider) +
+        '<b id="pred">…</b></span><span id="gainRow" title="Riders gained across the network">…</span>' +
+        '<span title="Profit a month once riders build up, other lines included">' +
+        icon(coins) +
+        '<b id="profit">…</b></span><span title="Years to pay back, from when you confirm">' +
+        icon(clock) +
+        '<b id="payback">…</b></span></div>' +
+        '<div id="split" class="split">…</div>' +
         (line
           ? row("New track, platforms & fleet", money(works))
           : row("Track, platforms & fleet", money(q.cost - q.rights * 2)) +
@@ -1340,14 +1473,31 @@ function build() {
       ? "New track and stops are paid when you confirm, built over a few months, then added to the line in Lines. Removed track is not refunded."
       : "Plan stations and track for free. Confirm to pay and start building; once it is built, put it on a line in Lines. Changing service or construction resets the route but keeps stations.") +
     "</p>";
-  const estimate = (r) => {
+  const estimate = (r, plan) => {
     shift(r);
     map.render();
     if (!r || !$("pred")) return;
-    const t = r.stats.at(-1);
-    $("pred").textContent = growth(t.rides);
+    const t = r.stats.at(-1),
+      o = judge(r, plan, sum, months);
     $("gainRow").textContent = gain(r);
-    $("box").textContent = money(t.revenue);
+    if (o) {
+      $("pred").textContent = num(o.riders);
+      $("profit").textContent = profitText(o);
+      $("profit").parentNode.classList.toggle("neg", o.profit < 0);
+      $("payback").textContent = paybackText(o, sum);
+      $("split").textContent =
+        "Opens " +
+        num(o.riders * ramp(0)) +
+        " · fares " +
+        money(o.fares) +
+        " + grants " +
+        money(o.grant) +
+        " − " +
+        o.vehicles +
+        " vehicles " +
+        money(o.costs) +
+        " a month";
+    }
     if ($("openRides"))
       $("openRides").textContent = growth(t.rides) + " rides";
   };
@@ -1410,7 +1560,10 @@ function build() {
   $("ticket").onchange = () => readFare("ticket", d);
   if (d.points.length) {
     on("undoStop", () => {
-      if (d.via.length) d.via.pop();
+      if (d.via.length) {
+        d.via.pop();
+        while (d.via.at(-1)?.length > 2) d.via.pop();
+      }
       else if (line) Object.assign(d, ui.edits.pop());
       else {
         d.points.pop();
@@ -2425,6 +2578,7 @@ function land() {
 function panel() {
   ui.review = null;
   ui.cursor = null;
+  timing?.update();
   for (let i = 0; i < 6; i++)
     $("tab" + i).classList.toggle("active", ui.tab === i && !collapsed);
   $("tabs").parentNode.classList.toggle(
@@ -2443,6 +2597,8 @@ function panel() {
   coachUpdate();
 }
 function click(p) {
+  // Travel time: the tap picks the spot instead.
+  if (ui.timing) return timing.tap(p);
   if (collapsed) return;
   const k = tile(p),
     mid = k.split(",").map((v) => v * 4000 + 2000);
@@ -2714,6 +2870,22 @@ function setup() {
       map.render();
     }
   });
+  timing = createTiming({
+    ui,
+    $,
+    icon,
+    request: travelTime,
+    lines: () => s.lines,
+    plan: () =>
+      ui.tab === 0 && d.points.length > 1 ? withDraft().lines : null,
+    opts: () => ({
+      owned: s.owned,
+      sites: s.sites
+        .filter((v) => v.phase === "open" && v.jobs)
+        .map(({ phase, p, jobs, occupancy }) => ({ phase, p, jobs, occupancy })),
+    }),
+    render: () => map.render(),
+  });
   on("plus", () => map.zoom(1.5));
   on("minus", () => map.zoom(1 / 1.5));
   on("center", () => {
@@ -2724,7 +2896,9 @@ function setup() {
   $("layers").innerHTML =
     icon("M2 7l10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5") + "Layers";
   on("layers", () => ($("legend").hidden = !$("legend").hidden));
-  for (const name of ["grid", "ink", "actual", "opacity", "heat"])
+  $("rails").checked = ui.rails;
+  showRails();
+  for (const name of ["grid", "ink", "actual", "opacity", "heat", "rails"])
     $(name).oninput = (e) => {
       ui[name] =
         name === "opacity"
@@ -2732,6 +2906,10 @@ function setup() {
           : name === "heat"
             ? e.target.value
             : e.target.checked;
+      if (name === "rails") {
+        localStorage.setItem("right-of-way.rails", ui.rails ? "on" : "off");
+        showRails();
+      }
       if (!ui.ink) marker(-1);
       $("inspect").hidden = !ui.heat;
       if (name === "heat" && ui.heat)

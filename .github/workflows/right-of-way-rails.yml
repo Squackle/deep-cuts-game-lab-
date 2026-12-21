@@ -1,0 +1,29 @@
+name: Right of Way real rail data
+# Rebuilds right-of-way/rails.json from OpenStreetMap and prints it in the
+# log (gzip, base64, between RAILS-BEGIN and RAILS-END) so it can be checked
+# in. Runs when the build script changes, or by hand.
+on:
+  push:
+    paths:
+      - 'right-of-way/rails.py'
+      - '.github/workflows/right-of-way-rails.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: python3 -m venv "$RUNNER_TEMP/py" && "$RUNNER_TEMP/py/bin/pip" install 'shapely>=2,<3' 'pyshp>=2,<4'
+      - name: Build rails.json
+        working-directory: right-of-way
+        run: |
+          "$RUNNER_TEMP/py/bin/python" rails.py
+          sha256sum rails.json
+          echo RAILS-BEGIN
+          gzip -9 -c rails.json | base64 -w 4000
+          echo RAILS-END

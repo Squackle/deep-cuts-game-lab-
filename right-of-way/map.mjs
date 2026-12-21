@@ -162,7 +162,7 @@ export function createMap(canvas, geo, data, s, ui) {
     g.fillText(t, ...sp(p));
   }
   const layers = {};
-  for (const [key, groups] of Object.entries(geo)) {
+  const index = (key, groups) => {
     layers[key] = Object.values(groups).map((lines) => {
       const path = new Path2D();
       let l = Infinity,
@@ -183,7 +183,8 @@ export function createMap(canvas, geo, data, s, ui) {
       }
       return { l, r, t, b, path };
     });
-  }
+  };
+  for (const [key, groups] of Object.entries(geo)) index(key, groups);
   // Static geography is drawn once into 512 px bitmaps per zoom level and reused
   // while panning. Levels are powers of two, so a bitmap is never scaled more than
   // about 1.2x. Only tiles touched by a demolition are redrawn.
@@ -297,6 +298,27 @@ export function createMap(canvas, geo, data, s, ui) {
         for (const v of layers[k] || [])
           if (v.r >= l - 50 && v.l <= r + 50 && v.t <= b + 50 && v.b >= t - 50)
             g.stroke(v.path);
+      }
+    },
+    // Real rail lines as railroad track (a rail with ties), grey so they
+    // never read as one of the player's lines.
+    rails(g, zz, l, t, r, b) {
+      for (const [k, color, width] of [
+        ["freight", "#6d727a", 1.6],
+        ["passenger", "#3f444b", 2],
+      ]) {
+        g.strokeStyle = color;
+        const shown = (layers[k] || []).filter(
+          (v) => v.r >= l - 50 && v.l <= r + 50 && v.t <= b + 50 && v.b >= t - 50,
+        );
+        g.lineCap = "butt";
+        g.lineWidth = (width * 4) / zz;
+        g.setLineDash([(width * 0.8) / zz, (width * 4) / zz]);
+        for (const v of shown) g.stroke(v.path);
+        g.setLineDash([]);
+        g.lineCap = "round";
+        g.lineWidth = width / zz;
+        for (const v of shown) g.stroke(v.path);
       }
     },
     home: heat("home"),
@@ -942,6 +964,49 @@ export function createMap(canvas, geo, data, s, ui) {
     drawn++;
     return tile;
   }
+  // Travel-time area (timing.mjs): the union of walking circles from the spot
+  // and from every stop reached, drawn at quarter size so the edges come out
+  // soft when scaled up. Blue: reached now. Orange: added by the line being
+  // drawn. One small canvas, filled each frame while the view is open.
+  let shade = null;
+  function reached() {
+    const r = ui.reach?.result;
+    if (!r) return;
+    const k = 4,
+      W = Math.ceil(w / k),
+      H = Math.ceil(h / k);
+    shade ||= document.createElement("canvas");
+    if (shade.width !== W || shade.height !== H) {
+      shade.width = W;
+      shade.height = H;
+    }
+    const q = shade.getContext("2d");
+    const fill = (circles, color) => {
+      q.beginPath();
+      for (let i = 0; i < circles.length; i += 3) {
+        const [sx, sy] = screen([circles[i], circles[i + 1]]),
+          rr = circles[i + 2] * z;
+        if (sx + rr < 0 || sy + rr < 0 || sx - rr > w || sy - rr > h) continue;
+        q.moveTo((sx + rr) / k, sy / k);
+        q.arc(sx / k, sy / k, Math.max(0.5, rr / k), 0, Math.PI * 2);
+      }
+      q.fillStyle = color;
+      q.fill();
+    };
+    q.globalCompositeOperation = "source-over";
+    q.clearRect(0, 0, W, H);
+    fill(r.now.circles, "#2367e0");
+    if (r.plan) {
+      q.globalCompositeOperation = "destination-over";
+      fill(r.plan.circles, "#f08a24");
+      q.globalCompositeOperation = "source-over";
+    }
+    c.save();
+    c.globalAlpha = 0.3;
+    c.imageSmoothingEnabled = true;
+    c.drawImage(shade, 0, 0, W * k, H * k);
+    c.restore();
+  }
   const scale = document.querySelector("#scale");
   let scaleText = "";
   function paint() {
@@ -954,7 +1019,9 @@ export function createMap(canvas, geo, data, s, ui) {
     demolitions();
     blit("base");
     if (ui.heat) blit(ui.heat);
+    if (ui.rails && layers.freight) blit("rails");
     if (ui.actual) blit("transit", ui.opacity);
+    reached();
     ox = cx - x * z;
     oy = cy - y * z;
     g = c;
@@ -997,9 +1064,14 @@ export function createMap(canvas, geo, data, s, ui) {
         path(pending, "#18a46f", 4);
         c.setLineDash([]);
       }
-      for (const v of via) dot(v, 4, "white", "#18a46f", 2);
+      // Points that follow real track sit between the tapped bends.
+      for (const v of via) if (v.length < 3) dot(v, 4, "white", "#18a46f", 2);
     }
     route(draft, s.lines.length, true);
+    if (ui.reach) {
+      dot(ui.reach.origin, 7, "#132d38", "white", 3);
+      dot(ui.reach.origin, 2, "white");
+    }
     if (ui.review)
       for (const v of ui.review.hits) polygon(v.ring, "#f0652bbe", "#a1330d");
     clearance();
@@ -1055,6 +1127,12 @@ export function createMap(canvas, geo, data, s, ui) {
     render,
     focus,
     water,
+    // Real rail lines arrive after start, the first time they are shown.
+    rails(data) {
+      for (const [key, groups] of Object.entries(data)) index(key, groups);
+      for (const k of tiles.keys()) if (k.startsWith("rails|")) tiles.delete(k);
+      render();
+    },
     get tilesDrawn() {
       return drawn;
     },
