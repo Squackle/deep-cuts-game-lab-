@@ -37,18 +37,65 @@ await page.goto(url);
 await page.waitForFunction(() => /\$/.test(document.getElementById("cash")?.textContent), null, { timeout: 90000 });
 // Close any first-visit guide or coach that covers the panel.
 await page.evaluate(() => document.querySelectorAll("dialog[open]").forEach((d) => d.close()));
+// Lines tab: each line's fare and whether it earns its ride grant.
 await page.locator("#tab1").click();
+const linesTab = await page.locator("#panel").innerText();
+assert.match(linesTab, /Fares cover\s*\d+% · (full|partial|no) grant/);
+assert.ok(linesTab.includes("no grant"), "the free bus earns no grant");
+// Money tab: monthly picture, in and out, debt and an account per line.
+await page.locator("#tab4").click();
 const ledger = await page.locator("#panel").innerText();
 console.log(ledger.slice(0, 900));
-for (const text of ["Ride grants", "Build grants", "Debt", "Fares cover", "no grant"])
-  assert.ok(ledger.includes(text), "ledger shows " + text);
-assert.ok(!/Transit grants/.test(ledger));
-assert.match(ledger, /Fares cover\s*\d+% · (full|partial) grant/);
+for (const text of ["Ride grants", "Build grants", "Fares", "Running lines", "per month", "fares cover", "Borrow"])
+  assert.ok(ledger.includes(text), "money tab shows " + text);
+assert.equal(await page.locator(".acct:not(.head)").count(), 3, "one account per line");
+const aside = await page.locator("aside").boundingBox();
+assert.ok(aside.width > 500, "money tab widens the panel on computers");
+assert.ok(await page.locator(".acct.head").isVisible(), "table headings on computers");
 const before = await page.locator("#cash").innerText();
 await page.locator("#borrow").click();
 const after = await page.locator("#cash").innerText();
 assert.notEqual(before, after, "borrowing adds cash");
 assert.match(await page.locator("#panel").innerText(), /Interest/);
+// Per-line fare: + raises it by one step and the forecast follows.
+const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem("right-of-way.tx.1")));
+assert.equal(await page.locator("#mf0").inputValue(), "2.50");
+const profit0 = await page.locator(".acct:not(.head) .pf").first().innerText();
+await page.locator("#fu0").click();
+await page.locator("#fu0").click();
+assert.equal(await page.locator("#mf0").inputValue(), "3.00");
+await page.waitForFunction(() => JSON.parse(localStorage.getItem("right-of-way.tx.1")).lines[0].fare === 3, null, { timeout: 10000 });
+await page.waitForFunction((p) => document.querySelector(".acct:not(.head) .pf")?.textContent !== p, profit0, { timeout: 10000 });
+assert.equal((await saved()).lines[1].fare, 0, "other lines keep their fare");
+// Typed fare.
+await page.locator("#mf1").fill("1.75");
+await page.locator("#mf1").press("Enter");
+await page.locator("#mf1").blur();
+await page.waitForFunction(() => JSON.parse(localStorage.getItem("right-of-way.tx.1")).lines[1].fare === 1.75, null, { timeout: 10000 });
+// Fare test: forecasts each fare, marks the best and applies it.
+await page.locator("#ft0").click();
+await page.locator(".faretest svg circle.money").waitFor({ timeout: 30000 });
+await page.locator("#pickMoney").waitFor();
+if (await page.locator("#pickMoney").isEnabled()) {
+  const pick = (await page.locator("#pickMoney").innerText()).match(/\$(\d+\.\d\d)/)[1];
+  await page.locator("#pickMoney").click();
+  await page.waitForFunction((f) => JSON.parse(localStorage.getItem("right-of-way.tx.1")).lines[0].fare === f, +pick, { timeout: 10000 });
+}
+// History: months pass and the chart appears.
+await page.locator("#sp2").click();
+await page.waitForFunction(() => JSON.parse(localStorage.getItem("right-of-way.tx.1")).ledger?.length >= 2, null, { timeout: 20000 });
+await page.locator("#sp0").click();
+await page.locator("#panel svg.chart polyline").first().waitFor({ timeout: 10000 });
+await page.locator("#mvcash").click();
+await page.locator("#panel svg.chart polyline.cash").waitFor();
+await page.locator("#mvrides").click();
+await page.locator("#panel svg.chart polyline.rides").waitFor();
+const book = (await saved()).ledger.at(-1);
+assert.ok(Number.isFinite(book.net) && Number.isFinite(book.cash), "ledger entries are numbers");
+// The monthly net in the header opens Money from any tab.
+await page.locator("#tab0").click();
+await page.locator("#net").click();
+assert.ok(await page.locator("#tab4.active").count(), "header net opens Money");
 await page.locator("#tab3").click();
 await page.locator("#portfolio").click();
 const folio = await page.locator("#panel").innerText();
@@ -59,6 +106,32 @@ const cash = await page.locator("#cash").innerText();
 await page.locator("#sell0").click();
 assert.notEqual(await page.locator("#cash").innerText(), cash, "selling adds cash");
 assert.match(await page.locator("#panel").innerText(), /Build your first development/);
+assert.deepEqual(errors, []);
+// Phone: five tabs fit, and the Money tab has no sideways scrolling.
+const phone = await browser.newPage({ viewport: { width: 375, height: 760 }, isMobile: true, hasTouch: true });
+phone.on("pageerror", (e) => errors.push(String(e)));
+const game = await page.evaluate(() => localStorage.getItem("right-of-way.tx.1"));
+await phone.addInitScript((g) => {
+  localStorage.setItem("right-of-way.tx.1.coach", "done");
+  if (!localStorage.getItem("right-of-way.tx.1")) localStorage.setItem("right-of-way.tx.1", g);
+}, game);
+await phone.goto(url);
+await phone.waitForFunction(() => /\$/.test(document.getElementById("cash")?.textContent), null, { timeout: 90000 });
+await phone.evaluate(() => document.querySelectorAll("dialog[open]").forEach((d) => d.close()));
+await phone.locator("#tab4").tap();
+await phone.locator(".acct:not(.head)").first().waitFor();
+const fit = await phone.evaluate(() => {
+  const nav = document.getElementById("tabs"),
+    panel = document.getElementById("panel");
+  return {
+    nav: nav.scrollWidth <= nav.clientWidth + 1,
+    panel: panel.scrollWidth <= panel.clientWidth + 1,
+    head: getComputedStyle(document.querySelector(".acct.head")).display,
+  };
+});
+assert.deepEqual(fit, { nav: true, panel: true, head: "none" });
+await phone.locator("#fu0").tap();
+assert.notEqual(await phone.locator("#mf0").inputValue(), "", "fare stepper works by tap");
 assert.deepEqual(errors, []);
 await browser.close();
 console.log("Right of Way money screens OK");

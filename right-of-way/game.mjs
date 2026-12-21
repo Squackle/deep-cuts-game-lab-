@@ -47,15 +47,9 @@ import {
   nextColor,
   removeStop,
 } from "./lines.mjs";
-import {
-  borrow,
-  credit,
-  repay,
-  rules,
-  saleValue,
-  settle,
-  uplift,
-} from "./economy.mjs";
+import { rules, saleValue, settle, uplift } from "./economy.mjs";
+import { fares, migrateFares, record } from "./finance.mjs";
+import { createMoney } from "./money.mjs";
 const $ = (id) => document.getElementById(id);
 const key = "right-of-way.tx.1",
   num = (n) => Math.round(n).toLocaleString("en-US");
@@ -110,6 +104,7 @@ try {
   s = JSON.parse(saved) || initial;
 } catch {}
 migrate(s);
+migrateFares(s);
 s.stations ??= s.lines.flatMap((l) => l.points.map((p) => ({ p })));
 const cleared = new Set(s.cleared || []);
 let roads, db;
@@ -138,7 +133,7 @@ function save() {
 const ui = {
   tab: 0,
   selected: "",
-  draft: { points: [], legs: [], mode: 0, fare: 1.25, method: "cut" },
+  draft: { points: [], legs: [], mode: 0, fare: fares[0], method: "cut" },
   placing: true,
   ring: [],
   drawing: false,
@@ -153,6 +148,25 @@ const ui = {
   edits: [],
 };
 const d = ui.draft;
+const moneyTab = createMoney({
+  ui,
+  s: () => s,
+  now: () => now(),
+  preview: (...a) => preview(...a),
+  refresh: () => refresh(),
+  refreshLater: (q) => refreshLater(q),
+  panel: () => panel(),
+  notify: (t) => notify(t),
+  $,
+  row,
+  money,
+  num,
+  button,
+  on,
+  icon,
+  lineName: (l) => lineName(l),
+  ink: (l) => ink(l),
+});
 let reviewed = "",
   reviewCache = null;
 let speed = 0,
@@ -456,8 +470,10 @@ function coachUpdate() {
 }
 function month() {
   s.month++;
-  const cut = s.cut;
-  for (const note of settle(s, now())) notify(note);
+  const cut = s.cut,
+    booked = now();
+  for (const note of settle(s, booked)) notify(note);
+  record(s, booked);
   // Lines still building up riders need a fresh forecast each month.
   let change =
     cut !== s.cut || s.lines.some((l) => s.month - l.opened <= rampMonths);
@@ -484,7 +500,10 @@ function month() {
   } else {
     status();
     save();
-    if (ui.tab === 3 && (ui.portfolio || ui.site?.phase === "building"))
+    if (
+      ui.tab === 4 ||
+      (ui.tab === 3 && (ui.portfolio || ui.site?.phase === "building"))
+    )
       panel();
   }
 }
@@ -987,7 +1006,7 @@ function build() {
         if (i === d.mode) return;
         resetRoute();
         d.mode = i;
-        d.fare = [1.25, 2, 2.5, 6, 25][i];
+        d.fare = fares[i];
         update();
       }),
     );
@@ -1086,30 +1105,7 @@ function build() {
 function network() {
   const r = now();
   $("panel").innerHTML =
-    "<h2>My network</h2><small>Monthly ledger</small>" +
-    row("Ride grants", money(r.grant)) +
-    (r.build ? row("Build grants", money(r.build)) : "") +
-    row("Fare revenue", money(r.farebox)) +
-    row("Rent after management", money(r.rent - r.fee)) +
-    row("Net parking", money(r.parkingNet)) +
-    row("Operating costs", money(-r.ops)) +
-    (r.interest ? row("Interest", money(-r.interest)) : "") +
-    row("Debt", money(s.debt || 0)) +
-    '<div class="row">' +
-    button(
-      "borrow",
-      "Borrow " + money(rules.loanStep),
-      "",
-      credit(s, r) <= 0,
-    ) +
-    button(
-      "repay",
-      "Repay " + money(rules.loanStep),
-      "",
-      !s.debt || s.cash <= 0,
-    ) +
-    "</div>" +
-    '<p class="note">Loans cost 5% a year. Below zero, cash costs 18% a year, building stops, and after 3 months service is cut by a quarter. Lines earn the full ride grant only when fares cover 25% of running costs. Build grants repay 60% of a line over time, per ride. Ride milestones from 10,000 also need fares covering 25%.</p>' +
+    "<h2>My network</h2>" +
     row(icon(car) + " Cars off the road", num(r.cars)) +
     '<div class="ladder" title="Weekday ride milestones and their grants">' +
     milestones
@@ -1156,8 +1152,6 @@ function network() {
               : num(t.rides),
           ) +
           (t.transfers ? row("Changing lines", num(t.transfers)) : "") +
-          row("Monthly farebox", money(t.revenue)) +
-          row("Monthly operations", money(t.expense)) +
           row(
             "Fares cover",
             num((t.recovery || 0) * 100) +
@@ -1178,15 +1172,6 @@ function network() {
         );
       })
       .join("");
-  on("borrow", () => {
-    const n = borrow(s, r);
-    if (n) notify("Borrowed " + money(n));
-    refresh();
-  });
-  on("repay", () => {
-    repay(s);
-    refresh();
-  });
   s.lines.forEach((l, i) => {
     $("fare" + i).onchange = () => {
       if (readFare("fare" + i, l)) refresh();
@@ -1661,15 +1646,16 @@ function land() {
 }
 function panel() {
   ui.review = null;
-  for (let i = 0; i < 4; i++)
+  for (let i = 0; i < 5; i++)
     $("tab" + i).classList.toggle("active", ui.tab === i && !collapsed);
+  $("tabs").parentNode.classList.toggle("wide", ui.tab === 4 && !collapsed);
   if (collapsed) {
     $("panel").innerHTML = "";
     return coachUpdate();
   }
   const pos = $("panel").scrollTop,
     outer = $("tabs").parentNode.scrollTop;
-  [build, network, expand, land][ui.tab]();
+  [build, network, expand, land, moneyTab.render][ui.tab]();
   $("panel").scrollTop = pos;
   $("tabs").parentNode.scrollTop = outer;
   coachUpdate();
@@ -1682,7 +1668,7 @@ function click(p) {
   if ((ui.tab === 0 || ui.tab === 3) && map.water(p))
     return notify("Choose a site on dry land");
   if (ui.tab === 2) ui.selected = k;
-  else if (ui.tab === 1) return;
+  else if (ui.tab === 1 || ui.tab === 4) return;
   else if (!s.owned.includes(k))
     return notify("Locked tile · use Expand to purchase it");
   else if (ui.tab === 0) selectStation(p);
@@ -1820,10 +1806,21 @@ function setup() {
     "M3 6h18M3 12h18M3 18h18M7 3v6M16 9v6M10 15v6",
     "M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 17h7m-3.5-3.5v7",
     "M2 21h20M4 20V8h6v12M10 20V3h9v17M14 7h1m-1 4h1m-1 4h1",
+    "M12 3a9 9 0 1 0 0 18 9 9 0 1 0 0-18M15 9.5c-.5-1-1.6-1.5-3-1.5-1.7 0-3 .8-3 2s1.3 1.8 3 2 3 .8 3 2-1.3 2-3 2c-1.4 0-2.5-.5-3-1.5M12 6v2m0 8v2",
   ];
-  $("tabs").innerHTML = ["Build", "Lines", "Expand", "Develop"]
-    .map((n, i) => button("tab" + i, icon(shapes[i]) + n))
+  $("tabs").innerHTML = ["Build", "Lines", "Expand", "Develop", "Money"]
+    .map((n, i) => button("tab" + i, icon(shapes[i]) + "<span>" + n + "</span>"))
     .join("");
+  // The monthly net in the header opens the Money tab.
+  const net = $("net").parentNode;
+  net.classList.add("link");
+  net.title = "Open Money";
+  net.onclick = () => {
+    collapsed = false;
+    ui.tab = 4;
+    panel();
+    $("panel").scrollTop = 0;
+  };
   shapes.forEach((_, i) =>
     on("tab" + i, () => {
       collapsed = ui.tab === i && !collapsed;
