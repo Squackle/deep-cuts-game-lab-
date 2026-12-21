@@ -969,6 +969,7 @@ a {
   background: #0f2f2b;
   color: #7ef0b8;
   font: 700 13px system-ui;
+  white-space: nowrap;
   box-shadow: 0 2px 8px #0005;
 }
 .row span svg {
@@ -1403,6 +1404,40 @@ details.rules summary {
   width: 17px;
   height: 17px;
   color: #c47a14;
+}
+/* Riders, network gain, profit a month and payback while a line is drawn. */
+.outlook {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  margin: 8px 0 2px;
+  font-weight: 700;
+  font-size: 14px;
+  color: #142f3a;
+}
+.outlook span {
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+.outlook svg {
+  width: 16px;
+  height: 16px;
+  color: #c47a14;
+}
+.outlook #gainRow {
+  color: #1f7a52;
+}
+.outlook .neg {
+  color: #b3261e;
+}
+.split {
+  font-size: 12px;
+  line-height: 1.35;
+  color: #5b6b70;
+  margin-bottom: 6px;
 }
 .confirm .pair {
   display: grid;
