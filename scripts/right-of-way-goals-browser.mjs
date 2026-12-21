@@ -1,0 +1,153 @@
+// Right of Way first visit in a real browser, at PC and phone sizes: the coach
+// walks a new player to an open line, then goals, the ride counter and the
+// phone layout are checked. Screenshots go to RIGHT_OF_WAY_SHOTS when set.
+// Local static server only; never contacts the live site.
+import assert from "node:assert/strict";
+import { test, before, after } from "node:test";
+import { createServer } from "node:http";
+import { createReadStream } from "node:fs";
+import { stat, mkdir } from "node:fs/promises";
+import { resolve, extname, join, sep } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const { chromium } = await import(
+  process.env.PLAYWRIGHT_MODULE || "playwright-core"
+);
+const root = fileURLToPath(new URL("../", import.meta.url));
+const shots = process.env.RIGHT_OF_WAY_SHOTS;
+const types = {
+  ".html": "text/html",
+  ".mjs": "text/javascript",
+  ".js": "text/javascript",
+  ".css": "text/css",
+  ".json": "application/json",
+  ".svg": "image/svg+xml",
+};
+let server, base, browser;
+before(async () => {
+  server = createServer(async (req, res) => {
+    let path = resolve(root, "." + decodeURIComponent(req.url.split("?")[0]));
+    if (!path.startsWith(root.replace(/[\\/]$/, "") + sep) && path !== root)
+      return res.writeHead(403).end();
+    try {
+      if ((await stat(path)).isDirectory()) path = join(path, "index.html");
+      await stat(path);
+    } catch {
+      return res.writeHead(404).end();
+    }
+    res.writeHead(200, {
+      "content-type": types[extname(path)] || "application/octet-stream",
+    });
+    createReadStream(path).pipe(res);
+  });
+  await new Promise((ok) => server.listen(0, "127.0.0.1", ok));
+  base = "http://127.0.0.1:" + server.address().port;
+  browser = await chromium.launch();
+  if (shots) await mkdir(shots, { recursive: true });
+});
+after(async () => {
+  await browser?.close();
+  server?.close();
+});
+
+// Road-snapped stations at South Congress and Downtown (world metres).
+const stops = [
+  [-856, 2404],
+  [-58, -311],
+];
+const sizes = {
+  pc: { viewport: { width: 1366, height: 800 } },
+  phone: {
+    viewport: { width: 390, height: 844 },
+    isMobile: true,
+    hasTouch: true,
+    deviceScaleFactor: 2,
+  },
+};
+for (const [name, options] of Object.entries(sizes))
+  test(name + ": coach to first line, goals and layout", async () => {
+    const context = await browser.newContext(options);
+    const page = await context.newPage();
+    const errors = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    const shot = (label) =>
+      shots &&
+      page.screenshot({ path: join(shots, name + "-" + label + ".png") });
+    await page.goto(base + "/right-of-way/");
+    await page.waitForFunction(
+      () => document.getElementById("rides").textContent !== "—",
+      null,
+      { timeout: 30000 },
+    );
+    // The guide may open for new players; close it to reach the coach.
+    if (await page.locator("dialog[open]").count())
+      await page.locator("#close").click();
+    const coach = page.locator("#coach");
+    await coach.filter({ hasText: "1/3" }).waitFor();
+    assert.match(await page.locator("#rides").innerText(), /0\s*\/\s*1k/);
+    await shot("1-coach");
+
+    // Same camera maths as map.mjs go(0): Austin centred at world (0, 0).
+    const toScreen = await page.evaluate((stops) => {
+      const c = document.getElementById("map").getBoundingClientRect();
+      const phone = c.width <= 760;
+      const z = Math.min(
+        (phone ? c.width * 0.94 : c.width - 340) / 8800,
+        c.height / 8500,
+      );
+      const cx = phone ? c.width / 2 : (c.width + 320) / 2,
+        cy = c.height * (phone ? 0.37 : 0.5);
+      return stops.map(([a, b]) => [c.left + cx + a * z, c.top + cy + b * z]);
+    }, stops);
+    const tap = ([x, y]) =>
+      options.hasTouch ? page.touchscreen.tap(x, y) : page.mouse.click(x, y);
+    for (const p of toScreen) await tap(p);
+    await coach.filter({ hasText: "2/3" }).waitFor();
+    assert.ok(
+      await page.locator("#connect.glow").count(),
+      "Connect is highlighted",
+    );
+    await page.locator("#connect").click();
+    for (const p of toScreen) await tap(p);
+    const open = page.locator("#open");
+    await open.waitFor();
+    await coach.filter({ hasText: "3/3" }).waitFor();
+    assert.match(await page.locator("#openRides").innerText(), /→.*rides/);
+    await open.scrollIntoViewIfNeeded();
+    await shot("2-ready");
+    // The estimate rides inside the sticky Open button, so it stays visible.
+    const box = await open.boundingBox(),
+      aside = await page.locator("aside").boundingBox();
+    assert.ok(box.y + box.height <= aside.y + aside.height + 1);
+
+    await open.click();
+    await page.locator("#sp2").click();
+    await coach.waitFor({ state: "hidden" });
+    const goal = page.locator("#goal");
+    await goal.waitFor({ timeout: 10000 });
+    assert.match(await goal.innerText(), /mo/);
+    await page.waitForTimeout(2500);
+    await page.locator("#sp0").click();
+    await shot("3-playing");
+    await page.locator("#tab1").click();
+    await page.locator(".ladder .next").waitFor();
+    assert.equal(await page.locator(".ladder span").count(), 7);
+    await shot("4-lines");
+
+    const pen = page.locator("#pen0");
+    if (name === "phone") {
+      assert.ok(await pen.isHidden(), "pens fold into one pencil on phones");
+      await page.locator("#pens").click();
+      assert.ok(await pen.isVisible());
+      await shot("5-pens");
+    } else assert.ok(await pen.isVisible());
+
+    const saved = await page.evaluate(() =>
+      JSON.parse(localStorage.getItem("right-of-way.tx.1")),
+    );
+    assert.equal(saved.coached, true);
+    assert.equal(saved.lines[0].opened, 0);
+    assert.ok(saved.goal);
+    assert.deepEqual(errors, []);
+    await context.close();
+  });
