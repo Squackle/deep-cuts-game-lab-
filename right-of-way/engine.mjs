@@ -19,9 +19,11 @@ export const service = [
   [120, 1.5],
   [280, 4],
 ];
-// Riders change lines at stations up to 400 m apart. Changing costs the walk,
-// half the next line's wait and a penalty for the hassle, in minutes.
-export const change = { reach: 400, penalty: 5 };
+// Riders change lines at stations up to 800 m apart when it gets them there
+// sooner. Changing costs the walk (80 m a minute, as to and from a stop), half
+// the next line's wait and a small penalty for the hassle, in minutes.
+// Stations closer than `apart` count as one stop: no walk is drawn between them.
+export const change = { reach: 800, pace: 80, penalty: 2, apart: 25 };
 export const radius = [800, 950, 1100, 2200, 3000];
 // Share of a line's eventual riders who have switched from driving, by months open.
 // goals.mjs ramp(): 40% on opening, about 87% at a year, 97% at two.
@@ -171,6 +173,8 @@ export function routes(lines, stats) {
   });
   const line = new Int16Array(n),
     stop = new Int16Array(n),
+    X = new Float64Array(n),
+    Y = new Float64Array(n),
     adj = Array.from({ length: n }, () => []);
   lines.forEach((l, i) => {
     const { times } = stats[i];
@@ -178,6 +182,7 @@ export function routes(lines, stats) {
       const u = base[i] + k;
       line[u] = i;
       stop[u] = k;
+      [X[u], Y[u]] = l.points[k];
       if (k) {
         const t = times[k] - times[k - 1];
         adj[u].push(u - 1, t, t);
@@ -188,13 +193,13 @@ export function routes(lines, stats) {
   const wait = lines.map((l) => modes[l.mode][4] / 2);
   const r2 = change.reach * change.reach;
   for (let u = 0; u < n; u++) {
-    const [x, y] = lines[line[u]].points[stop[u]];
+    const x = X[u],
+      y = Y[u];
     for (let v = u + 1; v < n; v++) {
       if (line[u] === line[v]) continue;
-      const [a, b] = lines[line[v]].points[stop[v]],
-        d2 = (a - x) ** 2 + (b - y) ** 2;
+      const d2 = (X[v] - x) ** 2 + (Y[v] - y) ** 2;
       if (d2 > r2) continue;
-      const walk = Math.sqrt(d2) / 80 + change.penalty,
+      const walk = Math.sqrt(d2) / change.pace + change.penalty,
         fu = lines[line[u]].fare,
         fv = lines[line[v]].fare;
       adj[u].push(v, walk + wait[line[v]] + Math.max(0, fv - fu) * 3, 0);
@@ -258,18 +263,31 @@ export function routes(lines, stats) {
   }
   const paths = new Map();
   // Lines boarded on the best path from node s to node e, in order.
+  // p.walks lists [from node, to node] for each change made on foot between
+  // stations apart (not a shared stop).
   function path(s, e) {
     const key = s * n + e;
     let p = paths.get(key);
     if (p) return p;
-    p = [];
-    for (let v = e; v >= 0; v = v === s ? -1 : from[s * n + v])
-      if (p.at(-1) !== line[v]) p.push(line[v]);
+    p = [line[e]];
+    const walks = [],
+      o = s * n,
+      apart = change.apart * change.apart;
+    for (let v = e; v !== s; ) {
+      const u = from[o + v];
+      if (u < 0) break;
+      if (line[u] !== line[v]) {
+        p.push(line[u]);
+        if ((X[v] - X[u]) ** 2 + (Y[v] - Y[u]) ** 2 > apart) walks.push(v, u);
+      }
+      v = u;
+    }
     p.reverse();
+    p.walks = walks.reverse();
     paths.set(key, p);
     return p;
   }
-  return { n, base, line, stop, time, ride, path, wait };
+  return { n, base, line, stop, X, Y, time, ride, path, wait };
 }
 
 // Each zone's 4 km district, for traffic.
@@ -451,11 +469,27 @@ export function forecast(state, data) {
     s.transfers = Math.round(s.transfers * (raw ? capped / raw : 0));
     return raw ? capped / raw : 1;
   });
+  // Riders who walk between nearby stations to change lines, by from/to node.
+  const walking = new Map();
   for (let j = 0; j < used.length; j += 3) {
     let f = 1;
-    for (const i of used[j + 2]) f = Math.min(f, kept[i]);
+    const p = used[j + 2];
+    for (const i of p) f = Math.min(f, kept[i]);
     rides += used[j + 1] * f;
+    for (let w = 0; w < p.walks.length; w += 2) {
+      const k = p.walks[w] * N + p.walks[w + 1];
+      walking.set(k, (walking.get(k) || 0) + used[j + 1] * f);
+    }
   }
+  // [from x, from y, to x, to y, riders], busiest first.
+  const walks = [...walking]
+    .filter(([, r]) => r >= 1)
+    .map(([k, r]) => {
+      const u = Math.floor(k / N),
+        v = k % N;
+      return [net.X[u], net.Y[u], net.X[v], net.Y[v], Math.round(r)];
+    })
+    .sort((a, b) => b[4] - a[4]);
   stats.forEach((s, i) => {
     rides += ((s.park || 0) + (s.intercity || 0)) * kept[i];
     const raw = s.rides / (kept[i] || 1);
@@ -495,6 +529,7 @@ export function forecast(state, data) {
     cars: Math.round(rides / 1.6),
     traffic: share,
     zoneTrips,
+    walks,
     farebox,
     ops,
     rent,
