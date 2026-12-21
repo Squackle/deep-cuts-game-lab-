@@ -95,8 +95,10 @@ export function addStop({ points, legs }, p, k, leg) {
   return { points: next, legs: paths };
 }
 
-// Removes the stop at index k and joins its neighbours.
-export function removeStop({ points, legs }, k, leg) {
+// Removes the stop at index k and joins its neighbours. With keep, the two
+// legs either side join along the track already there (a drawn tunnel keeps
+// its bends); otherwise leg() finds a new path.
+export function removeStop({ points, legs }, k, leg, keep = false) {
   if (points.length <= 2) return "A line needs at least 2 stops.";
   const next = points.slice(),
     paths = legs.slice();
@@ -106,12 +108,36 @@ export function removeStop({ points, legs }, k, leg) {
   else {
     if (distance(next[k - 1], next[k]) < 150)
       return "Stops must be at least 150 m apart.";
-    const joined = leg(next[k - 1], next[k]);
+    const joined = keep
+      ? legs[k - 1].concat(legs[k].slice(1))
+      : leg(next[k - 1], next[k]);
     if (!joined) return "No connected path between the neighbouring stops.";
     paths.splice(k - 1, 2, joined);
   }
   return { points: next, legs: paths };
 }
+
+// A route with the station at p taken out. Trains keep running on the track
+// that is there, so the legs either side simply join. Returns the route
+// unchanged when it doesn't stop at p; it may be left with fewer than 2 stops.
+export function withoutStation({ points, legs }, p) {
+  const k = points.findIndex((q) => distance(q, p) < 1);
+  const paths =
+    legs?.length === points.length - 1
+      ? legs
+      : points.slice(1).map((q, j) => [points[j], q]);
+  if (k < 0) return { points, legs: paths };
+  const next = points.slice(),
+    out = paths.slice();
+  next.splice(k, 1);
+  if (k === 0) out.splice(0, 1);
+  else if (k === points.length - 1) out.splice(k - 1, 1);
+  else out.splice(k - 1, 2, paths[k - 1].concat(paths[k].slice(1)));
+  return { points: next, legs: next.length > 1 ? out : [] };
+}
+
+// A tunnel leg drawn from a, through the waypoints, to b.
+export const drawn = (a, via, b) => [a, ...(via || []), b];
 
 // What an edit costs: new track, platforms and vehicles. Shortening a line
 // saves operating cost but refunds nothing already built.
