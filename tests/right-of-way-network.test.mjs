@@ -84,13 +84,14 @@ test("each stop slows the line, so closer stops are not always better", () => {
 });
 
 test("riders switch to a new line over months and fewer cars ease traffic", () => {
-  assert.ok(growth(0) < 0.4 && growth(12) > 0.95);
+  assert.ok(growth(0) <= 0.4 && growth(12) > 0.85 && growth(24) > 0.95);
   const fresh = run(
     grid.map((l) => ({ ...l, opened: 10 })),
     { month: 10 },
   );
   const old = run(grid, { month: 10 });
-  assert.ok(fresh.rides < old.rides * 0.4);
+  assert.ok(fresh.rides < old.rides * 0.45);
+  assert.ok(fresh.stats.every((s, i) => s.potential === old.stats[i].rides));
   assert.equal(fresh.settled, old.settled);
   assert.equal(old.cars, Math.round(old.rides / 1.6));
   const shares = Object.values(old.traffic);

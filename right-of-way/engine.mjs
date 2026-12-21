@@ -22,7 +22,8 @@ export const service = [
 export const change = { reach: 400, penalty: 5 };
 export const radius = [800, 950, 1100, 2200, 3000];
 // Share of a line's eventual riders who have switched from driving, by months open.
-export const growth = (age) => 1 - 0.65 * Math.exp(-Math.max(0, age) / 4);
+// Same curve as goals.mjs ramp(): 40% on opening, about 87% at a year, 97% at two.
+export const growth = (age) => 1 - 0.6 * Math.exp(-Math.max(0, age) / 8);
 // The one adoption layer: share of a line's eventual riders on board in a month.
 // Lines saved before opening dates existed count as fully grown.
 export const adoption = (line, month) => growth(month - (line.opened ?? -1e3));
@@ -304,7 +305,7 @@ export function forecast(
     rides: 0,
     market: 0,
     transfers: 0,
-    settled: 0,
+    potential: 0,
     discount: 0,
   }));
   const net = routes(lines, stats);
@@ -427,7 +428,7 @@ export function forecast(
         fare = lines[i].fare;
       st.market += pool[key];
       st.rides += r;
-      st.settled += flow[key];
+      st.potential += flow[key];
       if (p.length > 1) st.transfers += r;
       st.discount += r * (fare - Math.max(0, fare - paid));
       paid = Math.max(paid, fare);
@@ -441,7 +442,7 @@ export function forecast(
     const raw = s.rides,
       capped = Math.min(s.limit, Math.round(raw));
     s.rides = capped;
-    s.settled = Math.min(s.limit, Math.round(s.settled));
+    s.potential = Math.min(s.limit, Math.round(s.potential));
     s.transfers = Math.round(s.transfers * (raw ? capped / raw : 0));
     return raw ? capped / raw : 1;
   });
