@@ -237,7 +237,7 @@ function heard({ data: m }) {
     for (const [k, v] of Object.entries(latest))
       if (v.id === m.id) {
         delete latest[k];
-        v.done(m.result ? m.result.stats.at(-1) : m.leg);
+        v.done(m.result ? (v.whole ? m.result : m.result.stats.at(-1)) : m.leg);
       }
 }
 function applyForecast(r, p) {
@@ -256,6 +256,7 @@ function now() {
   return results;
 }
 function finish(quiet) {
+  s.traffic = results.traffic;
   sync(results);
   goals();
   if (quiet) {
@@ -275,17 +276,28 @@ function refreshLater(quiet = false) {
     sites: s.sites,
     owned: s.owned,
     manager: s.manager,
+    month: s.month,
+    traffic: s.traffic,
   });
   pending = { state, sites: [...s.sites], quiet };
   if (!sim) return now();
   pending.id = ask({ state });
   save();
 }
-// Ridership previews while planning. Only the latest request fills the panel.
-function preview({ lines, sites, owned, manager }, done) {
-  const state = { lines, sites, owned, manager };
-  if (!sim) return done(forecast(state, data).stats.at(-1));
-  latest.preview = { done, id: ask({ state: structuredClone(state) }) };
+// Ridership previews while planning. Only the latest request per slot answers.
+// whole: done gets the full result instead of the new line's stats.
+function preview(
+  { lines, sites, owned, manager, month, traffic },
+  done,
+  whole = false,
+  slot = "preview",
+) {
+  const state = { lines, sites, owned, manager, month, traffic };
+  if (!sim) {
+    const r = forecast(state, data);
+    return done(whole ? r : r.stats.at(-1));
+  }
+  latest[slot] = { done, whole, id: ask({ state: structuredClone(state) }) };
 }
 // Road routing for a new leg. Returns through done(leg); null when no path.
 function route(from, to, owned, done) {
@@ -358,17 +370,13 @@ function refresh() {
 function goals() {
   for (const e of checkGoals(s, results)) {
     if (e.type === "milestone") {
-      notify(
-        "★ " + num(e.rides) + " weekday rides · grant +" + cash(e.reward),
-      );
+      notify("★ " + num(e.rides) + " weekday rides · grant +" + cash(e.reward));
       pop($("rides").parentNode);
       pop($("notice"));
-    }
-    else if (e.type === "won") {
+    } else if (e.type === "won") {
       notify("⚑ " + e.text + " · +" + cash(e.reward));
       pop($("goal"));
-    }
-    else if (e.type === "missed") notify("⚑ Missed: " + e.text);
+    } else if (e.type === "missed") notify("⚑ Missed: " + e.text);
   }
 }
 // Challenge chip on the map: flag, task, months left, reward.
@@ -698,20 +706,109 @@ function impactRows(v) {
     row("Demolition", money(v.clear))
   );
 }
+// Forecasts with the line being drawn, cached by route so hovering is cheap.
+// They run in the worker; done(result) fires when the newest one lands.
+const previews = new Map();
+function forecastDraft(extra, done, slot) {
+  const line = extra
+    ? {
+        ...d,
+        points: [...d.points, extra],
+        legs: [...d.legs, [d.points.at(-1), extra]],
+      }
+    : d;
+  if (line.points.length < 2) return done(null);
+  const base = now(),
+    key =
+      [
+        line.mode,
+        line.method,
+        line.fare,
+        s.lines.length,
+        s.month,
+        d.editing,
+      ].join() + line.points.flat().join();
+  if (previews.get("base") !== base) previews.clear();
+  previews.set("base", base);
+  if (previews.has(key)) return done(previews.get(key));
+  if (previews.size > 12) (previews.clear(), previews.set("base", base));
+  const state = withDraft();
+  state.lines[state.lines.length - 1] = line;
+  preview(
+    state,
+    (r) => {
+      previews.set(key, r);
+      done(r);
+    },
+    true,
+    slot,
+  );
+}
+// Share of each area's commuters who would leave the car for this line.
+function shift(r) {
+  if (!r) return (ui.shift = null);
+  const v = new Float32Array(r.zoneTrips.length),
+    base = now().zoneTrips;
+  for (let i = 0; i < v.length; i++)
+    if (data.home[i]) v[i] = (r.zoneTrips[i] - base[i]) / (1.6 * data.home[i]);
+  ui.shift = v;
+}
+const gain = (r) => "+" + num(r.settled - now().settled);
+function hover(e, p) {
+  const tag = $("gain"),
+    found = s.stations
+      .filter(
+        (a) =>
+          distance(map.screen(a.p), p) < 18 &&
+          !d.points.some((q) => distance(q, a.p) < 150),
+      )
+      .sort(
+        (a, b) => distance(map.screen(a.p), p) - distance(map.screen(b.p), p),
+      )[0];
+  tag.style.left = e.clientX + 16 + "px";
+  tag.style.top = e.clientY - 12 + "px";
+  if ((found || null) === (ui.hovered || null)) return;
+  ui.hovered = found || null;
+  if (!found) {
+    tag.hidden = true;
+    forecastDraft(
+      null,
+      (r) => {
+        if (ui.hovered) return;
+        shift(r);
+        map.render();
+      },
+      "hover",
+    );
+    return map.render();
+  }
+  forecastDraft(
+    found.p,
+    (r) => {
+      if (ui.hovered !== found) return;
+      shift(r);
+      tag.textContent = gain(r);
+      tag.hidden = false;
+      map.render();
+    },
+    "hover",
+  );
+  map.render();
+}
 // Settled riders once everyone has switched. The engine's adoption layer
 // (transfers work) fills stats[i].potential; until then rides are instant.
 const adopted = (t) => t.potential ?? t.rides;
 // Opening-month riders → riders once the line has built up.
 // Shown only once the engine reports settled rides (adoption layer live).
 const growth = (n) =>
-  results?.settled === undefined
-    ? num(n)
-    : num(n * ramp(0)) + " → " + num(n);
+  results?.settled === undefined ? num(n) : num(n * ramp(0)) + " → " + num(n);
 function build() {
   const line = edited();
   if (!line) d.color = nextColor(s.lines);
   const q = quote(d, s.owned),
     ready = d.points.length >= 2;
+  ui.hovered = null;
+  $("gain").hidden = true;
   const surface = ready && d.mode >= 2 && d.method === "surface";
   const plan = surface ? d.points.join(";") + "|" + cleared.size : "";
   // The buyout review only changes when the route or clearances change.
@@ -778,6 +875,7 @@ function build() {
     row("Connected · " + q.km.toFixed(2) + " km", d.points.length) +
     (ready
       ? row("Weekday rides", '<span id="pred">…</span>') +
+        row("Network gain", '<span id="gainRow">…</span>') +
         row("Farebox / month", '<span id="box">…</span>') +
         row("Operations / month", money(q.expense)) +
         (line
@@ -820,13 +918,17 @@ function build() {
       ? "New track, platforms and vehicles are paid when you save. Removed track is not refunded."
       : "Stations are planned for free. Each service pays for its platforms when it opens. Changing service or construction resets the route but keeps stations.") +
     "</p>";
-  const estimate = (t) => {
-    if (!$("pred")) return;
+  const estimate = (r) => {
+    shift(r);
+    map.render();
+    if (!r || !$("pred")) return;
+    const t = r.stats.at(-1);
     $("pred").textContent = growth(t.rides);
+    $("gainRow").textContent = gain(r);
     $("box").textContent = money(t.revenue);
     $("openRides").textContent = growth(t.rides) + " rides";
   };
-  if (ready) preview(withDraft(), estimate);
+  forecastDraft(null, estimate);
   function update() {
     panel();
     map.render();
@@ -868,7 +970,7 @@ function build() {
     const n = $("ticket").valueAsNumber;
     if (Number.isFinite(n) && n >= 0 && n <= 250) {
       d.fare = Math.round(n * 100) / 100;
-      if (ready) preview(withDraft(), estimate);
+      if (ready) forecastDraft(null, estimate);
     }
   };
   $("ticket").onchange = () => readFare("ticket", d);
@@ -948,6 +1050,7 @@ function network() {
     row("Rent after management", money(r.rent - r.fee)) +
     row("Net parking", money(r.parkingNet)) +
     row("Operating costs", money(-r.ops)) +
+    row(icon(car) + " Cars off the road", num(r.cars)) +
     '<div class="ladder" title="Weekday ride milestones and their grants">' +
     milestones
       .map(
@@ -992,6 +1095,7 @@ function network() {
                   "</span>"
               : num(t.rides),
           ) +
+          (t.transfers ? row("Changing lines", num(t.transfers)) : "") +
           row("Monthly farebox", money(t.revenue)) +
           row("Monthly operations", money(t.expense)) +
           '<div class="row">' +
@@ -1544,6 +1648,14 @@ function pointers() {
   };
   canvas.onpointermove = (e) => {
     if (!touches.has(e.pointerId)) {
+      if (
+        ui.tab === 0 &&
+        !ui.placing &&
+        !d.editing &&
+        d.points.length &&
+        e.pointerType === "mouse"
+      )
+        hover(e, point(e));
       if (ui.heat) inspect(point(e));
       return;
     }
@@ -1583,7 +1695,13 @@ function pointers() {
     map.zoom(Math.exp(-Math.sign(e.deltaY) * 0.2), point(e));
   };
 }
+const car =
+  "M5 17h14M6 17v2M18 17v2M4 17v-5l2-5h12l2 5v5M4 12h16M8 14.5h.01M16 14.5h.01";
 function setup() {
+  document.body.insertAdjacentHTML(
+    "beforeend",
+    '<div id="gain" class="gain" hidden></div>',
+  );
   const shapes = [
     "M4 8a3 3 0 1 0 0-6 3 3 0 1 0 0 6M4 8v6q0 5 5 5h6M16 19a3 3 0 1 0 6 0 3 3 0 1 0-6 0",
     "M3 6h18M3 12h18M3 18h18M7 3v6M16 9v6M10 15v6",
