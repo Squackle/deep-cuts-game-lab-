@@ -14,33 +14,50 @@ export const inside = ([x, y]) =>
   y >= -32000 &&
   y < 116000 &&
   Math.abs(x + Math.min(72000, Math.max(0, y * 0.78))) < 24000;
-export function quote({ points, mode }, owned) {
+export function quote({ points, mode, legs, method }, owned) {
   const [, speed, perKm, stop, interval, hour, capacity] = modes[mode];
   let km = 0,
     rights = 0;
+  const rate =
+    mode < 2
+      ? perKm
+      : ({
+          surface: perKm,
+          cut: perKm + 140,
+          deep: perKm + 320,
+          elevated: perKm + 85,
+        }[method] ?? perKm);
+  const station =
+    stop + (mode < 2 ? 0 : { cut: 32, deep: 75, elevated: 16 }[method] || 0);
   const times = [0];
   for (let i = 1; i < points.length; i++) {
-    const a = points[i - 1],
-      b = points[i],
-      d = distance(a, b) / 1000;
-    km += d;
-    times.push((km * 60) / speed);
-    const n = Math.ceil(d * 5);
-    for (let j = 0; j < n; j++) {
-      if (
-        !owned.includes(tile(a.map((x, k) => x + ((b[k] - x) * (j + 0.5)) / n)))
-      )
-        rights += d / n;
+    const leg = legs?.[i - 1] || [points[i - 1], points[i]];
+    for (let j = 1; j < leg.length; j++) {
+      const a = leg[j - 1],
+        b = leg[j],
+        length = distance(a, b) / 1000;
+      km += length;
+      const n = Math.ceil(length * 50);
+      for (let k = 0; k < n; k++)
+        if (
+          !owned.includes(
+            tile(a.map((v, m) => v + ((b[m] - v) * (k + 0.5)) / n)),
+          )
+        )
+          rights += length / n;
     }
+    times.push((km * 60) / speed);
   }
   const fleet = Math.ceil(((km * 120) / speed + 10) / interval);
   return {
     km,
+    rate,
+    station,
     times,
     rights,
     cost:
-      km * perKm +
-      points.length * stop +
+      km * rate +
+      points.length * station +
       rights * 2 +
       fleet * [0.65, 1, 5, 9, 32][mode],
     expense: (fleet * hour * 16 * 30) / 1e6,

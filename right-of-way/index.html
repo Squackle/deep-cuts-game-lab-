@@ -97,16 +97,19 @@
       <div id="markers"></div>
       <div id="inspect" hidden></div>
       <div id="scale"></div>
-      <div id="notice" role="status">Loading Texas commute data…</div>
+      <div id="notice" role="status">
+        Loading Texas streets, buildings & commutes…
+      </div>
     </main>
     <dialog>
       <button id="close" aria-label="Close">×</button
-      ><small>Field guide &nbsp; / &nbsp; 01</small>
+      ><small>Field guide &nbsp; / &nbsp; 02</small>
       <h2>Right of Way</h2>
       <p>
         Start with four 4 km tiles in Austin. Try a bus between South Congress,
-        Downtown and UT. Choose a fare, open the line, then press play. Your
-        first goal is 1,000 weekday trips. Reach 10,000 to earn a one-time $500M
+        Downtown and UT. Place stations, choose Connect and tap the numbered
+        dots in order. Set the fare, open your line and press play. Your first
+        goal is 1,000 weekday trips. Reach 10,000 to earn a one-time $500M
         regional grant.
       </p>
       <p>
@@ -117,16 +120,52 @@
       <p>
         Expand to buy districts. Regional and high-speed trains can cross locked
         land for $2M/km in corridor rights. Unlock a distant tile for the
-        station. Lines use straight segments and average North American scenario
-        costs including vehicles. They do not check road alignment, grade, water
-        crossings or engineering feasibility.
+        station. Bus, BRT and cut-and-cover stations snap to Census road nodes
+        within 180 m. Connections follow the shortest mapped road path. Roads
+        are treated as two-way. Existing lines in older saves keep their
+        original geometry.
       </p>
       <p>
-        Develop within 900 m of a stop. Sites are fictional 2-acre lots
-        classified by nearby worker density. Buy occupied land and clear it or
-        service a greenfield. Projects add residents or jobs over the historical
-        baseline. Costs and rents are illustrative USD. A base operating grant
-        and ridership support arrive monthly.
+        Deep tunnels, elevated tracks and ground-level tracks run directly
+        between stations. Each line has one construction method. Ground-level
+        projects purchase a 20 m strip and remove intersecting buildings. The
+        model omits grade, bridges, easements and utility engineering.
+      </p>
+      <p>
+        To develop near a line, zoom in, choose Draw polygon and click corners.
+        Review closes the shape. Keep its centre within 900 m of an open stop.
+        Acquire the site, clear it, then set the use, height and coverage.
+        Buyouts include a 10% premium. Construction estimates include 24% for
+        design, contingency and other soft costs.
+      </p>
+      <h3>Buildings &amp; prices</h3>
+      <p>
+        Microsoft
+        <a href="https://github.com/microsoft/GlobalMLBuildingFootprints"
+          >Global ML Building Footprints</a
+        >
+        · February 2026 extract, modified under
+        <a href="buildings-license.txt">CDLA Permissive 2.0</a>. Imagery and
+        heights can be incomplete. Heights are converted to storeys at 3.5 m
+        each. Where unavailable, the model assumes one or two floors.
+      </p>
+      <p>
+        Land rates use sampled
+        <a
+          href="https://services2.arcgis.com/iDGPUUUgFO4fjN9P/arcgis/rest/services/Texas_Land_Parcels/FeatureServer/0"
+          >2024 Texas parcel data</a
+        >
+        in 408 two-kilometre cells with five or more usable records. Other
+        locations, including central Austin, use a distance-based estimate. The
+        game models site boundaries and costs, not legal ownership or actual
+        offers.
+      </p>
+      <p>
+        Existing structures are valued at $85–190 per ft². Demolition uses $8–24
+        per ft² with a $10,000 minimum per building. New construction starts at
+        $175–238 per ft² before height adjustments. These are scenario
+        assumptions in US dollars. New projects add demand over the historical
+        baseline. Grants and rental income arrive monthly.
       </p>
       <h3>About the data</h3>
       <p id="source"></p>

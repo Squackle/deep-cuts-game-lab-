@@ -1,0 +1,112 @@
+import { tile } from "./engine.mjs";
+// Endpoints share TIGER node IDs. Crossing geometry alone does not create a junction.
+export function streets(buffer) {
+  const view = new DataView(buffer);
+  const read = (i) => view.getUint32(i, true);
+  const junctions = read(0);
+  let total = junctions,
+    count = 0;
+  for (let k = 4; k < buffer.byteLength;) {
+    const n = read(k + 8);
+    total += n - 2;
+    count += n - 1;
+    k += 20 + (n - 1) * 2;
+  }
+  const x = new Int32Array(total),
+    y = new Int32Array(total);
+  const head = new Int32Array(total).fill(-1),
+    next = new Int32Array(count * 2),
+    dest = new Int32Array(count * 2);
+  let offset = 0,
+    index = junctions;
+  function add(a, b) {
+    dest[offset] = b;
+    next[offset] = head[a];
+    head[a] = offset++;
+  }
+  for (let k = 4; k < buffer.byteLength;) {
+    let a = read(k);
+    const end = read(k + 4),
+      n = read(k + 8);
+    x[a] = view.getInt32(k + 12, true);
+    y[a] = view.getInt32(k + 16, true);
+    k += 20;
+    for (let j = 1; j < n; j++) {
+      const b = j === n - 1 ? end : index++;
+      x[b] = x[a] + view.getInt8(k++);
+      y[b] = y[a] + view.getInt8(k++);
+      add(a, b);
+      add(b, a);
+      a = b;
+    }
+  }
+  const point = (i) => [x[i], y[i]];
+  function snap([a, b], limit = 160, owned = null) {
+    let best = -1,
+      dist = limit * limit;
+    for (let i = 0; i < total; i++) {
+      const dx = x[i] - a;
+      if (dx * dx > dist) continue;
+      const d = dx * dx + (y[i] - b) ** 2;
+      if (d <= dist && (!owned || owned.includes(tile(point(i))))) {
+        best = i;
+        dist = d;
+      }
+    }
+    return best;
+  }
+  // A* with a binary min-heap. Disconnected components must never fall back to a chord.
+  function route(start, end, owned) {
+    if (start < 0 || end < 0) return null;
+    const length = new Float64Array(total).fill(Infinity),
+      parent = new Int32Array(total);
+    const heap = [];
+    const dist = (a, b) => Math.hypot(x[a] - x[b], y[a] - y[b]);
+    function push(i, cost) {
+      let k = heap.length;
+      while (k && heap[(k - 1) >> 1][0] > cost) {
+        heap[k] = heap[(k - 1) >> 1];
+        k = (k - 1) >> 1;
+      }
+      heap[k] = [cost, i, length[i]];
+    }
+    function pop() {
+      const result = heap[0],
+        end = heap.pop();
+      if (heap.length) {
+        let k = 0;
+        while (k * 2 + 1 < heap.length) {
+          let j = k * 2 + 1;
+          if (j + 1 < heap.length && heap[j + 1][0] < heap[j][0]) j++;
+          if (end[0] <= heap[j][0]) break;
+          heap[k] = heap[j];
+          k = j;
+        }
+        heap[k] = end;
+      }
+      return result;
+    }
+    length[start] = 0;
+    push(start, 0);
+    while (heap.length) {
+      const [, a, cost] = pop();
+      if (cost > length[a]) continue;
+      if (a === end) {
+        const path = [point(a)];
+        for (let b = a; b !== start;) path.push(point((b = parent[b])));
+        return path.reverse();
+      }
+      for (let e = head[a]; e >= 0; e = next[e]) {
+        const b = dest[e],
+          d = cost + dist(a, b);
+        if (d >= length[b] || (owned && !owned.includes(tile(point(b)))))
+          continue;
+        length[b] = d;
+        parent[b] = a;
+        push(b, d + dist(b, end));
+      }
+    }
+    return null;
+  }
+  return { snap, point, route };
+}

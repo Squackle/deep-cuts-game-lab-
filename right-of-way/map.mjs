@@ -77,7 +77,7 @@ export function createMap(canvas, geo, data, s, ui) {
   }
   function zoom(f, p = [cx, cy]) {
     const a = world(p);
-    z = Math.max(0.001, Math.min(0.7, z * f));
+    z = Math.max(0.001, Math.min(4, z * f));
     x = a[0] - (p[0] - cx) / z;
     y = a[1] - (p[1] - cy) / z;
     pan(0, 0);
@@ -138,6 +138,99 @@ export function createMap(canvas, geo, data, s, ui) {
       return { l, r, t, b, path };
     });
   }
+  const buildingCache = new Map();
+  function roofs(left, top, right, bottom) {
+    if (z < 0.072) return;
+    if (buildingCache.size > 180) buildingCache.clear();
+    c.fillStyle = z > 0.16 ? "#c8bfb1" : "#d3cbbf";
+    c.strokeStyle = "#b3ab9b";
+    c.lineWidth = 0.6 / z;
+    for (let x = Math.floor(left / 1000); x <= Math.floor(right / 1000); x++)
+      for (
+        let y = Math.floor(top / 1000);
+        y <= Math.floor(bottom / 1000);
+        y++
+      ) {
+        const k = [x, y].join(",");
+        if (!buildingCache.has(k)) {
+          const path = new Path2D();
+          ui.db.query(
+            [1000 * x, 1000 * y, 1000 * x + 999, 1000 * y + 999],
+            ({ ring, id }) => {
+              if (ui.cleared.has(id)) return;
+              path.moveTo(...ring[0]);
+              for (let i = 1; i < ring.length; i++) path.lineTo(...ring[i]);
+              path.closePath();
+            },
+            0,
+          );
+          buildingCache.set(k, path);
+        }
+        const path = buildingCache.get(k);
+        c.fill(path);
+        if (z > 0.35) c.stroke(path);
+      }
+  }
+  function polygon(points, fill, stroke, width = 1) {
+    if (!points.length) return;
+    c.beginPath();
+    c.moveTo(...screen(points[0]));
+    for (let i = 1; i < points.length; i++) c.lineTo(...screen(points[i]));
+    c.closePath();
+    c.fillStyle = fill;
+    c.fill();
+    if (stroke) {
+      c.strokeStyle = stroke;
+      c.lineWidth = width;
+      c.stroke();
+    }
+  }
+  function clearance() {
+    const a = ui.animation;
+    if (!a) return;
+    const progress = (performance.now() - a.time) / 1650;
+    if (progress >= 1) {
+      ui.animation = null;
+      return;
+    }
+    c.save();
+    if (!a.hits.length) {
+      c.globalAlpha = 1 - progress;
+      polygon(a.ring, "#ffd381", "#ea8825", 3);
+    }
+    for (const { id, ring } of a.hits) {
+      const t = Math.max(0, Math.min(1, (progress - (id % 101) / 350) * 1.4));
+      const [u, v] = screen(ring[0]);
+      if (u < -400 || v < -400 || u > w + 400 || v > h + 400) continue;
+      c.globalAlpha = 1 - t;
+      c.save();
+      c.translate(u, v);
+      c.scale(1 - 0.8 * t * t, 1 - t * t);
+      c.translate(-u, -v);
+      polygon(ring, "#be7954", "#864222");
+      c.restore();
+      if (t > 0)
+        for (let j = 0; j < 6; j++) {
+          const ang = id + j * 2.4,
+            range = (8 + ((id + j) % 13)) * t;
+          c.fillStyle = j % 2 ? "#f8e0ba" : "#bf9870";
+          c.globalAlpha = Math.sin(Math.PI * t) * 0.55;
+          c.beginPath();
+          c.arc(
+            u + Math.cos(ang) * range,
+            v + Math.sin(ang) * range - 18 * t * t,
+            2 + 8 * t,
+            0,
+            Math.PI * 2,
+          );
+          c.fill();
+        }
+    }
+    c.restore();
+    render();
+  }
+
+  let demolished = ui.cleared.size;
   function paint() {
     dirty = false;
     const [left, top] = world([0, 0]),
@@ -159,8 +252,13 @@ export function createMap(canvas, geo, data, s, ui) {
         }
     }
     layer("park", "#b9d8b5");
+    if (demolished !== ui.cleared.size) {
+      buildingCache.clear();
+      demolished = ui.cleared.size;
+    }
+    roofs(left, top, right, bottom);
     if (z > 0.014)
-      layer("road", "#fffefa", Math.min(9, Math.max(0.65, 34 * z)));
+      layer("road", "#fffefa", Math.max(0.65, Math.min(34 * z, 4 + 8 * z)));
     layer("water", "#89c9dc");
     if (z > 0.04) layer("main", "#d1c7ab", Math.max(3, 59 * z));
     layer("main", "#fffef5", Math.max(1, 46 * z));
@@ -244,14 +342,41 @@ export function createMap(canvas, geo, data, s, ui) {
     for (const [t, a, b] of places)
       if (z <= 0.042 || t !== "Austin")
         text(t.toUpperCase(), [a, b], z < 0.006 ? 10 : 14, "#173b49");
-    if (ui.tab === 3 && ui.site) dot(ui.site.p, 10, "#ffbe51", "#142f3a", 2);
     for (const site of s.sites) {
-      const [a, b] = screen(site.p);
-      c.fillStyle = site.phase === "open" ? "#007758" : "#a26924";
-      c.fillRect(a - 7, b - 7, 14, 14);
-      c.strokeStyle = "white";
-      c.lineWidth = 2;
-      c.strokeRect(a - 7, b - 7, 14, 14);
+      const open = site.phase === "open",
+        building = site.phase === "building";
+      polygon(
+        site.ring,
+        open ? "#15977880" : building ? "#f4b74b99" : "#dca56c88",
+        site === ui.site && ui.tab === 3 ? "#dc491f" : "#20504d",
+        2,
+      );
+      if ((open || building) && z > 0.25) {
+        const size = Math.sqrt(site.plan.coverage / 100);
+        c.save();
+        c.clip();
+        const pad = site.ring.map((p) =>
+          p.map((v, i) => site.p[i] + (v - site.p[i]) * size),
+        );
+        polygon(pad, "#294751", "#fff");
+        const h = Math.min(42, site.plan.stories * z * 2);
+        polygon(
+          pad.map(([x, y]) => [x, y - h / z]),
+          open ? "#63c8ac" : "#f6d67c",
+          "#fff",
+        );
+        c.restore();
+      }
+      if (z < 0.22) dot(site.p, 4, open ? "#007758" : "#b47120", "white", 1);
+    }
+    if (ui.tab === 3) {
+      const outline = ui.drawing
+        ? ui.ring
+        : ui.site?.phase === "listed"
+          ? ui.site.ring
+          : [];
+      polygon(outline, "#ffad383d", "#c35018", 2);
+      outline.forEach((p) => dot(p, 4, "white", "#c35018", 2));
     }
     const draft = ui.draft;
     if (ui.tab === 0 || ui.tab === 3) {
@@ -263,12 +388,40 @@ export function createMap(canvas, geo, data, s, ui) {
     for (const [i, l] of [...s.lines, draft].entries()) {
       if (!l.points.length) continue;
       const col = colors[i % colors.length];
-      path(l.points, "#fff", 8);
+      const route = l.legs?.length ? l.legs.flat() : l.points;
+      if (l.mode >= 2 && l.method === "surface")
+        path(route, "#a84b2955", Math.max(10, 20 * z));
+      if (l.mode >= 2 && l.method === "elevated") {
+        c.save();
+        c.shadowOffsetY = 6;
+        c.shadowBlur = 4;
+        c.shadowColor = "#1b283785";
+        path(route, "#294246", 10);
+        c.restore();
+      }
+      path(route, "#fff", 8);
       if (l === draft) c.setLineDash([9, 5]);
-      path(l.points, col, 5);
+      else if (l.mode >= 2 && ["cut", "deep"].includes(l.method))
+        c.setLineDash(l.method === "cut" ? [14, 3] : [3, 4]);
+      path(route, col, 5);
       c.setLineDash([]);
       l.points.forEach((p) => dot(p, 5, "white", col, 3));
     }
+    if (ui.tab === 0)
+      for (const [i, v] of s.stations.entries()) {
+        const selected = draft.points.some(
+          (p) => p[0] === v.p[0] && p[1] === v.p[1],
+        );
+        dot(v.p, 8, selected ? "#dc491f" : "#173f50", "white", 2);
+        const [a, b] = screen(v.p);
+        c.font = "bold 10px system-ui";
+        c.textAlign = "center";
+        c.fillStyle = "white";
+        c.fillText(i + 1, a, b + 3);
+      }
+    if (ui.review)
+      for (const v of ui.review.hits) polygon(v.ring, "#f0652bbe", "#a1330d");
+    clearance();
     if (ui.ink) {
       c.globalAlpha = 0.78;
       for (const [color, ...points] of s.drawings) {
@@ -279,7 +432,7 @@ export function createMap(canvas, geo, data, s, ui) {
     }
     const scale = document.querySelector("#scale"),
       m =
-        [100, 200, 500, 1000, 2000, 5000, 10000, 20000, 50000].find(
+        [20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000, 50000].find(
           (n) => n * z > 47,
         ) || 50000;
     scale.style.width = m * z + "px";

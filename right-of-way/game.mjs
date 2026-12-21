@@ -1,3 +1,17 @@
+import { streets } from "./streets.mjs";
+import {
+  area,
+  band,
+  bounds,
+  contains,
+  footprints,
+  hasRate,
+  impact,
+  overlaps,
+  project,
+  uses,
+  validSite,
+} from "./land.mjs";
 import {
   modes,
   quote,
@@ -54,6 +68,22 @@ let s = initial;
 try {
   s = JSON.parse(localStorage.getItem(key)) || initial;
 } catch {}
+s.stations ??= s.lines.flatMap((l) => l.points.map((p) => ({ p })));
+const cleared = new Set(s.cleared || []);
+let roads, db;
+for (const lot of s.sites)
+  if (!lot.ring) {
+    const [a, b] = lot.p;
+    lot.ring = [
+      [-45, -45],
+      [45, -45],
+      [45, 45],
+      [-45, 45],
+    ].map(([x, y]) => [a + x, b + y]);
+    lot.plan = { use: 0, stories: 3, coverage: 55, share: 70 };
+    lot.homes = Math.round((lot.residents || 0) / 1.25);
+    lot.legacy = true;
+  }
 function save() {
   try {
     localStorage.setItem(key, JSON.stringify(s));
@@ -64,7 +94,11 @@ function save() {
 const ui = {
   tab: 0,
   selected: "",
-  draft: { points: [], mode: 0, fare: 1.25 },
+  draft: { points: [], legs: [], mode: 0, fare: 1.25, method: "cut" },
+  placing: true,
+  ring: [],
+  drawing: false,
+  cleared,
   grid: true,
   ink: true,
   opacity: 0.3,
@@ -83,20 +117,42 @@ const canvas = $("map");
 async function file(path) {
   const res = await fetch(path);
   if (!res.ok) throw Error(path);
+  if (path === "buildings.bin")
+    return new Response(
+      res.body.pipeThrough(new DecompressionStream("gzip")),
+    ).arrayBuffer();
+  if (path === "streets.bin") return res.arrayBuffer();
   return path.endsWith(".bin")
     ? new Uint16Array(await res.arrayBuffer())
     : res.json();
 }
 async function start() {
-  const [base, roads, zones, od] = await Promise.all(
-    ["base.json", "road.json", "zones.json", "commutes.bin"].map(file),
+  const [base, streetMap, zones, od, graph, buildings] = await Promise.all(
+    [
+      "base.json",
+      "road.json",
+      "zones.json",
+      "commutes.bin",
+      "streets.bin",
+      "buildings.bin",
+    ].map(file),
   );
   data = census(zones, od);
   $("source").innerHTML =
     '<a href="https://lehd.ces.census.gov/data/">US Census LODES 8</a> · Texas 2022 JT01 primary jobs. ' +
     num(data.total) +
     " home–work links aggregated to 500 m cells between Round Rock and San Antonio.";
-  map = createMap(canvas, { ...base, ...roads }, data, s, ui);
+  roads = streets(graph);
+  db = ui.db = footprints(buildings);
+  for (const site of s.sites)
+    if (site.legacy) {
+      if (site.phase !== "owned")
+        for (const v of impact(site.ring, false, db, cleared).hits)
+          cleared.add(v.id);
+      delete site.legacy;
+    }
+  s.cleared = [...cleared];
+  map = createMap(canvas, { ...base, ...streetMap }, data, s, ui);
   $("notice").hidden = true;
   setup();
   refresh();
@@ -157,6 +213,8 @@ function play(n) {
   );
 }
 function pay(cost, action) {
+  if (!Number.isFinite(cost) || cost < 0)
+    return notify("Please check the estimate.");
   if (s.cash < cost)
     return notify(
       "Insufficient funds · need " + money(cost - s.cash) + " more",
@@ -185,30 +243,157 @@ function readFare(id, l) {
   l.fare = Math.round(n * 100) / 100;
   return true;
 }
+const methods = {
+  surface: "Ground level",
+  cut: "Cut & cover",
+  deep: "Deep tunnel",
+  elevated: "Elevated",
+};
+function routed() {
+  return d.mode < 2 || d.method === "cut";
+}
+function resetRoute() {
+  d.points = [];
+  d.legs = [];
+  ui.review = null;
+}
+function selectStation(p) {
+  const found = s.stations
+    .filter((a) => distance(map.screen(a.p), map.screen(p)) < 18)
+    .sort((a, b) => distance(p, a.p) - distance(p, b.p))[0];
+  if (ui.placing) {
+    const node = roads.snap(p, 180, s.owned);
+    if (routed() && node < 0)
+      return notify("Place a stop within 180 m of a road.");
+    const pos = routed() ? roads.point(node) : p.map(Math.round);
+    if (map.water(pos) || s.sites.some((v) => v.ring && contains(v.ring, pos)))
+      return notify("Choose dry land outside a project.");
+    if (s.stations.some((a) => distance(a.p, pos) < 35))
+      return notify("Station nearby. Use Connect to select it.");
+    s.stations.push({ p: pos });
+    save();
+  } else {
+    if (!found)
+      return notify("Select a station dot, or choose Place to add one.");
+    const pos = found.p,
+      last = d.points.at(-1);
+    if (last && distance(last, pos) < 150)
+      return notify("Stations must be at least 150 m apart.");
+    if (d.points.some((a) => distance(a, pos) < 1))
+      return notify("Already on this route.");
+    if (routed() && roads.snap(pos, 0) < 0)
+      return notify(
+        "Choose a road station. Place in Bus or Cut & cover mode to snap.",
+      );
+    if (last) {
+      const leg = routed()
+        ? roads.route(
+            roads.snap(last, 0),
+            roads.snap(pos, 0),
+            d.mode < 3 ? s.owned : null,
+          )
+        : [last, pos];
+      if (!leg)
+        return notify(
+          "No connected road path. Check unlocked districts and station locations.",
+        );
+      if (
+        d.method === "surface" &&
+        d.mode >= 2 &&
+        s.sites.some((v) => v.ring && band(last, pos, v.ring))
+      )
+        return notify(
+          "Track conflicts with a project. Choose another alignment.",
+        );
+      d.legs.push(leg);
+    }
+    d.points.push(pos);
+    if (d.mode < 3 && quote(d, s.owned).rights) {
+      d.points.pop();
+      d.legs.pop();
+      return notify("Unlock the districts between stations first.");
+    }
+  }
+}
+function impactRows(v) {
+  return (
+    row("Buildings affected", num(v.hits.length)) +
+    row("Estimated floor area", num(v.floor) + " ft²") +
+    row("Land", money(v.land)) +
+    row("Existing improvements", money(v.improvements)) +
+    row("Buyout incl. 10% premium", money(v.cost)) +
+    row("Demolition", money(v.clear))
+  );
+}
 function build() {
   const q = quote(d, s.owned),
     ready = d.points.length >= 2;
-  const f = ready ? forecast({ ...s, lines: [...s.lines, d] }, data) : null;
-  const estimate = f?.stats.at(-1);
+  const estimate = ready
+    ? forecast({ ...s, lines: [...s.lines, d] }, data).stats.at(-1)
+    : null;
+  const review = (ui.review =
+    ready && d.mode >= 2 && d.method === "surface"
+      ? impact(d.points, true, db, cleared)
+      : null);
+  const sum = q.cost + (review ? review.cost + review.clear : 0);
+  const occupied = s.stations.filter(
+    (v) =>
+      !s.lines.some((l) => l.points.some((p) => distance(p, v.p) < 1)) &&
+      !d.points.some((p) => distance(p, v.p) < 1),
+  );
   $("panel").innerHTML =
-    '<h2>Build a line</h2><small>Service type</small><div class="modes">' +
+    '<h2>Build a line</h2><div class="pair">' +
+    button("place", "1 · Place stations", ui.placing ? "active" : "") +
+    button("connect", "2 · Connect", !ui.placing ? "active" : "") +
+    "</div>" +
+    '<div class="hint">' +
+    (ui.placing
+      ? (routed()
+          ? "Click near a street to snap a station to the road."
+          : "Click on land to place rail stations.") +
+        " Switch to Connect when ready."
+      : "Click station dots in travel order. " +
+        (routed()
+          ? "The line follows mapped roads."
+          : "Track runs directly between stations.")) +
+    "</div>" +
+    '<div class="modes">' +
     modes
-      .map(([name, , rate], i) =>
-        button(
-          "mode" + i,
-          name + "<span>" + money(rate).replace(".00", "") + " / km</span>",
-          d.mode === i ? "active" : "",
-        ),
+      .map(([name], i) =>
+        button("mode" + i, name, d.mode === i ? "active" : ""),
       )
       .join("") +
     "</div>" +
+    (d.mode >= 2
+      ? '<small>Track construction</small><div class="pair methods">' +
+        Object.entries(methods)
+          .map(([k, v]) => button(k, v, d.method === k ? "active" : ""))
+          .join("") +
+        "</div>"
+      : "") +
+    row("Guideway / km", money(q.rate)) +
+    row("Platform / stop", money(q.station)) +
+    (ui.placing
+      ? row("Stations on map", num(s.stations.length)) +
+        button("remove", "Remove last unused station", "", !occupied.length)
+      : "") +
     fare(d, "ticket") +
-    row("Stops · " + q.km.toFixed(1) + " km", d.points.length) +
+    row("Connected · " + q.km.toFixed(2) + " km", d.points.length) +
     (ready
-      ? row("Forecast rides / weekday", num(estimate.rides)) +
-        row("Farebox / month", money(estimate.revenue)) +
+      ? row(
+          "Weekday rides",
+          '<span id="pred">' + num(estimate.rides) + "</span>",
+        ) +
+        row(
+          "Farebox / month",
+          '<span id="box">' + money(estimate.revenue) + "</span>",
+        ) +
         row("Operations / month", money(q.expense)) +
-        (q.rights ? row("Included corridor rights", money(q.rights * 2)) : "")
+        row("Track, platforms & fleet", money(q.cost - q.rights * 2)) +
+        (q.rights ? row("Corridor rights", money(q.rights * 2)) : "") +
+        (review
+          ? "<hr><small>20 m right of way</small>" + impactRows(review)
+          : "")
       : "") +
     (d.points.length
       ? '<div class="row">' +
@@ -216,43 +401,60 @@ function build() {
         button("cancel", "Clear route") +
         "</div>"
       : "") +
-    button(
-      "open",
-      ready
-        ? "Open line · " + money(q.cost)
-        : "Place " +
-            (2 - d.points.length) +
-            " stop" +
-            (d.points.length ? "" : "s"),
-      "primary",
-      !ready,
-    ) +
-    '<div class="hint">' +
     (ready
-      ? "Dashed line is your preview. Cost includes stops and vehicles."
-      : d.points.length
-        ? "Choose another stop at least 150 m away."
-        : "Click the map to place stops. Try South Congress → Downtown → UT Austin. Drag to pan and scroll to zoom.") +
-    "</div>";
+      ? button(
+          "open",
+          (review?.hits.length ? "Clear & open" : "Open line") +
+            " · " +
+            money(sum),
+          "primary",
+        )
+      : "") +
+    '<p class="note">Stations are planned for free. Each service pays for its platforms when it opens. Changing service or construction resets the route but keeps stations.</p>';
+  function update() {
+    panel();
+    map.render();
+  }
+  on("place", () => {
+    ui.placing = true;
+    update();
+  });
+  on("connect", () => {
+    ui.placing = false;
+    update();
+  });
+  if (ui.placing)
+    on("remove", () => {
+      s.stations.splice(s.stations.indexOf(occupied.at(-1)), 1);
+      save();
+      update();
+    });
   modes.forEach((m, i) =>
     on("mode" + i, () => {
-      if (i < 3 && quote({ ...d, mode: i }, s.owned).rights)
-        return notify("Local lines need unlocked tiles along the whole route.");
+      if (i === d.mode) return;
+      resetRoute();
       d.mode = i;
       d.fare = [1.25, 2, 2.5, 6, 25][i];
-      panel();
-      map.render();
+      update();
     }),
   );
+  if (d.mode >= 2)
+    for (const k of Object.keys(methods))
+      on(k, () => {
+        if (k !== d.method) {
+          resetRoute();
+          d.method = k;
+          update();
+        }
+      });
   $("ticket").oninput = () => {
     const n = $("ticket").valueAsNumber;
     if (Number.isFinite(n) && n >= 0 && n <= 250) {
       d.fare = Math.round(n * 100) / 100;
       if (ready) {
         const t = forecast({ ...s, lines: [...s.lines, d] }, data).stats.at(-1);
-        const fields = $("panel").querySelectorAll(".row b");
-        fields[2].textContent = num(t.rides);
-        fields[3].textContent = money(t.revenue);
+        $("pred").textContent = num(t.rides);
+        $("box").textContent = money(t.revenue);
       }
     }
   };
@@ -260,26 +462,49 @@ function build() {
   if (d.points.length) {
     on("undoStop", () => {
       d.points.pop();
-      panel();
-      map.render();
+      d.legs.pop();
+      update();
     });
     on("cancel", () => {
-      d.points = [];
-      panel();
-      map.render();
+      resetRoute();
+      update();
     });
   }
-  on(
-    "open",
-    () =>
-      readFare("ticket", d) &&
-      pay(q.cost, () => {
-        s.lines.push({ ...d });
-        d.points = [];
+  if (ready)
+    on("open", () => {
+      if (!readFare("ticket", d)) return;
+      if (
+        review &&
+        d.points.some(
+          (v, i) => i && s.sites.some((l) => band(d.points[i - 1], v, l.ring)),
+        )
+      )
+        return notify("Track now crosses a development. Change the alignment.");
+      if (
+        review &&
+        review.hits.some((v) =>
+          s.sites.some((l) => l.phase === "owned" && overlaps(l.ring, v.ring)),
+        )
+      )
+        return notify("Clear your purchased site first.");
+      if (
+        review?.hits.length &&
+        !confirm(
+          "Acquire the corridor and permanently demolish " +
+            num(review.hits.length) +
+            " buildings for this line? Total " +
+            money(sum),
+        )
+      )
+        return;
+      pay(sum, () => {
+        if (review) demolish(review.hits, d.points);
+        s.lines.push({ ...d, method: d.mode < 2 ? "road" : d.method });
+        resetRoute();
         ui.tab = 1;
         notify("Line " + s.lines.length + " open · press play to advance time");
-      }),
-  );
+      });
+    });
 }
 function network() {
   const r = results;
@@ -314,6 +539,7 @@ function network() {
           " · " +
           t.km.toFixed(1) +
           " km</h3>" +
+          (l.mode >= 2 ? row("Alignment", methods[l.method] || "Legacy") : "") +
           fare(l, "fare" + i) +
           row("Potential commuters", num(t.market)) +
           row("Weekday rides", num(t.rides)) +
@@ -387,83 +613,233 @@ function expand() {
   if (k && !open)
     on("unlock", () => pay(district(k).cost, () => s.owned.push(k)));
 }
-const projects = [
-  ["Townhomes", 8.2, 28, 0, 0.044, 10],
-  ["Apartments", 27, 145, 0, 0.165, 16],
-  ["Mixed use", 48, 210, 110, 0.31, 22],
-  ["Offices", 38, 0, 520, 0.24, 18],
-];
+const plan = { use: 3, stories: 5, coverage: 55, share: 70 };
+function demolish(hits, ring) {
+  for (const v of hits) cleared.add(v.id);
+  s.cleared = [...cleared];
+  ui.animation = { hits, ring, time: performance.now() };
+  ui.review = null;
+  map.render();
+}
+function pickLot(p) {
+  if (ui.drawing) {
+    if (ui.ring.length >= 48) return notify("Use up to 48 corners.");
+    ui.ring.push(p.map(Math.round));
+  } else {
+    ui.site =
+      s.sites.find((a) => a.ring && contains(a.ring, p)) ||
+      s.sites.find((a) => distance(map.screen(a.p), map.screen(p)) < 12);
+    if (!ui.site) notify("Choose Draw polygon to outline a site.");
+  }
+}
+function reviewLot() {
+  const ring = ui.ring;
+  const issue = validSite(ring, s, map.water);
+  if (issue) return notify(issue);
+  const [x, y, r, b] = bounds(ring);
+  const p = [(x + r) / 2, (y + b) / 2];
+  if (!s.lines.some((l) => l.points.some((a) => distance(a, p) <= 900)))
+    return notify("Keep the site centre within 900 m of an open stop.");
+  const v = impact(ring, false, db, cleared);
+  if (
+    v.hits.some((hit) =>
+      s.sites.some((l) => l.phase === "owned" && overlaps(l.ring, hit.ring)),
+    )
+  )
+    return notify(
+      "One building is already in a pending buyout. Clear that site first.",
+    );
+  ui.site = {
+    p,
+    ring,
+    phase: "listed",
+    cost: v.cost,
+    clear: v.clear,
+    occupied: v.hits.length > 0,
+  };
+  ui.drawing = false;
+  ui.ring = [];
+  panel();
+  map.render();
+}
+function designer(lot) {
+  const size = area(lot.ring),
+    spec = lot.plan || { ...plan };
+  lot.plan = spec;
+  appendPanel(
+    '<h3>Design a building</h3><label class="row">Use<select id="use">' +
+      uses
+        .map((n, i) => '<option value="' + i + '">' + n + "</option>")
+        .join("") +
+      "</select></label>" +
+      ["stories", "coverage", "share"]
+        .map(
+          (k, i) =>
+            '<label class="row" id="label' +
+            k +
+            '">' +
+            ["Storeys", "Site coverage %", "Residential %"][i] +
+            '<input type="number" id="' +
+            k +
+            '" min="' +
+            [1, 15, 10][i] +
+            '" max="' +
+            [60, 85, 90][i] +
+            '"></label>',
+        )
+        .join("") +
+      '<div id="budget"></div>' +
+      button("construct", "Start construction", "primary"),
+  );
+  function drawBudget() {
+    $("labelshare").style.display = spec.use === 3 ? "flex" : "none";
+    const valid = ["stories", "coverage", "share"].every(
+      (k) => $(k).value && $(k).validity.valid,
+    );
+    $("construct").disabled = !valid;
+    if (!valid) {
+      $("budget").textContent =
+        "Choose 1–60 storeys, 15–85% coverage and 10–90% housing.";
+      return;
+    }
+    const q = project(size, spec);
+    $("budget").innerHTML =
+      (spec.use === 3
+        ? '<p class="note">Retail occupies up to one floor. Remaining nonresidential space becomes offices.</p>'
+        : "") +
+      row("Gross floor area", num(q.floor) + " ft²") +
+      row("Homes · jobs", num(q.homes) + " · " + num(q.jobs)) +
+      row("Hard cost / ft²", "$" + num(q.rate)) +
+      row("Construction", money(q.hard)) +
+      row("Soft costs · 24%", money(q.soft)) +
+      row("Total incl. site", money(q.cost + lot.cost + lot.clear)) +
+      row("Net rent / month", money(q.rent)) +
+      row("Build time", q.time + " months");
+    $("construct").textContent = "Build · " + money(q.cost);
+    $("construct").onclick = () =>
+      pay(q.cost, () => {
+        Object.assign(lot, {
+          name: q.name,
+          residents: q.residents,
+          jobs: q.jobs,
+          rent: q.rent,
+          homes: q.homes,
+          opens: s.month + q.time,
+          phase: "building",
+        });
+        notify("Construction started. Press play to advance time.");
+      });
+    save();
+  }
+  for (const k of Object.keys(plan)) {
+    $(k).value = spec[k];
+    $(k).oninput = () => {
+      if ($(k).value && $(k).validity.valid) spec[k] = Number($(k).value);
+      drawBudget();
+    };
+  }
+  drawBudget();
+}
 function land() {
   const lot = ui.site;
   $("panel").innerHTML =
-    "<h2>Station development</h2><p>Click within 900 m of an open stop to inspect a simulated 2-acre lot. Zoom in to select nearby sites.</p>";
-  if (!lot) return;
-  const { phase, cost, occupied } = lot;
-  appendPanel(
-    "<hr><small>" +
-      (occupied ? "Redevelopment" : "Greenfield") +
-      ' · <span id="phase"></span></small>' +
-      row("Nearby workers at home", num(lot.h)) +
-      row("Nearby jobs", num(lot.w)),
-  );
-  $("phase").textContent = phase;
-  if (phase === "listed") {
+    "<h2>Develop land</h2>" +
+    button(
+      "draw",
+      ui.drawing ? "Cancel outline" : "Draw polygon",
+      ui.drawing ? "active" : "",
+    ) +
+    '<p class="note">Zoom in and click corners around land near an open stop. Select a purchased site to continue.</p>';
+  on("draw", () => {
+    ui.site = null;
+    ui.ring = [];
+    ui.drawing = !ui.drawing;
+    panel();
+    map.render();
+  });
+  if (ui.drawing) {
     appendPanel(
-      row(occupied ? "Owner buyout" : "Land purchase", money(cost)) +
-        row(occupied ? "Demolition" : "Site utilities", money(lot.clear)) +
-        button("buy", "Acquire · " + money(cost), "primary"),
-    );
-    on("buy", () =>
-      pay(cost, () => {
-        lot.phase = "owned";
-        s.sites.push(lot);
-      }),
-    );
-  } else if (phase === "owned") {
-    appendPanel(
-      button(
-        "clear",
-        (occupied ? "Demolish" : "Add utilities") + " · " + money(lot.clear),
-        "primary",
-      ),
-    );
-    on("clear", () => pay(lot.clear, () => (lot.phase = "ready")));
-  } else if (phase === "ready") {
-    appendPanel(
-      projects
-        .map(
-          ([name, c, r, j, rent, time], i) =>
-            button("p" + i, name + " · " + money(c), "primary") +
-            "<p>" +
-            r +
-            " workers · " +
-            j +
-            " jobs · " +
-            time +
-            " months<br>" +
-            money(rent) +
-            " net rent / month</p>",
-        )
-        .join(""),
-    );
-    projects.forEach(([name, c, residents, jobs, rent, time], i) =>
-      on("p" + i, () =>
-        pay(c, () =>
-          Object.assign(lot, {
-            name,
-            residents,
-            jobs,
-            rent,
-            opens: s.month + time,
-            phase: "building",
-          }),
+      row("Corners", ui.ring.length) +
+        row("Area", (area(ui.ring) / 4046.86).toFixed(2) + " acres") +
+        button("back", "Undo corner", "", !ui.ring.length) +
+        button(
+          "review",
+          "Review & close polygon",
+          "primary",
+          ui.ring.length < 3,
         ),
-      ),
     );
-  } else {
+    on("back", () => {
+      ui.ring.pop();
+      panel();
+      map.render();
+    });
+    on("review", reviewLot);
+    return;
+  }
+  if (!lot) return;
+  const { phase, cost, occupied, ring } = lot;
+  appendPanel('<hr><small id="phase"></small>');
+  $("phase").textContent =
+    (occupied ? "Redevelopment" : "Greenfield") + " · " + phase;
+  if (ring)
+    appendPanel(row("Site", (area(ring) / 4046.86).toFixed(2) + " acres"));
+  if (phase === "listed" || phase === "owned") {
+    const v = impact(ring, false, db, cleared);
+    ui.review = v;
+    appendPanel(
+      impactRows(v) +
+        row("All-in site estimate", money(cost + lot.clear)) +
+        '<p class="note">' +
+        (ring.every(hasRate)
+          ? "Local appraisal sample"
+          : ring.some(hasRate)
+            ? "Mixed appraisal and location rates"
+            : "Modelled location rate") +
+        " · Whole buildings highlighted in orange are included. Estimates use your boundary, not legal parcels.</p>",
+    );
+    if (phase === "listed") {
+      appendPanel(
+        button("buy", "Acquire · " + money(cost), "primary") +
+          button("revise", "Edit boundary"),
+      );
+      on("revise", () => {
+        ui.ring = ring.slice();
+        ui.drawing = true;
+        ui.site = null;
+        panel();
+        map.render();
+      });
+      on("buy", () =>
+        pay(cost, () => {
+          lot.phase = "owned";
+          s.sites.push(lot);
+        }),
+      );
+    } else {
+      appendPanel(
+        button(
+          "clear",
+          (occupied ? "Demolish" : "Prepare land") + " · " + money(lot.clear),
+          "primary",
+        ),
+      );
+      on("clear", () =>
+        pay(lot.clear, () => {
+          demolish(v.hits, ring);
+          lot.phase = "ready";
+        }),
+      );
+    }
+  } else if (phase === "ready") designer(lot);
+  else {
     appendPanel(
       '<h3 id="projectName"></h3>' +
-        row("Workers · jobs", num(lot.residents) + " · " + num(lot.jobs)) +
+        row(
+          "Storeys · coverage",
+          num(lot.plan.stories) + " · " + num(lot.plan.coverage) + "%",
+        ) +
+        row("Homes · jobs", num(lot.homes) + " · " + num(lot.jobs)) +
         row(
           phase === "open" ? "Net rent / month" : "Time to open",
           phase === "open" ? money(lot.rent) : lot.opens - s.month + " months",
@@ -473,6 +849,7 @@ function land() {
   }
 }
 function panel() {
+  ui.review = null;
   for (let i = 0; i < 4; i++)
     $("tab" + i).classList.toggle("active", ui.tab === i && !collapsed);
   if (collapsed) {
@@ -496,44 +873,8 @@ function click(p) {
   else if (ui.tab === 1) return;
   else if (!s.owned.includes(k))
     return notify("Locked tile · use Expand to purchase it");
-  else if (ui.tab === 0) {
-    if (d.points.length && distance(d.points.at(-1), p) < 150)
-      return notify("Stops must be 150 m apart");
-    d.points.push(p);
-    if (d.mode < 3 && quote(d, s.owned).rights) {
-      d.points.pop();
-      return notify("Unlock the tiles between stops first");
-    }
-  } else {
-    const point = p.map((v) => Math.floor(v / 100) * 100 + 50);
-    if (map.water(point)) return notify("This lot overlaps water");
-    const existing =
-      s.sites.find((a) => distance(point, a.p) < 1) ||
-      s.sites.find((a) => distance(map.screen(a.p), map.screen(p)) < 9);
-    if (existing) ui.site = existing;
-    else {
-      if (!s.lines.some((l) => l.points.some((a) => distance(a, point) <= 900)))
-        return notify("Select land within the shaded station area");
-      let h = 0,
-        w = 0;
-      data.zones.forEach((z, i) => {
-        if (distance(point, z) < 400) {
-          h += data.home[i];
-          w += data.work[i];
-        }
-      });
-      const occupied = h + w > 180;
-      ui.site = {
-        p: point,
-        occupied,
-        h,
-        w,
-        cost: occupied ? Math.min(40, 3 + (h + w) * 0.004) : 0.65,
-        clear: occupied ? 1.1 : 1.8,
-        phase: "listed",
-      };
-    }
-  }
+  else if (ui.tab === 0) selectStation(p);
+  else pickLot(p);
   panel();
   map.render();
 }
@@ -652,6 +993,10 @@ function setup() {
   shapes.forEach((_, i) =>
     on("tab" + i, () => {
       collapsed = ui.tab === i && !collapsed;
+      if (ui.tab === 3 && i !== 3 && ui.site?.phase === "listed") {
+        ui.drawing = true;
+        ui.site = null;
+      }
       ui.tab = i;
       marker(-1);
       panel();
