@@ -108,11 +108,24 @@ export function validSite(p, s, water) {
 // No individual building objects are retained outside the viewport or impact review.
 export function footprints(buffer) {
   const a = new Int16Array(buffer),
-    cells = new Map();
+    cells = new Map(),
+    starts = [];
   for (let i = 0; i < a.length;) {
     const count = (a[i + 2] & 65535) + 65536 * (a[i + 3] & 65535);
     cells.set(a[i] * 4096 + a[i + 1], i);
+    starts.push(i);
     i += 4 + count;
+  }
+  // World corner of the 250 m cell that stores a footprint id (ids are array offsets).
+  function locate(id) {
+    let l = 0,
+      h = starts.length - 1;
+    while (l < h) {
+      const m = (l + h + 1) >> 1;
+      if (starts[m] <= id) l = m;
+      else h = m - 1;
+    }
+    return [250 * a[starts[l]], 250 * a[starts[l] + 1]];
   }
   function query([l, t, r, b], fn, pad = 750) {
     for (
@@ -139,7 +152,7 @@ export function footprints(buffer) {
         }
       }
   }
-  return { query };
+  return { query, locate };
 }
 import { rates } from "./rates.mjs";
 const key = ([x, y]) => [Math.floor(x / 2000), Math.floor(y / 2000)].join(",");
