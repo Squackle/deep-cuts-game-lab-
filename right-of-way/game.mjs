@@ -40,6 +40,7 @@ import {
 } from "./goals.mjs";
 import { makeUpdateWatcher } from "./updates.mjs";
 import { createSound } from "./sound.mjs";
+import { region } from "./region.mjs";
 import {
   addStop,
   editCost,
@@ -252,14 +253,15 @@ s.draft = d;
 async function file(path) {
   const res = await fetch(path);
   if (!res.ok) throw Error(path);
-  if (path === "buildings.bin")
-    return new Response(
-      res.body.pipeThrough(new DecompressionStream("gzip")),
-    ).arrayBuffer();
-  if (path === "streets.bin") return res.arrayBuffer();
-  return path.endsWith(".bin")
-    ? new Uint16Array(await res.arrayBuffer())
-    : res.json();
+  if (!path.endsWith(".bin")) return res.json();
+  // Footprints and the .z.bin copies of commutes and streets are gzipped.
+  const bytes =
+    path.startsWith("buildings") || path.endsWith(".z.bin")
+      ? await new Response(
+          res.body.pipeThrough(new DecompressionStream("gzip")),
+        ).arrayBuffer()
+      : await res.arrayBuffer();
+  return path.startsWith("commutes") ? new Uint16Array(bytes) : bytes;
 }
 async function start() {
   const [base, streetMap, zones, od, graph, buildings] = await Promise.all(
@@ -267,8 +269,8 @@ async function start() {
       "base.json",
       "road.json",
       "zones.json",
-      "commutes.bin",
-      "streets.bin",
+      "commutes.z.bin",
+      "streets.z.bin",
       "buildings.bin",
     ].map(file),
   );
@@ -276,9 +278,12 @@ async function start() {
   $("source").innerHTML =
     '<a href="https://lehd.ces.census.gov/data/">US Census LODES 8</a> · Texas 2022 JT01 primary jobs. ' +
     num(data.total) +
-    " home–work links aggregated to 500 m cells between Round Rock and San Antonio.";
+    " home–work links aggregated to 500 m cells across the Austin and San Antonio metro areas (" +
+    region.counties.length +
+    " counties).";
   roads = streets(graph);
   db = ui.db = footprints(buildings);
+  more(buildings);
   for (const site of s.sites)
     if (site.legacy) {
       if (site.phase !== "owned")
@@ -302,6 +307,25 @@ async function start() {
   }
   setup();
   refresh();
+}
+// Footprints beyond the first corridor come in extra files after the game
+// starts. They follow buildings.bin, so every old footprint id stays the same.
+async function more(core) {
+  try {
+    const parts = await Promise.all(region.buildings.map(file));
+    const all = new Uint8Array(
+      parts.reduce((n, b) => n + b.byteLength, core.byteLength),
+    );
+    let at = 0;
+    for (const b of [core, ...parts]) {
+      all.set(new Uint8Array(b), at);
+      at += b.byteLength;
+    }
+    db = ui.db = footprints(all.buffer);
+    map?.buildings();
+  } catch {
+    // The map works without them; outer buildings are just not drawn.
+  }
 }
 // Forecasts in the background worker. Each request has an id, and only the newest
 // request may replace results or fill a preview, so slow answers never overwrite

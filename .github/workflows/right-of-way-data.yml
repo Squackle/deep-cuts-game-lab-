@@ -36,7 +36,7 @@ jobs:
         working-directory: right-of-way
         env:
           STEPS: ${{ github.event.inputs.steps }}
-        run: python -u region.py $STEPS
+        run: PYTHONDONTWRITEBYTECODE=1 python -u region.py $STEPS
       - name: Sizes
         run: ls -la right-of-way
       - name: Commit

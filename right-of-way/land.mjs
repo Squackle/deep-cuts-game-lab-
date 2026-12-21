@@ -1,4 +1,5 @@
-import { distance, inside, tile } from "./engine.mjs";
+import { corridor, distance, inside, tile } from "./engine.mjs";
+import { region } from "./region.mjs";
 import { rules } from "./economy.mjs";
 export const sqft = 10.76391;
 export function area(p) {
@@ -160,6 +161,7 @@ const key = ([x, y]) => [Math.floor(x / 2000), Math.floor(y / 2000)].join(",");
 export function hasRate(p) {
   return key(p) in rates;
 }
+const big = region.towns.filter((t) => t[3] >= 10000);
 export function landRate([x, y]) {
   if (hasRate([x, y])) return rates[key([x, y])];
   const km =
@@ -170,11 +172,16 @@ export function landRate([x, y]) {
       Math.hypot(x + 36700, y - 62700),
       Math.hypot(x - 6200, y + 26700),
     ) / 1000;
+  // Beyond the first corridor, towns of 10,000 or more also lift nearby land.
+  let far = Infinity;
+  if (!corridor([x, y]))
+    for (const [, a, b, n] of big)
+      far = Math.min(far, Math.hypot(x - a, y - b) / 1000);
   return (
     1.8 +
     175 * Math.exp(-km / 1.8) +
     20 * Math.exp(-km / 10) +
-    24 * Math.exp(-town / 3)
+    24 * Math.exp(-Math.min(town, far) / 3)
   );
 }
 // Appraised land value of a 4 × 4 km district in $M: one sample per square
