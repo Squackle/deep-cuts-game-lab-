@@ -87,9 +87,12 @@ export function movement(map, s, ui) {
   let oldX, oldY, oldZ;
   function frame(t) {
     requestAnimationFrame(frame);
-    if (t - last < 32 || document.hidden) return;
+    if (document.hidden) return;
     const [ox, oy] = map.screen([0, 0]),
       z = map.screen([1, 0])[0] - ox;
+    // Follow the camera every frame while it moves; animate at about 30 FPS otherwise.
+    const still = ox === oldX && oy === oldY && z === oldZ;
+    if (still && t - last < 32) return;
     const base = document.querySelector("#map");
     const w = base.clientWidth,
       h = base.clientHeight;

@@ -44,13 +44,16 @@ export function createMap(canvas, geo, data, s, ui) {
     z = 1,
     x = 0,
     y = 0,
+    d = 1,
     dirty = false;
   const screen = ([a, b]) => [cx + (a - x) * z, cy + (b - y) * z];
   const world = ([a, b]) => [x + (a - cx) / z, y + (b - cy) / z];
   function resize() {
     w = canvas.clientWidth;
     h = canvas.clientHeight;
-    const d = Math.min(2, devicePixelRatio);
+    const ratio = Math.min(2, devicePixelRatio);
+    if (ratio !== d) tiles.clear();
+    d = ratio;
     canvas.width = w * d;
     canvas.height = h * d;
     c.setTransform(d, 0, 0, d, 0, 0);
@@ -83,6 +86,7 @@ export function createMap(canvas, geo, data, s, ui) {
     pan(0, 0);
   }
   function render() {
+    moved = performance.now();
     if (!dirty) {
       dirty = true;
       requestAnimationFrame(paint);
@@ -138,38 +142,260 @@ export function createMap(canvas, geo, data, s, ui) {
       return { l, r, t, b, path };
     });
   }
-  const buildingCache = new Map();
-  function roofs(left, top, right, bottom) {
-    if (z < 0.072) return;
-    if (buildingCache.size > 180) buildingCache.clear();
-    c.fillStyle = z > 0.16 ? "#c8bfb1" : "#d3cbbf";
-    c.strokeStyle = "#b3ab9b";
-    c.lineWidth = 0.6 / z;
-    for (let x = Math.floor(left / 1000); x <= Math.floor(right / 1000); x++)
-      for (
-        let y = Math.floor(top / 1000);
-        y <= Math.floor(bottom / 1000);
-        y++
-      ) {
-        const k = [x, y].join(",");
-        if (!buildingCache.has(k)) {
-          const path = new Path2D();
-          ui.db.query(
-            [1000 * x, 1000 * y, 1000 * x + 999, 1000 * y + 999],
-            ({ ring, id }) => {
-              if (ui.cleared.has(id)) return;
-              path.moveTo(...ring[0]);
-              for (let i = 1; i < ring.length; i++) path.lineTo(...ring[i]);
-              path.closePath();
-            },
-            0,
-          );
-          buildingCache.set(k, path);
-        }
-        const path = buildingCache.get(k);
-        c.fill(path);
-        if (z > 0.35) c.stroke(path);
+  // Static geography is drawn once into 512 px bitmaps per zoom level and reused
+  // while panning. Levels are powers of two, so a bitmap is never scaled more than
+  // about 1.2x. Only tiles touched by a demolition are redrawn.
+  const TILE = 512,
+    tiles = new Map(),
+    blocks = new Map(),
+    keep = new Set();
+  let frame = 0,
+    drawn = 0,
+    spent = 0,
+    missing = false,
+    prewarming = false;
+  const level = (zz) => Math.ceil(Math.log2(zz) - 0.25);
+  const span = (L) => TILE / (2 ** L * d);
+  function block(bx, by) {
+    // Building outlines per 1 km block, kept with least-recently-used eviction.
+    const k = bx * 4096 + by;
+    let entry = blocks.get(k);
+    if (entry) {
+      blocks.delete(k);
+      blocks.set(k, entry);
+      return entry;
+    }
+    entry = new Path2D();
+    ui.db.query(
+      [1000 * bx, 1000 * by, 1000 * bx + 999, 1000 * by + 999],
+      ({ ring, id }) => {
+        if (ui.cleared.has(id)) return;
+        entry.moveTo(...ring[0]);
+        for (let i = 1; i < ring.length; i++) entry.lineTo(...ring[i]);
+        entry.closePath();
+      },
+      0,
+    );
+    blocks.set(k, entry);
+    if (blocks.size > 900) blocks.delete(blocks.keys().next().value);
+    return entry;
+  }
+  const painters = {
+    base(g, zz, l, t, r, b) {
+      g.fillStyle = "#e7e5dc";
+      g.fillRect(l, t, r - l, b - t);
+      const layer = (k, color, width) => {
+        g.strokeStyle = g.fillStyle = color;
+        const pad = width ? width / zz : 0;
+        if (width) g.lineWidth = width / zz;
+        for (const v of layers[k] || [])
+          if (v.r >= l - pad && v.l <= r + pad && v.t <= b + pad && v.b >= t - pad) {
+            if (width) g.stroke(v.path);
+            else g.fill(v.path, "evenodd");
+          }
+      };
+      layer("park", "#b9d8b5");
+      if (zz >= 0.072) {
+        g.fillStyle = zz > 0.16 ? "#cfc7ba" : "#d6cfc4";
+        g.strokeStyle = "#bdb5a7";
+        g.lineWidth = 0.6 / zz;
+        for (let bx = Math.floor((l - 300) / 1000); bx <= Math.floor((r + 300) / 1000); bx++)
+          for (let by = Math.floor((t - 300) / 1000); by <= Math.floor((b + 300) / 1000); by++) {
+            const path = block(bx, by);
+            g.fill(path);
+            if (zz > 0.35) g.stroke(path);
+          }
       }
+      if (zz > 0.014)
+        layer("road", "#fffefa", Math.max(0.65, Math.min(34 * zz, 4 + 8 * zz)));
+      layer("water", "#89c9dc");
+      if (zz > 0.04) layer("main", "#d1c7ab", Math.max(3, 59 * zz));
+      layer("main", "#fffef5", Math.max(1, 46 * zz));
+      layer("hwy", "#c9b784", Math.max(2, 80 * zz));
+      layer("hwy", "#ffe1a0", Math.max(1, 60 * zz));
+    },
+    transit(g, zz, l, t, r, b) {
+      for (const [k, color, width] of [
+        ["bus", "#354bbc", 2.7],
+        ["rail", "#b81254", 4],
+      ]) {
+        g.strokeStyle = color;
+        g.lineWidth = width / zz;
+        for (const v of layers[k] || [])
+          if (v.r >= l - 50 && v.l <= r + 50 && v.t <= b + 50 && v.b >= t - 50)
+            g.stroke(v.path);
+      }
+    },
+    home: heat("home"),
+    work: heat("work"),
+  };
+  function heat(kind) {
+    return (g, zz, l, t, r, b) => {
+      const values = data[kind];
+      g.fillStyle = kind === "home" ? "#087d85" : "#c54a18";
+      data.zones.forEach(([a, v], i) => {
+        if (a < l - 250 || a > r + 250 || v < t - 250 || v > b + 250 || !values[i])
+          return;
+        g.globalAlpha = Math.min(
+          0.85,
+          Math.sqrt(values[i] / (kind === "home" ? 1100 : 2600)),
+        );
+        g.fillRect(a - 250, v - 250, 500, 500);
+      });
+      g.globalAlpha = 1;
+    };
+  }
+  const pool = [];
+  function draw(name, L, i, j) {
+    const zz = 2 ** L,
+      size = span(L),
+      l = i * size,
+      t = j * size;
+    const canvas = pool.pop() || document.createElement("canvas");
+    if (canvas.width !== TILE) canvas.width = canvas.height = TILE;
+    const g = canvas.getContext("2d");
+    g.setTransform(zz * d, 0, 0, zz * d, -l * zz * d, -t * zz * d);
+    if (name !== "base") g.clearRect(l, t, size, size);
+    g.lineCap = "round";
+    g.lineJoin = "round";
+    painters[name](g, zz, l, t, l + size, t + size);
+    const tile = { canvas, used: frame, L, l, t, r: l + size, b: t + size };
+    drawn++;
+    tiles.set(name + "|" + L + "|" + i + "|" + j, tile);
+    return tile;
+  }
+  function evict() {
+    const limit = Math.max(64, Math.min(160, ((w * h * d * d) / TILE / TILE) * 8));
+    if (tiles.size <= limit) return;
+    const old = [...tiles].filter(([k, v]) => v.used < frame && !keep.has(k));
+    old.sort((a, b) => a[1].used - b[1].used);
+    for (const [k, v] of old.slice(0, tiles.size - limit)) {
+      tiles.delete(k);
+      if (pool.length < 16) pool.push(v.canvas);
+      else v.canvas.width = 0; // release the bitmap now rather than at garbage collection
+    }
+  }
+  function get(name, L, i, j, render) {
+    const k = name + "|" + L + "|" + i + "|" + j;
+    let tile = tiles.get(k);
+    if (!tile && render) {
+      const begin = performance.now();
+      tile = draw(name, L, i, j);
+      spent += performance.now() - begin;
+    }
+    if (tile) tile.used = frame;
+    return tile;
+  }
+  // Blit one layer for the current camera. Missing tiles borrow a coarser level
+  // and are drawn over the next frames within a small time budget.
+  function blit(name, alpha = 1) {
+    const L = level(z),
+      size = span(L),
+      [left, top] = world([0, 0]),
+      [right, bottom] = world([w, h]);
+    c.save();
+    c.setTransform(1, 0, 0, 1, 0, 0);
+    c.globalAlpha = alpha;
+    const edge = (v, o, s) => Math.round((s + (v - o) * z) * d);
+    const i0 = Math.floor(left / size),
+      i1 = Math.floor(right / size),
+      j0 = Math.floor(top / size),
+      j1 = Math.floor(bottom / size),
+      ci = (i0 + i1) / 2,
+      cj = (j0 + j1) / 2;
+    const order = [];
+    for (let i = i0; i <= i1; i++)
+      for (let j = j0; j <= j1; j++) order.push([i, j]);
+    order.sort((a, b) => Math.hypot(a[0] - ci, a[1] - cj) - Math.hypot(b[0] - ci, b[1] - cj));
+    for (const [i, j] of order) {
+      const u = edge(i * size, x, cx),
+        v = edge(j * size, y, cy),
+        u2 = edge((i + 1) * size, x, cx),
+        v2 = edge((j + 1) * size, y, cy);
+      const tile = get(name, L, i, j, prewarming || spent < 7);
+      if (tile) {
+        c.drawImage(tile.canvas, u, v, u2 - u, v2 - v);
+        continue;
+      }
+      missing = true;
+      for (let up = 1; up <= 8; up++) {
+        const f = 2 ** up,
+          pi = Math.floor(i / f),
+          pj = Math.floor(j / f),
+          parent = get(name, L - up, pi, pj, false);
+        if (!parent) continue;
+        const sx = ((i - pi * f) * TILE) / f,
+          sy = ((j - pj * f) * TILE) / f;
+        c.drawImage(parent.canvas, sx, sy, TILE / f, TILE / f, u, v, u2 - u, v2 - v);
+        break;
+      }
+    }
+    c.restore();
+  }
+  // Coarse levels for the whole region stay in memory so any view has a fallback.
+  function prewarm() {
+    prewarming = true;
+    for (let L = -8; L <= -6; L++) {
+      const size = span(L);
+      for (let i = Math.floor(-128000 / size); i <= Math.floor(55000 / size); i++)
+        for (let j = Math.floor(-60000 / size); j <= Math.floor(145000 / size); j++) {
+          let near = false;
+          for (let a = 0; a <= 4 && !near; a++)
+            for (let b = 0; b <= 4 && !near; b++)
+              near = inside([(i + a / 4) * size, (j + b / 4) * size]);
+          if (!near) continue;
+          get("base", L, i, j, true);
+          if (L < -6) keep.add("base|" + L + "|" + i + "|" + j);
+        }
+    }
+    prewarming = false;
+  }
+  // Fill tiles around the view while the map is idle so the next pan finds them ready.
+  let idle = 0,
+    moved = 0;
+  function ahead() {
+    idle = 0;
+    if (dirty || performance.now() - moved < 200) return schedule();
+    const [left, top] = world([0, 0]),
+      [right, bottom] = world([w, h]);
+    const begin = performance.now();
+    for (const [step, ring] of [
+      [0, 1],
+      [-1, 1],
+    ]) {
+      const L = level(z) + step,
+        size = span(L);
+      for (let i = Math.floor(left / size) - ring; i <= Math.floor(right / size) + ring; i++)
+        for (let j = Math.floor(top / size) - ring; j <= Math.floor(bottom / size) + ring; j++) {
+          if (tiles.has("base|" + L + "|" + i + "|" + j)) continue;
+          if (performance.now() - begin > 8) return schedule();
+          draw("base", L, i, j).used = frame;
+        }
+    }
+  }
+  function schedule() {
+    if (!idle) idle = setTimeout(ahead, 60);
+  }
+  let seen = new Set(ui.cleared);
+  function demolitions() {
+    if (seen.size === ui.cleared.size) return;
+    for (const id of ui.cleared) {
+      if (seen.has(id)) continue;
+      const [a, b] = ui.db.locate(id);
+      const l = a - 350,
+        t = b - 350,
+        r = a + 600,
+        bt = b + 600;
+      for (let bx = Math.floor(l / 1000); bx <= Math.floor(r / 1000); bx++)
+        for (let by = Math.floor(t / 1000); by <= Math.floor(bt / 1000); by++)
+          blocks.delete(bx * 4096 + by);
+      for (const [k, v] of tiles)
+        if (k.startsWith("base|") && v.r >= l && v.l <= r && v.b >= t && v.t <= bt) {
+          tiles.delete(k);
+          keep.delete(k);
+        }
+    }
+    seen = new Set(ui.cleared);
   }
   function polygon(points, fill, stroke, width = 1) {
     if (!points.length) return;
@@ -230,66 +456,24 @@ export function createMap(canvas, geo, data, s, ui) {
     render();
   }
 
-  let demolished = ui.cleared.size;
+  const scale = document.querySelector("#scale");
+  let scaleText = "";
   function paint() {
     dirty = false;
+    frame++;
+    spent = 0;
+    missing = false;
     const [left, top] = world([0, 0]),
       [right, bottom] = world([w, h]);
-    c.fillStyle = "#e7e5dc";
-    c.fillRect(0, 0, w, h);
+    demolitions();
+    blit("base");
+    if (ui.heat) blit(ui.heat);
+    if (ui.actual) blit("transit", ui.opacity);
     c.lineCap = "round";
     c.lineJoin = "round";
     c.save();
     c.translate(cx - x * z, cy - y * z);
     c.scale(z, z);
-    function layer(k, color, width) {
-      c.strokeStyle = c.fillStyle = color;
-      if (width) c.lineWidth = width / z;
-      for (const g of layers[k] || [])
-        if (g.r >= left && g.l <= right && g.t <= bottom && g.b >= top) {
-          if (width) c.stroke(g.path);
-          else c.fill(g.path, "evenodd");
-        }
-    }
-    layer("park", "#b9d8b5");
-    if (demolished !== ui.cleared.size) {
-      buildingCache.clear();
-      demolished = ui.cleared.size;
-    }
-    roofs(left, top, right, bottom);
-    if (z > 0.014)
-      layer("road", "#fffefa", Math.max(0.65, Math.min(34 * z, 4 + 8 * z)));
-    layer("water", "#89c9dc");
-    if (z > 0.04) layer("main", "#d1c7ab", Math.max(3, 59 * z));
-    layer("main", "#fffef5", Math.max(1, 46 * z));
-    layer("hwy", "#c9b784", Math.max(2, 80 * z));
-    layer("hwy", "#ffe1a0", Math.max(1, 60 * z));
-    if (ui.heat) {
-      const values = data[ui.heat];
-      data.zones.forEach(([a, b], i) => {
-        if (
-          a < left - 250 ||
-          a > right + 250 ||
-          b < top - 250 ||
-          b > bottom + 250 ||
-          !values[i]
-        )
-          return;
-        c.globalAlpha = Math.min(
-          0.85,
-          Math.sqrt(values[i] / (ui.heat === "home" ? 1100 : 2600)),
-        );
-        c.fillStyle = ui.heat === "home" ? "#087d85" : "#c54a18";
-        c.fillRect(a - 250, b - 250, 500, 500);
-      });
-      c.globalAlpha = 1;
-    }
-    if (ui.actual) {
-      c.globalAlpha = ui.opacity;
-      layer("bus", "#354bbc", 2.7);
-      layer("rail", "#b81254", 4);
-      c.globalAlpha = 1;
-    }
     const cells = ui.grid || ui.tab === 2;
     for (let a = Math.floor(left / 4000); a <= Math.floor(right / 4000); a++)
       for (
@@ -393,11 +577,10 @@ export function createMap(canvas, geo, data, s, ui) {
         path(route, "#a84b2955", Math.max(10, 20 * z));
       if (l.mode >= 2 && l.method === "elevated") {
         c.save();
-        c.shadowOffsetY = 6;
-        c.shadowBlur = 4;
-        c.shadowColor = "#1b283785";
-        path(route, "#294246", 10);
+        c.translate(0, 5);
+        path(route, "#1b283740", 12);
         c.restore();
+        path(route, "#294246", 10);
       }
       path(route, "#fff", 8);
       if (l === draft) c.setLineDash([9, 5]);
@@ -446,15 +629,19 @@ export function createMap(canvas, geo, data, s, ui) {
       }
       c.globalAlpha = 1;
     }
-    const scale = document.querySelector("#scale"),
-      m =
-        [20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000, 50000].find(
-          (n) => n * z > 47,
-        ) || 50000;
+    const m =
+      [20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000, 50000].find(
+        (n) => n * z > 47,
+      ) || 50000;
     scale.style.width = m * z + "px";
-    scale.textContent = m >= 1000 ? m / 1000 + " km" : m + " m";
+    const label = m >= 1000 ? m / 1000 + " km" : m + " m";
+    if (label !== scaleText) scale.textContent = scaleText = label;
+    evict();
+    if (missing) render();
+    else schedule();
   }
   resize();
+  prewarm();
   go(0);
   new ResizeObserver(resize).observe(canvas);
   function focus(points) {
@@ -477,5 +664,17 @@ export function createMap(canvas, geo, data, s, ui) {
     c.restore();
     return found;
   }
-  return { go, pan, zoom, world, screen, render, focus, water };
+  return {
+    go,
+    pan,
+    zoom,
+    world,
+    screen,
+    render,
+    focus,
+    water,
+    get tilesDrawn() {
+      return drawn;
+    },
+  };
 }
