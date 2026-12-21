@@ -1,0 +1,2455 @@
+import { advance, lease, income, labels } from "./operations.mjs";
+import { movement } from "./movement.mjs";
+let sync;
+import { streets } from "./streets.mjs";
+import {
+  area,
+  band,
+  bounds,
+  contains,
+  footprints,
+  hasRate,
+  impact,
+  overlaps,
+  project,
+  uses,
+  validSite,
+  districtPrice,
+} from "./land.mjs";
+import {
+  modes,
+  quote,
+  census,
+  forecast,
+  tile,
+  distance,
+  inside,
+} from "./engine.mjs";
+import { createMap } from "./map.mjs";
+import { blocked, runwayAt, why } from "./airports.mjs";
+import {
+  checkGoals,
+  coach,
+  coachStep,
+  describe,
+  milestones,
+  nextMilestone,
+  ramp,
+  rampMonths,
+  short,
+} from "./goals.mjs";
+import { makeUpdateWatcher } from "./updates.mjs";
+import { createSound } from "./sound.mjs";
+import {
+  addStop,
+  editCost,
+  insertion,
+  migrate,
+  nextColor,
+  removeStop,
+  withoutStation,
+  drawn,
+} from "./lines.mjs";
+import { rules, saleValue, settle, uplift } from "./economy.mjs";
+import { fares, migrateFares, record } from "./finance.mjs";
+import { createMoney } from "./money.mjs";
+import {
+  advanceWorks,
+  assign,
+  buildMonths,
+  migrateWorks,
+  planned,
+  progress,
+  startWork,
+  targets,
+  workAt,
+  workOn,
+} from "./works.mjs";
+const $ = (id) => document.getElementById(id);
+const key = "right-of-way.tx.1",
+  num = (n) => Math.round(n).toLocaleString("en-US");
+// Whole millions drop the ".00" (rewards, milestones).
+const cash = (n) => money(n).replace(".00M", "M");
+const money = (n) =>
+  (n < 0 ? "−" : "") +
+  "$" +
+  (Math.abs(n) < 1
+    ? num(Math.abs(n) * 1000) + "k"
+    : Math.abs(n).toFixed(2) + "M");
+const row = (a, b) =>
+  '<div class="row"><span>' + a + "</span><b>" + b + "</b></div>";
+const button = (id, label, css = "", disabled = false) =>
+  '<button id="' +
+  id +
+  '" class="' +
+  css +
+  '" ' +
+  (disabled ? "disabled" : "") +
+  ">" +
+  label +
+  "</button>";
+const on = (id, f) => ($(id).onclick = f);
+const icon = (d) =>
+  '<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="' +
+  d +
+  '"/></svg>';
+// Waste bin, for deleting stations.
+const bin = "M4 7h16M10 11v6M14 11v6M5 7l1 13h12l1-13M9 7V4h6v3";
+// Map pin (locate), clock (build time) and crane (construction).
+const pin = "M12 21s-6-5.5-6-11a6 6 0 0 1 12 0c0 5.5-6 11-6 11zM12 10h.01";
+const clock = "M12 3a9 9 0 1 0 0 18 9 9 0 1 0 0-18M12 7v5l3 2";
+const crane = "M4 21h8M7 21V4l13 3M7 4l5 3M20 7v4M18 11h4v3h-4zM7 9h5";
+// The month a build finishes, as "Jul 2027".
+const readyOn = (m) =>
+  new Date(2026, m, 1).toLocaleDateString("en-US", {
+    month: "short",
+    year: "numeric",
+  });
+const sound = createSound();
+let message;
+function notify(t) {
+  clearTimeout(message);
+  $("notice").classList.remove("pop");
+  $("notice").textContent = t;
+  $("notice").hidden = false;
+  message = setTimeout(() => ($("notice").hidden = true), 3400);
+}
+const initial = {
+  cash: 850,
+  owned: ["-1,-1", "0,-1", "-1,0", "0,0"],
+  lines: [],
+  sites: [],
+  drawings: [],
+  month: 0,
+  bonus: false,
+};
+let s = initial,
+  fresh = true;
+try {
+  const saved = localStorage.getItem(key);
+  fresh = !saved;
+  s = JSON.parse(saved) || initial;
+} catch {}
+migrate(s);
+migrateFares(s);
+migrateWorks(s);
+s.stations ??= s.lines.flatMap((l) => l.points.map((p) => ({ p })));
+const cleared = new Set(s.cleared || []);
+let roads, db;
+for (const lot of s.sites)
+  if (!lot.ring) {
+    const [a, b] = lot.p;
+    lot.ring = [
+      [-45, -45],
+      [45, -45],
+      [45, 45],
+      [-45, 45],
+    ].map(([x, y]) => [a + x, b + y]);
+    lot.plan = { use: 0, stories: 3, coverage: 55, share: 70 };
+    lot.homes = Math.round((lot.residents || 0) / 1.25);
+    lot.legacy = true;
+  }
+let resetting = false;
+function save() {
+  if (resetting) return;
+  try {
+    localStorage.setItem(key, JSON.stringify(s));
+  } catch {
+    notify("Storage unavailable. Progress cannot be saved.");
+  }
+}
+const ui = {
+  tab: 0,
+  // Expand: districts picked for checkout, and the rectangle being dragged.
+  picks: new Set(),
+  box: null,
+  lasso: false,
+  draft: { points: [], legs: [], via: [], mode: 0, fare: fares[0], method: "cut" },
+  placing: true,
+  erasing: false,
+  cursor: null,
+  ring: [],
+  drawing: false,
+  cleared,
+  grid: true,
+  ink: true,
+  opacity: 0.3,
+  heat: "",
+  actual: false,
+  marker: -1,
+  site: null,
+  edits: [],
+};
+const d = ui.draft;
+const moneyTab = createMoney({
+  ui,
+  s: () => s,
+  now: () => now(),
+  preview: (...a) => preview(...a),
+  refresh: () => refresh(),
+  refreshLater: (q) => refreshLater(q),
+  panel: () => panel(),
+  notify: (t) => notify(t),
+  $,
+  row,
+  money,
+  num,
+  button,
+  on,
+  icon,
+  lineName: (l) => lineName(l),
+  ink: (l) => ink(l),
+});
+let reviewed = "",
+  reviewCache = null;
+let speed = 0,
+  results,
+  data,
+  map,
+  collapsed = false;
+const canvas = $("map");
+// The route being drawn is saved with the game, so a reload keeps it.
+if (
+  Array.isArray(s.draft?.points) &&
+  s.draft.points.length &&
+  s.draft.legs?.length === s.draft.points.length - 1
+) {
+  Object.assign(d, s.draft);
+  ui.placing = false;
+}
+if (!Array.isArray(d.via)) d.via = [];
+s.draft = d;
+async function file(path) {
+  const res = await fetch(path);
+  if (!res.ok) throw Error(path);
+  if (path === "buildings.bin")
+    return new Response(
+      res.body.pipeThrough(new DecompressionStream("gzip")),
+    ).arrayBuffer();
+  if (path === "streets.bin") return res.arrayBuffer();
+  return path.endsWith(".bin")
+    ? new Uint16Array(await res.arrayBuffer())
+    : res.json();
+}
+async function start() {
+  const [base, streetMap, zones, od, graph, buildings] = await Promise.all(
+    [
+      "base.json",
+      "road.json",
+      "zones.json",
+      "commutes.bin",
+      "streets.bin",
+      "buildings.bin",
+    ].map(file),
+  );
+  data = census(zones, od);
+  $("source").innerHTML =
+    '<a href="https://lehd.ces.census.gov/data/">US Census LODES 8</a> · Texas 2022 JT01 primary jobs. ' +
+    num(data.total) +
+    " home–work links aggregated to 500 m cells between Round Rock and San Antonio.";
+  roads = streets(graph);
+  db = ui.db = footprints(buildings);
+  for (const site of s.sites)
+    if (site.legacy) {
+      if (site.phase !== "owned")
+        for (const v of impact(site.ring, false, db, cleared).hits)
+          cleared.add(v.id);
+      delete site.legacy;
+    }
+  s.cleared = [...cleared];
+  map = createMap(canvas, { ...base, ...streetMap }, data, s, ui);
+  $("notice").hidden = true;
+  sync = movement(map, s, ui);
+  try {
+    sim = new Worker(new URL("simulation.mjs", import.meta.url), {
+      type: "module",
+    });
+    sim.onmessage = heard;
+    sim.onerror = () => (sim = null);
+    sim.postMessage({ kind: "load", zones, od, graph: graph.slice(0) });
+  } catch {
+    sim = null;
+  }
+  setup();
+  refresh();
+}
+// Forecasts in the background worker. Each request has an id, and only the newest
+// request may replace results or fill a preview, so slow answers never overwrite
+// a newer plan. Anything that needs results before the answer arrives computes
+// them on the spot from the same snapshot, so the economics never change.
+let sim = null,
+  asked = 0,
+  pending = null;
+const latest = {};
+const zoneIndex = new Map();
+function ask(message) {
+  const id = ++asked;
+  sim.postMessage({ ...message, id });
+  return id;
+}
+function heard({ data: m }) {
+  if (pending?.id === m.id) {
+    const p = pending;
+    pending = null;
+    applyForecast(m.result, p);
+  } else
+    for (const [k, v] of Object.entries(latest))
+      if (v.id === m.id) {
+        delete latest[k];
+        v.done(m.result ? (v.whole ? m.result : m.result.stats.at(-1)) : m.leg);
+      }
+}
+function applyForecast(r, p) {
+  const at = (i) =>
+    p.sites[typeof i === "number" ? i : p.state.sites.indexOf(i)];
+  r.lots = new Map([...r.lots].map(([i, v]) => [at(i), v]));
+  results = r;
+  finish(p.quiet);
+}
+function now() {
+  if (pending) {
+    const p = pending;
+    pending = null;
+    applyForecast(forecast(p.state, data), p);
+  }
+  return results;
+}
+function finish(quiet) {
+  s.traffic = results.traffic;
+  sync(results);
+  goals();
+  if (quiet) {
+    status();
+    save();
+    return;
+  }
+  status();
+  panel();
+  map.render();
+  save();
+}
+// Monthly updates: forecast in the background, then update panels when it lands.
+function refreshLater(quiet = false) {
+  const state = structuredClone({
+    lines: s.lines,
+    sites: s.sites,
+    owned: s.owned,
+    manager: s.manager,
+    month: s.month,
+    traffic: s.traffic,
+    cash: s.cash,
+    debt: s.debt,
+    cut: s.cut,
+  });
+  pending = { state, sites: [...s.sites], quiet };
+  if (!sim) return now();
+  pending.id = ask({ state });
+  save();
+}
+// Ridership previews while planning. Only the latest request per slot answers.
+// whole: done gets the full result instead of the new line's stats.
+function preview(
+  { lines, sites, owned, manager, month, traffic, cash, debt, cut },
+  done,
+  whole = false,
+  slot = "preview",
+) {
+  const state = {
+    lines,
+    sites,
+    owned,
+    manager,
+    month,
+    traffic,
+    cash,
+    debt,
+    cut,
+  };
+  if (!sim) {
+    const r = forecast(state, data);
+    return done(whole ? r : r.stats.at(-1));
+  }
+  latest[slot] = { done, whole, id: ask({ state: structuredClone(state) }) };
+}
+// Road routing for a new leg. Returns through done(leg); null when no path.
+function route(from, to, owned, done) {
+  if (!sim) return done(roads.route(from, to, owned));
+  latest.route = { done, id: ask({ kind: "route", from, to, owned }) };
+}
+// Ride counter counts up to the new total and flashes the gain. One text
+// update per frame for under a second, so it costs nothing next to the map.
+let shown = null,
+  ticking = 0;
+function tick(rides, goal) {
+  const of = goal ? '<span class="of"> / ' + short(goal[0]) + "</span>" : "";
+  const from = shown ?? rides,
+    gain = rides - from;
+  shown = rides;
+  cancelAnimationFrame(ticking);
+  if (!gain || matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    $("rides").innerHTML = num(rides) + of;
+    return;
+  }
+  if (gain > 0) {
+    const stat = $("rides").parentNode;
+    stat.dataset.gain = "+" + num(gain);
+    stat.classList.remove("up");
+    void stat.offsetWidth;
+    stat.classList.add("up");
+  }
+  const t0 = performance.now();
+  const step = (now) => {
+    const k = Math.min(1, (now - t0) / 700),
+      e = 1 - (1 - k) ** 3;
+    $("rides").innerHTML = num(from + gain * e) + of;
+    if (k < 1) ticking = requestAnimationFrame(step);
+  };
+  ticking = requestAnimationFrame(step);
+}
+// Short pop on the element that just paid off.
+function pop(el) {
+  if (!el) return;
+  el.classList.remove("pop");
+  void el.offsetWidth;
+  el.classList.add("pop");
+}
+function status() {
+  const results = now();
+  $("cash").textContent = money(s.cash);
+  $("cash").style.color = s.cash < 0 ? "#ff9678" : "";
+  const goal = nextMilestone(s);
+  tick(results.rides, goal);
+  $("goalbar").style.width =
+    (goal ? Math.min(100, (100 * results.rides) / goal[0]) : 100) + "%";
+  $("rides").parentNode.title = goal
+    ? num(goal[0] - results.rides) +
+      " more weekday rides for a " +
+      money(goal[1]) +
+      " grant"
+    : "Every ride milestone reached";
+  challenge();
+  $("net").textContent = (results.net >= 0 ? "+" : "") + money(results.net);
+  $("net").style.color = results.net >= 0 ? "#82e2bc" : "#ff9678";
+  $("date").textContent = new Date(2026, s.month, 1).toLocaleDateString(
+    "en-US",
+    { month: "short", year: "numeric" },
+  );
+}
+function refresh() {
+  pending = null;
+  results = forecast(s, data);
+  finish(false);
+}
+function goals() {
+  for (const e of checkGoals(s, results)) {
+    if (e.type === "milestone") {
+      notify("★ " + num(e.rides) + " weekday rides · grant +" + cash(e.reward));
+      pop($("rides").parentNode);
+      pop($("notice"));
+      sound.play("goal");
+    } else if (e.type === "won") {
+      notify("⚑ " + e.text + " · +" + cash(e.reward));
+      pop($("goal"));
+      sound.play("goal");
+    } else if (e.type === "missed") notify("⚑ Missed: " + e.text);
+  }
+}
+// Challenge chip on the map: flag, task, months left, reward.
+function challenge() {
+  const g = s.goal,
+    el = $("goal");
+  el.hidden = !g || ui.coach >= 0;
+  if (el.hidden) return;
+  const left = g.due - s.month;
+  el.className = g.over || "";
+  el.innerHTML =
+    "<b>⚑</b><span>" +
+    describe(g) +
+    "</span>" +
+    (g.over === "won"
+      ? "<b>✓</b>"
+      : g.over
+        ? "<em>✗</em>"
+        : "<em>" + left + " mo</em><b>+" + cash(g.reward) + "</b>");
+  el.title =
+    (g.over === "won" ? "Done. " : g.over ? "Missed. " : "") +
+    "Challenge: " +
+    describe(g) +
+    (g.over ? "" : " within " + left + " months for " + money(g.reward)) +
+    ". A new one starts next month.";
+}
+// First visit: three short steps on the map, highlighting the button to press.
+function coachUpdate() {
+  if (!$("coach")) return;
+  const i = (ui.coach = coachStep(s, {
+    draft: d,
+    playing: speed > 0,
+  }));
+  document
+    .querySelectorAll(".glow")
+    .forEach((el) => el.classList.remove("glow"));
+  $("coach").hidden = i < 0 || document.querySelector("dialog").open;
+  if (i < 0) {
+    challenge();
+    return save();
+  }
+  const step = coach[i];
+  $("coach").querySelector("b").textContent = i + 1 + "/" + coach.length;
+  $("coachText").textContent =
+    typeof step.text === "function" ? step.text(s) : step.text;
+  const target = step.target(s);
+  if (target === "use") {
+    // Finished work is put on a line from the Lines tab.
+    if (ui.tab === 1 && !collapsed) $("use")?.classList.add("glow");
+    else $("tab1").classList.add("glow");
+  } else if (ui.tab === 0 && !collapsed) {
+    const el = $(target);
+    if (el && !el.classList.contains("active")) el.classList.add("glow");
+  } else if (target !== "sp1") $("tab0").classList.add("glow");
+  if (target === "sp1") $("sp1")?.classList.add("glow");
+}
+function month() {
+  s.month++;
+  const cut = s.cut,
+    booked = now();
+  for (const note of settle(s, booked)) notify(note);
+  record(s, booked);
+  // Lines still building up riders need a fresh forecast each month.
+  let change =
+    cut !== s.cut || s.lines.some((l) => s.month - l.opened <= rampMonths);
+  goals();
+  for (const lot of s.sites)
+    if (lot.phase === "open" && !lot.spaces) {
+      const rentBefore = income(lot);
+      if (advance(lot, s.manager) || rentBefore !== income(lot)) change = true;
+      if (!s.manager && lot.term === 3)
+        notify("Leases due soon · Develop → Portfolio");
+    }
+  const finished = advanceWorks(s);
+  for (const w of finished)
+    notify(
+      "Built · " +
+        (w.line != null ? "add it to its line" : "put it on a line") +
+        " in Lines",
+    );
+  if (finished.length) {
+    sound.play("ready");
+    worksBadge();
+  }
+  for (const lot of s.sites)
+    if (lot.phase === "building" && lot.opens <= s.month) {
+      lot.phase = "open";
+      change = true;
+      notify(lot.name + " opened");
+      sound.play("built");
+    }
+  if (change) {
+    const editing =
+      document.activeElement?.tagName === "INPUT" ||
+      (ui.site?.phase === "ready" && !ui.portfolio);
+    refreshLater(editing);
+  } else {
+    status();
+    save();
+    if (
+      ui.tab === 4 ||
+      (ui.tab === 3 && (ui.portfolio || ui.site?.phase === "building")) ||
+      (ui.tab === 1 &&
+        finished.length &&
+        document.activeElement?.tagName !== "INPUT")
+    )
+      panel();
+  }
+  worksTick();
+  if (finished.length) coachUpdate();
+}
+function play(n) {
+  speed = ui.speed = n;
+  $("speed").innerHTML = [
+    icon("M8 5v14M16 5v14"),
+    icon("M7 4l12 8-12 8z"),
+    icon("M2 6l9 6-9 6zM12 6l9 6-9 6z"),
+  ]
+    .map((t, i) => button("sp" + i, t, i === speed ? "active" : ""))
+    .join("");
+  ["Pause", "One month every 5 seconds", "One month per second"].forEach(
+    (name, i) => {
+      $("sp" + i).title = name;
+      on("sp" + i, () => play(i));
+    },
+  );
+  coachUpdate();
+}
+// Why a payment can't be made now, or "" when it can.
+function shortfall(cost) {
+  if (!Number.isFinite(cost) || cost < 0) return "Please check the estimate.";
+  if (s.cash < 0) return "Cash is below zero · borrow or sell first";
+  if (s.cash < cost)
+    return "Insufficient funds · need " + money(cost - s.cash) + " more";
+  return "";
+}
+function pay(cost, action) {
+  const short = shortfall(cost);
+  if (short) return notify(short);
+  s.cash -= cost;
+  action();
+  refresh();
+}
+function fare(l, id) {
+  return row(
+    "Single ticket · USD",
+    '<input aria-label="Ticket price in dollars" type="number" min="0" max="250" step=".25" id="' +
+      id +
+      '" value="' +
+      l.fare.toFixed(2) +
+      '">',
+  );
+}
+function readFare(id, l) {
+  const n = $(id).valueAsNumber;
+  if (!Number.isFinite(n) || n < 0 || n > 250) {
+    notify("Choose a fare between $0 and $250");
+    $(id).value = l.fare;
+    return false;
+  }
+  l.fare = Math.round(n * 100) / 100;
+  return true;
+}
+const methods = {
+  surface: "Ground level",
+  cut: "Cut & cover",
+  deep: "Deep tunnel",
+  elevated: "Elevated",
+};
+// Buses and BRT follow mapped roads. Rail stations go anywhere on land and
+// their track runs between them, whatever the construction.
+function routed() {
+  return d.mode < 2;
+}
+// Deep tunnels are bored where the player draws them: a station, taps on the
+// map to bend the tunnel, then the next station.
+const bored = () => d.mode >= 2 && d.method === "deep";
+const tunnelling = () =>
+  ui.tab === 0 &&
+  !ui.placing &&
+  !ui.erasing &&
+  !d.editing &&
+  bored() &&
+  d.points.length > 0;
+function bend(p) {
+  const via = d.via,
+    last = d.points.at(-1);
+  if (distance(map.screen(via.at(-1) || last), map.screen(p)) < 12) return;
+  if (via.length >= 40)
+    return notify("Up to 40 bends. Tap a station to finish the tunnel.");
+  const pos = p.map(Math.round);
+  if (
+    d.mode < 3 &&
+    quote(
+      {
+        ...d,
+        points: [...d.points, pos],
+        legs: [...d.legs, drawn(last, via, pos)],
+      },
+      s.owned,
+    ).rights
+  )
+    return notify("Unlock the districts on the way first.");
+  via.push(pos);
+  sound.play("place");
+  save();
+}
+// Deleting a station: lines through it skip it and keep their track. A line
+// left with one stop retires. Nothing is refunded.
+function eraseStation(v) {
+  if (!v) return notify("Tap a station to delete it.");
+  const job = workAt(s, v.p);
+  if (job)
+    return notify(
+      job.ready
+        ? "Built and waiting for a line · Lines"
+        : "Under construction · it can be deleted once built",
+    );
+  const at = (l) => l.points.some((q) => distance(q, v.p) < 1),
+    using = s.lines.filter(at),
+    ends = using.filter((l) => withoutStation(l, v.p).points.length < 2),
+    skip = using.filter((l) => !ends.includes(l)),
+    names = (ls) => ls.map(lineName).join(", ");
+  if (
+    using.length &&
+    !confirm(
+      [
+        "Delete this station?",
+        skip.length &&
+          names(skip) + (skip.length > 1 ? " skip it." : " skips it."),
+        ends.length &&
+          names(ends) + (ends.length > 1 ? " retire." : " retires."),
+        "No refund.",
+      ]
+        .filter(Boolean)
+        .join(" "),
+    )
+  )
+    return;
+  if (d.editing && using.some((l) => l.id === d.editing)) resetRoute();
+  else if (at(d)) {
+    Object.assign(d, withoutStation(d, v.p));
+    d.via = [];
+  }
+  for (const l of using) Object.assign(l, withoutStation(l, v.p));
+  for (let i = s.lines.length - 1; i >= 0; i--)
+    if (s.lines[i].points.length < 2) s.lines.splice(i, 1);
+  s.stations.splice(s.stations.indexOf(v), 1);
+  sound.play("place");
+  if (using.length) refresh();
+  else save();
+}
+let drafts = 0;
+function resetRoute() {
+  drafts++;
+  d.points = [];
+  d.legs = [];
+  d.via = [];
+  delete d.editing;
+  delete d.color;
+  ui.edits = [];
+  ui.review = null;
+}
+// Station dots are small; fingers need a wider catch radius than a mouse.
+const reach = matchMedia("(pointer: coarse)").matches ? 34 : 18;
+const lineName = (l) => modes[l.mode][0] + " " + (l.id | 0);
+// A line's colour for markup; saves are user-editable, so only colour syntax passes.
+const ink = (l) =>
+  /^(#[0-9a-f]{6}|hsl\(\d{1,3} \d{1,3}% \d{1,3}%\))$/.test(l.color)
+    ? l.color
+    : "#5b6b70";
+// The line open for editing, if any.
+function edited() {
+  if (!d.editing) return null;
+  const l = s.lines.find((v) => v.id === d.editing);
+  if (!l) resetRoute();
+  return l || null;
+}
+// The network with the draft as its last line, in place of the line being
+// edited if there is one. Previews read the last line's figures.
+function withDraft() {
+  const l = edited();
+  return { ...s, lines: [...s.lines.filter((v) => v !== l), d] };
+}
+function leg(a, b) {
+  return routed()
+    ? roads.route(
+        roads.snap(a, 0),
+        roads.snap(b, 0),
+        d.mode < 3 ? s.owned : null,
+      )
+    : [a, b];
+}
+// Editing an open line: a new station goes where it adds the least track,
+// a station already on the line comes off it.
+function editStop(pos) {
+  const k = d.points.findIndex((a) => distance(a, pos) < 1);
+  if (k < 0 && routed() && roads.snap(pos, 0) < 0)
+    return notify(
+      "Choose a road station. Plan it in Bus or BRT mode to snap.",
+    );
+  const next =
+    k >= 0
+      ? removeStop(d, k, leg, bored())
+      : addStop(d, pos, insertion(d.points, pos), leg);
+  if (typeof next === "string") return notify(next);
+  if (
+    d.method === "surface" &&
+    d.mode >= 2 &&
+    next.points.some(
+      (v, i) =>
+        i && s.sites.some((l) => l.ring && band(next.points[i - 1], v, l.ring)),
+    )
+  )
+    return notify("Track conflicts with a project. Choose another alignment.");
+  // Only new track is checked; older saves may already cross a runway.
+  const strip = blocked(
+    next.legs.filter((v) => !d.legs.includes(v)),
+    d.mode,
+    d.method,
+  );
+  if (strip) return notify(why(strip, d.mode));
+  if (d.mode < 3 && quote({ ...d, ...next }, s.owned).rights)
+    return notify("Unlock the districts between stations first.");
+  ui.edits.push({ points: d.points, legs: d.legs });
+  Object.assign(d, next);
+  sound.play("place");
+  save();
+}
+function editLine(l) {
+  if (workOn(s, l.id))
+    return notify(lineName(l) + " has work underway · finish it in Lines");
+  if (
+    d.points.length &&
+    d.editing !== l.id &&
+    !confirm("Drop the route you are drawing?")
+  )
+    return;
+  const copy = (v) => structuredClone(v);
+  resetRoute();
+  Object.assign(d, {
+    points: copy(l.points),
+    legs: copy(
+      l.legs?.length === l.points.length - 1
+        ? l.legs
+        : l.points.slice(1).map((p, j) => [l.points[j], p]),
+    ),
+    mode: l.mode,
+    method: l.method,
+    fare: l.fare,
+    editing: l.id,
+    color: l.color,
+  });
+  ui.placing = false;
+  ui.tab = 0;
+  collapsed = false;
+  save();
+  panel();
+  map.focus(l.points);
+}
+function selectStation(p) {
+  const found = s.stations
+    .filter((a) => distance(map.screen(a.p), map.screen(p)) < reach)
+    .sort((a, b) => distance(p, a.p) - distance(p, b.p))[0];
+  if (ui.erasing) return eraseStation(found);
+  if (ui.placing) {
+    const node = roads.snap(p, 180, s.owned);
+    if (routed() && node < 0)
+      return notify("Place a stop within 180 m of a road.");
+    const pos = routed() ? roads.point(node) : p.map(Math.round);
+    if (map.water(pos) || s.sites.some((v) => v.ring && contains(v.ring, pos)))
+      return notify("Choose dry land outside a project.");
+    const strip = runwayAt(pos, 20);
+    if (strip)
+      return notify(strip[0] + " runway · place the station beside it.");
+    if (s.stations.some((a) => distance(a.p, pos) < 35))
+      return notify("Station nearby. Use Connect to select it.");
+    // Planned for free; built when a confirmed route through it is finished.
+    s.stations.push({ p: pos, plan: true });
+    sound.play("place");
+    save();
+  } else {
+    if (!found)
+      return tunnelling()
+        ? bend(p)
+        : notify("Select a station dot, or choose Place to add one.");
+    if (d.editing) return editStop(found.p);
+    const pos = found.p,
+      last = d.points.at(-1);
+    if (last && distance(last, pos) < 150)
+      return notify("Stations must be at least 150 m apart.");
+    if (d.points.some((a) => distance(a, pos) < 1))
+      return notify("Already on this route.");
+    if (routed() && roads.snap(pos, 0) < 0)
+      return notify(
+        "Choose a road station. Plan it in Bus or BRT mode to snap.",
+      );
+    const attach = (leg) => {
+      if (last) {
+        if (!leg)
+          return notify(
+            "No connected road path. Check unlocked districts and station locations.",
+          );
+        if (
+          d.method === "surface" &&
+          d.mode >= 2 &&
+          s.sites.some((v) => v.ring && band(last, pos, v.ring))
+        )
+          return notify(
+            "Track conflicts with a project. Choose another alignment.",
+          );
+        const strip = blocked([leg], d.mode, d.method);
+        if (strip) return notify(why(strip, d.mode));
+        d.legs.push(leg);
+      }
+      d.points.push(pos);
+      if (d.mode < 3 && quote(d, s.owned).rights) {
+        d.points.pop();
+        d.legs.pop();
+        return notify("Unlock the districts between stations first.");
+      }
+      d.via = [];
+      sound.play("place");
+      save();
+    };
+    if (!last || !routed())
+      return attach(last ? drawn(last, bored() ? d.via : [], pos) : null);
+    // Long road routes are found in the worker; ignore the answer if the plan moved on.
+    const plan = [
+      drafts,
+      d.points.length,
+      String(d.points.at(-1)),
+      d.mode,
+      d.method,
+    ].join();
+    route(
+      roads.snap(last, 0),
+      roads.snap(pos, 0),
+      d.mode < 3 ? s.owned : null,
+      (leg) => {
+        if (
+          plan !==
+          [
+            drafts,
+            d.points.length,
+            String(d.points.at(-1)),
+            d.mode,
+            d.method,
+          ].join()
+        )
+          return;
+        attach(leg);
+        panel();
+        map.render();
+      },
+    );
+  }
+}
+function impactRows(v) {
+  return (
+    row("Buildings affected", num(v.hits.length)) +
+    row("Estimated floor area", num(v.floor) + " ft²") +
+    row("Land", money(v.land)) +
+    row("Existing improvements", money(v.improvements)) +
+    row("Buyout incl. 10% premium", money(v.cost)) +
+    row("Demolition", money(v.clear))
+  );
+}
+// Forecasts with the line being drawn, cached by route so hovering is cheap.
+// They run in the worker; done(result) fires when the newest one lands.
+const previews = new Map();
+function forecastDraft(extra, done, slot) {
+  const line = extra
+    ? {
+        ...d,
+        points: [...d.points, extra],
+        legs: [...d.legs, drawn(d.points.at(-1), d.via, extra)],
+      }
+    : d;
+  if (line.points.length < 2) return done(null);
+  const base = now(),
+    key =
+      [
+        line.mode,
+        line.method,
+        line.fare,
+        s.lines.length,
+        s.month,
+        d.editing,
+        extra ? d.via.flat().join() : "",
+      ].join() + line.points.flat().join();
+  if (previews.get("base") !== base) previews.clear();
+  previews.set("base", base);
+  if (previews.has(key)) return done(previews.get(key));
+  if (previews.size > 12) (previews.clear(), previews.set("base", base));
+  const state = withDraft();
+  state.lines[state.lines.length - 1] = line;
+  preview(
+    state,
+    (r) => {
+      previews.set(key, r);
+      done(r);
+    },
+    true,
+    slot,
+  );
+}
+// Share of each area's commuters who would leave the car for this line.
+function shift(r) {
+  if (!r) return (ui.shift = null);
+  const v = new Float32Array(r.zoneTrips.length),
+    base = now().zoneTrips;
+  for (let i = 0; i < v.length; i++)
+    if (data.home[i]) v[i] = (r.zoneTrips[i] - base[i]) / (1.6 * data.home[i]);
+  ui.shift = v;
+}
+const gain = (r) => "+" + num(r.settled - now().settled);
+function hover(e, p) {
+  const tag = $("gain"),
+    found = s.stations
+      .filter(
+        (a) =>
+          distance(map.screen(a.p), p) < 18 &&
+          !d.points.some((q) => distance(q, a.p) < 150),
+      )
+      .sort(
+        (a, b) => distance(map.screen(a.p), p) - distance(map.screen(b.p), p),
+      )[0];
+  tag.style.left = e.clientX + 16 + "px";
+  tag.style.top = e.clientY - 12 + "px";
+  // A drawn tunnel follows the pointer until the next tap.
+  if (tunnelling()) {
+    ui.cursor = map.world(p);
+    map.render();
+  }
+  if ((found || null) === (ui.hovered || null)) return;
+  ui.hovered = found || null;
+  if (!found) {
+    tag.hidden = true;
+    forecastDraft(
+      null,
+      (r) => {
+        if (ui.hovered) return;
+        shift(r);
+        map.render();
+      },
+      "hover",
+    );
+    return map.render();
+  }
+  forecastDraft(
+    found.p,
+    (r) => {
+      if (ui.hovered !== found) return;
+      shift(r);
+      tag.textContent = gain(r);
+      tag.hidden = false;
+      map.render();
+    },
+    "hover",
+  );
+  map.render();
+}
+// Settled riders once everyone has switched. The engine's adoption layer
+// (transfers work) fills stats[i].potential; until then rides are instant.
+const adopted = (t) => t.potential ?? t.rides;
+// Opening-month riders → riders once the line has built up.
+// Shown only once the engine reports settled rides (adoption layer live).
+const growth = (n) =>
+  results?.settled === undefined ? num(n) : num(n * ramp(0)) + " → " + num(n);
+function build() {
+  const line = edited();
+  if (!line) d.color = nextColor(s.lines);
+  const q = quote(d, s.owned),
+    ready = d.points.length >= 2;
+  ui.hovered = null;
+  $("gain").hidden = true;
+  const surface = ready && d.mode >= 2 && d.method === "surface";
+  const strip = surface ? d.points.join(";") + "|" + cleared.size : "";
+  // The buyout review only changes when the route or clearances change.
+  if (strip !== reviewed) {
+    reviewed = strip;
+    reviewCache = surface ? impact(d.points, true, db, cleared) : null;
+  }
+  const review = (ui.review = surface ? reviewCache : null);
+  const before = line ? quote(line, s.owned) : null;
+  const works = line ? editCost(before, q) : q.cost;
+  const sum = works + (review ? review.cost + review.clear : 0);
+  // New track or stops are built before they carry riders; an edit that only
+  // drops stops takes effect at once.
+  const adds =
+    !line ||
+    q.km > before.km + 0.005 ||
+    d.points.some((p) => !line.points.some((v) => distance(v, p) < 1));
+  const newKm = line ? Math.max(0, q.km - before.km) : q.km;
+  const months = adds ? buildMonths(d.mode, d.method, newKm) : 0;
+  const plan = ready
+    ? [d.points.flat().join(), d.mode, d.method, sum.toFixed(3)].join("|")
+    : "";
+  if (ui.confirm !== plan) ui.confirm = "";
+  const confirming = ready && adds && ui.confirm === plan;
+  const drafted = s.stations.filter(planned).length;
+  $("panel").innerHTML =
+    "<h2>" +
+    (line
+      ? '<span style="color:' + ink(line) + '">●</span> Edit ' + lineName(line)
+      : "Build a line") +
+    '</h2><div class="pair steps">' +
+    button(
+      "place",
+      "1 · Plan stations",
+      ui.placing && !ui.erasing ? "active" : "",
+    ) +
+    button(
+      "connect",
+      "2 · Connect",
+      !ui.placing && !ui.erasing ? "active" : "",
+    ) +
+    button("erase", icon(bin), ui.erasing ? "active" : "") +
+    "</div>" +
+    '<div class="hint">' +
+    (ui.erasing
+      ? "Tap a station to delete it. Lines skip it; no refund."
+      : ui.placing
+        ? (routed()
+            ? "Tap near a street to plan a station on the road."
+            : "Tap on land to plan a rail station.") +
+          " Switch to Connect when ready."
+        : line
+          ? "Tap a station to add it where it fits best. Tap a stop on the line to remove it."
+          : bored()
+            ? "Tap a station, tap the map to bend the tunnel, then tap the next station."
+            : "Click station dots in travel order. " +
+              (routed()
+                ? "The line follows mapped roads."
+                : "Track runs directly between stations.")) +
+    "</div>" +
+    (line
+      ? row(
+          "Service",
+          modes[d.mode][0] + (d.mode >= 2 ? " · " + methods[d.method] : ""),
+        )
+      : '<div class="modes">' +
+        modes
+          .map(([name], i) =>
+            button("mode" + i, name, d.mode === i ? "active" : ""),
+          )
+          .join("") +
+        "</div>") +
+    (d.mode >= 2 && !line
+      ? '<small>Track construction</small><div class="pair methods">' +
+        Object.entries(methods)
+          .map(([k, v]) => button(k, v, d.method === k ? "active" : ""))
+          .join("") +
+        "</div>"
+      : "") +
+    row("Guideway / km", money(q.rate)) +
+    row("Platform / stop", money(q.station)) +
+    (ui.placing || ui.erasing
+      ? row(
+          "Stations",
+          num(s.stations.length - drafted) +
+            (drafted ? " · " + num(drafted) + " planned" : ""),
+        )
+      : "") +
+    fare(d, "ticket") +
+    row("Connected · " + q.km.toFixed(2) + " km", d.points.length) +
+    (ready
+      ? row("Weekday rides", '<span id="pred">…</span>') +
+        row("Network gain", '<span id="gainRow">…</span>') +
+        row("Farebox / month", '<span id="box">…</span>') +
+        row("Operations / month", money(q.expense)) +
+        (line
+          ? row("New track, platforms & fleet", money(works))
+          : row("Track, platforms & fleet", money(q.cost - q.rights * 2)) +
+            (q.rights ? row("Corridor rights", money(q.rights * 2)) : "")) +
+        (review
+          ? "<hr><small>20 m right of way</small>" + impactRows(review)
+          : "")
+      : "") +
+    (d.points.length
+      ? '<div class="row">' +
+        button(
+          "undoStop",
+          line ? "Undo" : d.via.length ? "Undo bend" : "Undo stop",
+          "",
+          !!line && !ui.edits.length,
+        ) +
+        button("cancel", line ? "Stop editing" : "Clear route") +
+        "</div>"
+      : "") +
+    (confirming
+      ? // Confirm: what it costs, how long it takes and when it is ready.
+        '<div id="confirmBox" class="confirm"><div class="facts"><span>' +
+        money(sum) +
+        "</span><span>" +
+        icon(clock) +
+        months +
+        " mo</span><span>" +
+        icon(crane) +
+        readyOn(s.month + months) +
+        "</span></div>" +
+        '<div class="pair">' +
+        button("back", "Back") +
+        button("open", "Confirm", "primary") +
+        "</div></div>"
+      : ready
+        ? button(
+            "open",
+            (adds ? icon(crane) : "") +
+              (line
+                ? !adds
+                  ? "Save changes"
+                  : review?.hits.length
+                    ? "Clear & build"
+                    : "Build changes"
+                : review?.hits.length
+                  ? "Clear & build"
+                  : "Build") +
+              " · " +
+              money(sum) +
+              '<small id="openRides">… rides</small>',
+            "primary",
+          )
+        : "") +
+    '<p class="note">' +
+    (line
+      ? "New track and stops are paid when you confirm, built over a few months, then added to the line in Lines. Removed track is not refunded."
+      : "Plan stations and track for free. Confirm to pay and start building; once it is built, put it on a line in Lines. Changing service or construction resets the route but keeps stations.") +
+    "</p>";
+  const estimate = (r) => {
+    shift(r);
+    map.render();
+    if (!r || !$("pred")) return;
+    const t = r.stats.at(-1);
+    $("pred").textContent = growth(t.rides);
+    $("gainRow").textContent = gain(r);
+    $("box").textContent = money(t.revenue);
+    if ($("openRides"))
+      $("openRides").textContent = growth(t.rides) + " rides";
+  };
+  forecastDraft(null, estimate);
+  function update() {
+    panel();
+    map.render();
+  }
+  $("erase").title = $("erase").ariaLabel = "Delete stations";
+  on("place", () => {
+    ui.placing = true;
+    ui.erasing = false;
+    update();
+  });
+  on("connect", () => {
+    ui.placing = ui.erasing = false;
+    update();
+  });
+  on("erase", () => {
+    ui.erasing = !ui.erasing;
+    update();
+  });
+  if (!line)
+    modes.forEach((m, i) =>
+      on("mode" + i, () => {
+        if (i === d.mode) return;
+        resetRoute();
+        d.mode = i;
+        d.fare = fares[i];
+        update();
+      }),
+    );
+  if (d.mode >= 2 && !line)
+    for (const k of Object.keys(methods))
+      on(k, () => {
+        if (k !== d.method) {
+          resetRoute();
+          d.method = k;
+          update();
+        }
+      });
+  $("ticket").oninput = () => {
+    const n = $("ticket").valueAsNumber;
+    if (Number.isFinite(n) && n >= 0 && n <= 250) {
+      d.fare = Math.round(n * 100) / 100;
+      if (ready) forecastDraft(null, estimate);
+    }
+  };
+  $("ticket").onchange = () => readFare("ticket", d);
+  if (d.points.length) {
+    on("undoStop", () => {
+      if (line) Object.assign(d, ui.edits.pop());
+      else if (d.via.length) d.via.pop();
+      else {
+        d.points.pop();
+        d.legs.pop();
+      }
+      save();
+      update();
+    });
+    on("cancel", () => {
+      if (line) ui.tab = 1;
+      resetRoute();
+      save();
+      update();
+    });
+  }
+  if (confirming)
+    on("back", () => {
+      ui.confirm = "";
+      update();
+    });
+  if (ready)
+    on("open", () => {
+      if (!readFare("ticket", d)) return;
+      if (
+        review &&
+        d.points.some(
+          (v, i) => i && s.sites.some((l) => band(d.points[i - 1], v, l.ring)),
+        )
+      )
+        return notify("Track now crosses a development. Change the alignment.");
+      if (
+        review &&
+        review.hits.some((v) =>
+          s.sites.some((l) => l.phase === "owned" && overlaps(l.ring, v.ring)),
+        )
+      )
+        return notify("Clear your purchased site first.");
+      // First tap shows the cost, build time and finish date to confirm.
+      if (adds && !confirming) {
+        const short = shortfall(sum);
+        if (short) return notify(short);
+        ui.confirm = plan;
+        sound.play("place");
+        return update();
+      }
+      if (
+        review?.hits.length &&
+        !confirm(
+          "Acquire the corridor and permanently demolish " +
+            num(review.hits.length) +
+            " buildings for this line? Total " +
+            money(sum),
+        )
+      )
+        return;
+      pay(sum, () => {
+        if (review) demolish(review.hits, d.points);
+        if (line) line.fare = d.fare;
+        if (!adds) {
+          Object.assign(line, {
+            points: d.points,
+            legs: d.legs,
+            cost: (line.cost || 0) + sum,
+          });
+          notify(lineName(line) + " updated");
+          sound.play("update");
+        } else {
+          const w = startWork(s, {
+            points: d.points,
+            legs: d.legs,
+            mode: d.mode,
+            method: d.method,
+            fare: d.fare,
+            line: line ? line.id : null,
+            cost: sum,
+            km: newKm,
+          });
+          notify(
+            "Construction started · ready " +
+              readyOn(w.done) +
+              (speed ? "" : " · press play"),
+          );
+          sound.play("dig");
+        }
+        resetRoute();
+        ui.tab = 1;
+        pop($("cash").parentNode);
+      });
+    });
+}
+// Seconds into the current month, for smooth construction progress.
+let elapsed = 0,
+  tickAt = 0;
+function monthPart() {
+  if (!speed) return Math.min(0.999, elapsed / 5);
+  const run = Math.max(0, Math.min(1, (performance.now() - tickAt) / 1000));
+  return Math.min(0.999, (elapsed + run) / (speed === 1 ? 5 : 1));
+}
+ui.part = monthPart;
+const monthsLeft = (w) =>
+  Math.max(1, w.done - s.month) + " mo · " + readyOn(w.done);
+// Construction under way, and finished track and stations waiting for a line.
+function worksPanel() {
+  if (!s.works.length) return "";
+  let first = true;
+  return (
+    '<div class="works">' +
+    s.works
+      .map((w) => {
+        const l =
+          w.line != null ? s.lines.find((v) => v.id === w.line) : null;
+        const head =
+          '<div class="what">' +
+          icon(crane) +
+          "<b>" +
+          (l
+            ? '<span style="color:' + ink(l) + '">●</span> ' + lineName(l)
+            : modes[w.mode][0]) +
+          '</b><span class="meta">' +
+          num(w.points.length) +
+          " stops · " +
+          (w.km || 0).toFixed(1) +
+          " km</span>" +
+          button("find" + w.id, icon(pin), "find") +
+          "</div>";
+        if (!w.ready) {
+          const k = progress(w, s.month, monthPart());
+          return (
+            '<div class="work" data-work="' +
+            w.id +
+            '">' +
+            head +
+            '<div class="meter"><i style="width:' +
+            (100 * k).toFixed(1) +
+            '%"></i></div><small class="left">' +
+            monthsLeft(w) +
+            "</small></div>"
+          );
+        }
+        const options = targets(s, w)
+          .map((t, j) => {
+            const target = t == null ? null : s.lines.find((v) => v.id === t);
+            const id = first && !j ? "use" : "use" + w.id + "-" + j;
+            return button(
+              id,
+              target
+                ? (w.line === t ? "Add to " : "Extend ") +
+                    '<span style="color:' +
+                    ink(target) +
+                    '">●</span> ' +
+                    lineName(target)
+                  : '<span style="color:' +
+                    nextColor(s.lines) +
+                    '">●</span> New line',
+              j ? "" : "primary",
+            );
+          })
+          .join("");
+        first = false;
+        return (
+          '<div class="work ready" data-work="' +
+          w.id +
+          '">' +
+          head +
+          '<div class="assign">' +
+          options +
+          "</div></div>"
+        );
+      })
+      .join("") +
+    "</div>"
+  );
+}
+function worksWire() {
+  let first = true;
+  for (const w of s.works) {
+    on("find" + w.id, () => map.focus(w.points));
+    $("find" + w.id).title = $("find" + w.id).ariaLabel = "Locate";
+    if (!w.ready) continue;
+    targets(s, w).forEach((t, j) => {
+      const id = first && !j ? "use" : "use" + w.id + "-" + j;
+      on(id, () => {
+        const l = assign(s, w, t);
+        if (!l) return notify("That line has changed · pick again");
+        if (t == null) {
+          notify(lineName(l) + " open · " + num(l.points.length) + " stops");
+          sound.play("open");
+        } else {
+          notify(lineName(l) + " · " + num(l.points.length) + " stops");
+          sound.play("update");
+        }
+        worksBadge();
+        refresh();
+        coachUpdate();
+      });
+    });
+    first = false;
+  }
+}
+// Progress bars move each month without rebuilding the panel.
+function worksTick() {
+  if (ui.tab !== 1 || collapsed) return;
+  for (const w of s.works) {
+    const el = document.querySelector('[data-work="' + w.id + '"]');
+    if (!el || w.ready) continue;
+    el.querySelector(".meter i").style.width =
+      (100 * progress(w, s.month, 0)).toFixed(1) + "%";
+    el.querySelector(".left").textContent = monthsLeft(w);
+  }
+}
+// A dot on the Lines tab while finished work waits for a line.
+function worksBadge() {
+  const n = s.works.filter((w) => w.ready).length;
+  $("tab1")?.classList.toggle("badge", n > 0);
+  if ($("tab1")) $("tab1").dataset.count = n || "";
+}
+function network() {
+  const r = now();
+  $("panel").innerHTML =
+    "<h2>My network</h2>" +
+    row(icon(car) + " Cars off the road", num(r.cars)) +
+    '<div class="ladder" title="Weekday ride milestones and their grants">' +
+    milestones
+      .map(
+        ([n, reward]) =>
+          '<span class="' +
+          ((s.reached || []).includes(n)
+            ? "got"
+            : nextMilestone(s)?.[0] === n
+              ? "next"
+              : "") +
+          '"><b>' +
+          short(n) +
+          "</b>" +
+          cash(reward) +
+          "</span>",
+      )
+      .join("") +
+    "</div>" +
+    worksPanel() +
+    (s.lines.length || s.works.length
+      ? ""
+      : "<p>Start a line in Build. Change fares here once it opens.</p>") +
+    s.lines
+      .map((l, i) => {
+        const t = r.stats[i];
+        return (
+          '<hr><h3><span style="color:' +
+          ink(l) +
+          '">●</span> ' +
+          lineName(l) +
+          " · " +
+          t.km.toFixed(1) +
+          " km</h3>" +
+          (l.mode >= 2 ? row("Alignment", methods[l.method] || "Legacy") : "") +
+          fare(l, "fare" + i) +
+          row("Potential commuters", num(t.market)) +
+          row(
+            "Weekday rides",
+            adopted(t) > t.rides
+              ? num(t.rides) +
+                  ' <span class="grow" title="Riders still building up">↗ ' +
+                  num(adopted(t)) +
+                  "</span>"
+              : num(t.rides),
+          ) +
+          (t.transfers ? row("Changing lines", num(t.transfers)) : "") +
+          row(
+            "Fares cover",
+            num((t.recovery || 0) * 100) +
+              "% · " +
+              (t.recovery >= rules.recovery
+                ? "full"
+                : t.recovery > 0
+                  ? "partial"
+                  : "no") +
+              " grant",
+          ) +
+          (t.intercity ? row("Intercity trips", num(t.intercity)) : "") +
+          (t.air ? row("✈ Air passengers", num(t.air)) : "") +
+          '<div class="row">' +
+          button("show" + i, "Locate") +
+          button(
+            "edit" + i,
+            workOn(s, l.id)
+              ? icon(crane) + "Building"
+              : d.editing === l.id
+                ? "Editing"
+                : "Edit",
+            "",
+            !!workOn(s, l.id),
+          ) +
+          button("close" + i, "Retire") +
+          "</div>"
+        );
+      })
+      .join("");
+  worksWire();
+  s.lines.forEach((l, i) => {
+    $("fare" + i).onchange = () => {
+      if (readFare("fare" + i, l)) refresh();
+    };
+    on("show" + i, () => map.focus(l.points));
+    on("edit" + i, () => editLine(l));
+    on("close" + i, () => {
+      if (confirm("Retire " + lineName(l) + " permanently? No refund.")) {
+        if (d.editing === l.id) resetRoute();
+        s.lines.splice(i, 1);
+        refresh();
+      }
+    });
+  });
+}
+const districts = {};
+function district(k) {
+  if (districts[k]) return districts[k];
+  let h = 0,
+    w = 0;
+  data.zones.forEach((p, i) => {
+    if (tile(p) === k) {
+      h += data.home[i];
+      w += data.work[i];
+    }
+  });
+  return (districts[k] = { h, w, cost: districtPrice(k, h + w) });
+}
+function appendPanel(markup) {
+  $("panel").insertAdjacentHTML("beforeend", markup);
+}
+// Districts that can still be bought: inside the study area and not yet owned.
+const buyable = (k) =>
+  !s.owned.includes(k) &&
+  inside(k.split(",").map((v) => v * 4000 + 2000));
+// Tiles covered by the dragged rectangle, or none.
+function boxed(box = ui.box) {
+  if (!box) return [];
+  const out = [];
+  for (let x = Math.min(box[0], box[2]); x <= Math.max(box[0], box[2]); x++)
+    for (let y = Math.min(box[1], box[3]); y <= Math.max(box[1], box[3]); y++)
+      if (buyable(x + "," + y)) out.push(x + "," + y);
+  return out;
+}
+// The picks the map and checkout show: during a drag, the rectangle is added
+// (or, when it started on a picked tile, taken away) as a preview.
+function shownPicks() {
+  const out = new Set([...ui.picks].filter(buyable));
+  for (const k of boxed()) ui.box[4] ? out.add(k) : out.delete(k);
+  return out;
+}
+ui.shown = shownPicks;
+ui.price = (k) => district(k).cost;
+const selectIcon = "M4 4h4M4 4v4M20 4h-4M20 4v4M4 20h4M4 20v-4M20 20h-4M20 20v-4M9 12h6M12 9v6";
+function expand() {
+  const picks = [...shownPicks()];
+  let cost = 0,
+    h = 0,
+    w = 0;
+  for (const k of picks) {
+    const v = district(k);
+    cost += v.cost;
+    h += v.h;
+    w += v.w;
+  }
+  $("panel").innerHTML =
+    "<h2>Expand territory</h2>" +
+    row("Owned districts", s.owned.length) +
+    '<div class="pair">' +
+    button(
+      "lasso",
+      icon(selectIcon) + "<span>Drag to pick</span>",
+      ui.lasso ? "active" : "",
+    ) +
+    button("unpick", "Clear", "", !picks.length) +
+    "</div>" +
+    '<div class="hint">' +
+    (ui.lasso
+      ? "Drag across 4 × 4 km tiles to pick them. Drag from a picked tile to drop. Two fingers move the map."
+      : "Tap tiles to pick or drop them. Turn on Drag to pick, or Shift-drag, for many at once.") +
+    "</div>" +
+    (picks.length
+      ? '<div id="basket">' +
+        row("Tiles", picks.length) +
+        row("Resident workers", num(h)) +
+        row("Jobs", num(w)) +
+        button(
+          "buy",
+          "Buy " + picks.length + " · " + money(cost),
+          "primary",
+        ) +
+        "</div>"
+      : "") +
+    '<div class="hint">Price: 1.5% of 2024 appraised land value, or $1M per 1,000 residents and jobs if more. Regional and high-speed lines can cross locked tiles with corridor rights; unlock both station areas.</div>';
+  on("lasso", () => {
+    ui.lasso = !ui.lasso;
+    panel();
+  });
+  on("unpick", () => {
+    ui.picks.clear();
+    panel();
+    map.render();
+  });
+  if (picks.length) on("buy", () => checkout(picks, cost));
+}
+function checkout(picks, cost) {
+  if (!picks.length) return;
+  const short = shortfall(cost);
+  if (short) return notify(short);
+  s.cash -= cost;
+  s.owned.push(...picks);
+  ui.picks.clear();
+  sound.play("built");
+  notify(
+    (picks.length === 1 ? "District" : picks.length + " districts") +
+      " unlocked · " +
+      money(cost),
+  );
+  refresh();
+}
+const plan = { use: 3, stories: 5, coverage: 55, share: 70 };
+function demolish(hits, ring) {
+  for (const v of hits) cleared.add(v.id);
+  s.cleared = [...cleared];
+  ui.animation = { hits, ring, time: performance.now() };
+  ui.review = null;
+  map.render();
+}
+function pickLot(p) {
+  if (ui.drawing) {
+    if (ui.ring.length >= 48) return notify("Use up to 48 corners.");
+    ui.ring.push(p.map(Math.round));
+  } else {
+    ui.site =
+      s.sites.find((a) => a.ring && contains(a.ring, p)) ||
+      s.sites.find((a) => distance(map.screen(a.p), map.screen(p)) < 12);
+    if (!ui.site) notify("Choose Draw polygon to outline a site.");
+  }
+}
+function reviewLot() {
+  const ring = ui.ring;
+  const issue = validSite(ring, s, map.water);
+  if (issue) return notify(issue);
+  const [x, y, r, b] = bounds(ring);
+  const p = [(x + r) / 2, (y + b) / 2];
+  if (
+    !s.lines.some((l) => l.points.some((a) => distance(a, p) <= 900)) &&
+    !s.stations.some((v) => distance(v.p, p) <= 900)
+  )
+    return notify("Keep the site centre within 900 m of a station.");
+  const v = impact(ring, false, db, cleared);
+  if (
+    v.hits.some((hit) =>
+      s.sites.some((l) => l.phase === "owned" && overlaps(l.ring, hit.ring)),
+    )
+  )
+    return notify(
+      "One building is already in a pending buyout. Clear that site first.",
+    );
+  const u = uplift(p, s.lines, s.month);
+  ui.site = {
+    p,
+    ring,
+    phase: "listed",
+    land: v.land,
+    cost: (v.land * u + v.improvements) * 1.1,
+    clear: v.clear,
+    occupied: v.hits.length > 0,
+  };
+  ui.drawing = false;
+  ui.ring = [];
+  panel();
+  map.render();
+}
+function designer(lot) {
+  const size = area(lot.ring),
+    spec = lot.plan || { ...plan };
+  lot.plan = spec;
+  appendPanel(
+    '<h3>Design a building</h3><label class="row">Use<select id="use">' +
+      uses
+        .map((n, i) => '<option value="' + i + '">' + n + "</option>")
+        .join("") +
+      "</select></label>" +
+      ["stories", "coverage", "share"]
+        .map(
+          (k, i) =>
+            '<label class="row" id="label' +
+            k +
+            '">' +
+            ["Storeys", "Site coverage %", "Residential %"][i] +
+            '<input type="number" id="' +
+            k +
+            '" min="' +
+            [1, 15, 10][i] +
+            '" max="' +
+            [60, 85, 90][i] +
+            '"></label>',
+        )
+        .join("") +
+      '<div id="budget"></div>' +
+      button("construct", "Start construction", "primary"),
+  );
+  function drawBudget() {
+    $("stories").max = spec.use === 4 ? 8 : 60;
+    $("labelshare").style.display = spec.use === 3 ? "flex" : "none";
+    const valid = ["stories", "coverage", "share"].every(
+      (k) => $(k).value && $(k).validity.valid,
+    );
+    $("construct").disabled = !valid;
+    if (!valid) {
+      $("budget").textContent =
+        spec.use === 4
+          ? "Choose 1–8 parking levels and 15–85% coverage."
+          : "Choose 1–60 storeys, 15–85% coverage and 10–90% housing.";
+      return;
+    }
+    const q = project(size, spec);
+    $("stories").max = spec.use === 4 ? 8 : 60;
+    if (spec.use === 4 && (spec.stories > 8 || q.spaces < 1)) {
+      $("construct").disabled = true;
+      $("budget").textContent =
+        "Use 1–8 levels with at least 340 ft² of parking.";
+      return;
+    }
+    $("budget").innerHTML = q.spaces
+      ? row("Parking spaces", num(q.spaces)) +
+        row("Build time", q.time + " months") +
+        row("Total incl. site", money(q.cost + lot.cost + lot.clear)) +
+        '<p class="note">One level builds surface parking. More levels build a garage. Set daily fees in Portfolio.</p>'
+      : (spec.use === 3
+          ? '<p class="note">Retail occupies up to one floor. Remaining nonresidential space becomes offices.</p>'
+          : "") +
+        row("Gross floor area", num(q.floor) + " ft²") +
+        row("Homes · jobs", num(q.homes) + " · " + num(q.jobs)) +
+        row("Hard cost / ft²", "$" + num(q.rate)) +
+        row("Construction", money(q.hard)) +
+        row("Soft costs · 24%", money(q.soft)) +
+        row("Total incl. site", money(q.cost + lot.cost + lot.clear)) +
+        row("Net rent / month", money(q.rent)) +
+        row("Build time", q.time + " months");
+    $("construct").textContent = "Build · " + money(q.cost);
+    $("construct").onclick = () =>
+      pay(q.cost, () => {
+        Object.assign(lot, {
+          spaces: q.spaces,
+          occupancy: 0.75,
+          term: 12,
+          name: q.name,
+          residents: q.residents,
+          jobs: q.jobs,
+          rent: q.rent,
+          homes: q.homes,
+          opens: s.month + q.time,
+          spent: q.cost,
+          phase: "building",
+        });
+        notify("Construction started. Press play to advance time.");
+      });
+    save();
+  }
+  for (const k of Object.keys(plan)) {
+    $(k).value = spec[k];
+    $(k).oninput = () => {
+      if ($(k).value && $(k).validity.valid) spec[k] = Number($(k).value);
+      drawBudget();
+    };
+  }
+  drawBudget();
+}
+function portfolio() {
+  const results = now();
+  $("panel").innerHTML =
+    "<h2>Property portfolio</h2>" +
+    button("returnLand", "← Develop land") +
+    row("Rent / month", money(results.rent)) +
+    row("Net parking", money(results.parkingNet)) +
+    row("Management", money(-results.fee)) +
+    row("Net / month", money(results.rent + results.parkingNet - results.fee)) +
+    button(
+      "manager",
+      s.manager ? "Dismiss manager" : "Hire manager · 6% of rent",
+      "primary",
+    ) +
+    '<p class="note">Managers adjust rent and renew leases automatically. Unrenewed leases lose 25% of tenants. Marketing costs 10% of full monthly rent and fills up to 18 percentage points.</p>' +
+    (s.sites.length
+      ? ""
+      : "<p>Build your first development to start collecting rent.</p>");
+  on("returnLand", () => {
+    ui.portfolio = false;
+    panel();
+  });
+  on("manager", () => {
+    s.manager = !s.manager;
+    refresh();
+  });
+  s.sites.forEach((v, i) => {
+    const p = results.lots.get(v);
+    const title =
+      v.plan && ["building", "open"].includes(v.phase)
+        ? labels[v.plan.use]
+        : "Land";
+    const worth = saleValue(v, income, s.lines, s.month),
+      premium = uplift(v.p, s.lines, s.month);
+    appendPanel(
+      "<hr><h3>" +
+        (i + 1) +
+        " · " +
+        title +
+        "</h3>" +
+        button("loc" + i, "Locate") +
+        (worth ? button("sell" + i, "Sell · " + money(worth)) : "") +
+        (premium > 1.005
+          ? row("Station premium", "+" + num((premium - 1) * 100) + "%")
+          : "") +
+        (v.phase !== "open"
+          ? row(
+              "Status",
+              v.phase === "building"
+                ? num(v.opens - s.month) + " months left"
+                : v.phase === "ready"
+                  ? "Cleared"
+                  : "Acquired",
+            )
+          : p
+            ? row("Parked / spaces", num(p.cars) + " / " + num(v.spaces)) +
+              row("Weekday rides", num(2 * p.cars)) +
+              row("Net / month", money(p.net)) +
+              row(
+                "Daily fee",
+                button("less" + i, "−") +
+                  " $" +
+                  num(v.fee || 0) +
+                  " " +
+                  button("more" + i, "+"),
+              )
+            : row(
+                "Monthly income",
+                money(income(v, uplift(v.p, s.lines, s.month))),
+              ) +
+              row("Leased", num((v.occupancy ?? 1) * 100) + "%") +
+              row("Renew in", num(v.term ?? 12) + " months") +
+              (s.manager
+                ? row("Managed rent", num((v.price ?? 1) * 100) + "%")
+                : '<div class="pair">' +
+                  [0.85, 1, 1.2]
+                    .map((price, j) =>
+                      button(
+                        "rate" + i + "-" + j,
+                        num(price * 100) + "% rent",
+                        (v.price ?? 1) === price ? "active" : "",
+                      ),
+                    )
+                    .join("") +
+                  button("renew" + i, "Renew", "", (v.term ?? 12) > 3) +
+                  button(
+                    "fill" + i,
+                    "Market · " + money(v.rent * 0.1),
+                    "",
+                    (v.occupancy ?? 1) >= 1,
+                  ) +
+                  "</div>")),
+    );
+    if (worth)
+      on("sell" + i, () => {
+        if (!confirm("Sell this site for " + money(worth) + "?")) return;
+        s.sites.splice(s.sites.indexOf(v), 1);
+        s.cash += worth;
+        notify("Sold for " + money(worth));
+        refresh();
+      });
+    on("loc" + i, () => {
+      ui.portfolio = false;
+      ui.site = v;
+      ui.drawing = false;
+      map.focus([v.p]);
+      panel();
+    });
+    if (v.phase !== "open") return;
+    if (p) {
+      for (const [name, step] of [
+        ["less", -1],
+        ["more", 1],
+      ])
+        on(name + i, () => {
+          v.fee = Math.max(0, Math.min(30, (v.fee || 0) + step));
+          refresh();
+        });
+    } else if (!s.manager) {
+      [0.85, 1, 1.2].forEach((price, j) =>
+        on("rate" + i + "-" + j, () => {
+          lease(v, price);
+          refresh();
+        }),
+      );
+      on("renew" + i, () => {
+        lease(v, "renew");
+        refresh();
+      });
+      on("fill" + i, () => pay(v.rent * 0.1, () => lease(v, "market")));
+    }
+  });
+}
+function land() {
+  if (ui.portfolio) return portfolio();
+  const lot = ui.site;
+  $("panel").innerHTML =
+    "<h2>Develop land</h2>" +
+    button("portfolio", "Portfolio · " + s.sites.length) +
+    " " +
+    button(
+      "draw",
+      ui.drawing ? "Cancel outline" : "Draw polygon",
+      ui.drawing ? "active" : "",
+    ) +
+    '<p class="note">Zoom in and click corners around land near a station. Land gains value over two years once a station opens, so buying early costs less. Select a purchased site to continue.</p>';
+  on("portfolio", () => {
+    ui.portfolio = true;
+    panel();
+  });
+  on("draw", () => {
+    ui.site = null;
+    ui.ring = [];
+    ui.drawing = !ui.drawing;
+    panel();
+    map.render();
+  });
+  if (ui.drawing) {
+    appendPanel(
+      row("Corners", ui.ring.length) +
+        row("Area", (area(ui.ring) / 4046.86).toFixed(2) + " acres") +
+        button("back", "Undo corner", "", !ui.ring.length) +
+        button(
+          "review",
+          "Review & close polygon",
+          "primary",
+          ui.ring.length < 3,
+        ),
+    );
+    on("back", () => {
+      ui.ring.pop();
+      panel();
+      map.render();
+    });
+    on("review", reviewLot);
+    return;
+  }
+  if (!lot) return;
+  const { phase, cost, occupied, ring } = lot;
+  appendPanel('<hr><small id="phase"></small>');
+  $("phase").textContent =
+    (occupied ? "Redevelopment" : "Greenfield") + " · " + phase;
+  if (ring)
+    appendPanel(row("Site", (area(ring) / 4046.86).toFixed(2) + " acres"));
+  if (phase === "listed" || phase === "owned") {
+    const v = impact(ring, false, db, cleared);
+    ui.review = v;
+    appendPanel(
+      impactRows(v) +
+        (uplift(lot.p, s.lines, s.month) > 1.005
+          ? row(
+              "Station premium on land",
+              "+" + num((uplift(lot.p, s.lines, s.month) - 1) * 100) + "%",
+            )
+          : "") +
+        row("All-in site estimate", money(cost + lot.clear)) +
+        '<p class="note">' +
+        (ring.every(hasRate)
+          ? "Local appraisal sample"
+          : ring.some(hasRate)
+            ? "Mixed appraisal and location rates"
+            : "Modelled location rate") +
+        " · Whole buildings highlighted in orange are included. Estimates use your boundary, not legal parcels.</p>",
+    );
+    if (phase === "listed") {
+      appendPanel(
+        button("buy", "Acquire · " + money(cost), "primary") +
+          button("revise", "Edit boundary"),
+      );
+      on("revise", () => {
+        ui.ring = ring.slice();
+        ui.drawing = true;
+        ui.site = null;
+        panel();
+        map.render();
+      });
+      on("buy", () =>
+        pay(cost, () => {
+          lot.phase = "owned";
+          s.sites.push(lot);
+        }),
+      );
+    } else {
+      appendPanel(
+        button(
+          "clear",
+          (occupied ? "Demolish" : "Prepare land") + " · " + money(lot.clear),
+          "primary",
+        ),
+      );
+      on("clear", () =>
+        pay(lot.clear, () => {
+          demolish(v.hits, ring);
+          lot.phase = "ready";
+        }),
+      );
+    }
+  } else if (phase === "ready") designer(lot);
+  else {
+    appendPanel(
+      '<h3 id="projectName"></h3>' +
+        row(
+          "Storeys · coverage",
+          num(lot.plan.stories) + " · " + num(lot.plan.coverage) + "%",
+        ) +
+        row("Homes · jobs", num(lot.homes) + " · " + num(lot.jobs)) +
+        row(
+          phase === "open" ? "Income / month" : "Time to open",
+          phase === "open"
+            ? money(
+                now().lots.get(lot)?.net ??
+                  income(lot, uplift(lot.p, s.lines, s.month)),
+              )
+            : lot.opens - s.month + " months",
+        ),
+    );
+    $("projectName").textContent = lot.name;
+  }
+}
+function panel() {
+  ui.review = null;
+  ui.cursor = null;
+  for (let i = 0; i < 5; i++)
+    $("tab" + i).classList.toggle("active", ui.tab === i && !collapsed);
+  $("tabs").parentNode.classList.toggle("wide", ui.tab === 4 && !collapsed);
+  if (collapsed) {
+    $("panel").innerHTML = "";
+    return coachUpdate();
+  }
+  const pos = $("panel").scrollTop,
+    outer = $("tabs").parentNode.scrollTop;
+  [build, network, expand, land, moneyTab.render][ui.tab]();
+  $("panel").scrollTop = pos;
+  $("tabs").parentNode.scrollTop = outer;
+  coachUpdate();
+}
+function click(p) {
+  if (collapsed) return;
+  const k = tile(p),
+    mid = k.split(",").map((v) => v * 4000 + 2000);
+  if (!inside(mid)) return notify("Outside the Texas study area");
+  // Tunnels may bend under water and, with corridor rights, locked land.
+  const free = ui.tab === 0 && (ui.erasing || tunnelling());
+  ui.cursor = null;
+  if ((ui.tab === 0 || ui.tab === 3) && !free && map.water(p))
+    return notify("Choose a site on dry land");
+  if (ui.tab === 3 && runwayAt(p))
+    return notify(runwayAt(p)[0] + " runway · choose a site beside it.");
+  if (ui.tab === 2) {
+    if (s.owned.includes(k)) return notify("Already yours");
+    ui.picks.has(k) ? ui.picks.delete(k) : ui.picks.add(k);
+  } else if (ui.tab === 1 || ui.tab === 4) return;
+  else if (!free && !s.owned.includes(k))
+    return notify("Locked tile · use Expand to purchase it");
+  else if (ui.tab === 0) selectStation(p);
+  else {
+    ui.portfolio = false;
+    pickLot(p);
+  }
+  panel();
+  map.render();
+}
+const inks = ["#ea3c39", "#2367e0", "#098552", "#ffb600", "#9136c6"];
+const history = [];
+function remember() {
+  history.push(structuredClone(s.drawings));
+  if (history.length > 20) history.shift();
+}
+function marker(i) {
+  ui.marker = i;
+  for (let j = 0; j <= 5; j++) $("pen" + j).classList.toggle("active", j === i);
+  canvas.style.cursor = i >= 0 ? "crosshair" : "grab";
+  if (i >= 0) ui.ink = $("ink").checked = true;
+  map.render();
+}
+function draw(p) {
+  const a = map.world(p);
+  if (ui.marker === 5) {
+    const next = [];
+    for (const [color, ...points] of s.drawings) {
+      let part = [];
+      for (const v of points) {
+        if (distance(p, map.screen(v)) < 15) {
+          if (part.length) next.push([color, ...part]);
+          part = [];
+        } else part.push(v);
+      }
+      if (part.length) next.push([color, ...part]);
+    }
+    s.drawings = next;
+  } else {
+    const path = s.drawings.at(-1);
+    if (path.length === 1 || distance(p, map.screen(path.at(-1))) > 1)
+      path.push(a);
+  }
+  map.render();
+}
+// Worker and job counts for the 500 m cell under a screen point.
+function inspect(at) {
+  if (!zoneIndex.size)
+    data.zones.forEach((z, i) => zoneIndex.set(z[0] + "," + z[1], i));
+  const [x, y] = map.world(at).map((v) => Math.floor(v / 500) * 500 + 250);
+  const id = zoneIndex.get(x + "," + y) ?? -1;
+  $("inspect").textContent =
+    num(data.home[id] || 0) +
+    " resident workers · " +
+    num(data.work[id] || 0) +
+    " jobs";
+}
+function pointers() {
+  let start, last, moved, painting, picking;
+  const tileAt = (q) => tile(map.world(q)).split(",").map(Number);
+  const touches = new Map();
+  const point = (e) => [
+    e.clientX,
+    e.clientY - canvas.getBoundingClientRect().top,
+  ];
+  canvas.onpointerdown = (e) => {
+    canvas.setPointerCapture(e.pointerId);
+    start = last = point(e);
+    touches.set(e.pointerId, last);
+    moved = touches.size > 1;
+    painting = ui.marker >= 0 && !moved && e.button === 0;
+    // Expand: drag picks a rectangle of tiles (Drag to pick on, or Shift on a PC).
+    picking =
+      ui.tab === 2 &&
+      !collapsed &&
+      !painting &&
+      !moved &&
+      e.button === 0 &&
+      (ui.lasso || e.shiftKey);
+    if (touches.size > 1 && ui.box) {
+      ui.box = null;
+      panel();
+      map.render();
+    }
+    if (picking) {
+      const [x, y] = tileAt(start);
+      ui.box = [x, y, x, y, !ui.picks.has(x + "," + y)];
+    }
+    if (painting) {
+      remember();
+      if (ui.marker < 5) s.drawings.push([inks[ui.marker]]);
+      draw(last);
+    }
+  };
+  canvas.onpointermove = (e) => {
+    if (!touches.has(e.pointerId)) {
+      if (
+        ui.tab === 0 &&
+        !ui.placing &&
+        !ui.erasing &&
+        !d.editing &&
+        d.points.length &&
+        e.pointerType === "mouse"
+      )
+        hover(e, point(e));
+      if (ui.heat) inspect(point(e));
+      return;
+    }
+    const p = point(e);
+    if (touches.size === 2) {
+      const other = [...touches.keys()].find((k) => k !== e.pointerId),
+        o = touches.get(other);
+      map.zoom(
+        distance(p, o) / Math.max(1, distance(touches.get(e.pointerId), o)),
+        o,
+      );
+    } else if (picking) {
+      if (distance(start, p) > 4) moved = true;
+      const [x, y] = tileAt(p);
+      if (ui.box && (x !== ui.box[2] || y !== ui.box[3])) {
+        ui.box[2] = x;
+        ui.box[3] = y;
+        panel();
+        map.render();
+      }
+    } else if (painting) {
+      const n = Math.ceil(distance(p, last) / 4);
+      for (let j = 1; j <= n; j++)
+        draw(p.map((v, k) => last[k] + ((v - last[k]) * j) / n));
+    } else if (moved || distance(start, p) > 4) {
+      moved = true;
+      map.pan(p[0] - last[0], p[1] - last[1]);
+    }
+    touches.set(e.pointerId, p);
+    last = p;
+  };
+  canvas.onpointerup = canvas.onpointercancel = (e) => {
+    touches.delete(e.pointerId);
+    if (painting) save();
+    else if (picking && ui.box && moved && e.type === "pointerup") {
+      for (const k of boxed()) ui.box[4] ? ui.picks.add(k) : ui.picks.delete(k);
+      ui.box = null;
+      panel();
+      map.render();
+    } else if (!moved && e.type === "pointerup" && e.button === 0) {
+      // A tap reads the heatmap cell too, since touch has no hover.
+      if (ui.heat) inspect(point(e));
+      click(map.world(point(e)));
+    }
+    if (touches.size) last = [...touches.values()][0];
+    if (picking && ui.box) {
+      ui.box = null;
+      map.render();
+    }
+    painting = picking = false;
+    moved = true;
+  };
+  canvas.onpointerleave = () => {
+    if (!ui.cursor) return;
+    ui.cursor = null;
+    map.render();
+  };
+  canvas.onwheel = (e) => {
+    e.preventDefault();
+    map.zoom(Math.exp(-Math.sign(e.deltaY) * 0.2), point(e));
+  };
+}
+const car =
+  "M5 17h14M6 17v2M18 17v2M4 17v-5l2-5h12l2 5v5M4 12h16M8 14.5h.01M16 14.5h.01";
+function setup() {
+  document.body.insertAdjacentHTML(
+    "beforeend",
+    '<div id="gain" class="gain" hidden></div>',
+  );
+  const shapes = [
+    "M4 8a3 3 0 1 0 0-6 3 3 0 1 0 0 6M4 8v6q0 5 5 5h6M16 19a3 3 0 1 0 6 0 3 3 0 1 0-6 0",
+    "M3 6h18M3 12h18M3 18h18M7 3v6M16 9v6M10 15v6",
+    "M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 17h7m-3.5-3.5v7",
+    "M2 21h20M4 20V8h6v12M10 20V3h9v17M14 7h1m-1 4h1m-1 4h1",
+    "M12 3a9 9 0 1 0 0 18 9 9 0 1 0 0-18M15 9.5c-.5-1-1.6-1.5-3-1.5-1.7 0-3 .8-3 2s1.3 1.8 3 2 3 .8 3 2-1.3 2-3 2c-1.4 0-2.5-.5-3-1.5M12 6v2m0 8v2",
+  ];
+  $("tabs").innerHTML = ["Build", "Lines", "Expand", "Develop", "Money"]
+    .map((n, i) => button("tab" + i, icon(shapes[i]) + "<span>" + n + "</span>"))
+    .join("");
+  worksBadge();
+  // The monthly net in the header opens the Money tab.
+  const net = $("net").parentNode;
+  net.classList.add("link");
+  net.title = "Open Money";
+  net.onclick = () => {
+    collapsed = false;
+    ui.tab = 4;
+    panel();
+    $("panel").scrollTop = 0;
+  };
+  shapes.forEach((_, i) =>
+    on("tab" + i, () => {
+      collapsed = ui.tab === i && !collapsed;
+      if (ui.tab === 3 && i !== 3 && ui.site?.phase === "listed") {
+        ui.drawing = true;
+        ui.site = null;
+      }
+      ui.tab = i;
+      marker(-1);
+      panel();
+      $("panel").scrollTop = 0;
+      $("tabs").parentNode.scrollTop = 0;
+    }),
+  );
+  $("markers").innerHTML =
+    button("pens", icon("M3 21l3-1 13-13-2-2L4 18zM15 5l2 2")) +
+    inks
+      .map((col, i) => button("pen" + i, '<i style="--c:' + col + '"></i>'))
+      .join("") +
+    button("pen5", icon("M3 15 15 3l7 7-11 11H8zM7 11l8 8M10 21h12")) +
+    button("undo", icon("M9 4 3 10l6 6M3 10h12a5 5 0 0 1 0 10h-3")) +
+    button("wipe", "Clear all");
+  ["Red", "Blue", "Green", "Yellow", "Purple", "Eraser"].forEach((name, i) => {
+    $("pen" + i).title = i === 5 ? name : name + " marker";
+    $("pen" + i).setAttribute("aria-label", $("pen" + i).title);
+    on("pen" + i, () => marker(ui.marker === i ? -1 : i));
+  });
+  $("pens").title = "Sketch on the map";
+  $("pens").setAttribute("aria-label", $("pens").title);
+  // Phones show only this pencil until it is tapped (style.css).
+  on("pens", () => {
+    const open = $("markers").classList.toggle("open");
+    $("pens").classList.toggle("active", open);
+    if (!open) marker(-1);
+  });
+  $("undo").title = "Undo drawing";
+  on("undo", () => {
+    if (history.length) {
+      s.drawings = history.pop();
+      save();
+      map.render();
+    }
+  });
+  on("wipe", () => {
+    if (confirm("Clear all planning drawings?")) {
+      remember();
+      s.drawings = [];
+      save();
+      map.render();
+    }
+  });
+  on("plus", () => map.zoom(1.5));
+  on("minus", () => map.zoom(1 / 1.5));
+  on("center", () => {
+    map.go(0);
+    $("city").selectedIndex = 0;
+  });
+  $("city").onchange = () => map.go($("city").selectedIndex);
+  $("layers").innerHTML =
+    icon("M2 7l10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5") + "Layers";
+  on("layers", () => ($("legend").hidden = !$("legend").hidden));
+  for (const name of ["grid", "ink", "actual", "opacity", "heat"])
+    $(name).oninput = (e) => {
+      ui[name] =
+        name === "opacity"
+          ? e.target.value / 100
+          : name === "heat"
+            ? e.target.value
+            : e.target.checked;
+      if (!ui.ink) marker(-1);
+      $("inspect").hidden = !ui.heat;
+      if (name === "heat" && ui.heat)
+        $("inspect").textContent = matchMedia("(hover: none)").matches
+          ? "Tap a cell for its counts"
+          : "Point at a cell for its counts";
+      map.render();
+    };
+  const speaker = () => {
+    const off = sound.muted;
+    $("sound").innerHTML = icon(
+      "M11 5 6 9H3v6h3l5 4z" +
+        (off
+          ? "M16 9l5 6M21 9l-5 6"
+          : "M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"),
+    );
+    $("sound").title = off ? "Sound off" : "Sound on";
+    $("sound").setAttribute("aria-label", "Sound");
+    $("sound").setAttribute("aria-pressed", String(!off));
+  };
+  speaker();
+  on("sound", () => {
+    sound.toggle();
+    speaker();
+    sound.play("place");
+  });
+  // Browsers start audio only after a tap, so wake it on the first one.
+  addEventListener("pointerdown", () => sound.prime(), { once: true });
+  on("help", () => {
+    play(0);
+    document.querySelector("dialog").showModal();
+  });
+  on("close", () => document.querySelector("dialog").close());
+  document.querySelector("dialog").addEventListener("close", coachUpdate);
+  on("coachSkip", () => {
+    s.coached = true;
+    coachUpdate();
+  });
+  on("reset", () => {
+    if (confirm("Delete your local Right of Way save and start again?")) {
+      resetting = true;
+      localStorage.removeItem(key);
+      location.reload();
+    }
+  });
+  pointers();
+  watchUpdates();
+  play(0);
+  // New players start with the guide open.
+  if (fresh) document.querySelector("dialog").showModal();
+  setInterval(() => {
+    if (!speed) return;
+    tickAt = performance.now();
+    if (++elapsed >= (speed === 1 ? 5 : 1)) {
+      elapsed = 0;
+      month();
+    }
+  }, 1000);
+}
+// Offers a reload when a new version is deployed while the game is open.
+function watchUpdates() {
+  const box = $("update");
+  const updates = makeUpdateWatcher({
+    onUpdate: () => (box.hidden = false),
+  });
+  on("reload", () => {
+    save();
+    location.reload();
+  });
+  on("later", () => (box.hidden = true));
+  updates.check({ force: true });
+  setInterval(() => updates.check(), 5 * 60 * 1000);
+  addEventListener("focus", () => updates.check());
+  addEventListener("online", () => updates.check());
+  window.__rightOfWay = {
+    checkForUpdate: () => updates.check({ force: true }),
+  };
+}
+addEventListener("pagehide", save);
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) save();
+  else if (window.__rightOfWay) window.__rightOfWay.checkForUpdate();
+});
+start().catch((e) => {
+  console.error(e);
+  $("notice").textContent = "Could not load the regional map. Reload to retry.";
+});

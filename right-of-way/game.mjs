@@ -49,6 +49,8 @@ import {
   removeStop,
   withoutStation,
   drawn,
+  joined,
+  track,
 } from "./lines.mjs";
 import { rules, saleValue, settle, uplift } from "./economy.mjs";
 import { fares, migrateFares, record } from "./finance.mjs";
@@ -626,35 +628,56 @@ const methods = {
 function routed() {
   return d.mode < 2;
 }
-// Deep tunnels are bored where the player draws them: a station, taps on the
-// map to bend the tunnel, then the next station.
-const bored = () => d.mode >= 2 && d.method === "deep";
+// Every route takes waypoints: a station, taps on the map to bend it, then
+// the next station. Rail track runs straight between waypoints, so it can
+// skirt buildings and follow real rail corridors; buses and BRT keep to the
+// streets through each one.
+// While editing, rail bends lead on from the last stop to an extension.
 const tunnelling = () =>
   ui.tab === 0 &&
   !ui.placing &&
   !ui.erasing &&
-  !d.editing &&
-  bored() &&
+  (!d.editing || d.mode >= 2) &&
   d.points.length > 0;
+// Surface track can't run through a project.
+const crossesSite = (path) =>
+  d.mode >= 2 &&
+  d.method === "surface" &&
+  s.sites.some(
+    (l) => l.ring && path.some((v, i) => i && band(path[i - 1], v, l.ring)),
+  );
 function bend(p) {
   const via = d.via,
-    last = d.points.at(-1);
-  if (distance(map.screen(via.at(-1) || last), map.screen(p)) < 12) return;
+    last = d.points.at(-1),
+    from = via.at(-1) || last;
+  if (distance(map.screen(from), map.screen(p)) < 12) return;
   if (via.length >= 40)
-    return notify("Up to 40 bends. Tap a station to finish the tunnel.");
-  const pos = p.map(Math.round);
-  if (
-    d.mode < 3 &&
-    quote(
-      {
-        ...d,
-        points: [...d.points, pos],
-        legs: [...d.legs, drawn(last, via, pos)],
-      },
-      s.owned,
-    ).rights
-  )
-    return notify("Unlock the districts on the way first.");
+    return notify("Up to 40 bends. Tap a station to finish.");
+  let pos = p.map(Math.round);
+  if (routed()) {
+    const node = roads.snap(p, 180, d.mode < 3 ? s.owned : null);
+    if (node < 0) return notify("Bend on a street · buses follow roads.");
+    pos = roads.point(node);
+    if (distance(pos, from) < 1) return;
+  } else {
+    const piece = [from, pos];
+    if (crossesSite(piece))
+      return notify("Track conflicts with a project. Bend around it.");
+    const strip = blocked([piece], d.mode, d.method);
+    if (strip) return notify(why(strip, d.mode));
+    if (
+      d.mode < 3 &&
+      quote(
+        {
+          ...d,
+          points: [...d.points, pos],
+          legs: [...d.legs, drawn(last, via, pos)],
+        },
+        s.owned,
+      ).rights
+    )
+      return notify("Unlock the districts on the way first.");
+  }
   via.push(pos);
   sound.play("place");
   save();
@@ -753,19 +776,17 @@ function editStop(pos) {
     return notify(
       "Choose a road station. Plan it in Bus or BRT mode to snap.",
     );
-  const next =
-    k >= 0
-      ? removeStop(d, k, leg, bored())
-      : addStop(d, pos, insertion(d.points, pos), leg);
+  const last = d.points.at(-1),
+    bent = k < 0 && d.via.length > 0;
+  if (bent && distance(last, pos) < 150)
+    return notify("Stations must be at least 150 m apart.");
+  const next = bent
+    ? { points: [...d.points, pos], legs: [...d.legs, drawn(last, d.via, pos)] }
+    : k >= 0
+      ? removeStop(d, k, leg, d.mode >= 2)
+      : addStop(d, pos, insertion(d.points, pos), leg, d.mode >= 2);
   if (typeof next === "string") return notify(next);
-  if (
-    d.method === "surface" &&
-    d.mode >= 2 &&
-    next.points.some(
-      (v, i) =>
-        i && s.sites.some((l) => l.ring && band(next.points[i - 1], v, l.ring)),
-    )
-  )
+  if (crossesSite(track(next)))
     return notify("Track conflicts with a project. Choose another alignment.");
   // Only new track is checked; older saves may already cross a runway.
   const strip = blocked(
@@ -778,6 +799,7 @@ function editStop(pos) {
     return notify("Unlock the districts between stations first.");
   ui.edits.push({ points: d.points, legs: d.legs });
   Object.assign(d, next);
+  d.via = [];
   sound.play("place");
   save();
 }
@@ -855,14 +877,8 @@ function selectStation(p) {
           return notify(
             "No connected road path. Check unlocked districts and station locations.",
           );
-        if (
-          d.method === "surface" &&
-          d.mode >= 2 &&
-          s.sites.some((v) => v.ring && band(last, pos, v.ring))
-        )
-          return notify(
-            "Track conflicts with a project. Choose another alignment.",
-          );
+        if (crossesSite(leg))
+          return notify("Track conflicts with a project. Bend around it.");
         const strip = blocked([leg], d.mode, d.method);
         if (strip) return notify(why(strip, d.mode));
         d.legs.push(leg);
@@ -878,36 +894,38 @@ function selectStation(p) {
       save();
     };
     if (!last || !routed())
-      return attach(last ? drawn(last, bored() ? d.via : [], pos) : null);
-    // Long road routes are found in the worker; ignore the answer if the plan moved on.
-    const plan = [
-      drafts,
-      d.points.length,
-      String(d.points.at(-1)),
-      d.mode,
-      d.method,
-    ].join();
-    route(
-      roads.snap(last, 0),
-      roads.snap(pos, 0),
-      d.mode < 3 ? s.owned : null,
-      (leg) => {
-        if (
-          plan !==
-          [
-            drafts,
-            d.points.length,
-            String(d.points.at(-1)),
-            d.mode,
-            d.method,
-          ].join()
-        )
-          return;
-        attach(leg);
-        panel();
-        map.render();
-      },
-    );
+      return attach(last ? drawn(last, d.via, pos) : null);
+    // Long road routes are found in the worker, one stretch between
+    // waypoints at a time; ignore the answer if the plan moved on.
+    const key = () =>
+      [
+        drafts,
+        d.points.length,
+        String(d.points.at(-1)),
+        d.via.flat().join(" "),
+        d.mode,
+        d.method,
+      ].join();
+    const plan = key(),
+      stops = [last, ...d.via, pos],
+      parts = [];
+    const step = (i) =>
+      route(
+        roads.snap(stops[i], 0),
+        roads.snap(stops[i + 1], 0),
+        d.mode < 3 ? s.owned : null,
+        (leg) => {
+          if (plan !== key()) return;
+          if (leg && i + 2 < stops.length) {
+            parts.push(leg);
+            return step(i + 1);
+          }
+          attach(leg && joined([...parts, leg]));
+          panel();
+          map.render();
+        },
+      );
+    step(0);
   }
 }
 function impactRows(v) {
@@ -982,7 +1000,7 @@ function hover(e, p) {
       )[0];
   tag.style.left = e.clientX + 16 + "px";
   tag.style.top = e.clientY - 12 + "px";
-  // A drawn tunnel follows the pointer until the next tap.
+  // The route being drawn follows the pointer until the next tap.
   if (tunnelling()) {
     ui.cursor = map.world(p);
     map.render();
@@ -1030,11 +1048,12 @@ function build() {
   ui.hovered = null;
   $("gain").hidden = true;
   const surface = ready && d.mode >= 2 && d.method === "surface";
-  const strip = surface ? d.points.join(";") + "|" + cleared.size : "";
+  const path = track(d);
+  const strip = surface ? path.join(";") + "|" + cleared.size : "";
   // The buyout review only changes when the route or clearances change.
   if (strip !== reviewed) {
     reviewed = strip;
-    reviewCache = surface ? impact(d.points, true, db, cleared) : null;
+    reviewCache = surface ? impact(path, true, db, cleared) : null;
   }
   const review = (ui.review = surface ? reviewCache : null);
   const before = line ? quote(line, s.owned) : null;
@@ -1081,13 +1100,13 @@ function build() {
             : "Tap on land to plan a rail station.") +
           " Switch to Connect when ready."
         : line
-          ? "Tap a station to add it where it fits best. Tap a stop on the line to remove it."
-          : bored()
-            ? "Tap a station, tap the map to bend the tunnel, then tap the next station."
-            : "Click station dots in travel order. " +
-              (routed()
-                ? "The line follows mapped roads."
-                : "Track runs directly between stations.")) +
+          ? "Tap a station to add it where it fits best. Tap a stop on the line to remove it." +
+            (d.mode >= 2
+              ? " Tap the map first to bend an extension from the last stop."
+              : "")
+          : routed()
+            ? "Tap stations in travel order. Tap a street between them to steer the route."
+            : "Tap a station, tap the map to bend the track around buildings or along a rail corridor, then tap the next station.") +
     "</div>" +
     (line
       ? row(
@@ -1136,9 +1155,9 @@ function build() {
       ? '<div class="row">' +
         button(
           "undoStop",
-          line ? "Undo" : d.via.length ? "Undo bend" : "Undo stop",
+          d.via.length ? "Undo bend" : line ? "Undo" : "Undo stop",
           "",
-          !!line && !ui.edits.length,
+          !!line && !ui.edits.length && !d.via.length,
         ) +
         button("cancel", line ? "Stop editing" : "Clear route") +
         "</div>"
@@ -1241,8 +1260,8 @@ function build() {
   $("ticket").onchange = () => readFare("ticket", d);
   if (d.points.length) {
     on("undoStop", () => {
-      if (line) Object.assign(d, ui.edits.pop());
-      else if (d.via.length) d.via.pop();
+      if (d.via.length) d.via.pop();
+      else if (line) Object.assign(d, ui.edits.pop());
       else {
         d.points.pop();
         d.legs.pop();
@@ -1265,12 +1284,7 @@ function build() {
   if (ready)
     on("open", () => {
       if (!readFare("ticket", d)) return;
-      if (
-        review &&
-        d.points.some(
-          (v, i) => i && s.sites.some((l) => band(d.points[i - 1], v, l.ring)),
-        )
-      )
+      if (review && crossesSite(track(d)))
         return notify("Track now crosses a development. Change the alignment.");
       if (
         review &&
@@ -1298,7 +1312,7 @@ function build() {
       )
         return;
       pay(sum, () => {
-        if (review) demolish(review.hits, d.points);
+        if (review) demolish(review.hits, track(d));
         if (line) line.fare = d.fare;
         if (!adds) {
           Object.assign(line, {
@@ -2091,7 +2105,7 @@ function click(p) {
   const k = tile(p),
     mid = k.split(",").map((v) => v * 4000 + 2000);
   if (!inside(mid)) return notify("Outside the Texas study area");
-  // Tunnels may bend under water and, with corridor rights, locked land.
+  // Routes may bend over water and, with corridor rights, locked land.
   const free = ui.tab === 0 && (ui.erasing || tunnelling());
   ui.cursor = null;
   if ((ui.tab === 0 || ui.tab === 3) && !free && map.water(p))
