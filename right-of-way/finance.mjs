@@ -2,6 +2,7 @@
 // save, fare steps and fare tests, and small SVG charts. Pure: no DOM, so it
 // runs in tests and in the worker alike. Money in millions USD.
 import { rules } from "./economy.mjs";
+import { migrateKinds } from "./fares.mjs";
 
 // Starting fare for each mode (Bus, BRT, Light rail, Regional, High speed).
 export const fares = [1.25, 2, 2.5, 6, 25];
@@ -19,6 +20,8 @@ export function migrateFares(s) {
     if (!Number.isFinite(l.fare) || l.fare < 0)
       l.fare = fares[l.mode] ?? fares[0];
   if (!Array.isArray(s.ledger)) s.ledger = [];
+  // Older lines ride as flat fares with no off-peak discount.
+  migrateKinds(s);
   return s;
 }
 
@@ -384,7 +387,7 @@ export function spark(ledger, id, n = 24, w = 64, h = 18) {
 }
 
 // Fare test: monthly net (line) and rides (bars) at each fare tried.
-export function fareCurve(points, current, best = {}, w = 300, h = 96) {
+export function fareCurve(points, current, best = {}, w = 300, h = 96, unit = "") {
   if (points.length < 2) return "";
   const lo = Math.min(0, ...points.map((p) => p.net)),
     hi = Math.max(0, ...points.map((p) => p.net)) || 1,
@@ -453,6 +456,7 @@ export function fareCurve(points, current, best = {}, w = 300, h = 96) {
     (h - 2) +
     '" text-anchor="end">$' +
     maxF +
+    unit +
     "</text></svg>";
   return s;
 }

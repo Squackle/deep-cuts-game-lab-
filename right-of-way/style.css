@@ -1196,6 +1196,60 @@ details.rules summary {
   text-align: right;
   white-space: nowrap;
 }
+.acct .fk {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+}
+.acct .fk .kinds {
+  display: inline-flex;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  overflow: hidden;
+}
+.acct .fk .kinds button {
+  border: 0;
+  border-radius: 0;
+  min-width: 34px;
+  height: 26px;
+  padding: 0 8px;
+  font-size: 12px;
+  background: transparent;
+}
+.acct .fk .kinds button.active,
+.acct .fk button.off.active {
+  background: #17323a;
+  color: #fff;
+}
+.acct .fk .rate {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-variant-numeric: tabular-nums;
+}
+.acct .fk .rate button.step {
+  width: 26px;
+  height: 26px;
+}
+.acct .fk small {
+  color: #63777b;
+}
+.acct .fk button.off {
+  margin-left: auto;
+  height: 26px;
+  padding: 0 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.acct .fk button.off svg {
+  width: 14px;
+  height: 14px;
+}
 .acct button.test {
   padding: 4px;
 }

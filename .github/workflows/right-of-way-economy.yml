@@ -4,6 +4,8 @@ on:
     paths:
       - 'right-of-way/**'
       - 'scripts/right-of-way-economy-*.mjs'
+      - 'scripts/right-of-way-fares-browser.mjs'
+      - 'tests/right-of-way-fares.test.mjs'
       - 'tests/right-of-way-economy.test.mjs'
       - 'tests/right-of-way-market.test.mjs'
       - '.github/workflows/right-of-way-economy.yml'
@@ -26,7 +28,7 @@ jobs:
           node-version: '24'
       - name: Money rules and scripted seasons
         run: |
-          node --test tests/right-of-way-economy.test.mjs tests/right-of-way-market.test.mjs
+          node --test tests/right-of-way-economy.test.mjs tests/right-of-way-market.test.mjs tests/right-of-way-fares.test.mjs
           node scripts/right-of-way-economy-sim.mjs
       - name: Install pinned isolated browser driver
         run: |
@@ -37,3 +39,4 @@ jobs:
           python3 -m http.server 4183 --bind 127.0.0.1 > "$RUNNER_TEMP/http.log" 2>&1 &
           curl --fail --silent --retry 5 --retry-connrefused http://127.0.0.1:4183/right-of-way/ > /dev/null
           PLAYWRIGHT_MODULE="$RUNNER_TEMP/row-money/node_modules/playwright-core/index.mjs" node scripts/right-of-way-economy-browser.mjs http://127.0.0.1:4183/right-of-way/
+          PLAYWRIGHT_MODULE="$RUNNER_TEMP/row-money/node_modules/playwright-core/index.mjs" node scripts/right-of-way-fares-browser.mjs http://127.0.0.1:4183/right-of-way/

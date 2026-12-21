@@ -16,17 +16,42 @@ import {
   stepFare,
   totals,
   withFare,
+  steps,
 } from "./finance.mjs";
+import {
+  kindOf,
+  knob,
+  nextOff,
+  offOf,
+  rateOf,
+  setKind,
+  setRate,
+  stepRate,
+  zoneSpan,
+} from "./fares.mjs";
 
 const person =
   "M16 20v-1a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v1M10 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8M20 20v-1a4 4 0 0 0-3-3.9M15 3.1a4 4 0 0 1 0 7.8";
 const trend = "M3 17l6-6 4 4 8-8M15 7h6v6";
+// Fare types: one price, by distance (ruler), by zone (rings); off peak (moon).
+const kindIcons = {
+  flat: ["$", "One price per ride"],
+  km: ["km", "By distance: boarding fare plus a rate per km"],
+  zone: ["◎", "By zone: boarding fare plus a rate per 6 km ring crossed"],
+};
+const moon = "M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z";
+const pct = (v) => (v ? "−" + Math.round(v * 100) + "%" : "0%");
+const rateText = (l) =>
+  "+$" + rateOf(l).toFixed(2) + (kindOf(l) === "km" ? "/km" : "/zone");
 
 export function createMoney(ctx) {
   const { ui, $, row, money, num, button, on, icon, lineName, ink } = ctx;
   ui.money ??= { view: "net", span: 24 };
   let timer = 0;
-  const fareKey = (s) => s.lines.map((l) => l.id + ":" + l.fare).join();
+  const fareKey = (s) =>
+    s.lines
+      .map((l) => [l.id, l.fare, kindOf(l), rateOf(l), offOf(l)].join(":"))
+      .join();
 
   // Fare edits update the number at once and forecast once the taps stop.
   function changed() {
@@ -95,7 +120,8 @@ export function createMoney(ctx) {
       button("fd" + i, "−", "step") +
       '<input aria-label="' +
       lineName(l) +
-      ' fare in dollars" type="number" min="0" max="' +
+      (kindOf(l) === "flat" ? " fare" : " boarding fare") +
+      ' in dollars" type="number" min="0" max="' +
       maxFare +
       '" step=".05" id="mf' +
       i +
@@ -136,6 +162,7 @@ export function createMoney(ctx) {
       '<span class="m wide trend">' +
       spark(ledger, l.id) +
       "</span></div>" +
+      kindRow(l, i) +
       '<b class="pf ' +
       (b.profit >= 0 ? "pos" : "neg") +
       '" title="Fares and grants minus running costs, per month">' +
@@ -151,6 +178,44 @@ export function createMoney(ctx) {
     );
   }
 
+  // Fare type, its rate and the off-peak discount, under the line's numbers.
+  function kindRow(l, i) {
+    const k = kindOf(l),
+      off = offOf(l),
+      span = k === "zone" ? zoneSpan(l) : null;
+    return (
+      '<div class="fk"><span class="kinds" role="group" aria-label="Fare type">' +
+      Object.entries(kindIcons)
+        .map(([key, [label]]) =>
+          button("fk" + key + i, label, key === k ? "active" : ""),
+        )
+        .join("") +
+      "</span>" +
+      (k === "flat"
+        ? ""
+        : '<span class="rate">' +
+          button("rd" + i, "−", "step") +
+          '<b id="mr' +
+          i +
+          '">' +
+          rateText(l) +
+          "</b>" +
+          button("ru" + i, "+", "step") +
+          "</span>" +
+          (span
+            ? '<small title="Zones this line\'s stops sit in">◎ ' +
+              (span[0] === span[1] ? span[0] : span[0] + "–" + span[1]) +
+              "</small>"
+            : "")) +
+      button(
+        "fo" + i,
+        icon(moon) + "<span>" + pct(off) + "</span>",
+        "off" + (off ? " active" : ""),
+      ) +
+      "</div>"
+    );
+  }
+
   function testView(l) {
     const t = ui.fareTest;
     if (!t.points)
@@ -158,10 +223,12 @@ export function createMoney(ctx) {
         '<div class="faretest"><p>Trying ' + t.trials + " fares…</p></div>"
       );
     const { money: m, riders: r } = t.best,
-      base = t.points.find((p) => p.fare === t.from) || t.points[0];
+      base = t.points.find((p) => p.fare === t.from) || t.points[0],
+      unit = t.unit || "",
+      at = t.key2 ? l[t.key2] ?? t.from : l.fare;
     return (
       '<div class="faretest">' +
-      fareCurve(t.points, l.fare, t.best) +
+      fareCurve(t.points, at, t.best, 300, 96, unit) +
       '<div class="picks">' +
       button(
         "pickMoney",
@@ -169,23 +236,25 @@ export function createMoney(ctx) {
           (r?.fare === m.fare ? '<i class="dot riders"></i>' : "") +
           "$" +
           m.fare.toFixed(2) +
+          unit +
           " · " +
           signed(m.net - base.net) +
           "/mo",
         "",
-        m.fare === l.fare,
+        m.fare === at,
       ) +
       (r && r.fare !== m.fare
         ? button(
             "pickRiders",
             '<i class="dot riders"></i>$' +
               r.fare.toFixed(2) +
+              unit +
               " · " +
               (r.rides >= base.rides ? "+" : "−") +
               num(Math.abs(r.rides - base.rides)) +
               " rides",
             "",
-            r.fare === l.fare,
+            r.fare === at,
           )
         : "") +
       "</div>" +
@@ -198,14 +267,18 @@ export function createMoney(ctx) {
   function runTest(i) {
     const s = ctx.s(),
       l = s.lines[i],
-      trials = fareTrials(l),
+      // Distance and zone fares test their rate; flat fares the fare itself.
+      dial = knob(l),
+      trials = dial ? dial.trials : fareTrials(l),
       got = new Array(trials.length);
     let left = trials.length;
     const run = (ui.fareTest = {
       id: l.id,
       trials: trials.length,
-      from: clampFare(l.fare),
+      from: dial ? dial.value : clampFare(l.fare),
       key: fareKey(s),
+      key2: dial?.key || null,
+      unit: dial?.unit || "",
     });
     const base = {
       sites: s.sites,
@@ -219,7 +292,12 @@ export function createMoney(ctx) {
     };
     trials.forEach((fare, k) =>
       ctx.preview(
-        { ...base, lines: withFare(s.lines, i, fare) },
+        {
+          ...base,
+          lines: dial
+            ? s.lines.map((v, j) => (j === i ? { ...v, [dial.key]: fare } : v))
+            : withFare(s.lines, i, fare),
+        },
         (r) => {
           if (ui.fareTest !== run) return;
           got[k] = {
@@ -354,7 +432,7 @@ export function createMoney(ctx) {
       rules.rideGrant +
       " a ride) only when its fares cover " +
       rules.recovery * 100 +
-      "% of its running costs. Build grants repay 60% of a line over time, per ride. Lines add vehicles when they fill up and drop them when they run near empty at a loss, so running costs follow riders. Riders who change lines pay only the difference when the next fare is higher. Higher fares bring in more per ride but lose riders, most on short trips that compete with driving. Ride milestones from 10,000 also need fares covering 25% across the network. Buildings pay upkeep and 1.8% property tax a year. The area around each stop takes a set number of new homes and jobs, more as riders use it. Build past that and leases and rents fall.</p></details>" +
+      "% of its running costs. Build grants repay 60% of a line over time, per ride. Lines add vehicles when they fill up and drop them when they run near empty at a loss, so running costs follow riders. Riders who change lines pay only the difference when the next fare is higher. A fare can be one price, by distance, or by zone (6 km rings around each downtown), each with an off-peak discount that brings more riders and frees room at the peak. Higher fares bring in more per ride but lose riders, most on short trips that compete with driving. Ride milestones from 10,000 also need fares covering 25% across the network. Buildings pay upkeep and 1.8% property tax a year. The area around each stop takes a set number of new homes and jobs, more as riders use it. Build past that and leases and rents fall.</p></details>" +
       "<hr>" +
       (s.lines.length
         ? '<div class="allfares"><h3>Lines</h3>' +
@@ -396,6 +474,34 @@ export function createMoney(ctx) {
         }
         setFare(l, n);
       };
+      for (const [key, [, tip]] of Object.entries(kindIcons)) {
+        $("fk" + key + i).title = tip;
+        on("fk" + key + i, () => {
+          if (kindOf(l) === key) return;
+          setKind(l, key, steps[l.mode] ?? 0.25);
+          ui.fareTest = null;
+          ctx.panel();
+          changed();
+        });
+      }
+      if ($("rd" + i)) {
+        const rate = (dir) => () => {
+          setRate(l, stepRate(l, dir));
+          $("mr" + i).textContent = rateText(l);
+          changed();
+        };
+        on("rd" + i, rate(-1));
+        on("ru" + i, rate(1));
+      }
+      $("fo" + i).title =
+        "Off-peak discount: more riders at quiet hours, more room at the peak";
+      on("fo" + i, () => {
+        l.offPeak = nextOff(l);
+        const b = $("fo" + i);
+        b.classList.toggle("active", l.offPeak > 0);
+        b.querySelector("span").textContent = pct(l.offPeak);
+        changed();
+      });
       $("ft" + i).title = "Test fares for " + lineName(l);
       on("ft" + i, () => {
         if (ui.fareTest?.id === l.id) ui.fareTest = null;
@@ -408,12 +514,15 @@ export function createMoney(ctx) {
     if (i >= 0 && t.points) {
       const use = (p) => () => {
         ui.fareTest = null;
-        s.lines[i].fare = p.fare;
+        if (t.key2) setRate(s.lines[i], p.fare);
+        else s.lines[i].fare = p.fare;
         ctx.refresh();
       };
       if ($("pickMoney")) {
         on("pickMoney", use(t.best.money));
-        $("pickMoney").title = "Fare with the most money per month";
+        $("pickMoney").title = t.key2
+          ? "Rate with the most money per month"
+          : "Fare with the most money per month";
       }
       if ($("pickRiders")) {
         on("pickRiders", use(t.best.riders));

@@ -67,6 +67,7 @@ import {
 } from "./economy.mjs";
 import { condition, fit, refitCost, rentRoll } from "./market.mjs";
 import { fares, migrateFares, record } from "./finance.mjs";
+import { fareOf, kindOf } from "./fares.mjs";
 import { createMoney } from "./money.mjs";
 import { createStations } from "./stations.mjs";
 import { adjust, standardFleet } from "./fleet.mjs";
@@ -759,7 +760,7 @@ function pay(cost, action) {
 }
 function fare(l, id) {
   return row(
-    "Single ticket · USD",
+    kindOf(l) === "flat" ? "Single ticket · USD" : "Boarding fare · USD",
     '<input aria-label="Ticket price in dollars" type="number" min="0" max="250" step=".25" id="' +
       id +
       '" value="' +
@@ -932,6 +933,8 @@ function resetRoute() {
   d.via = [];
   delete d.editing;
   delete d.color;
+  // New lines start as flat fares; an edit copies its line's fare again.
+  for (const k of ["fareKind", "perKm", "perZone", "offPeak"]) delete d[k];
   ui.edits = [];
   ui.review = null;
 }
@@ -1021,6 +1024,8 @@ function editLine(l) {
     mode: l.mode,
     method: l.method,
     fare: l.fare,
+    // Distance, zone and off-peak settings carry into the edit and its preview.
+    ...fareOf(l),
     editing: l.id,
     color: l.color,
   });
@@ -1157,6 +1162,10 @@ function forecastDraft(extra, done, slot) {
         line.mode,
         line.method,
         line.fare,
+        kindOf(line),
+        line.perKm,
+        line.perZone,
+        line.offPeak,
         s.lines.length,
         s.month,
         d.editing,
