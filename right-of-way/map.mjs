@@ -758,7 +758,13 @@ export function createMap(canvas, geo, data, s, ui) {
         const selected = ui.draft.points.some(
           (p) => p[0] === v.p[0] && p[1] === v.p[1],
         );
-        dot(v.p, 8, selected ? "#dc491f" : "#173f50", "white", 2);
+        dot(
+          v.p,
+          8,
+          ui.erasing ? "#b3261e" : selected ? "#dc491f" : "#173f50",
+          "white",
+          2,
+        );
         const [a, u] = sp(v.p);
         g.font = "bold 10px system-ui";
         g.textAlign = "center";
@@ -796,6 +802,7 @@ export function createMap(canvas, geo, data, s, ui) {
       ui.tab,
       ui.grid,
       ui.selected,
+      ui.erasing,
       s.owned.length,
       s.stations.length,
     ];
@@ -928,10 +935,19 @@ export function createMap(canvas, geo, data, s, ui) {
           "#00877b66",
         );
     if (ui.tab === 0 && ui.shift) switching(left, top, right, bottom);
-    if (ui.tab === 0 && ui.hovered && draft.points.length) {
-      c.setLineDash([6, 6]);
-      path([draft.points.at(-1), ui.hovered.p], "#18a46f", 4);
-      c.setLineDash([]);
+    // The leg being drawn: through any tunnel bends to the hovered station
+    // or the pointer.
+    if (ui.tab === 0 && draft.points.length) {
+      const via = draft.via || [],
+        end = ui.hovered?.p || ui.cursor,
+        pending = [draft.points.at(-1), ...via];
+      if (end) pending.push(end);
+      if (pending.length > 1) {
+        c.setLineDash([6, 6]);
+        path(pending, "#18a46f", 4);
+        c.setLineDash([]);
+      }
+      for (const v of via) dot(v, 4, "white", "#18a46f", 2);
     }
     route(draft, s.lines.length, true);
     if (ui.review)

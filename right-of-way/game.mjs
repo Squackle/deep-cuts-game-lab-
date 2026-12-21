@@ -46,6 +46,8 @@ import {
   migrate,
   nextColor,
   removeStop,
+  withoutStation,
+  drawn,
 } from "./lines.mjs";
 import {
   borrow,
@@ -84,6 +86,8 @@ const icon = (d) =>
   '<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="' +
   d +
   '"/></svg>';
+// Waste bin, for deleting stations.
+const bin = "M4 7h16M10 11v6M14 11v6M5 7l1 13h12l1-13M9 7V4h6v3";
 const sound = createSound();
 let message;
 function notify(t) {
@@ -138,8 +142,10 @@ function save() {
 const ui = {
   tab: 0,
   selected: "",
-  draft: { points: [], legs: [], mode: 0, fare: 1.25, method: "cut" },
+  draft: { points: [], legs: [], via: [], mode: 0, fare: 1.25, method: "cut" },
   placing: true,
+  erasing: false,
+  cursor: null,
   ring: [],
   drawing: false,
   cleared,
@@ -170,6 +176,7 @@ if (
   Object.assign(d, s.draft);
   ui.placing = false;
 }
+if (!Array.isArray(d.via)) d.via = [];
 s.draft = d;
 async function file(path) {
   const res = await fetch(path);
@@ -546,11 +553,83 @@ const methods = {
 function routed() {
   return d.mode < 2 || d.method === "cut";
 }
+// Deep tunnels are bored where the player draws them: a station, taps on the
+// map to bend the tunnel, then the next station.
+const bored = () => d.mode >= 2 && d.method === "deep";
+const tunnelling = () =>
+  ui.tab === 0 &&
+  !ui.placing &&
+  !ui.erasing &&
+  !d.editing &&
+  bored() &&
+  d.points.length > 0;
+function bend(p) {
+  const via = d.via,
+    last = d.points.at(-1);
+  if (distance(map.screen(via.at(-1) || last), map.screen(p)) < 12) return;
+  if (via.length >= 40)
+    return notify("Up to 40 bends. Tap a station to finish the tunnel.");
+  const pos = p.map(Math.round);
+  if (
+    d.mode < 3 &&
+    quote(
+      {
+        ...d,
+        points: [...d.points, pos],
+        legs: [...d.legs, drawn(last, via, pos)],
+      },
+      s.owned,
+    ).rights
+  )
+    return notify("Unlock the districts on the way first.");
+  via.push(pos);
+  sound.play("place");
+  save();
+}
+// Deleting a station: lines through it skip it and keep their track. A line
+// left with one stop retires. Nothing is refunded.
+function eraseStation(v) {
+  if (!v) return notify("Tap a station to delete it.");
+  const at = (l) => l.points.some((q) => distance(q, v.p) < 1),
+    using = s.lines.filter(at),
+    ends = using.filter((l) => withoutStation(l, v.p).points.length < 2),
+    skip = using.filter((l) => !ends.includes(l)),
+    names = (ls) => ls.map(lineName).join(", ");
+  if (
+    using.length &&
+    !confirm(
+      [
+        "Delete this station?",
+        skip.length &&
+          names(skip) + (skip.length > 1 ? " skip it." : " skips it."),
+        ends.length &&
+          names(ends) + (ends.length > 1 ? " retire." : " retires."),
+        "No refund.",
+      ]
+        .filter(Boolean)
+        .join(" "),
+    )
+  )
+    return;
+  if (d.editing && using.some((l) => l.id === d.editing)) resetRoute();
+  else if (at(d)) {
+    Object.assign(d, withoutStation(d, v.p));
+    d.via = [];
+  }
+  for (const l of using) Object.assign(l, withoutStation(l, v.p));
+  for (let i = s.lines.length - 1; i >= 0; i--)
+    if (s.lines[i].points.length < 2) s.lines.splice(i, 1);
+  s.stations.splice(s.stations.indexOf(v), 1);
+  sound.play("place");
+  if (using.length) refresh();
+  else save();
+}
 let drafts = 0;
 function resetRoute() {
   drafts++;
   d.points = [];
   d.legs = [];
+  d.via = [];
   delete d.editing;
   delete d.color;
   ui.edits = [];
@@ -596,7 +675,7 @@ function editStop(pos) {
     );
   const next =
     k >= 0
-      ? removeStop(d, k, leg)
+      ? removeStop(d, k, leg, bored())
       : addStop(d, pos, insertion(d.points, pos), leg);
   if (typeof next === "string") return notify(next);
   if (
@@ -648,6 +727,7 @@ function selectStation(p) {
   const found = s.stations
     .filter((a) => distance(map.screen(a.p), map.screen(p)) < reach)
     .sort((a, b) => distance(p, a.p) - distance(p, b.p))[0];
+  if (ui.erasing) return eraseStation(found);
   if (ui.placing) {
     const node = roads.snap(p, 180, s.owned);
     if (routed() && node < 0)
@@ -662,7 +742,9 @@ function selectStation(p) {
     save();
   } else {
     if (!found)
-      return notify("Select a station dot, or choose Place to add one.");
+      return tunnelling()
+        ? bend(p)
+        : notify("Select a station dot, or choose Place to add one.");
     if (d.editing) return editStop(found.p);
     const pos = found.p,
       last = d.points.at(-1);
@@ -696,9 +778,12 @@ function selectStation(p) {
         d.legs.pop();
         return notify("Unlock the districts between stations first.");
       }
+      d.via = [];
       sound.play("place");
+      save();
     };
-    if (!last || !routed()) return attach(last ? [last, pos] : null);
+    if (!last || !routed())
+      return attach(last ? drawn(last, bored() ? d.via : [], pos) : null);
     // Long road routes are found in the worker; ignore the answer if the plan moved on.
     const plan = [
       drafts,
@@ -748,7 +833,7 @@ function forecastDraft(extra, done, slot) {
     ? {
         ...d,
         points: [...d.points, extra],
-        legs: [...d.legs, [d.points.at(-1), extra]],
+        legs: [...d.legs, drawn(d.points.at(-1), d.via, extra)],
       }
     : d;
   if (line.points.length < 2) return done(null);
@@ -761,6 +846,7 @@ function forecastDraft(extra, done, slot) {
         s.lines.length,
         s.month,
         d.editing,
+        extra ? d.via.flat().join() : "",
       ].join() + line.points.flat().join();
   if (previews.get("base") !== base) previews.clear();
   previews.set("base", base);
@@ -801,6 +887,11 @@ function hover(e, p) {
       )[0];
   tag.style.left = e.clientX + 16 + "px";
   tag.style.top = e.clientY - 12 + "px";
+  // A drawn tunnel follows the pointer until the next tap.
+  if (tunnelling()) {
+    ui.cursor = map.world(p);
+    map.render();
+  }
   if ((found || null) === (ui.hovered || null)) return;
   ui.hovered = found || null;
   if (!found) {
@@ -853,32 +944,40 @@ function build() {
   const review = (ui.review = surface ? reviewCache : null);
   const works = line ? editCost(quote(line, s.owned), q) : q.cost;
   const sum = works + (review ? review.cost + review.clear : 0);
-  const occupied = s.stations.filter(
-    (v) =>
-      !s.lines.some((l) => l.points.some((p) => distance(p, v.p) < 1)) &&
-      !d.points.some((p) => distance(p, v.p) < 1),
-  );
   $("panel").innerHTML =
     "<h2>" +
     (line
       ? '<span style="color:' + ink(line) + '">●</span> Edit ' + lineName(line)
       : "Build a line") +
-    '</h2><div class="pair">' +
-    button("place", "1 · Place stations", ui.placing ? "active" : "") +
-    button("connect", "2 · Connect", !ui.placing ? "active" : "") +
+    '</h2><div class="pair steps">' +
+    button(
+      "place",
+      "1 · Place stations",
+      ui.placing && !ui.erasing ? "active" : "",
+    ) +
+    button(
+      "connect",
+      "2 · Connect",
+      !ui.placing && !ui.erasing ? "active" : "",
+    ) +
+    button("erase", icon(bin), ui.erasing ? "active" : "") +
     "</div>" +
     '<div class="hint">' +
-    (ui.placing
-      ? (routed()
-          ? "Click near a street to snap a station to the road."
-          : "Click on land to place rail stations.") +
-        " Switch to Connect when ready."
-      : line
-        ? "Tap a station to add it where it fits best. Tap a stop on the line to remove it."
-        : "Click station dots in travel order. " +
-          (routed()
-            ? "The line follows mapped roads."
-            : "Track runs directly between stations.")) +
+    (ui.erasing
+      ? "Tap a station to delete it. Lines skip it; no refund."
+      : ui.placing
+        ? (routed()
+            ? "Click near a street to snap a station to the road."
+            : "Click on land to place rail stations.") +
+          " Switch to Connect when ready."
+        : line
+          ? "Tap a station to add it where it fits best. Tap a stop on the line to remove it."
+          : bored()
+            ? "Tap a station, tap the map to bend the tunnel, then tap the next station."
+            : "Click station dots in travel order. " +
+              (routed()
+                ? "The line follows mapped roads."
+                : "Track runs directly between stations.")) +
     "</div>" +
     (line
       ? row(
@@ -901,9 +1000,8 @@ function build() {
       : "") +
     row("Guideway / km", money(q.rate)) +
     row("Platform / stop", money(q.station)) +
-    (ui.placing
-      ? row("Stations on map", num(s.stations.length)) +
-        button("remove", "Remove last unused station", "", !occupied.length)
+    (ui.placing || ui.erasing
+      ? row("Stations on map", num(s.stations.length))
       : "") +
     fare(d, "ticket") +
     row("Connected · " + q.km.toFixed(2) + " km", d.points.length) +
@@ -924,7 +1022,7 @@ function build() {
       ? '<div class="row">' +
         button(
           "undoStop",
-          line ? "Undo" : "Undo stop",
+          line ? "Undo" : d.via.length ? "Undo bend" : "Undo stop",
           "",
           !!line && !ui.edits.length,
         ) +
@@ -967,20 +1065,20 @@ function build() {
     panel();
     map.render();
   }
+  $("erase").title = $("erase").ariaLabel = "Delete stations";
   on("place", () => {
     ui.placing = true;
+    ui.erasing = false;
     update();
   });
   on("connect", () => {
-    ui.placing = false;
+    ui.placing = ui.erasing = false;
     update();
   });
-  if (ui.placing)
-    on("remove", () => {
-      s.stations.splice(s.stations.indexOf(occupied.at(-1)), 1);
-      save();
-      update();
-    });
+  on("erase", () => {
+    ui.erasing = !ui.erasing;
+    update();
+  });
   if (!line)
     modes.forEach((m, i) =>
       on("mode" + i, () => {
@@ -1011,6 +1109,7 @@ function build() {
   if (d.points.length) {
     on("undoStop", () => {
       if (line) Object.assign(d, ui.edits.pop());
+      else if (d.via.length) d.via.pop();
       else {
         d.points.pop();
         d.legs.pop();
@@ -1661,6 +1760,7 @@ function land() {
 }
 function panel() {
   ui.review = null;
+  ui.cursor = null;
   for (let i = 0; i < 4; i++)
     $("tab" + i).classList.toggle("active", ui.tab === i && !collapsed);
   if (collapsed) {
@@ -1679,11 +1779,14 @@ function click(p) {
   const k = tile(p),
     mid = k.split(",").map((v) => v * 4000 + 2000);
   if (!inside(mid)) return notify("Outside the Texas study area");
-  if ((ui.tab === 0 || ui.tab === 3) && map.water(p))
+  // Tunnels may bend under water and, with corridor rights, locked land.
+  const free = ui.tab === 0 && (ui.erasing || tunnelling());
+  ui.cursor = null;
+  if ((ui.tab === 0 || ui.tab === 3) && !free && map.water(p))
     return notify("Choose a site on dry land");
   if (ui.tab === 2) ui.selected = k;
   else if (ui.tab === 1) return;
-  else if (!s.owned.includes(k))
+  else if (!free && !s.owned.includes(k))
     return notify("Locked tile · use Expand to purchase it");
   else if (ui.tab === 0) selectStation(p);
   else {
@@ -1764,6 +1867,7 @@ function pointers() {
       if (
         ui.tab === 0 &&
         !ui.placing &&
+        !ui.erasing &&
         !d.editing &&
         d.points.length &&
         e.pointerType === "mouse"
@@ -1802,6 +1906,11 @@ function pointers() {
     if (touches.size) last = [...touches.values()][0];
     painting = false;
     moved = true;
+  };
+  canvas.onpointerleave = () => {
+    if (!ui.cursor) return;
+    ui.cursor = null;
+    map.render();
   };
   canvas.onwheel = (e) => {
     e.preventDefault();

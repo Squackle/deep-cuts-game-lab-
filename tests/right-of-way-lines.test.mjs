@@ -10,6 +10,8 @@ import {
   addStop,
   removeStop,
   editCost,
+  withoutStation,
+  drawn,
 } from "../right-of-way/lines.mjs";
 import { quote } from "../right-of-way/engine.mjs";
 import { streets } from "../right-of-way/streets.mjs";
@@ -222,4 +224,66 @@ test("the game numbers lines by id and offers editing", () => {
     /if \(ui\.heat\) inspect\(point\(e\)\);\s*click/,
     "a tap reads the heatmap",
   );
+});
+
+test("deleting a station joins the track either side and keeps bends", () => {
+  const a = [0, 0],
+    b = [1000, 0],
+    c = [2000, 0];
+  const line = {
+    points: [a, b, c],
+    legs: [
+      [a, [500, 400], b],
+      [b, [1500, -300], c],
+    ],
+  };
+  const mid = withoutStation(line, b);
+  assert.deepEqual(mid.points, [a, c]);
+  assert.deepEqual(mid.legs, [[a, [500, 400], b, [1500, -300], c]]);
+  joined(mid);
+  const end = withoutStation(line, c);
+  assert.deepEqual(end.points, [a, b]);
+  assert.deepEqual(end.legs, [line.legs[0]]);
+  const start = withoutStation(line, a);
+  assert.deepEqual(start.legs, [line.legs[1]]);
+  // Down to one stop: the caller retires the line.
+  const short = withoutStation(route([a, b]), a);
+  assert.deepEqual(short, { points: [b], legs: [] });
+  // A route that doesn't stop there is unchanged.
+  assert.deepEqual(withoutStation(line, [7, 7]).points, line.points);
+  // Older saves without legs still work.
+  assert.deepEqual(withoutStation({ points: [a, b, c] }, b).legs, [[a, b, c]]);
+  // The original isn't touched.
+  assert.equal(line.points.length, 3);
+  assert.equal(line.legs.length, 2);
+});
+
+test("removing a stop from a deep tunnel keeps its drawn bends", () => {
+  const a = [0, 0],
+    b = [1000, 0],
+    c = [2000, 0];
+  const line = {
+    points: [a, b, c],
+    legs: [drawn(a, [[500, 400]], b), drawn(b, [], c)],
+  };
+  const kept = removeStop(line, 1, straight, true);
+  assert.deepEqual(kept.legs, [[a, [500, 400], b, c]]);
+  assert.deepEqual(removeStop(line, 1, straight).legs, [[a, c]]);
+});
+
+test("a drawn tunnel costs and takes time along its path, not the straight line", () => {
+  const a = [0, 0],
+    b = [4000, 0],
+    tunnel = (via) => ({
+      points: [a, b],
+      legs: [drawn(a, via, b)],
+      mode: 2,
+      method: "deep",
+    });
+  const direct = quote(tunnel([]), null),
+    bent = quote(tunnel([[2000, 1500]]), null);
+  assert.equal(direct.km.toFixed(2), "4.00");
+  assert.equal(bent.km.toFixed(2), "5.00");
+  assert.ok(bent.cost > direct.cost);
+  assert.ok(bent.times[1] > direct.times[1]);
 });
