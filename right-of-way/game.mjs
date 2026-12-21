@@ -79,8 +79,19 @@ import {
   workAt,
   workOn,
 } from "./works.mjs";
+import {
+  careerKey,
+  pin as pinCash,
+  prepare,
+  sandboxKey,
+  sandboxOn,
+  sandboxState,
+  switchTo,
+} from "./sandbox.mjs";
 const $ = (id) => document.getElementById(id);
-const key = "right-of-way.tx.1",
+// ?sandbox opens the no-budget sandbox, in its own save slot.
+const sandbox = sandboxOn(location.search);
+const key = sandbox ? sandboxKey : careerKey,
   num = (n) => Math.round(n).toLocaleString("en-US");
 // Whole millions drop the ".00" (rewards, milestones).
 const cash = (n) => money(n).replace(".00M", "M");
@@ -137,13 +148,15 @@ const initial = {
   month: 0,
   bonus: false,
 };
-let s = initial,
+let s = sandbox ? sandboxState() : initial,
   fresh = true;
 try {
   const saved = localStorage.getItem(key);
   fresh = !saved;
-  s = JSON.parse(saved) || initial;
+  s = JSON.parse(saved) || s;
 } catch {}
+// The sandbox skips the guide; it has its own paragraph there.
+if (sandbox) (prepare(s), (fresh = false));
 migrate(s);
 migrateFares(s);
 migrateWorks(s);
@@ -487,15 +500,18 @@ function pop(el) {
 }
 function status() {
   const results = now();
-  $("cash").textContent = money(s.cash);
+  pinCash(s);
+  $("cash").textContent = sandbox ? "∞" : money(s.cash);
   $("cash").style.color = s.cash < 0 ? "#ff9678" : "";
-  const goal = nextMilestone(s),
+  const goal = sandbox ? null : nextMilestone(s),
     gate = gated(goal, results);
   tick(results.rides, goal, gate);
   $("goalbar").style.width =
     (goal ? Math.min(100, (100 * results.rides) / goal[0]) : 100) + "%";
   $("goalbar").classList.toggle("held", gate != null);
-  $("rides").parentNode.title = goal
+  $("rides").parentNode.title = sandbox
+    ? "Sandbox · no milestones"
+    : goal
     ? (results.rides < goal[0]
         ? num(goal[0] - results.rides) + " more weekday rides for a "
         : "Rides reached for the ") +
@@ -523,6 +539,8 @@ function refresh() {
   finish(false);
 }
 function goals() {
+  // The sandbox has no milestones, grants or challenges.
+  if (sandbox) return;
   for (const e of checkGoals(s, results)) {
     if (e.type === "milestone") {
       notify("★ " + num(e.rides) + " weekday rides · grant +" + cash(e.reward));
@@ -613,7 +631,8 @@ function month() {
               .join(", ")),
     );
   }
-  for (const note of settle(s, booked)) notify(note);
+  for (const note of settle(s, booked)) if (!sandbox) notify(note);
+  pinCash(s);
   record(s, booked);
   // Lines still building up riders need a fresh forecast each month.
   let change =
@@ -1193,12 +1212,14 @@ function build() {
     q.km > before.km + 0.005 ||
     d.points.some((p) => !line.points.some((v) => distance(v, p) < 1));
   const newKm = line ? Math.max(0, q.km - before.km) : q.km;
-  const months = adds ? buildMonths(d.mode, d.method, newKm) : 0;
+  // In the sandbox, Instant build skips construction time.
+  const instant = sandbox && s.instant;
+  const months = adds && !instant ? buildMonths(d.mode, d.method, newKm) : 0;
   const plan = ready
     ? [d.points.flat().join(), d.mode, d.method, sum.toFixed(3)].join("|")
     : "";
   if (ui.confirm !== plan) ui.confirm = "";
-  const confirming = ready && adds && ui.confirm === plan;
+  const confirming = ready && adds && !instant && ui.confirm === plan;
   const drafted = s.stations.filter(planned).length;
   $("panel").innerHTML =
     "<h2>" +
@@ -1254,6 +1275,17 @@ function build() {
           .join("") +
         "</div>"
       : "") +
+    (sandbox
+      ? '<div class="row instant"><span>' +
+        icon(clock) +
+        "Build time</span>" +
+        button(
+          "instant",
+          s.instant ? "Instant" : "Real",
+          s.instant ? "active" : "",
+        ) +
+        "</div>"
+      : "") +
     row("Guideway / km", money(q.rate)) +
     row("Platform / stop", money(q.station)) +
     (ui.placing || ui.erasing
@@ -1307,7 +1339,7 @@ function build() {
       : ready
         ? button(
             "open",
-            (adds ? icon(crane) : "") +
+            (adds && !instant ? icon(crane) : "") +
               (line
                 ? !adds
                   ? "Save changes"
@@ -1345,6 +1377,17 @@ function build() {
     map.render();
   }
   $("erase").title = $("erase").ariaLabel = "Delete stations";
+  if (sandbox) {
+    $("instant").title = s.instant
+      ? "Lines open as soon as you build them"
+      : "Lines take real construction time";
+    on("instant", () => {
+      s.instant = !s.instant;
+      ui.confirm = "";
+      save();
+      update();
+    });
+  }
   on("place", () => {
     ui.placing = true;
     ui.erasing = false;
@@ -1421,7 +1464,7 @@ function build() {
       )
         return notify("Clear your purchased site first.");
       // First tap shows the cost, build time and finish date to confirm.
-      if (adds && !confirming) {
+      if (adds && !instant && !confirming) {
         const short = shortfall(sum);
         if (short) return notify(short);
         ui.confirm = plan;
@@ -1460,15 +1503,25 @@ function build() {
             cost: sum,
             km: newKm,
           });
-          notify(
-            "Construction started · ready " +
-              readyOn(w.done) +
-              (speed ? "" : " · press play"),
-          );
-          sound.play("dig");
+          if (instant) {
+            // Sandbox: built at once and put on its line straight away.
+            w.done = s.month;
+            advanceWorks(s);
+            const l = assign(s, w, w.line);
+            notify(lineName(l) + " · " + num(l.points.length) + " stops");
+            sound.play(w.line == null ? "open" : "update");
+            worksBadge();
+          } else {
+            notify(
+              "Construction started · ready " +
+                readyOn(w.done) +
+                (speed ? "" : " · press play"),
+            );
+            sound.play("dig");
+          }
         }
         resetRoute();
-        ui.tab = 1;
+        ui.tab = instant ? 0 : 1;
         pop($("cash").parentNode);
       });
     });
@@ -1604,7 +1657,9 @@ function network() {
   $("panel").innerHTML =
     "<h2>My network</h2>" +
     row(icon(car) + " Cars off the road", num(r.cars)) +
-    '<div class="ladder" title="Weekday ride milestones and their grants">' +
+    (sandbox
+      ? ""
+      : '<div class="ladder" title="Weekday ride milestones and their grants">' +
     milestones
       .map(
         ([n, reward]) =>
@@ -1627,7 +1682,7 @@ function network() {
           "</span>",
       )
       .join("") +
-    "</div>" +
+    "</div>") +
     worksPanel() +
     (s.lines.length || s.works.length
       ? ""
@@ -2000,7 +2055,11 @@ function designer(lot) {
           spent: q.cost,
           phase: "building",
         });
-        notify("Construction started. Press play to advance time.");
+        if (sandbox && s.instant) {
+          Object.assign(lot, { opens: s.month, phase: "open", refit: s.month });
+          notify(lot.name + " opened");
+          sound.play("built");
+        } else notify("Construction started. Press play to advance time.");
       });
     save();
   }
@@ -2750,8 +2809,30 @@ function setup() {
     s.coached = true;
     coachUpdate();
   });
+  // Sandbox in and out: the header button and the guide's button.
+  document.body.classList.toggle("sandbox", sandbox);
+  const swap = () => {
+    save();
+    location.href = switchTo(location.href, !sandbox);
+  };
+  $("sandbox").innerHTML = sandbox
+    ? icon("M3 11l9-8 9 8M5 10v10h14V10M10 20v-6h4v6")
+    : icon("M4 20h16M6 20l2-9h8l2 9M9 11V7a3 3 0 0 1 6 0v4");
+  $("sandbox").title = $("sandbox").ariaLabel = sandbox
+    ? "Back to my city"
+    : "Sandbox · design with no budget";
+  on("sandbox", swap);
+  $("mode").textContent = sandbox ? "Back to my city" : "Open sandbox";
+  on("mode", swap);
+  if (sandbox) $("reset").textContent = "Clear sandbox";
   on("reset", () => {
-    if (confirm("Delete your local Right of Way save and start again?")) {
+    if (
+      confirm(
+        sandbox
+          ? "Clear the sandbox and start a blank one? Your city is not touched."
+          : "Delete your local Right of Way save and start again?",
+      )
+    ) {
       resetting = true;
       localStorage.removeItem(key);
       location.reload();
