@@ -24,8 +24,17 @@ import {
   distance,
   inside,
 } from "./engine.mjs";
-import { createMap, colors } from "./map.mjs";
+import { createMap } from "./map.mjs";
 import { makeUpdateWatcher } from "./updates.mjs";
+import {
+  addStop,
+  create,
+  editCost,
+  insertion,
+  migrate,
+  nextColor,
+  removeStop,
+} from "./lines.mjs";
 const $ = (id) => document.getElementById(id);
 const key = "right-of-way.tx.1",
   num = (n) => Math.round(n).toLocaleString("en-US");
@@ -68,10 +77,14 @@ const initial = {
   month: 0,
   bonus: false,
 };
-let s = initial;
+let s = initial,
+  fresh = true;
 try {
-  s = JSON.parse(localStorage.getItem(key)) || initial;
+  const saved = localStorage.getItem(key);
+  fresh = !saved;
+  s = JSON.parse(saved) || initial;
 } catch {}
+migrate(s);
 s.stations ??= s.lines.flatMap((l) => l.points.map((p) => ({ p })));
 const cleared = new Set(s.cleared || []);
 let roads, db;
@@ -112,6 +125,7 @@ const ui = {
   actual: false,
   marker: -1,
   site: null,
+  edits: [],
 };
 const d = ui.draft;
 let speed = 0,
@@ -290,7 +304,92 @@ function routed() {
 function resetRoute() {
   d.points = [];
   d.legs = [];
+  delete d.editing;
+  delete d.color;
+  ui.edits = [];
   ui.review = null;
+}
+const lineName = (l) => modes[l.mode][0] + " " + l.id;
+// The line open for editing, if any.
+function edited() {
+  if (!d.editing) return null;
+  const l = s.lines.find((v) => v.id === d.editing);
+  if (!l) resetRoute();
+  return l || null;
+}
+// The network with the draft in it: in place of the line being edited, or added.
+function withDraft() {
+  const l = edited(),
+    i = l ? s.lines.indexOf(l) : s.lines.length;
+  const lines = s.lines.slice();
+  lines[i] = d;
+  return { lines, i };
+}
+function leg(a, b) {
+  return routed()
+    ? roads.route(
+        roads.snap(a, 0),
+        roads.snap(b, 0),
+        d.mode < 3 ? s.owned : null,
+      )
+    : [a, b];
+}
+// Editing an open line: a new station goes where it adds the least track,
+// a station already on the line comes off it.
+function editStop(pos) {
+  const k = d.points.findIndex((a) => distance(a, pos) < 1);
+  if (k < 0 && routed() && roads.snap(pos, 0) < 0)
+    return notify(
+      "Choose a road station. Place in Bus or Cut & cover mode to snap.",
+    );
+  const next =
+    k >= 0
+      ? removeStop(d, k, leg)
+      : addStop(d, pos, insertion(d.points, pos), leg);
+  if (typeof next === "string") return notify(next);
+  if (
+    d.method === "surface" &&
+    d.mode >= 2 &&
+    next.points.some(
+      (v, i) =>
+        i && s.sites.some((l) => l.ring && band(next.points[i - 1], v, l.ring)),
+    )
+  )
+    return notify("Track conflicts with a project. Choose another alignment.");
+  if (d.mode < 3 && quote({ ...d, ...next }, s.owned).rights)
+    return notify("Unlock the districts between stations first.");
+  ui.edits.push({ points: d.points, legs: d.legs });
+  Object.assign(d, next);
+  save();
+}
+function editLine(l) {
+  if (
+    d.points.length &&
+    d.editing !== l.id &&
+    !confirm("Drop the route you are drawing?")
+  )
+    return;
+  const copy = (v) => structuredClone(v);
+  resetRoute();
+  Object.assign(d, {
+    points: copy(l.points),
+    legs: copy(
+      l.legs?.length === l.points.length - 1
+        ? l.legs
+        : l.points.slice(1).map((p, j) => [l.points[j], p]),
+    ),
+    mode: l.mode,
+    method: l.method,
+    fare: l.fare,
+    editing: l.id,
+    color: l.color,
+  });
+  ui.placing = false;
+  ui.tab = 0;
+  collapsed = false;
+  save();
+  panel();
+  map.focus(l.points);
 }
 function selectStation(p) {
   const found = s.stations
@@ -310,6 +409,7 @@ function selectStation(p) {
   } else {
     if (!found)
       return notify("Select a station dot, or choose Place to add one.");
+    if (d.editing) return editStop(found.p);
     const pos = found.p,
       last = d.points.at(-1);
     if (last && distance(last, pos) < 150)
@@ -361,23 +461,32 @@ function impactRows(v) {
   );
 }
 function build() {
+  const line = edited();
+  if (!line) d.color = nextColor(s.lines);
   const q = quote(d, s.owned),
     ready = d.points.length >= 2;
-  const estimate = ready
-    ? forecast({ ...s, lines: [...s.lines, d] }, data).stats.at(-1)
-    : null;
+  const draftStats = () => {
+    const { lines, i } = withDraft();
+    return forecast({ ...s, lines }, data).stats[i];
+  };
+  const estimate = ready ? draftStats() : null;
   const review = (ui.review =
     ready && d.mode >= 2 && d.method === "surface"
       ? impact(d.points, true, db, cleared)
       : null);
-  const sum = q.cost + (review ? review.cost + review.clear : 0);
+  const works = line ? editCost(quote(line, s.owned), q) : q.cost;
+  const sum = works + (review ? review.cost + review.clear : 0);
   const occupied = s.stations.filter(
     (v) =>
       !s.lines.some((l) => l.points.some((p) => distance(p, v.p) < 1)) &&
       !d.points.some((p) => distance(p, v.p) < 1),
   );
   $("panel").innerHTML =
-    '<h2>Build a line</h2><div class="pair">' +
+    "<h2>" +
+    (line
+      ? '<span style="color:' + line.color + '">●</span> Edit ' + lineName(line)
+      : "Build a line") +
+    '</h2><div class="pair">' +
     button("place", "1 · Place stations", ui.placing ? "active" : "") +
     button("connect", "2 · Connect", !ui.placing ? "active" : "") +
     "</div>" +
@@ -387,19 +496,26 @@ function build() {
           ? "Click near a street to snap a station to the road."
           : "Click on land to place rail stations.") +
         " Switch to Connect when ready."
-      : "Click station dots in travel order. " +
-        (routed()
-          ? "The line follows mapped roads."
-          : "Track runs directly between stations.")) +
+      : line
+        ? "Tap a station to add it where it fits best. Tap a stop on the line to remove it."
+        : "Click station dots in travel order. " +
+          (routed()
+            ? "The line follows mapped roads."
+            : "Track runs directly between stations.")) +
     "</div>" +
-    '<div class="modes">' +
-    modes
-      .map(([name], i) =>
-        button("mode" + i, name, d.mode === i ? "active" : ""),
-      )
-      .join("") +
-    "</div>" +
-    (d.mode >= 2
+    (line
+      ? row(
+          "Service",
+          modes[d.mode][0] + (d.mode >= 2 ? " · " + methods[d.method] : ""),
+        )
+      : '<div class="modes">' +
+        modes
+          .map(([name], i) =>
+            button("mode" + i, name, d.mode === i ? "active" : ""),
+          )
+          .join("") +
+        "</div>") +
+    (d.mode >= 2 && !line
       ? '<small>Track construction</small><div class="pair methods">' +
         Object.entries(methods)
           .map(([k, v]) => button(k, v, d.method === k ? "active" : ""))
@@ -424,28 +540,45 @@ function build() {
           '<span id="box">' + money(estimate.revenue) + "</span>",
         ) +
         row("Operations / month", money(q.expense)) +
-        row("Track, platforms & fleet", money(q.cost - q.rights * 2)) +
-        (q.rights ? row("Corridor rights", money(q.rights * 2)) : "") +
+        (line
+          ? row("New track, platforms & fleet", money(works))
+          : row("Track, platforms & fleet", money(q.cost - q.rights * 2)) +
+            (q.rights ? row("Corridor rights", money(q.rights * 2)) : "")) +
         (review
           ? "<hr><small>20 m right of way</small>" + impactRows(review)
           : "")
       : "") +
     (d.points.length
       ? '<div class="row">' +
-        button("undoStop", "Undo stop") +
-        button("cancel", "Clear route") +
+        button(
+          "undoStop",
+          line ? "Undo" : "Undo stop",
+          "",
+          !!line && !ui.edits.length,
+        ) +
+        button("cancel", line ? "Stop editing" : "Clear route") +
         "</div>"
       : "") +
     (ready
       ? button(
           "open",
-          (review?.hits.length ? "Clear & open" : "Open line") +
+          (line
+            ? review?.hits.length
+              ? "Clear & save"
+              : "Save changes"
+            : review?.hits.length
+              ? "Clear & open"
+              : "Open line") +
             " · " +
             money(sum),
           "primary",
         )
       : "") +
-    '<p class="note">Stations are planned for free. Each service pays for its platforms when it opens. Changing service or construction resets the route but keeps stations.</p>';
+    '<p class="note">' +
+    (line
+      ? "New track, platforms and vehicles are paid when you save. Removed track is not refunded."
+      : "Stations are planned for free. Each service pays for its platforms when it opens. Changing service or construction resets the route but keeps stations.") +
+    "</p>";
   function update() {
     panel();
     map.render();
@@ -464,16 +597,17 @@ function build() {
       save();
       update();
     });
-  modes.forEach((m, i) =>
-    on("mode" + i, () => {
-      if (i === d.mode) return;
-      resetRoute();
-      d.mode = i;
-      d.fare = [1.25, 2, 2.5, 6, 25][i];
-      update();
-    }),
-  );
-  if (d.mode >= 2)
+  if (!line)
+    modes.forEach((m, i) =>
+      on("mode" + i, () => {
+        if (i === d.mode) return;
+        resetRoute();
+        d.mode = i;
+        d.fare = [1.25, 2, 2.5, 6, 25][i];
+        update();
+      }),
+    );
+  if (d.mode >= 2 && !line)
     for (const k of Object.keys(methods))
       on(k, () => {
         if (k !== d.method) {
@@ -487,7 +621,7 @@ function build() {
     if (Number.isFinite(n) && n >= 0 && n <= 250) {
       d.fare = Math.round(n * 100) / 100;
       if (ready) {
-        const t = forecast({ ...s, lines: [...s.lines, d] }, data).stats.at(-1);
+        const t = draftStats();
         $("pred").textContent = num(t.rides);
         $("box").textContent = money(t.revenue);
       }
@@ -496,12 +630,18 @@ function build() {
   $("ticket").onchange = () => readFare("ticket", d);
   if (d.points.length) {
     on("undoStop", () => {
-      d.points.pop();
-      d.legs.pop();
+      if (line) Object.assign(d, ui.edits.pop());
+      else {
+        d.points.pop();
+        d.legs.pop();
+      }
+      save();
       update();
     });
     on("cancel", () => {
+      if (line) ui.tab = 1;
       resetRoute();
+      save();
       update();
     });
   }
@@ -534,10 +674,22 @@ function build() {
         return;
       pay(sum, () => {
         if (review) demolish(review.hits, d.points);
-        s.lines.push({ ...d, method: d.mode < 2 ? "road" : d.method });
+        if (line) {
+          Object.assign(line, { points: d.points, legs: d.legs, fare: d.fare });
+          notify(lineName(line) + " updated");
+        } else {
+          const l = create(s, {
+            points: d.points,
+            legs: d.legs,
+            mode: d.mode,
+            fare: d.fare,
+            method: d.mode < 2 ? "road" : d.method,
+          });
+          s.lines.push(l);
+          notify(lineName(l) + " open · press play to advance time");
+        }
         resetRoute();
         ui.tab = 1;
-        notify("Line " + s.lines.length + " open · press play to advance time");
       });
     });
 }
@@ -567,11 +719,9 @@ function network() {
         const t = r.stats[i];
         return (
           '<hr><h3><span style="color:' +
-          colors[i % 6] +
+          l.color +
           '">●</span> ' +
-          modes[l.mode][0] +
-          " " +
-          (i + 1) +
+          lineName(l) +
           " · " +
           t.km.toFixed(1) +
           " km</h3>" +
@@ -583,7 +733,8 @@ function network() {
           row("Monthly operations", money(t.expense)) +
           '<div class="row">' +
           button("show" + i, "Locate") +
-          button("close" + i, "Retire line") +
+          button("edit" + i, d.editing === l.id ? "Editing" : "Edit") +
+          button("close" + i, "Retire") +
           "</div>"
         );
       })
@@ -593,8 +744,10 @@ function network() {
       if (readFare("fare" + i, l)) refresh();
     };
     on("show" + i, () => map.focus(l.points));
+    on("edit" + i, () => editLine(l));
     on("close" + i, () => {
-      if (confirm("Retire this line permanently? No refund.")) {
+      if (confirm("Retire " + lineName(l) + " permanently? No refund.")) {
+        if (d.editing === l.id) resetRoute();
         s.lines.splice(i, 1);
         refresh();
       }
@@ -1093,6 +1246,19 @@ function draw(p) {
   }
   map.render();
 }
+const cells = new Map();
+// Worker and job counts for the 500 m cell under a screen point.
+function inspect(at) {
+  if (!cells.size)
+    data.zones.forEach((z, i) => cells.set(z[0] + "," + z[1], i));
+  const [x, y] = map.world(at).map((v) => Math.floor(v / 500) * 500 + 250);
+  const id = cells.get(x + "," + y);
+  $("inspect").textContent =
+    num(data.home[id] || 0) +
+    " resident workers · " +
+    num(data.work[id] || 0) +
+    " jobs";
+}
 function pointers() {
   let start, last, moved, painting;
   const touches = new Map();
@@ -1114,17 +1280,7 @@ function pointers() {
   };
   canvas.onpointermove = (e) => {
     if (!touches.has(e.pointerId)) {
-      if (ui.heat) {
-        const [x, y] = map
-          .world(point(e))
-          .map((v) => Math.floor(v / 500) * 500 + 250);
-        const id = data.zones.findIndex((z) => z[0] === x && z[1] === y);
-        $("inspect").textContent =
-          num(data.home[id] || 0) +
-          " resident workers · " +
-          num(data.work[id] || 0) +
-          " jobs";
-      }
+      if (ui.heat) inspect(point(e));
       return;
     }
     const p = point(e);
@@ -1149,8 +1305,11 @@ function pointers() {
   canvas.onpointerup = canvas.onpointercancel = (e) => {
     touches.delete(e.pointerId);
     if (painting) save();
-    else if (!moved && e.type === "pointerup" && e.button === 0)
+    else if (!moved && e.type === "pointerup" && e.button === 0) {
+      // A tap reads the heatmap cell too, since touch has no hover.
+      if (ui.heat) inspect(point(e));
       click(map.world(point(e)));
+    }
     if (touches.size) last = [...touches.values()][0];
     painting = false;
     moved = true;
@@ -1232,6 +1391,10 @@ function setup() {
             : e.target.checked;
       if (!ui.ink) marker(-1);
       $("inspect").hidden = !ui.heat;
+      if (name === "heat" && ui.heat)
+        $("inspect").textContent = matchMedia("(hover: none)").matches
+          ? "Tap a cell for its counts"
+          : "Point at a cell for its counts";
       map.render();
     };
   on("help", () => {
@@ -1249,6 +1412,8 @@ function setup() {
   pointers();
   watchUpdates();
   play(0);
+  // New players start with the guide open.
+  if (fresh) document.querySelector("dialog").showModal();
   let elapsed = 0;
   setInterval(() => {
     if (speed && ++elapsed >= (speed === 1 ? 5 : 1)) {

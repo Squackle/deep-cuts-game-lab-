@@ -559,7 +559,13 @@ a {
 }
 @media (max-width: 760px) {
   #inspect {
-    display: none;
+    top: 104px;
+    bottom: auto;
+    left: 50%;
+    transform: translateX(-50%);
+    border-radius: 6px;
+    box-shadow: var(--shadow);
+    white-space: nowrap;
   }
   #speed svg {
     width: 15px;
