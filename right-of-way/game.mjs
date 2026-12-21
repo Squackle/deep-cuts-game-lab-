@@ -26,6 +26,8 @@ import {
   inside,
 } from "./engine.mjs";
 import { createMap } from "./map.mjs";
+import { compare } from "./reach.mjs";
+import { createTiming } from "./timing.mjs";
 import { blocked, runwayAt, why } from "./airports.mjs";
 import {
   checkGoals,
@@ -328,7 +330,15 @@ function heard({ data: m }) {
     for (const [k, v] of Object.entries(latest))
       if (v.id === m.id) {
         delete latest[k];
-        v.done(m.result ? (v.whole ? m.result : m.result.stats.at(-1)) : m.leg);
+        v.done(
+          "reach" in m
+            ? m.reach
+            : m.result
+              ? v.whole
+                ? m.result
+                : m.result.stats.at(-1)
+              : m.leg,
+        );
       }
 }
 function applyForecast(r, p) {
@@ -348,6 +358,7 @@ function now() {
 }
 function finish(quiet) {
   s.traffic = results.traffic;
+  timing?.update();
   sync(results);
   goals();
   if (quiet) {
@@ -403,6 +414,15 @@ function preview(
     return done(whole ? r : r.stats.at(-1));
   }
   latest[slot] = { done, whole, id: ask({ state: structuredClone(state) }) };
+}
+// Travel time from a spot, now and with the line being drawn (reach.mjs).
+let timing = null;
+function travelTime(message, done) {
+  if (!sim)
+    return done(
+      compare(message.lines, message.plan, data, message.origin, message.opts),
+    );
+  latest.reach = { done, id: ask({ kind: "reach", ...message }) };
 }
 // Road routing for a new leg. Returns through done(leg); null when no path.
 function route(from, to, owned, done) {
@@ -2366,6 +2386,7 @@ function land() {
 function panel() {
   ui.review = null;
   ui.cursor = null;
+  timing?.update();
   for (let i = 0; i < 6; i++)
     $("tab" + i).classList.toggle("active", ui.tab === i && !collapsed);
   $("tabs").parentNode.classList.toggle(
@@ -2384,6 +2405,8 @@ function panel() {
   coachUpdate();
 }
 function click(p) {
+  // Travel time: the tap picks the spot instead.
+  if (ui.timing) return timing.tap(p);
   if (collapsed) return;
   const k = tile(p),
     mid = k.split(",").map((v) => v * 4000 + 2000);
@@ -2654,6 +2677,22 @@ function setup() {
       save();
       map.render();
     }
+  });
+  timing = createTiming({
+    ui,
+    $,
+    icon,
+    request: travelTime,
+    lines: () => s.lines,
+    plan: () =>
+      ui.tab === 0 && d.points.length > 1 ? withDraft().lines : null,
+    opts: () => ({
+      owned: s.owned,
+      sites: s.sites
+        .filter((v) => v.phase === "open" && v.jobs)
+        .map(({ phase, p, jobs, occupancy }) => ({ phase, p, jobs, occupancy })),
+    }),
+    render: () => map.render(),
   });
   on("plus", () => map.zoom(1.5));
   on("minus", () => map.zoom(1 / 1.5));
