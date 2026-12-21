@@ -1319,7 +1319,7 @@ function build() {
         '<b id="profit">…</b></span><span title="Years to pay back, from when you confirm">' +
         icon(clock) +
         '<b id="payback">…</b></span></div>' +
-        '<small id="split" class="split">…</small>' +
+        '<div id="split" class="split">…</div>' +
         (line
           ? row("New track, platforms & fleet", money(works))
           : row("Track, platforms & fleet", money(q.cost - q.rights * 2)) +
