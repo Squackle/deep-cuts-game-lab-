@@ -92,32 +92,38 @@ export function createMap(canvas, geo, data, s, ui) {
       requestAnimationFrame(paint);
     }
   }
+  // Overlay helpers draw on g, mapping world points with sp. Live drawing uses the
+  // camera; cached overlay tiles use the tile's own origin.
+  let g = c,
+    ox = 0,
+    oy = 0;
+  const sp = ([a, b]) => [ox + a * z, oy + b * z];
   function dot(p, r, fill, stroke, width = 1) {
-    c.beginPath();
-    c.arc(...screen(p), r, 0, Math.PI * 2);
-    c.fillStyle = fill;
-    c.fill();
+    g.beginPath();
+    g.arc(...sp(p), r, 0, Math.PI * 2);
+    g.fillStyle = fill;
+    g.fill();
     if (stroke) {
-      c.strokeStyle = stroke;
-      c.lineWidth = width;
-      c.stroke();
+      g.strokeStyle = stroke;
+      g.lineWidth = width;
+      g.stroke();
     }
   }
   function path(points, color, width) {
-    c.beginPath();
-    for (const p of points) c.lineTo(...screen(p));
-    c.lineWidth = width;
-    c.strokeStyle = color;
-    c.stroke();
+    g.beginPath();
+    for (const p of points) g.lineTo(...sp(p));
+    g.lineWidth = width;
+    g.strokeStyle = color;
+    g.stroke();
   }
   function text(t, p, size, color = "#445456") {
-    c.font = "bold " + size + "px system-ui";
-    c.textAlign = "center";
-    c.lineWidth = 3;
-    c.strokeStyle = "#fffff0cd";
-    c.strokeText(t, ...screen(p));
-    c.fillStyle = color;
-    c.fillText(t, ...screen(p));
+    g.font = "bold " + size + "px system-ui";
+    g.textAlign = "center";
+    g.lineWidth = 3;
+    g.strokeStyle = "#fffff0cd";
+    g.strokeText(t, ...sp(p));
+    g.fillStyle = color;
+    g.fillText(t, ...sp(p));
   }
   const layers = {};
   for (const [key, groups] of Object.entries(geo)) {
@@ -402,6 +408,25 @@ export function createMap(canvas, geo, data, s, ui) {
     const [left, top] = world([0, 0]),
       [right, bottom] = world([w, h]);
     const begin = performance.now();
+    // Overlay tiles at the current zoom first, so the next pan starts from cache.
+    if (shown === fingerprint()) {
+      const size = TILE / (z * d);
+      for (
+        let i = Math.floor(left / size) - 1;
+        i <= Math.floor(right / size) + 1;
+        i++
+      )
+        for (
+          let j = Math.floor(top / size) - 1;
+          j <= Math.floor(bottom / size) + 1;
+          j++
+        ) {
+          if (tiles.has("net|" + i + "|" + j)) continue;
+          if (performance.now() - begin > 8) return schedule();
+          net(i, j, size).used = frame;
+        }
+      still = Math.max(still, 3);
+    }
     for (const [step, ring] of [
       [0, 1],
       [-1, 1],
@@ -456,16 +481,16 @@ export function createMap(canvas, geo, data, s, ui) {
   }
   function polygon(points, fill, stroke, width = 1) {
     if (!points.length) return;
-    c.beginPath();
-    c.moveTo(...screen(points[0]));
-    for (let i = 1; i < points.length; i++) c.lineTo(...screen(points[i]));
-    c.closePath();
-    c.fillStyle = fill;
-    c.fill();
+    g.beginPath();
+    g.moveTo(...sp(points[0]));
+    for (let i = 1; i < points.length; i++) g.lineTo(...sp(points[i]));
+    g.closePath();
+    g.fillStyle = fill;
+    g.fill();
     if (stroke) {
-      c.strokeStyle = stroke;
-      c.lineWidth = width;
-      c.stroke();
+      g.strokeStyle = stroke;
+      g.lineWidth = width;
+      g.stroke();
     }
   }
   function clearance() {
@@ -483,7 +508,7 @@ export function createMap(canvas, geo, data, s, ui) {
     }
     for (const { id, ring } of a.hits) {
       const t = Math.max(0, Math.min(1, (progress - (id % 101) / 350) * 1.4));
-      const [u, v] = screen(ring[0]);
+      const [u, v] = sp(ring[0]);
       if (u < -400 || v < -400 || u > w + 400 || v > h + 400) continue;
       c.globalAlpha = 1 - t;
       c.save();
@@ -513,6 +538,312 @@ export function createMap(canvas, geo, data, s, ui) {
     render();
   }
 
+  // Parts of a polyline that cross box, each with its distance along the line in
+  // pixels so dashes continue across tile edges.
+  function pieces(way, box) {
+    if (!box || way.length < 2) return [{ pts: way, offset: 0 }];
+    const [l, t, r, b] = box,
+      out = [];
+    let run = null,
+      length = 0;
+    for (let k = 1; k < way.length; k++) {
+      const p = way[k],
+        q = way[k - 1];
+      if (
+        Math.max(p[0], q[0]) >= l &&
+        Math.min(p[0], q[0]) <= r &&
+        Math.max(p[1], q[1]) >= t &&
+        Math.min(p[1], q[1]) <= b
+      ) {
+        if (!run) out.push((run = { pts: [q], offset: length }));
+        run.pts.push(p);
+      } else run = null;
+      length += Math.hypot(p[0] - q[0], p[1] - q[1]) * z;
+    }
+    return out;
+  }
+  function route(l, i, dashed, box) {
+    if (!l.points.length) return;
+    const col = colors[i % colors.length];
+    const runs = pieces(l.legs?.length ? l.legs.flat() : l.points, box);
+    const stroke = (color, width) => {
+      for (const run of runs) {
+        g.lineDashOffset = -run.offset;
+        path(run.pts, color, width);
+      }
+    };
+    if (l.mode >= 2 && l.method === "surface")
+      stroke("#a84b2955", Math.max(10, 20 * z));
+    if (l.mode >= 2 && l.method === "elevated") {
+      g.save();
+      g.translate(0, 5);
+      stroke("#1b283740", 12);
+      g.restore();
+      stroke("#294246", 10);
+    }
+    stroke("#fff", 8);
+    if (dashed) g.setLineDash([9, 5]);
+    else if (l.mode >= 2 && ["cut", "deep"].includes(l.method))
+      g.setLineDash(l.method === "cut" ? [14, 3] : [3, 4]);
+    stroke(col, 5);
+    g.setLineDash([]);
+    g.lineDashOffset = 0;
+    for (const p of l.points)
+      if (!box || near(p, box[0], box[1], box[2], box[3], 0))
+        dot(p, 5, "white", col, 3);
+  }
+  const near = (p, l, t, r, b, pad) =>
+    p[0] >= l - pad && p[0] <= r + pad && p[1] >= t - pad && p[1] <= b + pad;
+  let extents = new WeakMap();
+  function extent(l) {
+    let e = extents.get(l);
+    if (!e) {
+      e = [Infinity, Infinity, -Infinity, -Infinity];
+      for (const p of l.legs?.length ? l.legs.flat() : l.points) {
+        e[0] = Math.min(e[0], p[0]);
+        e[1] = Math.min(e[1], p[1]);
+        e[2] = Math.max(e[2], p[0]);
+        e[3] = Math.max(e[3], p[1]);
+      }
+      extents.set(l, e);
+    }
+    return e;
+  }
+  // Everything that changes only with construction or the open tab, for the area
+  // l..r, t..b in world metres.
+  function scene(l, t, r, b, tiled) {
+    const pad = 140 / z,
+      box = tiled ? [l - 40 / z, t - 40 / z, r + 40 / z, b + 40 / z] : null;
+    g.save();
+    g.translate(ox, oy);
+    g.scale(z, z);
+    const cells = ui.grid || ui.tab === 2;
+    for (let a = Math.floor(l / 4000); a <= Math.floor(r / 4000); a++)
+      for (let v = Math.floor(t / 4000); v <= Math.floor(b / 4000); v++) {
+        const key = [a, v].join(","),
+          open = s.owned.includes(key),
+          valid = inside([a * 4000 + 2000, v * 4000 + 2000]);
+        if (!open) {
+          g.fillStyle = valid ? "#42596622" : "#42596642";
+          g.fillRect(a * 4000, v * 4000, 4000, 4000);
+        }
+        if (cells && (z > 0.009 || open) && valid) {
+          g.strokeStyle = open ? "#277477aa" : "#3e54594a";
+          g.lineWidth = (open ? 1.4 : 0.8) / z;
+          g.setLineDash([5 / z, 4 / z]);
+          g.strokeRect(a * 4000, v * 4000, 4000, 4000);
+        }
+        if (ui.tab === 2 && key === ui.selected) {
+          g.fillStyle = "#ffa12845";
+          g.fillRect(a * 4000, v * 4000, 4000, 4000);
+        }
+      }
+    g.restore();
+    if (z > 0.06) {
+      for (const [name, a, v, angle] of [
+        ["Lady Bird Lake", 1250, 1090, 0.6],
+        ["Colorado River", -3040, -1900, 1.09],
+      ]) {
+        if (!near([a, v], l, t, r, b, pad)) continue;
+        g.save();
+        g.translate(...sp([a, v]));
+        g.rotate(angle);
+        g.textAlign = "center";
+        g.fillStyle = "#29607b";
+        g.font = "italic 12px Georgia";
+        g.fillText(name, 0, 0);
+        g.restore();
+      }
+    }
+    if (z > 0.042) {
+      for (const [name, a, v] of labels)
+        if (
+          near([a, v], l, t, r, b, pad) &&
+          (z > 0.077 ||
+            !["West Campus", "Bouldin Creek", "Holly", "Clarksville"].includes(
+              name,
+            ))
+        )
+          text(name, [a, v], z > 0.09 ? 14 : 11);
+    }
+    for (const [name, a, v] of places)
+      if ((z <= 0.042 || name !== "Austin") && near([a, v], l, t, r, b, pad))
+        text(name.toUpperCase(), [a, v], z < 0.006 ? 10 : 14, "#173b49");
+    for (const site of s.sites) {
+      if (!near(site.p, l, t, r, b, pad + 600)) continue;
+      const open = site.phase === "open",
+        building = site.phase === "building";
+      polygon(
+        site.ring,
+        open ? "#15977880" : building ? "#f4b74b99" : "#dca56c88",
+        site === ui.site && ui.tab === 3 ? "#dc491f" : "#20504d",
+        2,
+      );
+      if ((open || building) && z > 0.25) {
+        const size = Math.sqrt(site.plan.coverage / 100);
+        g.save();
+        g.clip();
+        const base = site.ring.map((p) =>
+          p.map((v, i) => site.p[i] + (v - site.p[i]) * size),
+        );
+        polygon(base, "#294751", "#fff");
+        const h = Math.min(42, site.plan.stories * z * 2);
+        polygon(
+          base.map(([x, y]) => [x, y - h / z]),
+          open ? "#63c8ac" : "#f6d67c",
+          "#fff",
+        );
+        g.restore();
+      }
+      if (z < 0.22) dot(site.p, 4, open ? "#007758" : "#b47120", "white", 1);
+    }
+    if (ui.tab === 3)
+      for (const line of s.lines)
+        for (const p of line.points)
+          if (near(p, l, t, r, b, 900))
+            dot(p, 900 * z, "#00877b16", "#00877b66");
+    s.lines.forEach((line, i) => {
+      const e = extent(line);
+      if (
+        e[2] >= l - pad &&
+        e[0] <= r + pad &&
+        e[3] >= t - pad &&
+        e[1] <= b + pad
+      )
+        route(line, i, false, box);
+    });
+    if (ui.tab === 0)
+      for (const [i, v] of s.stations.entries()) {
+        if (!near(v.p, l, t, r, b, pad)) continue;
+        const selected = ui.draft.points.some(
+          (p) => p[0] === v.p[0] && p[1] === v.p[1],
+        );
+        dot(v.p, 8, selected ? "#dc491f" : "#173f50", "white", 2);
+        const [a, u] = sp(v.p);
+        g.font = "bold 10px system-ui";
+        g.textAlign = "center";
+        g.fillStyle = "white";
+        g.fillText(i + 1, a, u + 3);
+      }
+    for (const site of s.sites) {
+      if (
+        !["building", "open"].includes(site.phase) ||
+        !near(site.p, l, t, r, b, pad)
+      )
+        continue;
+      const [a, u] = sp(site.p);
+      const park = site.spaces;
+      dot(
+        site.p,
+        10,
+        site.phase === "building" ? "#995719" : park ? "#135aa3" : "#134e45",
+        "white",
+        2,
+      );
+      g.textAlign = "center";
+      g.font = "bold 13px system-ui";
+      g.fillStyle = "#fff";
+      g.fillText(["⌂", "▥", "$", "M", "P"][site.plan.use] || "·", a, u + 4);
+    }
+  }
+  // A short fingerprint of what scene() draws. Any change drops the cached tiles.
+  const ids = new WeakMap();
+  let made = 0;
+  const id = (o) => (o ? ids.get(o) || (ids.set(o, ++made), made) : 0);
+  function fingerprint() {
+    const parts = [
+      z,
+      ui.tab,
+      ui.grid,
+      ui.selected,
+      s.owned.length,
+      s.stations.length,
+    ];
+    for (const l of s.lines)
+      parts.push(id(l), id(l.legs), l.points.length, l.mode, l.method);
+    for (const v of s.sites)
+      parts.push(
+        id(v),
+        v.phase,
+        v.ring?.length,
+        v.spaces,
+        v.plan?.use,
+        v.plan?.stories,
+        v.plan?.coverage,
+      );
+    parts.push(ui.tab === 3 ? id(ui.site) : 0);
+    if (ui.tab === 0) parts.push(ui.draft.points.join(";"));
+    return parts.join("|");
+  }
+  let shown = "",
+    still = 0;
+  // Blit the overlay from tiles at the exact zoom. Returns false when the caller
+  // must draw it live this frame (zoom moving, or tiles not ready yet).
+  function overlay() {
+    const print = fingerprint();
+    if (print !== shown) {
+      for (const [k, v] of [...tiles])
+        if (k.startsWith("net|")) {
+          tiles.delete(k);
+          if (pool.length < 16) pool.push(v.canvas);
+          else v.canvas.width = 0;
+        }
+      extents = new WeakMap();
+      shown = print;
+      still = 0;
+    }
+    if (++still < 3) return false;
+    const size = TILE / (z * d),
+      [left, top] = world([0, 0]),
+      [right, bottom] = world([w, h]);
+    const i0 = Math.floor(left / size),
+      i1 = Math.floor(right / size),
+      j0 = Math.floor(top / size),
+      j1 = Math.floor(bottom / size);
+    const ready = [];
+    for (let i = i0; i <= i1; i++)
+      for (let j = j0; j <= j1; j++) {
+        let tile = tiles.get("net|" + i + "|" + j);
+        if (!tile && spent < 6) {
+          const begin = performance.now();
+          tile = net(i, j, size);
+          spent += performance.now() - begin;
+        }
+        if (!tile) {
+          missing = true;
+          return false;
+        }
+        tile.used = frame;
+        ready.push([i, j, tile]);
+      }
+    const u0 = Math.round((cx - x * z) * d),
+      v0 = Math.round((cy - y * z) * d);
+    c.save();
+    c.setTransform(1, 0, 0, 1, 0, 0);
+    for (const [i, j, tile] of ready)
+      c.drawImage(tile.canvas, u0 + i * TILE, v0 + j * TILE);
+    c.restore();
+    return true;
+  }
+  function net(i, j, size) {
+    const canvas = pool.pop() || document.createElement("canvas");
+    if (canvas.width !== TILE) canvas.width = canvas.height = TILE;
+    g = canvas.getContext("2d");
+    g.setTransform(d, 0, 0, d, 0, 0);
+    g.clearRect(0, 0, TILE, TILE);
+    g.lineCap = "round";
+    g.lineJoin = "round";
+    const keep = [ox, oy];
+    ox = -i * size * z;
+    oy = -j * size * z;
+    scene(i * size, j * size, (i + 1) * size, (j + 1) * size, true);
+    g = c;
+    [ox, oy] = keep;
+    const tile = { canvas, used: frame };
+    tiles.set("net|" + i + "|" + j, tile);
+    drawn++;
+    return tile;
+  }
   const scale = document.querySelector("#scale");
   let scaleText = "";
   function paint() {
@@ -526,90 +857,18 @@ export function createMap(canvas, geo, data, s, ui) {
     blit("base");
     if (ui.heat) blit(ui.heat);
     if (ui.actual) blit("transit", ui.opacity);
+    ox = cx - x * z;
+    oy = cy - y * z;
+    g = c;
     c.lineCap = "round";
     c.lineJoin = "round";
-    c.save();
-    c.translate(cx - x * z, cy - y * z);
-    c.scale(z, z);
-    const cells = ui.grid || ui.tab === 2;
-    for (let a = Math.floor(left / 4000); a <= Math.floor(right / 4000); a++)
-      for (
-        let b = Math.floor(top / 4000);
-        b <= Math.floor(bottom / 4000);
-        b++
-      ) {
-        const key = [a, b].join(","),
-          open = s.owned.includes(key),
-          valid = inside([a * 4000 + 2000, b * 4000 + 2000]);
-        if (!open) {
-          c.fillStyle = valid ? "#42596622" : "#42596642";
-          c.fillRect(a * 4000, b * 4000, 4000, 4000);
-        }
-        if (cells && (z > 0.009 || open) && valid) {
-          c.strokeStyle = open ? "#277477aa" : "#3e54594a";
-          c.lineWidth = (open ? 1.4 : 0.8) / z;
-          c.setLineDash([5 / z, 4 / z]);
-          c.strokeRect(a * 4000, b * 4000, 4000, 4000);
-        }
-        if (ui.tab === 2 && key === ui.selected) {
-          c.fillStyle = "#ffa12845";
-          c.fillRect(a * 4000, b * 4000, 4000, 4000);
-        }
-      }
-    c.restore();
-    if (z > 0.06) {
-      for (const [name, a, b, angle] of [
-        ["Lady Bird Lake", 1250, 1090, 0.6],
-        ["Colorado River", -3040, -1900, 1.09],
-      ]) {
-        c.save();
-        c.translate(...screen([a, b]));
-        c.rotate(angle);
-        c.textAlign = "center";
-        c.fillStyle = "#29607b";
-        c.font = "italic 12px Georgia";
-        c.fillText(name, 0, 0);
-        c.restore();
-      }
-    }
-    if (z > 0.042) {
-      for (const [t, a, b] of labels)
-        if (
-          z > 0.077 ||
-          !["West Campus", "Bouldin Creek", "Holly", "Clarksville"].includes(t)
-        )
-          text(t, [a, b], z > 0.09 ? 14 : 11);
-    }
-    for (const [t, a, b] of places)
-      if (z <= 0.042 || t !== "Austin")
-        text(t.toUpperCase(), [a, b], z < 0.006 ? 10 : 14, "#173b49");
-    for (const site of s.sites) {
-      const open = site.phase === "open",
-        building = site.phase === "building";
-      polygon(
-        site.ring,
-        open ? "#15977880" : building ? "#f4b74b99" : "#dca56c88",
-        site === ui.site && ui.tab === 3 ? "#dc491f" : "#20504d",
-        2,
-      );
-      if ((open || building) && z > 0.25) {
-        const size = Math.sqrt(site.plan.coverage / 100);
-        c.save();
-        c.clip();
-        const pad = site.ring.map((p) =>
-          p.map((v, i) => site.p[i] + (v - site.p[i]) * size),
-        );
-        polygon(pad, "#294751", "#fff");
-        const h = Math.min(42, site.plan.stories * z * 2);
-        polygon(
-          pad.map(([x, y]) => [x, y - h / z]),
-          open ? "#63c8ac" : "#f6d67c",
-          "#fff",
-        );
-        c.restore();
-      }
-      if (z < 0.22) dot(site.p, 4, open ? "#007758" : "#b47120", "white", 1);
-    }
+    // Lines, stations, sites and labels only change with construction or the open
+    // tab, so while the zoom holds they come from cached tiles at the exact zoom.
+    if (!overlay()) scene(left, top, right, bottom);
+    ox = cx - x * z;
+    oy = cy - y * z;
+    g = c;
+    const draft = ui.draft;
     if (ui.tab === 3) {
       const outline = ui.drawing
         ? ui.ring
@@ -619,62 +878,15 @@ export function createMap(canvas, geo, data, s, ui) {
       polygon(outline, "#ffad383d", "#c35018", 2);
       outline.forEach((p) => dot(p, 4, "white", "#c35018", 2));
     }
-    const draft = ui.draft;
-    if (ui.tab === 0 || ui.tab === 3) {
-      for (const l of ui.tab === 0 ? [draft] : s.lines) {
-        const r = ui.tab === 3 ? 900 : [800, 950, 1100, 2200, 3000][l.mode];
-        for (const p of l.points) dot(p, r * z, "#00877b16", "#00877b66");
-      }
-    }
-    for (const [i, l] of [...s.lines, draft].entries()) {
-      if (!l.points.length) continue;
-      const col = colors[i % colors.length];
-      const route = l.legs?.length ? l.legs.flat() : l.points;
-      if (l.mode >= 2 && l.method === "surface")
-        path(route, "#a84b2955", Math.max(10, 20 * z));
-      if (l.mode >= 2 && l.method === "elevated") {
-        c.save();
-        c.translate(0, 5);
-        path(route, "#1b283740", 12);
-        c.restore();
-        path(route, "#294246", 10);
-      }
-      path(route, "#fff", 8);
-      if (l === draft) c.setLineDash([9, 5]);
-      else if (l.mode >= 2 && ["cut", "deep"].includes(l.method))
-        c.setLineDash(l.method === "cut" ? [14, 3] : [3, 4]);
-      path(route, col, 5);
-      c.setLineDash([]);
-      l.points.forEach((p) => dot(p, 5, "white", col, 3));
-    }
     if (ui.tab === 0)
-      for (const [i, v] of s.stations.entries()) {
-        const selected = draft.points.some(
-          (p) => p[0] === v.p[0] && p[1] === v.p[1],
+      for (const p of draft.points)
+        dot(
+          p,
+          [800, 950, 1100, 2200, 3000][draft.mode] * z,
+          "#00877b16",
+          "#00877b66",
         );
-        dot(v.p, 8, selected ? "#dc491f" : "#173f50", "white", 2);
-        const [a, b] = screen(v.p);
-        c.font = "bold 10px system-ui";
-        c.textAlign = "center";
-        c.fillStyle = "white";
-        c.fillText(i + 1, a, b + 3);
-      }
-    for (const site of s.sites) {
-      if (!["building", "open"].includes(site.phase)) continue;
-      const [a, b] = screen(site.p);
-      const park = site.spaces;
-      dot(
-        site.p,
-        10,
-        site.phase === "building" ? "#995719" : park ? "#135aa3" : "#134e45",
-        "white",
-        2,
-      );
-      c.textAlign = "center";
-      c.font = "bold 13px system-ui";
-      c.fillStyle = "#fff";
-      c.fillText(["⌂", "▥", "$", "M", "P"][site.plan.use] || "·", a, b + 4);
-    }
+    route(draft, s.lines.length, true);
     if (ui.review)
       for (const v of ui.review.hits) polygon(v.ring, "#f0652bbe", "#a1330d");
     clearance();

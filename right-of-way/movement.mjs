@@ -132,7 +132,7 @@ export function movement(map, s, ui) {
           // One batch alights at this stop while another walks toward the next departure.
           if (time < 2) {
             const [u, v] = map.screen(r.stops[forward ? k : k + 1].p);
-            c.fillStyle = "#234556";
+            c.fillStyle = "#142b37";
             for (let i = 0; i < Math.min(22, r.rides); i++) {
               const f = Math.max(0, 1 - (time - 0.55 - i * 0.035) * 2);
               if (f)
@@ -183,7 +183,7 @@ export function movement(map, s, ui) {
               const sx = a + dx * f + jitter,
                 sy = b + dy * f + ((seed % 17) - 8) * 0.6;
               if (sx < 0 || sy < 0 || sx > w || sy > h) continue;
-              c.fillStyle = i % 3 ? "#142b37" : "#b63b18";
+              c.fillStyle = "#142b37";
               c.fillRect(sx | 0, sy | 0, z > 0.45 ? 3 : 2, z > 0.45 ? 5 : 3);
               remaining--;
             }
@@ -193,12 +193,16 @@ export function movement(map, s, ui) {
         c.save();
         c.translate(x, y);
         c.rotate(angle + (forward ? 0 : Math.PI));
-        // Small flat vehicle: dark outline, line colour, darker nose for direction.
-        const size = r.rail ? 12 : 8;
+        const size = r.rail ? 14 : 9;
         c.fillStyle = "#102a39";
-        c.fillRect(-size, -4, size * 2, 8);
+        c.fillRect(-size, -5, size * 2, 11);
+        c.fillStyle = "#fff";
+        c.fillRect(1 - size, -4, size * 2 - 2, 8);
         c.fillStyle = colors[r.i % colors.length];
-        c.fillRect(1 - size, -3, size * 2 - 5, 6);
+        c.fillRect(2 - size, -3, size * 2 - 7, 6);
+        c.fillStyle = "#153446";
+        c.fillRect(size - 4, -3, 2, 6);
+        if (r.rail) c.fillRect(-1, -4, 2, 8);
         c.restore();
       }
     }
