@@ -624,3 +624,37 @@ a {
 #panel:empty {
   display: none;
 }
+#update {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: #132d38;
+  color: white;
+  padding: 6px 6px 6px 14px;
+  border-radius: 10px;
+  box-shadow: var(--shadow);
+  white-space: nowrap;
+}
+#update[hidden] {
+  display: none;
+}
+#update #reload {
+  background: var(--accent);
+  border: 0;
+  color: white;
+  padding: 6px 12px;
+  font-weight: 600;
+}
+#update #later {
+  background: none;
+  border: 0;
+  color: white;
+  font-size: 18px;
+  line-height: 1;
+  padding: 4px 8px;
+}

@@ -25,6 +25,7 @@ import {
   inside,
 } from "./engine.mjs";
 import { createMap, colors } from "./map.mjs";
+import { makeUpdateWatcher } from "./updates.mjs";
 const $ = (id) => document.getElementById(id);
 const key = "right-of-way.tx.1",
   num = (n) => Math.round(n).toLocaleString("en-US");
@@ -87,7 +88,9 @@ for (const lot of s.sites)
     lot.homes = Math.round((lot.residents || 0) / 1.25);
     lot.legacy = true;
   }
+let resetting = false;
 function save() {
+  if (resetting) return;
   try {
     localStorage.setItem(key, JSON.stringify(s));
   } catch {
@@ -111,6 +114,16 @@ const ui = {
   site: null,
 };
 const d = ui.draft;
+// The route being drawn is saved with the game, so a reload keeps it.
+if (
+  Array.isArray(s.draft?.points) &&
+  s.draft.points.length &&
+  s.draft.legs?.length === s.draft.points.length - 1
+) {
+  Object.assign(d, s.draft);
+  ui.placing = false;
+}
+s.draft = d;
 let speed = 0,
   results,
   data,
@@ -1228,11 +1241,13 @@ function setup() {
   on("close", () => document.querySelector("dialog").close());
   on("reset", () => {
     if (confirm("Delete your local Right of Way save and start again?")) {
+      resetting = true;
       localStorage.removeItem(key);
       location.reload();
     }
   });
   pointers();
+  watchUpdates();
   play(0);
   let elapsed = 0;
   setInterval(() => {
@@ -1242,6 +1257,28 @@ function setup() {
     }
   }, 1000);
 }
+// Offers a reload when a new version is deployed while the game is open.
+function watchUpdates() {
+  const box = $("update");
+  const updates = makeUpdateWatcher({
+    onUpdate: () => (box.hidden = false),
+  });
+  on("reload", () => {
+    save();
+    location.reload();
+  });
+  on("later", () => (box.hidden = true));
+  updates.check({ force: true });
+  setInterval(() => updates.check(), 5 * 60 * 1000);
+  addEventListener("focus", () => updates.check());
+  addEventListener("online", () => updates.check());
+  window.__rightOfWay = { checkForUpdate: () => updates.check({ force: true }) };
+}
+addEventListener("pagehide", save);
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) save();
+  else if (window.__rightOfWay) window.__rightOfWay.checkForUpdate();
+});
 start().catch((e) => {
   console.error(e);
   $("notice").textContent = "Could not load the regional map. Reload to retry.";
