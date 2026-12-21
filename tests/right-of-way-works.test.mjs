@@ -131,7 +131,7 @@ test("join meets at either end and refuses a loop back onto the line", () => {
   assert.equal(join(route([a, b, c]), route([c, a])), null, "no repeat stop");
 });
 
-test("other services and constructions can't be joined", () => {
+test("other services can't be joined; rail of another construction can", () => {
   const s = state({
     lines: [
       { ...route([a, b]), id: 1, mode: 2, method: "deep" },
@@ -142,9 +142,11 @@ test("other services and constructions can't be joined", () => {
   const w = startWork(s, { ...route([b, c]), mode: 2, method: "cut", km: 1 });
   s.month = w.done;
   advanceWorks(s);
-  assert.deepEqual(targets(s, w), [null, 2]);
-  assert.equal(assign(s, w, 1), null);
+  assert.deepEqual(targets(s, w), [null, 1, 2]);
   assert.equal(assign(s, w, 3), null);
+  const l = assign(s, w, 1);
+  assert.deepEqual(l.points, [a, b, c]);
+  assert.deepEqual(l.kinds, ["deep", "cut"], "each stretch keeps its build");
 });
 
 test("an edit to an open line is built first and then added to that line", () => {

@@ -1,6 +1,6 @@
 import { distance, inside, tile } from "./engine.mjs";
 import { rules } from "./economy.mjs";
-import { track } from "./lines.mjs";
+import { kindAt } from "./depth.mjs";
 export const sqft = 10.76391;
 export function area(p) {
   let a = 0;
@@ -99,8 +99,7 @@ export function validSite(p, s, water) {
     return "Keep the station outside your project.";
   for (const line of s.lines)
     if (
-      line.method === "surface" &&
-      track(line).some((v, i, t) => i && band(t[i - 1], v, p))
+      grounded(line).some((t) => t.some((v, i) => i && band(t[i - 1], v, p)))
     )
       return "Keep clear of surface track.";
   return "";
@@ -202,14 +201,32 @@ export function districtPrice(k, people = 0) {
     Math.round(people / rules.districtPeople),
   );
 }
+// A rail line's ground-level track, as one path per run of surface legs.
+export function grounded(line) {
+  if (line.mode < 2) return [];
+  const legs =
+    line.legs?.length === line.points.length - 1
+      ? line.legs
+      : line.points.slice(1).map((p, i) => [line.points[i], p]);
+  const out = [];
+  let run = null;
+  legs.forEach((leg, i) => {
+    if (kindAt(line, i) !== "surface") return (run = null);
+    if (!run) out.push((run = [leg[0]]));
+    run.push(...leg.slice(1));
+  });
+  return out;
+}
+// Buyout review. A rail path may hold nulls between runs of surface track.
 export function impact(path, rail, db, cleared) {
   const hits = new Map();
   let land = 0;
   if (rail) {
     for (let i = 1; i < path.length; i++) {
       const a = path[i - 1],
-        b = path[i],
-        n = Math.ceil(distance(a, b) / 500);
+        b = path[i];
+      if (!a || !b) continue;
+      const n = Math.ceil(distance(a, b) / 500);
       for (let j = 0; j < n; j++) {
         const p = a.map((v, k) => v + ((b[k] - v) * (j + 0.5)) / n);
         land += (landRate(p) * distance(a, b) * 20 * sqft) / n;

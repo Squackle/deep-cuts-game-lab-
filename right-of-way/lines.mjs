@@ -2,6 +2,14 @@
 // without a map or a page.
 import { distance } from "./engine.mjs";
 
+// Routes may carry kinds: how each leg is built (depth.mjs). Edits keep them
+// in step with the legs; a new end leg takes the route's chosen method.
+const length = (leg) =>
+  (leg || []).reduce((a, v, i) => (i ? a + distance(leg[i - 1], v) : 0), 0);
+// The kind a leg keeps when the stop between two legs goes: the longer one's.
+const longer = (kinds, legs, k) =>
+  length(legs[k - 1]) >= length(legs[k]) ? kinds[k - 1] : kinds[k];
+
 // The first six match the colours older saves were drawn with.
 export const palette = [
   "#ed5027",
@@ -76,9 +84,10 @@ export function insertion(points, p) {
 // or null when none exists. Returns the new { points, legs }, or a reason.
 // With split, a stop inside the route cuts the leg it sits on at its nearest
 // stretch, so drawn bends either side stay.
-export function addStop({ points, legs }, p, k, leg, split = false) {
+export function addStop({ points, legs, kinds, method }, p, k, leg, split = false) {
   const next = points.slice(),
-    paths = legs.slice();
+    paths = legs.slice(),
+    built = Array.isArray(kinds) ? kinds.slice() : null;
   next.splice(k, 0, p);
   if (k > 0 && distance(next[k - 1], p) < 150)
     return "Stops must be at least 150 m apart.";
@@ -93,24 +102,30 @@ export function addStop({ points, legs }, p, k, leg, split = false) {
   }
   if (made.some((m) => !m)) return "No connected path to that stop.";
   // Inside the route, one old leg becomes two; at an end a leg is added.
-  paths.splice(
+  const inner = k > 0 && k < next.length - 1;
+  paths.splice(Math.max(0, k - 1), inner ? 1 : 0, ...made);
+  if (!built) return { points: next, legs: paths };
+  // A stop inside a leg splits it, both halves built as it was.
+  built.splice(
     Math.max(0, k - 1),
-    k > 0 && k < next.length - 1 ? 1 : 0,
-    ...made,
+    inner ? 1 : 0,
+    ...made.map(() => (inner ? (kinds[k - 1] ?? method) : method)),
   );
-  return { points: next, legs: paths };
+  return { points: next, legs: paths, kinds: built };
 }
 
 // Removes the stop at index k and joins its neighbours. With keep, the two
 // legs either side join along the track already there (a drawn tunnel keeps
 // its bends); otherwise leg() finds a new path.
-export function removeStop({ points, legs }, k, leg, keep = false) {
+export function removeStop({ points, legs, kinds }, k, leg, keep = false) {
   if (points.length <= 2) return "A line needs at least 2 stops.";
   const next = points.slice(),
-    paths = legs.slice();
+    paths = legs.slice(),
+    built = Array.isArray(kinds) ? kinds.slice() : null;
   next.splice(k, 1);
-  if (k === 0) paths.splice(0, 1);
-  else if (k === points.length - 1) paths.splice(k - 1, 1);
+  if (k === 0) (paths.splice(0, 1), built?.splice(0, 1));
+  else if (k === points.length - 1)
+    (paths.splice(k - 1, 1), built?.splice(k - 1, 1));
   else {
     if (distance(next[k - 1], next[k]) < 150)
       return "Stops must be at least 150 m apart.";
@@ -119,27 +134,37 @@ export function removeStop({ points, legs }, k, leg, keep = false) {
       : leg(next[k - 1], next[k]);
     if (!joined) return "No connected path between the neighbouring stops.";
     paths.splice(k - 1, 2, joined);
+    built?.splice(k - 1, 2, longer(kinds, legs, k));
   }
-  return { points: next, legs: paths };
+  return built
+    ? { points: next, legs: paths, kinds: built }
+    : { points: next, legs: paths };
 }
 
 // A route with the station at p taken out. Trains keep running on the track
 // that is there, so the legs either side simply join. Returns the route
 // unchanged when it doesn't stop at p; it may be left with fewer than 2 stops.
-export function withoutStation({ points, legs }, p) {
+export function withoutStation({ points, legs, kinds }, p) {
   const k = points.findIndex((q) => distance(q, p) < 1);
   const paths =
     legs?.length === points.length - 1
       ? legs
       : points.slice(1).map((q, j) => [points[j], q]);
-  if (k < 0) return { points, legs: paths };
+  const built = Array.isArray(kinds) ? kinds.slice() : null;
+  if (k < 0) return built ? { points, legs: paths, kinds: built } : { points, legs: paths };
   const next = points.slice(),
     out = paths.slice();
   next.splice(k, 1);
-  if (k === 0) out.splice(0, 1);
-  else if (k === points.length - 1) out.splice(k - 1, 1);
-  else out.splice(k - 1, 2, paths[k - 1].concat(paths[k].slice(1)));
-  return { points: next, legs: next.length > 1 ? out : [] };
+  if (k === 0) (out.splice(0, 1), built?.splice(0, 1));
+  else if (k === points.length - 1)
+    (out.splice(k - 1, 1), built?.splice(k - 1, 1));
+  else {
+    out.splice(k - 1, 2, paths[k - 1].concat(paths[k].slice(1)));
+    built?.splice(k - 1, 2, longer(kinds, paths, k));
+  }
+  const r = { points: next, legs: next.length > 1 ? out : [] };
+  if (built) r.kinds = next.length > 1 ? built : [];
+  return r;
 }
 
 // A leg drawn from a, through the waypoints, to b.

@@ -1763,3 +1763,14 @@ body.sandbox #sandbox {
   gap: 8px;
   margin-top: 8px;
 }
+/* Track depth beside the pointer: white at street level and above, blue below. */
+.gain.depth {
+  color: #fff;
+  font-weight: 600;
+}
+.gain.depth b {
+  color: #ffd27a;
+}
+.gain.depth.under b {
+  color: #8fd3ff;
+}
