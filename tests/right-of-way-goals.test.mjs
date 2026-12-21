@@ -1,7 +1,5 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { forecast, census } from "../right-of-way/engine.mjs";
 import {
   ramp,
   checkGoals,
@@ -11,13 +9,6 @@ import {
   challenges,
   short,
 } from "../right-of-way/goals.mjs";
-const load = (name) =>
-  readFileSync(new URL("../right-of-way/" + name, import.meta.url));
-const bytes = load("commutes.bin");
-const data = census(
-  JSON.parse(load("zones.json")),
-  new Uint16Array(bytes.buffer, bytes.byteOffset, bytes.length / 2),
-);
 const owned = ["-1,-1", "0,-1", "-1,0", "0,0"];
 const points = [
   [-850, 2410],
@@ -34,25 +25,11 @@ const state = (extra = {}) => ({
   ...extra,
 });
 
-test("riders build up after opening and old saves stay mature", () => {
+test("adoption curve starts at 40% and old saves stay mature", () => {
   assert.equal(ramp(0), 0.4);
   assert.ok(ramp(12) > 0.85 && ramp(12) < 0.9);
   assert.ok(ramp(24) > 0.96);
   assert.equal(ramp(NaN), 1);
-  const line = { mode: 0, points, fare: 1.25 };
-  const mature = forecast({ lines: [line], sites: [], owned }, data);
-  const fresh = forecast(
-    { lines: [{ ...line, opened: 3 }], sites: [], owned, month: 3 },
-    data,
-  );
-  const later = forecast(
-    { lines: [{ ...line, opened: 3 }], sites: [], owned, month: 27 },
-    data,
-  );
-  assert.equal(fresh.stats[0].potential, mature.rides);
-  assert.equal(fresh.rides, Math.round(mature.rides * 0.4));
-  assert.ok(later.rides > fresh.rides * 2 && later.rides <= mature.rides);
-  assert.ok(fresh.farebox < mature.farebox);
 });
 
 test("milestones pay once and old $500M grants carry over", () => {

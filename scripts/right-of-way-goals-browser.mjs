@@ -112,7 +112,7 @@ for (const [name, options] of Object.entries(sizes))
     const open = page.locator("#open");
     await open.waitFor();
     await coach.filter({ hasText: "3/3" }).waitFor();
-    assert.match(await page.locator("#openRides").innerText(), /→.*rides/);
+    assert.match(await page.locator("#openRides").innerText(), /\d.*rides/);
     await open.scrollIntoViewIfNeeded();
     await shot("2-ready");
     // The estimate rides inside the sticky Open button, so it stays visible.

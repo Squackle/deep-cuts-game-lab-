@@ -473,8 +473,15 @@ function impactRows(v) {
     row("Demolition", money(v.clear))
   );
 }
+// Settled riders once everyone has switched. The engine's adoption layer
+// (transfers work) fills stats[i].potential; until then rides are instant.
+const adopted = (t) => t.potential ?? t.rides;
 // Opening-month riders → riders once the line has built up.
-const growth = (n) => num(n * ramp(0)) + " → " + num(n);
+// Shown only once the engine reports settled rides (adoption layer live).
+const growth = (n) =>
+  results?.settled === undefined
+    ? num(n)
+    : num(n * ramp(0)) + " → " + num(n);
 function build() {
   const q = quote(d, s.owned),
     ready = d.points.length >= 2;
@@ -713,10 +720,10 @@ function network() {
           row("Potential commuters", num(t.market)) +
           row(
             "Weekday rides",
-            t.potential > t.rides
+            adopted(t) > t.rides
               ? num(t.rides) +
                   ' <span class="grow" title="Riders still building up">↗ ' +
-                  num(t.potential) +
+                  num(adopted(t)) +
                   "</span>"
               : num(t.rides),
           ) +
