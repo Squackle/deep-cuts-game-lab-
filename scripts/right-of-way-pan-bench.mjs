@@ -4,7 +4,9 @@
 //   node scripts/right-of-way-pan-bench.mjs label=http://host/right-of-way/ [label2=url2]
 // PLAYWRIGHT_MODULE points at playwright-core's index.mjs (as in lab-browser-smoke).
 import { readFileSync, appendFileSync } from "node:fs";
-const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || "playwright-core");
+const { chromium } = await import(
+  process.env.PLAYWRIGHT_MODULE || "playwright-core"
+);
 const root = new URL("../right-of-way/", import.meta.url);
 const { streets } = await import(new URL("streets.mjs", root));
 const { inside } = await import(new URL("engine.mjs", root));
@@ -30,7 +32,9 @@ function network() {
     const pts = [];
     for (let k = 0; k <= 8; k++)
       pts.push(
-        ends[0].map((v, m) => v + ((ends[1][m] - v) * k) / 8 + (rnd() - 0.5) * 900),
+        ends[0].map(
+          (v, m) => v + ((ends[1][m] - v) * k) / 8 + (rnd() - 0.5) * 900,
+        ),
       );
     let points = pts,
       legs = [];
@@ -55,13 +59,25 @@ function network() {
       method: mode < 2 ? "road" : i % 2 ? "elevated" : "cut",
     });
   }
-  const s = { cash: 5000, owned, lines, sites: [], drawings: [], month: 3, bonus: true };
+  const s = {
+    cash: 5000,
+    owned,
+    lines,
+    sites: [],
+    drawings: [],
+    month: 3,
+    bonus: true,
+  };
   s.stations = lines.flatMap((l) => l.points.map((p) => ({ p })));
   return JSON.stringify(s);
 }
 
 const profiles = {
-  desktop: { viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1, throttle: 1 },
+  desktop: {
+    viewport: { width: 1280, height: 800 },
+    deviceScaleFactor: 1,
+    throttle: 1,
+  },
   "phone-like (390x844, 2x pixels, 4x CPU slowdown)": {
     viewport: { width: 390, height: 844 },
     deviceScaleFactor: 2,
@@ -71,14 +87,34 @@ const profiles = {
   },
 };
 const state = network();
+// Two neighbouring bus stops near Austin's centre, for a Build-tab planning check.
+const plan = (() => {
+  const lines = JSON.parse(state).lines.filter((l) => l.mode === 0);
+  let best = null;
+  for (const l of lines)
+    for (let k = 1; k < l.points.length; k++) {
+      const [a, b] = [l.points[k - 1], l.points[k]];
+      const far = Math.max(Math.hypot(...a), Math.hypot(...b));
+      if (
+        Math.hypot(a[0] - b[0], a[1] - b[1]) > 400 &&
+        (!best || far < best.far)
+      )
+        best = { a, b, far };
+    }
+  return best;
+})();
 const targets = process.argv.slice(2).map((a) => a.split(/=(.*)/s).slice(0, 2));
 const browser = await chromium.launch();
-const rows = [];
+const rows = [],
+  errors = [];
 for (const [profile, opts] of Object.entries(profiles))
   for (const [label, url] of targets) {
     const { throttle, ...context } = opts;
     const page = await browser.newPage(context);
-    page.on("pageerror", (e) => console.log(label, "pageerror", e.message));
+    page.on("pageerror", (e) => {
+      console.log(label, "pageerror", e.message);
+      errors.push(label + ": " + e.message);
+    });
     await page.addInitScript((s) => {
       localStorage.setItem("right-of-way.tx.1", s);
       HTMLCanvasElement.prototype.setPointerCapture = () => {};
@@ -86,11 +122,39 @@ for (const [profile, opts] of Object.entries(profiles))
     const t0 = Date.now();
     await page.goto(url);
     await page.waitForFunction(
-      () => document.querySelector("#notice")?.hidden && document.querySelector("#tab0"),
+      () =>
+        document.querySelector("#notice")?.hidden &&
+        document.querySelector("#tab0"),
       null,
       { timeout: 180000 },
     );
     const load = Date.now() - t0;
+    let planning = null;
+    if (!opts.isMobile) {
+      // Connect two stations in the Build tab and time the ridership preview.
+      await page.waitForFunction(() =>
+        /\d/.test(document.querySelector("#rides").textContent),
+      );
+      const box = await page.locator("#map").boundingBox();
+      const W = box.width,
+        H = box.height,
+        z = Math.min((W - 340) / 8800, H / 8500);
+      const at = ([px, py]) => [(W + 320) / 2 + px * z, box.y + H / 2 + py * z];
+      await page.click("#connect");
+      await page.mouse.click(...at(plan.a));
+      const t = Date.now();
+      await page.mouse.click(...at(plan.b));
+      planning = await page
+        .waitForFunction(
+          () => /\d/.test(document.querySelector("#pred")?.textContent || ""),
+          null,
+          { timeout: 15000 },
+        )
+        .then(() => Date.now() - t)
+        .catch(() => "failed");
+      console.log(profile, label, "plan preview ms", planning);
+      await page.click("#cancel").catch(() => {});
+    }
     const cdp = await page.context().newCDPSession(page);
     await cdp.send("Emulation.setCPUThrottlingRate", { rate: throttle });
     await page.evaluate(() => document.querySelector("#sp1")?.click());
@@ -155,11 +219,35 @@ for (const [profile, opts] of Object.entries(profiles))
         };
       });
       rows.push({ profile, label, view, ...r });
-      console.log(profile, label, view, "fps", r.fps.toFixed(1), "p95 frame ms", r.p95.toFixed(1), "worst", r.worst.toFixed(0));
+      console.log(
+        profile,
+        label,
+        view,
+        "fps",
+        r.fps.toFixed(1),
+        "p95 frame ms",
+        r.p95.toFixed(1),
+        "worst",
+        r.worst.toFixed(0),
+      );
     }
     const data = requests.filter((u) => /\.(bin|json)(\?|$)/.test(u));
-    rows.push({ profile, label, view: "load", load, downloads: data.length });
-    console.log(profile, label, "load ms", load, "map data requests while playing", data.length);
+    rows.push({
+      profile,
+      label,
+      view: "load",
+      load,
+      downloads: data.length,
+      planning,
+    });
+    console.log(
+      profile,
+      label,
+      "load ms",
+      load,
+      "map data requests while playing",
+      data.length,
+    );
     await page.close();
   }
 await browser.close();
@@ -168,12 +256,30 @@ const table = [
   "|---|---|---|---|---|---|",
   ...rows
     .filter((r) => r.view !== "load")
-    .map((r) => `| ${r.profile} | ${r.label} | ${r.view} | ${r.fps.toFixed(1)} | ${r.p95.toFixed(1)} | ${r.worst.toFixed(0)} |`),
+    .map(
+      (r) =>
+        `| ${r.profile} | ${r.label} | ${r.view} | ${r.fps.toFixed(1)} | ${r.p95.toFixed(1)} | ${r.worst.toFixed(0)} |`,
+    ),
   "",
-  "| Profile | Build | Load (ms) | Map data requests while playing |",
-  "|---|---|---|---|",
-  ...rows.filter((r) => r.view === "load").map((r) => `| ${r.profile} | ${r.label} | ${r.load} | ${r.downloads} |`),
+  "| Profile | Build | Load (ms) | Map data requests while playing | Line preview after 2nd tap (ms) |",
+  "|---|---|---|---|---|",
+  ...rows
+    .filter((r) => r.view === "load")
+    .map(
+      (r) =>
+        `| ${r.profile} | ${r.label} | ${r.load} | ${r.downloads} | ${r.planning ?? "n/a"} |`,
+    ),
 ].join("\n");
 console.log(table);
 if (process.env.GITHUB_STEP_SUMMARY)
-  appendFileSync(process.env.GITHUB_STEP_SUMMARY, "## Right of Way pan benchmark\n\n" + table + "\n");
+  appendFileSync(
+    process.env.GITHUB_STEP_SUMMARY,
+    "## Right of Way pan benchmark\n\n" + table + "\n",
+  );
+if (
+  errors.length ||
+  rows.some((r) => r.planning === "failed" && r.label !== "main")
+) {
+  console.error("Right of Way errors:", errors);
+  process.exitCode = 1;
+}

@@ -189,7 +189,12 @@ export function createMap(canvas, geo, data, s, ui) {
         const pad = width ? width / zz : 0;
         if (width) g.lineWidth = width / zz;
         for (const v of layers[k] || [])
-          if (v.r >= l - pad && v.l <= r + pad && v.t <= b + pad && v.b >= t - pad) {
+          if (
+            v.r >= l - pad &&
+            v.l <= r + pad &&
+            v.t <= b + pad &&
+            v.b >= t - pad
+          ) {
             if (width) g.stroke(v.path);
             else g.fill(v.path, "evenodd");
           }
@@ -199,8 +204,16 @@ export function createMap(canvas, geo, data, s, ui) {
         g.fillStyle = zz > 0.16 ? "#cfc7ba" : "#d6cfc4";
         g.strokeStyle = "#bdb5a7";
         g.lineWidth = 0.6 / zz;
-        for (let bx = Math.floor((l - 300) / 1000); bx <= Math.floor((r + 300) / 1000); bx++)
-          for (let by = Math.floor((t - 300) / 1000); by <= Math.floor((b + 300) / 1000); by++) {
+        for (
+          let bx = Math.floor((l - 300) / 1000);
+          bx <= Math.floor((r + 300) / 1000);
+          bx++
+        )
+          for (
+            let by = Math.floor((t - 300) / 1000);
+            by <= Math.floor((b + 300) / 1000);
+            by++
+          ) {
             const path = block(bx, by);
             g.fill(path);
             if (zz > 0.35) g.stroke(path);
@@ -234,7 +247,13 @@ export function createMap(canvas, geo, data, s, ui) {
       const values = data[kind];
       g.fillStyle = kind === "home" ? "#087d85" : "#c54a18";
       data.zones.forEach(([a, v], i) => {
-        if (a < l - 250 || a > r + 250 || v < t - 250 || v > b + 250 || !values[i])
+        if (
+          a < l - 250 ||
+          a > r + 250 ||
+          v < t - 250 ||
+          v > b + 250 ||
+          !values[i]
+        )
           return;
         g.globalAlpha = Math.min(
           0.85,
@@ -265,7 +284,10 @@ export function createMap(canvas, geo, data, s, ui) {
     return tile;
   }
   function evict() {
-    const limit = Math.max(64, Math.min(160, ((w * h * d * d) / TILE / TILE) * 8));
+    const limit = Math.max(
+      64,
+      Math.min(160, ((w * h * d * d) / TILE / TILE) * 8),
+    );
     if (tiles.size <= limit) return;
     const old = [...tiles].filter(([k, v]) => v.used < frame && !keep.has(k));
     old.sort((a, b) => a[1].used - b[1].used);
@@ -306,7 +328,10 @@ export function createMap(canvas, geo, data, s, ui) {
     const order = [];
     for (let i = i0; i <= i1; i++)
       for (let j = j0; j <= j1; j++) order.push([i, j]);
-    order.sort((a, b) => Math.hypot(a[0] - ci, a[1] - cj) - Math.hypot(b[0] - ci, b[1] - cj));
+    order.sort(
+      (a, b) =>
+        Math.hypot(a[0] - ci, a[1] - cj) - Math.hypot(b[0] - ci, b[1] - cj),
+    );
     for (const [i, j] of order) {
       const u = edge(i * size, x, cx),
         v = edge(j * size, y, cy),
@@ -326,7 +351,17 @@ export function createMap(canvas, geo, data, s, ui) {
         if (!parent) continue;
         const sx = ((i - pi * f) * TILE) / f,
           sy = ((j - pj * f) * TILE) / f;
-        c.drawImage(parent.canvas, sx, sy, TILE / f, TILE / f, u, v, u2 - u, v2 - v);
+        c.drawImage(
+          parent.canvas,
+          sx,
+          sy,
+          TILE / f,
+          TILE / f,
+          u,
+          v,
+          u2 - u,
+          v2 - v,
+        );
         break;
       }
     }
@@ -337,8 +372,16 @@ export function createMap(canvas, geo, data, s, ui) {
     prewarming = true;
     for (let L = -8; L <= -6; L++) {
       const size = span(L);
-      for (let i = Math.floor(-128000 / size); i <= Math.floor(55000 / size); i++)
-        for (let j = Math.floor(-60000 / size); j <= Math.floor(145000 / size); j++) {
+      for (
+        let i = Math.floor(-128000 / size);
+        i <= Math.floor(55000 / size);
+        i++
+      )
+        for (
+          let j = Math.floor(-60000 / size);
+          j <= Math.floor(145000 / size);
+          j++
+        ) {
           let near = false;
           for (let a = 0; a <= 4 && !near; a++)
             for (let b = 0; b <= 4 && !near; b++)
@@ -365,8 +408,16 @@ export function createMap(canvas, geo, data, s, ui) {
     ]) {
       const L = level(z) + step,
         size = span(L);
-      for (let i = Math.floor(left / size) - ring; i <= Math.floor(right / size) + ring; i++)
-        for (let j = Math.floor(top / size) - ring; j <= Math.floor(bottom / size) + ring; j++) {
+      for (
+        let i = Math.floor(left / size) - ring;
+        i <= Math.floor(right / size) + ring;
+        i++
+      )
+        for (
+          let j = Math.floor(top / size) - ring;
+          j <= Math.floor(bottom / size) + ring;
+          j++
+        ) {
           if (tiles.has("base|" + L + "|" + i + "|" + j)) continue;
           if (performance.now() - begin > 8) return schedule();
           draw("base", L, i, j).used = frame;
@@ -390,7 +441,13 @@ export function createMap(canvas, geo, data, s, ui) {
         for (let by = Math.floor(t / 1000); by <= Math.floor(bt / 1000); by++)
           blocks.delete(bx * 4096 + by);
       for (const [k, v] of tiles)
-        if (k.startsWith("base|") && v.r >= l && v.l <= r && v.b >= t && v.t <= bt) {
+        if (
+          k.startsWith("base|") &&
+          v.r >= l &&
+          v.l <= r &&
+          v.b >= t &&
+          v.t <= bt
+        ) {
           tiles.delete(k);
           keep.delete(k);
         }
