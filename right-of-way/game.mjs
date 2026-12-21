@@ -26,6 +26,7 @@ import {
   inside,
 } from "./engine.mjs";
 import { createMap } from "./map.mjs";
+import { blocked, runwayAt, why } from "./airports.mjs";
 import {
   checkGoals,
   coach,
@@ -766,6 +767,13 @@ function editStop(pos) {
     )
   )
     return notify("Track conflicts with a project. Choose another alignment.");
+  // Only new track is checked; older saves may already cross a runway.
+  const strip = blocked(
+    next.legs.filter((v) => !d.legs.includes(v)),
+    d.mode,
+    d.method,
+  );
+  if (strip) return notify(why(strip, d.mode));
   if (d.mode < 3 && quote({ ...d, ...next }, s.owned).rights)
     return notify("Unlock the districts between stations first.");
   ui.edits.push({ points: d.points, legs: d.legs });
@@ -816,6 +824,9 @@ function selectStation(p) {
     const pos = routed() ? roads.point(node) : p.map(Math.round);
     if (map.water(pos) || s.sites.some((v) => v.ring && contains(v.ring, pos)))
       return notify("Choose dry land outside a project.");
+    const strip = runwayAt(pos, 20);
+    if (strip)
+      return notify(strip[0] + " runway · place the station beside it.");
     if (s.stations.some((a) => distance(a.p, pos) < 35))
       return notify("Station nearby. Use Connect to select it.");
     // Planned for free; built when a confirmed route through it is finished.
@@ -852,6 +863,8 @@ function selectStation(p) {
           return notify(
             "Track conflicts with a project. Choose another alignment.",
           );
+        const strip = blocked([leg], d.mode, d.method);
+        if (strip) return notify(why(strip, d.mode));
         d.legs.push(leg);
       }
       d.points.push(pos);
@@ -1508,6 +1521,7 @@ function network() {
               " grant",
           ) +
           (t.intercity ? row("Intercity trips", num(t.intercity)) : "") +
+          (t.air ? row("✈ Air passengers", num(t.air)) : "") +
           '<div class="row">' +
           button("show" + i, "Locate") +
           button(
@@ -2082,6 +2096,8 @@ function click(p) {
   ui.cursor = null;
   if ((ui.tab === 0 || ui.tab === 3) && !free && map.water(p))
     return notify("Choose a site on dry land");
+  if (ui.tab === 3 && runwayAt(p))
+    return notify(runwayAt(p)[0] + " runway · choose a site beside it.");
   if (ui.tab === 2) {
     if (s.owned.includes(k)) return notify("Already yours");
     ui.picks.has(k) ? ui.picks.delete(k) : ui.picks.add(k);

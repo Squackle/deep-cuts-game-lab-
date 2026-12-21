@@ -1,4 +1,5 @@
 import { inside, tile } from "./engine.mjs";
+import { airports, daily, runways } from "./airports.mjs";
 export const colors = [
   "#ed5027",
   "#2365cf",
@@ -29,11 +30,16 @@ const labels = [
   ["Hyde Park", 1500, -4670],
   ["Barton Hills", -3700, 2750],
   ["Riverside", 3400, 3060],
-  ["Airport", 7180, 7790],
   ["The Domain", 2300, -14900],
   ["Buda", -9400, 20200],
   ["Schertz", -51600, 78700],
   ["Pflugerville", 12100, -19200],
+  // Passenger airports: code and real trips a day, beside the terminal.
+  ...airports.map((a) => [
+    "✈ " + a.code + " " + Math.round(daily(a) / 1000) + "k/day",
+    a.p[0] + 130,
+    a.p[1] - 260,
+  ]),
 ];
 export function createMap(canvas, geo, data, s, ui) {
   const c = canvas.getContext("2d");
@@ -262,6 +268,24 @@ export function createMap(canvas, geo, data, s, ui) {
       layer("main", "#fffef5", Math.max(1, 46 * zz));
       layer("hwy", "#c9b784", Math.max(2, 80 * zz));
       layer("hwy", "#ffe1a0", Math.max(1, 60 * zz));
+      // Runways in black at their real width, never thinner than 2 px.
+      g.strokeStyle = "#111";
+      g.lineCap = "butt";
+      for (const [, , x1, y1, x2, y2, width] of runways) {
+        if (
+          Math.max(x1, x2) < l - 100 ||
+          Math.min(x1, x2) > r + 100 ||
+          Math.max(y1, y2) < t - 100 ||
+          Math.min(y1, y2) > b + 100
+        )
+          continue;
+        g.lineWidth = Math.max(width, 2 / zz);
+        g.beginPath();
+        g.moveTo(x1, y1);
+        g.lineTo(x2, y2);
+        g.stroke();
+      }
+      g.lineCap = "round";
     },
     transit(g, zz, l, t, r, b) {
       for (const [k, color, width] of [
