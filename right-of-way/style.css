@@ -1693,10 +1693,10 @@ nav button.badge::after {
   height: 10px;
   border-radius: 50%;
 }
-#reach .now {
+#reach .sw.a {
   background: #2367e0;
 }
-#reach .gain {
+#reach .sw.b {
   background: #f08a24;
 }
 #reach em {

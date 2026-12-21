@@ -110,11 +110,11 @@ export function createTiming({ ui, $, icon, request, lines, plan, opts, render }
       icon(clockIcon) +
       r.minutes +
       " min</button>" +
-      '<i class="sw now"></i><b>' +
+      '<i class="sw a"></i><b>' +
       compact(now.jobs) +
       "</b>" +
       (plan
-        ? ' → <i class="sw gain"></i><b>' +
+        ? ' → <i class="sw b"></i><b>' +
           compact(plan.jobs) +
           "</b>" +
           (gained ? "<em>+" + compact(gained) + "</em>" : "")
