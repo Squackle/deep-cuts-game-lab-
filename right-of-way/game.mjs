@@ -1272,7 +1272,9 @@ function watchUpdates() {
   setInterval(() => updates.check(), 5 * 60 * 1000);
   addEventListener("focus", () => updates.check());
   addEventListener("online", () => updates.check());
-  window.__rightOfWay = { checkForUpdate: () => updates.check({ force: true }) };
+  window.__rightOfWay = {
+    checkForUpdate: () => updates.check({ force: true }),
+  };
 }
 addEventListener("pagehide", save);
 document.addEventListener("visibilitychange", () => {

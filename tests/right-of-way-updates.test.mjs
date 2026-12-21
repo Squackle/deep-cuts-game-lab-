@@ -1,7 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { codeFiles, hash, makeUpdateWatcher } from "../right-of-way/updates.mjs";
+import {
+  codeFiles,
+  hash,
+  makeUpdateWatcher,
+} from "../right-of-way/updates.mjs";
 
 const page = "https://lab.test/right-of-way/";
 function server(files) {
@@ -34,7 +38,12 @@ test("code files: page, same-folder scripts and styles, never map data or other 
     ],
     extra: ["map.mjs"],
   });
-  assert.deepEqual(list, [page, page + "game.mjs", page + "map.mjs", page + "style.css"]);
+  assert.deepEqual(list, [
+    page,
+    page + "game.mjs",
+    page + "map.mjs",
+    page + "style.css",
+  ]);
 });
 
 test("first check is the baseline; a changed ETag offers a reload once", async () => {
@@ -52,7 +61,10 @@ test("first check is the baseline; a changed ETag offers a reload once", async (
     onUpdate: () => updates++,
   });
   assert.equal(await w.check({ force: true }), null);
-  assert.ok(calls.every(([m]) => m === "HEAD"), "ETags avoid downloading files");
+  assert.ok(
+    calls.every(([m]) => m === "HEAD"),
+    "ETags avoid downloading files",
+  );
   // Same build, weak and strong forms of one tag: no popup.
   files["/right-of-way/game.mjs"].etag = '"b"';
   clock += 60000;
@@ -75,9 +87,17 @@ test("without ETags the file is fetched and hashed", async () => {
   const files = { "/right-of-way/": { body: "<p>1</p>" } };
   const { fetcher, calls } = server(files);
   let updates = 0;
-  const w = makeUpdateWatcher({ files: () => [page], fetcher, onUpdate: () => updates++, minGap: 0 });
+  const w = makeUpdateWatcher({
+    files: () => [page],
+    fetcher,
+    onUpdate: () => updates++,
+    minGap: 0,
+  });
   await w.check();
-  assert.deepEqual(calls.map(([m]) => m), ["HEAD", "GET"]);
+  assert.deepEqual(
+    calls.map(([m]) => m),
+    ["HEAD", "GET"],
+  );
   files["/right-of-way/"].body = "<p>1</p>".replace("1", "1");
   await w.check();
   assert.equal(updates, 0);
@@ -91,7 +111,12 @@ test("offline, errors and missing files are silent and keep the baseline", async
   const files = { "/right-of-way/": { etag: '"a"' } };
   const { fetcher } = server(files);
   let updates = 0;
-  const w = makeUpdateWatcher({ files: () => [page], fetcher, onUpdate: () => updates++, minGap: 0 });
+  const w = makeUpdateWatcher({
+    files: () => [page],
+    fetcher,
+    onUpdate: () => updates++,
+    minGap: 0,
+  });
   files.offline = true;
   assert.equal(await w.check(), null);
   assert.equal(w.base, null);
@@ -112,7 +137,12 @@ test("a script first seen later (lazy load) is not an update", async () => {
   const { fetcher } = server(files);
   let list = [page],
     updates = 0;
-  const w = makeUpdateWatcher({ files: () => list, fetcher, onUpdate: () => updates++, minGap: 0 });
+  const w = makeUpdateWatcher({
+    files: () => list,
+    fetcher,
+    onUpdate: () => updates++,
+    minGap: 0,
+  });
   await w.check();
   list = [page, page + "worker.mjs"];
   await w.check();
@@ -123,11 +153,24 @@ test("a script first seen later (lazy load) is not an update", async () => {
 });
 
 test("the game wires the popup and saves before reloading", () => {
-  const html = readFileSync(new URL("../right-of-way/index.html", import.meta.url), "utf8");
-  const game = readFileSync(new URL("../right-of-way/game.mjs", import.meta.url), "utf8");
+  const html = readFileSync(
+    new URL("../right-of-way/index.html", import.meta.url),
+    "utf8",
+  );
+  const game = readFileSync(
+    new URL("../right-of-way/game.mjs", import.meta.url),
+    "utf8",
+  );
   assert.match(html, /id="update"[^>]*hidden/);
   assert.match(html, /id="reload"/);
-  assert.match(game, /on\("reload", \(\) => \{\s*save\(\);\s*location\.reload\(\);/);
+  assert.match(
+    game,
+    /on\("reload", \(\) => \{\s*save\(\);\s*location\.reload\(\);/,
+  );
   assert.match(game, /addEventListener\("pagehide", save\)/);
-  assert.match(game, /resetting = true;\s*localStorage\.removeItem\(key\)/, "a reset must not be re-saved by pagehide");
+  assert.match(
+    game,
+    /resetting = true;\s*localStorage\.removeItem\(key\)/,
+    "a reset must not be re-saved by pagehide",
+  );
 });

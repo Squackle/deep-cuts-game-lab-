@@ -9,7 +9,11 @@
 const CODE = /\.(m?js|css|html?)$/;
 
 // Same-folder code files the page has loaded, plus the page itself.
-export function codeFiles({ page = globalThis.location?.href, entries = globalThis.performance?.getEntriesByType?.("resource") || [], extra = [] } = {}) {
+export function codeFiles({
+  page = globalThis.location?.href,
+  entries = globalThis.performance?.getEntriesByType?.("resource") || [],
+  extra = [],
+} = {}) {
   const folder = new URL("./", page);
   const out = new Set([folder.href]);
   for (const name of [...extra, ...entries.map((e) => e.name)]) {
@@ -20,18 +24,30 @@ export function codeFiles({ page = globalThis.location?.href, entries = globalTh
       continue;
     }
     url.search = url.hash = "";
-    if (url.origin === folder.origin && url.pathname.startsWith(folder.pathname) && CODE.test(url.pathname)) out.add(url.href);
+    if (
+      url.origin === folder.origin &&
+      url.pathname.startsWith(folder.pathname) &&
+      CODE.test(url.pathname)
+    )
+      out.add(url.href);
   }
   return [...out].sort();
 }
 
 export function hash(text) {
   let h = 2166136261;
-  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619);
+  for (let i = 0; i < text.length; i++)
+    h = Math.imul(h ^ text.charCodeAt(i), 16777619);
   return (h >>> 0).toString(36) + ":" + text.length;
 }
 
-export function makeUpdateWatcher({ files = () => codeFiles(), fetcher = globalThis.fetch?.bind(globalThis), onUpdate = () => {}, now = () => Date.now(), minGap = 60000 } = {}) {
+export function makeUpdateWatcher({
+  files = () => codeFiles(),
+  fetcher = globalThis.fetch?.bind(globalThis),
+  onUpdate = () => {},
+  now = () => Date.now(),
+  minGap = 60000,
+} = {}) {
   let base = null,
     announced = null,
     last = -Infinity,
@@ -44,7 +60,9 @@ export function makeUpdateWatcher({ files = () => codeFiles(), fetcher = globalT
     const tag = head.headers?.get?.("etag");
     if (tag) return "e" + tag.replace(/^W\//, "");
     const body = await fetcher(bust, { cache: "no-store" });
-    return body?.ok ? "h" + hash((await body.text()).replace(/\r\n/g, "\n")) : null;
+    return body?.ok
+      ? "h" + hash((await body.text()).replace(/\r\n/g, "\n"))
+      : null;
   }
 
   async function read() {
