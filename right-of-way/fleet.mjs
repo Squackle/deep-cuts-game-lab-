@@ -44,38 +44,53 @@ export const capacity = (mode, minutes) =>
   Math.round(((seats[mode] * 16 * 120) / minutes) * 0.55);
 
 // t: the line's stats from the last forecast (demand, rides, limit, revenue,
-// expense, cycle). Estimates the line's monthly money at a few service levels,
-// under the same rules as economy.mjs grants(): fares, the ride grant (cut when
-// fares cover under a quarter of running costs), build grants still owed,
-// minus running costs. Returns the best minutes between departures.
-export function plan(l, t) {
-  const now = every(l);
-  if (!t || !t.limit || !t.cycle) return now;
-  const mode = l.mode ?? 0,
+// expense, cycle). Estimates the line's monthly money at `minutes` between
+// departures, under the same rules as economy.mjs grants(): fares, the ride
+// grant (cut when fares cover under a quarter of running costs), build grants
+// still owed, minus running costs. All in $M a month; riders a weekday.
+export function estimate(l, t, minutes) {
+  const now = every(l),
+    mode = l.mode ?? 0,
     days = 22,
     paid = t.rides ? (t.revenue || 0) / (t.rides * days) : l.fare || 0,
     want = t.demand ?? t.rides ?? 0,
     left = Math.max(0, rules.buildShare * (l.cost || 0) - (l.granted || 0)),
     perVehicle = (hourly[mode] * 16 * 30) / 1e6,
-    share = t.market ? Math.min(0.9, (t.potential ?? t.rides) / (1.6 * t.market)) : 0,
-    slope = react / (1 - Math.max(0, share));
-  const value = (minutes) => {
-    const riders = Math.min(capacity(mode, minutes), want * Math.exp((now - minutes) / slope)),
-      trips = riders * days,
-      fares = trips * paid,
-      costs = vehicles(t.cycle, minutes) * perVehicle,
-      share = costs ? Math.min(1, fares / (rules.recovery * costs)) : 0,
-      grant = (trips / 1e6) * rules.rideGrant * share,
-      build = Math.min(left, (trips / 1e6) * rules.buildPerRide);
-    return fares + grant + build - costs;
+    market = t.market ? Math.min(0.9, (t.potential ?? t.rides) / (1.6 * t.market)) : 0,
+    slope = react / (1 - Math.max(0, market));
+  const riders = Math.min(capacity(mode, minutes), want * Math.exp((now - minutes) / slope)),
+    trips = riders * days,
+    fares = trips * paid,
+    fleet = t.cycle ? vehicles(t.cycle, minutes) : 0,
+    costs = fleet * perVehicle,
+    share = costs ? Math.min(1, fares / (rules.recovery * costs)) : 0,
+    grant = (trips / 1e6) * rules.rideGrant * share,
+    build = Math.min(left, (trips / 1e6) * rules.buildPerRide);
+  return {
+    every: minutes,
+    vehicles: fleet,
+    riders,
+    fares,
+    grant,
+    build,
+    costs,
+    net: fares + grant + build - costs,
   };
-  const here = value(now);
+}
+
+// Returns the best minutes between departures for this month: a step from
+// today's service, and only when it gains enough to be worth the change.
+export function plan(l, t) {
+  const now = every(l);
+  if (!t || !t.limit || !t.cycle) return now;
+  const mode = l.mode ?? 0;
+  const here = estimate(l, t, now).net;
   let best = now,
     top = here;
   for (const f of tries) {
     const m = clamp(Math.round(now * f * 2) / 2, range[mode] ?? range[0]);
     if (vehicles(t.cycle, m) === vehicles(t.cycle, now)) continue;
-    const v = value(m);
+    const v = estimate(l, t, m).net;
     if (v > top) {
       top = v;
       best = m;
@@ -83,6 +98,21 @@ export function plan(l, t) {
   }
   const need = Math.max(margin.least, margin.share * (t.expense || 0));
   return top - here >= need ? best : now;
+}
+
+// The service a line settles at once the monthly scaler has had its way: every
+// half minute in the mode's range, best estimate wins. For previews of new
+// lines, which start at the standard service.
+export function settled(l, t) {
+  const mode = l.mode ?? 0,
+    [lo, hi] = range[mode] ?? range[0];
+  if (!t || !t.cycle) return estimate(l, t || {}, every(l));
+  let top = estimate(l, t, every(l));
+  for (let m = lo; m <= hi; m += 0.5) {
+    const v = estimate(l, t, m);
+    if (v.net > top.net) top = v;
+  }
+  return top;
 }
 
 // Run once a month on the last forecast. Returns the lines that changed, with
