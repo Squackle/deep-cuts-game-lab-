@@ -1809,3 +1809,8 @@ body.sandbox #sandbox {
 .gain.depth.under b {
   color: #8fd3ff;
 }
+.methods button small {
+  opacity: 0.7;
+  font-weight: 500;
+  white-space: nowrap;
+}
