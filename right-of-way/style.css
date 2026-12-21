@@ -1660,7 +1660,8 @@ body.sandbox header {
     inset 0 -4px 0 #ffb600,
     0 2px 8px #192f3722;
 }
-body.sandbox #where {
+body.sandbox #where,
+body.sandbox .goalbar {
   display: none;
 }
 body.sandbox .logo > div::after {

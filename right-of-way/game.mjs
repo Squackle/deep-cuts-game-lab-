@@ -2777,7 +2777,7 @@ function setup() {
     location.href = switchTo(location.href, !sandbox);
   };
   $("sandbox").innerHTML = sandbox
-    ? icon("M15 18l-6-6 6-6")
+    ? icon("M3 11l9-8 9 8M5 10v10h14V10M10 20v-6h4v6")
     : icon("M4 20h16M6 20l2-9h8l2 9M9 11V7a3 3 0 0 1 6 0v4");
   $("sandbox").title = $("sandbox").ariaLabel = sandbox
     ? "Back to my city"

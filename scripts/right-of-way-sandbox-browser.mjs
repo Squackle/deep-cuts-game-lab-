@@ -88,6 +88,9 @@ test("computer: sandbox opens from the guide, builds a line at once and leaves t
   assert.equal(await page.locator("#mode").innerText(), "Open sandbox");
   await Promise.all([page.waitForURL(/\?sandbox/), page.click("#mode")]);
   await ready(page);
+  // The city as the career game left it (loading it migrates the save once).
+  const city = await stored(page, CAREER);
+  assert.equal(JSON.parse(city).cash, 37.5);
   assert.equal(await page.evaluate(() => document.body.classList.contains("sandbox")), true);
   assert.equal(await page.locator("#cash").innerText(), "∞");
   assert.equal(await page.locator("dialog[open]").count(), 0, "no guide on a new sandbox");
@@ -139,7 +142,7 @@ test("computer: sandbox opens from the guide, builds a line at once and leaves t
   assert.doesNotMatch(money, /Borrow|Repay|months of cash/i);
   assert.equal(await page.locator("#mvcash").count(), 0);
   // Back to the city: the career save is exactly as it was.
-  assert.equal(await stored(page, CAREER), career);
+  assert.equal(await stored(page, CAREER), city);
   await Promise.all([page.waitForURL((u) => !u.search.includes("sandbox")), page.click("#sandbox")]);
   await ready(page);
   assert.equal(await page.evaluate(() => document.body.classList.contains("sandbox")), false);
