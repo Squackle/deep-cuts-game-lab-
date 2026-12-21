@@ -1,0 +1,125 @@
+// Airports: real air passengers become trips to and from each terminal, and
+// real runways are drawn black. Nothing at grade or in the air may cross a
+// runway: surface track, elevated track, bus roads and stations stay off it,
+// while cut & cover and deep tunnels pass underneath. Pure, no imports.
+//
+// Passengers: FAA CY2025 final enplanements (ACAIS, Sept 24 2026), boardings
+// only, so trips a day = 2 x enplanements / 365 (every boarding passenger came
+// to the airport, and about as many land and leave it). Connecting passengers
+// who never leave the terminal are not taken out.
+// Runways: FAA runway end coordinates and widths as published on AirNav
+// (FAA information, 2026). See sources.txt.
+// p is the FAA airport reference point.
+export const airports = [
+  {
+    code: "AUS",
+    name: "Austin-Bergstrom",
+    p: [7051, 8045],
+    enplaned: 10651727,
+    year: 2025,
+  },
+  {
+    code: "SAT",
+    name: "San Antonio International",
+    p: [-70054, 81327],
+    enplaned: 5237816,
+    year: 2025,
+  },
+];
+// Each passenger trip spreads over the region by where people live and work,
+// fading with distance (metres). Luggage and unfamiliar routes cost transit
+// riders extra minutes against the car.
+export const air = { reach: 20000, bags: 10, min: 0.01 };
+export const daily = (a) => (a.enplaned * 2) / 365;
+// [airport, runway, x1, y1, x2, y2, width in metres]
+export const runways = [
+  ["AUS", "18R/36L", 6141, 5920, 6227, 9655, 46],
+  ["AUS", "18L/36R", 8213, 7006, 8276, 9749, 46],
+  ["SAT", "4/22", -70146, 82484, -68461, 80520, 46],
+  ["SAT", "13R/31L", -71655, 80320, -69726, 82041, 46],
+  ["SAT", "13L/31R", -70898, 80591, -69647, 81709, 30],
+  ["SSF", "10/28", -71211, 102965, -69733, 103296, 30],
+  ["SSF", "14/32", -70350, 102631, -69640, 103667, 30],
+  ["EDC", "13/31", 16361, -15150, 17744, -13934, 30],
+  ["HYI", "8/26", -12939, 41609, -11013, 41537, 30],
+  ["HYI", "13/31", -12258, 41030, -11008, 42192, 30],
+  ["HYI", "17/35", -11073, 40513, -11014, 42102, 30],
+  ["BAZ", "13/31", -29620, 61205, -28240, 62625, 30],
+  ["BAZ", "17/35", -29011, 61825, -29031, 63460, 30],
+  ["SKF", "16/34", -81415, 96222, -80342, 99575, 46],
+  ["RND", "15L/33R", -51431, 80319, -50165, 82525, 61],
+  ["RND", "15R/33L", -53096, 81184, -51830, 83390, 61],
+];
+// Distance from point p to segment a-b.
+function toSegment([px, py], ax, ay, bx, by) {
+  const dx = bx - ax,
+    dy = by - ay,
+    len = dx * dx + dy * dy,
+    t = len
+      ? Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / len))
+      : 0;
+  return Math.hypot(px - ax - t * dx, py - ay - t * dy);
+}
+function crossing(ax, ay, bx, by, cx, cy, dx, dy) {
+  const d1 = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax),
+    d2 = (bx - ax) * (dy - ay) - (by - ay) * (dx - ax),
+    d3 = (dx - cx) * (ay - cy) - (dy - cy) * (ax - cx),
+    d4 = (dx - cx) * (by - cy) - (dy - cy) * (bx - cx);
+  return d1 * d2 < 0 && d3 * d4 < 0;
+}
+// The runway a point sits on (pad metres beyond its edge), or null.
+export function runwayAt(p, pad = 0) {
+  for (const r of runways)
+    if (toSegment(p, r[2], r[3], r[4], r[5]) <= r[6] / 2 + pad) return r;
+  return null;
+}
+// The first runway the segment a-b touches, or null.
+export function crosses(a, b) {
+  const minX = Math.min(a[0], b[0]),
+    maxX = Math.max(a[0], b[0]),
+    minY = Math.min(a[1], b[1]),
+    maxY = Math.max(a[1], b[1]);
+  for (const r of runways) {
+    const half = r[6] / 2;
+    if (
+      Math.max(r[2], r[4]) + half < minX ||
+      Math.min(r[2], r[4]) - half > maxX ||
+      Math.max(r[3], r[5]) + half < minY ||
+      Math.min(r[3], r[5]) - half > maxY
+    )
+      continue;
+    if (
+      crossing(a[0], a[1], b[0], b[1], r[2], r[3], r[4], r[5]) ||
+      toSegment(a, r[2], r[3], r[4], r[5]) <= half ||
+      toSegment(b, r[2], r[3], r[4], r[5]) <= half ||
+      toSegment([r[2], r[3]], a[0], a[1], b[0], b[1]) <= half ||
+      toSegment([r[4], r[5]], a[0], a[1], b[0], b[1]) <= half
+    )
+      return r;
+  }
+  return null;
+}
+// Ground-level and elevated track, and every bus or BRT road, stay off runways.
+export const underground = (mode, method) =>
+  mode >= 2 && (method === "cut" || method === "deep");
+// The runway a route's legs would cross, or null. legs: arrays of points.
+export function blocked(legs, mode, method) {
+  if (underground(mode, method)) return null;
+  for (const leg of legs || [])
+    for (let j = 1; j < (leg?.length || 0); j++) {
+      const r = crosses(leg[j - 1], leg[j]);
+      if (r) return r;
+    }
+  return null;
+}
+// Player-facing reason a route is refused.
+export function why(r, mode) {
+  return (
+    (mode < 2 ? "Roads don't cross" : "Track can't cross") +
+    " the " +
+    r[0] +
+    " runway " +
+    r[1] +
+    (mode < 2 ? "." : ". Use Cut & cover or Deep tunnel to go under it.")
+  );
+}

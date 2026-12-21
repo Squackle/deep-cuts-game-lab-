@@ -2,6 +2,7 @@ import { parking } from "./operations.mjs";
 import { grants, interest, intercity, rules, uplift } from "./economy.mjs";
 import { areas, cycle, rentRoll, siteMarkets } from "./market.mjs";
 import { ramp } from "./goals.mjs";
+import { airports, air, daily } from "./airports.mjs";
 // Distances in metres, capital in millions USD, time in minutes.
 export const modes = [
   // name, km/h including stops, $M/km, $M/stop, minutes between departures, $/vehicle hour, capacity
@@ -309,6 +310,35 @@ function district(zones) {
   return d;
 }
 
+// Each airport's terminal zone and the share of its passengers from every
+// zone: people who live or work there, fading over air.reach metres. Shares
+// below air.min of the busiest zone's are dropped to keep forecasts quick.
+const catchments = new WeakMap();
+function catchment(data, zones) {
+  let c = catchments.get(data);
+  if (c) return c;
+  c = airports.map(({ p }) => {
+    const weight = new Float32Array(zones.length);
+    let total = 0,
+      top = 0;
+    for (let b = 0; b < zones.length; b++) {
+      const w =
+        (data.home[b] + data.work[b]) *
+        Math.exp(
+          -Math.hypot(zones[b][0] - p[0], zones[b][1] - p[1]) / air.reach,
+        );
+      weight[b] = w;
+      total += w;
+      top = Math.max(top, w);
+    }
+    for (let b = 0; b < zones.length; b++)
+      weight[b] = weight[b] < top * air.min ? 0 : weight[b] / total;
+    return { id: nearest(zones, p), weight };
+  });
+  catchments.set(data, c);
+  return c;
+}
+
 // state.traffic is last forecast's result.traffic: the share of each district's
 // commuters still driving. Fewer cars make driving there a little quicker.
 export function forecast(state, data) {
@@ -374,10 +404,10 @@ export function forecast(state, data) {
     pool = new Float64Array(N * N),
     zoneTrips = new Float32Array(zones.length);
   function assign(a, b, n) {
-    if (a === b) return;
+    if (a === b) return 0;
     const A = access[a],
       E = access[b];
-    if (!A || !E) return;
+    if (!A || !E) return 0;
     let best = Infinity,
       key = -1;
     for (let i = 0; i < A.length; i += 3) {
@@ -393,7 +423,14 @@ export function forecast(state, data) {
         }
       }
     }
-    if (key < 0) return;
+    if (key < 0) return 0;
+    return settle(a, b, n, best, key);
+  }
+  // Riders from zone a to zone b over the best transit trip (best minutes,
+  // boarding * N + alighting node key) against driving. k turns n into trips:
+  // commuters make 1.6 a weekday, air passengers one each way. into, when
+  // given, also tallies the riders by node pair (air passengers per airport).
+  function settle(a, b, n, best, key, k = 1.6, into = null) {
     const dx = zones[a][0] - zones[b][0],
       dy = zones[a][1] - zones[b][1],
       km = Math.sqrt(dx * dx + dy * dy) / 1000;
@@ -402,11 +439,13 @@ export function forecast(state, data) {
       Math.min(15, work[b] / 500) * jam[area.of[b]] +
       Math.min(15, km) * 2.4 +
       Math.max(0, km - 15) * 0.98;
-    const r = (n * 1.6) / (1 + Math.exp((best - car) / 10));
+    const r = (n * k) / (1 + Math.exp((best - car) / 10));
     flow[key] += r;
     pool[key] += n;
     zoneTrips[a] += r;
     arrive[area.of[b]] += r;
+    if (into) into[key] += r;
+    return r;
   }
   for (const a of served) {
     const row = links[a];
@@ -434,6 +473,59 @@ export function forecast(state, data) {
       }
     });
   }
+  // Air passengers: half arrive at the terminal from across the region, half
+  // leave it, spread by where people live and work. Every trip shares the
+  // terminal end, so each node's best time to and from it is found once.
+  const flights = airports.map((port, i) => {
+    const { id, weight } = catchment(data, zones)[i],
+      trips = daily(port),
+      T = access[id],
+      into = T ? new Float32Array(N * N) : null;
+    if (into) {
+      const to = new Float64Array(N).fill(Infinity),
+        toKey = new Int32Array(N).fill(-1),
+        from = new Float64Array(N).fill(Infinity),
+        fromKey = new Int32Array(N).fill(-1);
+      for (let u = 0; u < N; u++)
+        for (let j = 0; j < T.length; j += 3) {
+          const k = u * N + T[j];
+          if (net.ride[k] > 0 && net.time[k] + T[j + 2] < to[u]) {
+            to[u] = net.time[k] + T[j + 2];
+            toKey[u] = k;
+          }
+          const q = T[j] * N + u;
+          if (net.ride[q] > 0 && T[j + 1] + net.time[q] < from[u]) {
+            from[u] = T[j + 1] + net.time[q];
+            fromKey[u] = q;
+          }
+        }
+      for (const b of served) {
+        const w = weight[b];
+        if (!w || b === id) continue;
+        const n = (trips * w) / 2,
+          A = access[b];
+        let go = Infinity,
+          goKey = -1,
+          back = Infinity,
+          backKey = -1;
+        for (let j = 0; j < A.length; j += 3) {
+          const u = A[j];
+          if (A[j + 1] + to[u] < go) {
+            go = A[j + 1] + to[u];
+            goKey = toKey[u];
+          }
+          if (from[u] + A[j + 2] < back) {
+            back = from[u] + A[j + 2];
+            backKey = fromKey[u];
+          }
+        }
+        if (goKey >= 0) settle(b, id, n, go + air.bags, goKey, 1, into);
+        if (backKey >= 0) settle(id, b, n, back + air.bags, backKey, 1, into);
+      }
+    }
+    return { code: port.code, trips: Math.round(trips), riders: 0, into };
+  });
+  const flying = flights.filter((v) => v.into);
   const used = [];
   let settled = 0;
   for (let key = 0; key < flow.length; key++) {
@@ -444,6 +536,9 @@ export function forecast(state, data) {
     const r = flow[key] * g;
     settled += flow[key];
     used.push(key, r, p);
+    let up = 0;
+    for (const v of flying) up += v.into[key];
+    up = (up / flow[key]) * r;
     let paid = 0;
     for (const i of p) {
       const st = stats[i],
@@ -452,6 +547,7 @@ export function forecast(state, data) {
       st.rides += r;
       st.potential += flow[key];
       if (p.length > 1) st.transfers += r;
+      if (up) st.air = (st.air || 0) + up;
       st.discount += r * (fare - Math.max(0, fare - paid));
       paid = Math.max(paid, fare);
     }
@@ -468,6 +564,7 @@ export function forecast(state, data) {
     s.rides = capped;
     s.potential = Math.min(s.limit, Math.round(s.potential));
     s.transfers = Math.round(s.transfers * (raw ? capped / raw : 0));
+    if (s.air) s.air = Math.round(s.air * (raw ? capped / raw : 0));
     return raw ? capped / raw : 1;
   });
   // Riders who walk between nearby stations to change lines, by from/to node.
@@ -481,11 +578,20 @@ export function forecast(state, data) {
     rides += used[j + 1] * f;
     use[Math.floor(used[j] / N)] += used[j + 1] * f;
     use[used[j] % N] += used[j + 1] * f;
+    for (const v of flying)
+      if (v.into[used[j]])
+        v.riders += (used[j + 1] * f * v.into[used[j]]) / flow[used[j]];
     for (let w = 0; w < p.walks.length; w += 2) {
       const k = p.walks[w] * N + p.walks[w + 1];
       walking.set(k, (walking.get(k) || 0) + used[j + 1] * f);
     }
   }
+  // Air passengers riding, after ramp-up and crowding, per airport.
+  const ports = flights.map(({ code, trips, riders }) => ({
+    code,
+    trips,
+    riders: Math.round(riders),
+  }));
   // [from x, from y, to x, to y, riders], busiest first.
   const walks = [...walking]
     .filter(([, r]) => r >= 1)
@@ -546,6 +652,7 @@ export function forecast(state, data) {
     traffic: share,
     zoneTrips,
     walks,
+    airports: ports,
     farebox,
     ops,
     rent,
