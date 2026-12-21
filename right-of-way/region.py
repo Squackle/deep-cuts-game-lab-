@@ -327,7 +327,7 @@ def saved():
     return json.loads(t[t.index('{'):t.rindex('}') + 1])
 
 if __name__ == '__main__':
-    steps = sys.argv[1:] or ['towns', 'airfields', 'demand', 'geography', 'roads', 'footprints', 'valuation']
+    steps = sys.argv[1:] or ['towns', 'airfields', 'demand', 'geography', 'roads', 'footprints', 'valuation', 'rails']
     rings, box = write_region()
     print('region bounds', box, 'rings', [len(r) // 2 for r in rings], 'area km2', round(AREA.area / 1e6), flush=True)
     old = saved()
@@ -346,6 +346,11 @@ if __name__ == '__main__':
     step('roads', roads)
     files = step('footprints', footprints) or files
     print('rate cells', step('valuation', valuation), flush=True)
+    def rail():
+        import rails
+        rails.inside = keep
+        rails.build()
+    step('rails', rail)
     pack()
     counties = [f'{n} County' for m in METROS.values() for n in m.values()]
     out = {'counties': counties, 'bounds': box, 'towns': town, 'buildings': files, 'rings': rings}

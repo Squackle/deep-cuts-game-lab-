@@ -1,7 +1,8 @@
 """Build rails.json, the real rail lines layer, from OpenStreetMap.
 
 Run from right-of-way with shapely: python3 rails.py
-The map extent follows prepare.inside, so a wider map only needs a rerun.
+The map extent follows prepare.inside; region.py's rails step reruns it for the
+13 metro counties (it sets rails.inside to region.keep).
 Data (c) OpenStreetMap contributors, ODbL 1.0: https://www.openstreetmap.org/copyright
 """
 import json, sys, time, urllib.parse, urllib.request
@@ -21,7 +22,7 @@ def lonlat(x, y):
 
 def extent():
     """Bounding box (south, west, north, east) of the playable map plus 3 km."""
-    cells = [(x, y) for x in range(-160000, 160001, 2000) for y in range(-120000, 260001, 2000) if inside(x, y)]
+    cells = [(x, y) for x in range(-200000, 160001, 2000) for y in range(-120000, 260001, 2000) if inside(x, y)]
     xs, ys = [c[0] for c in cells], [c[1] for c in cells]
     w, n = lonlat(min(xs) - 3000, min(ys) - 3000)
     e, s = lonlat(max(xs) + 3000, max(ys) + 3000)
