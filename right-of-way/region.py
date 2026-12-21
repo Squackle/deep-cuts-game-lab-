@@ -222,31 +222,37 @@ def valuation():
     rates = {k: float(v) for k, v in re.findall(r'"(-?\d+,-?\d+)":\s*([\d.]+)', Path('rates.mjs').read_text())}
     assert len(rates) >= 408, len(rates)
     url = 'https://services2.arcgis.com/iDGPUUUgFO4fjN9P/arcgis/rest/services/Texas_Land_Parcels/FeatureServer/0/query'
-    probe = post(url, dict(f='json', objectIds='530011,2600011,5050011,7320011,14350011', outFields='OBJECTID,COUNTY,TAX_YEAR', returnGeometry='false'))
-    print('parcel probe', [f['attributes'] for f in probe.get('features', [])], probe.get('error'), flush=True)
-    batches = []
-    for county in COUNTIES.values():
-        ids = []
-        for name in (county, county.upper(), county + ' County', county.upper() + ' COUNTY'):
-            r = post(url, dict(f='json', where=f"COUNTY='{name}'", returnIdsOnly='true'))
-            ids = r.get('objectIds') or []
-            if ids: break
-        ids.sort()
-        step = max(1, len(ids) // 30000)
-        print('parcels', county, len(ids), 'every', step, flush=True)
-        ids = ids[::step]
-        batches += [(county, ids[i:i + 1000]) for i in range(0, len(ids), 1000)]
-    def read(job):
-        county, ids = job
-        q = dict(f='json', objectIds=','.join(map(str, ids)), returnGeometry='false', returnCentroid='true',
-                 outFields='OBJECTID,LAND_VALUE,GIS_AREA,GIS_AREA_UNIT,TAX_YEAR,COUNTY')
-        return county, post(url, q).get('features', [])
-    cells = defaultdict(list); years = Counter()
+    # The county field has no index, so ask the spatial index instead: up to 60
+    # parcels touching each new 2 km cell.
+    lon = lambda x: x / 96500 - 97.743
+    lat = lambda y: 30.267 - y / 110900
+    l, t, r, b = AREA.bounds
+    jobs = []
+    for i in range(int(l // 2000), int(r // 2000) + 1):
+        for j in range(int(t // 2000), int(b // 2000) + 1):
+            x, y = i * 2000 + 1000, j * 2000 + 1000
+            if f'{i},{j}' not in rates and keep(x, y) and not old_playable(x, y):
+                jobs.append((i, j))
+    print('parcel cells to sample', len(jobs), flush=True)
+    def read(cell):
+        i, j = cell
+        q = dict(f='json', where='1=1', geometryType='esriGeometryEnvelope', inSR='4326', outSR='4326',
+                 spatialRel='esriSpatialRelIntersects', returnGeometry='false', returnCentroid='true', resultRecordCount='60',
+                 geometry=f'{lon(i * 2000)},{lat(j * 2000 + 2000)},{lon(i * 2000 + 2000)},{lat(j * 2000)}',
+                 outFields='LAND_VALUE,GIS_AREA,GIS_AREA_UNIT,TAX_YEAR')
+        req = urllib.request.Request(url, data=urllib.parse.urlencode(q).encode(), headers={'Content-Type': 'application/x-www-form-urlencoded'})
+        for attempt in range(3):
+            try:
+                return cell, json.load(urllib.request.urlopen(req, timeout=60)).get('features', [])
+            except Exception as e:
+                err = e
+        return cell, None
+    cells = defaultdict(list); years = Counter(); failed = 0
     with ThreadPoolExecutor(8) as pool:
-        for county, feats in pool.map(read, batches):
+        for n, ((i, j), feats) in enumerate(pool.map(read, jobs)):
+            if feats is None: failed += 1; continue
             for parcel in feats:
                 v = parcel['attributes']
-                if str(v.get('COUNTY') or '').strip().lower().replace(' county', '') != county.lower(): continue
                 year = str(v.get('TAX_YEAR'))
                 years[year] += 1
                 if v['GIS_AREA_UNIT'] != 'Acres' or year not in ('2024', '2025'): continue
@@ -256,8 +262,9 @@ def valuation():
                 c = parcel.get('centroid')
                 if not c: continue
                 x, y = xy(c['x'], c['y'])
-                # New area only: corridor prices in saved games stay as they were.
-                if keep(x, y) and not old_playable(x, y): cells[f'{x//2000},{y//2000}'].append(price)
+                if x // 2000 == i and y // 2000 == j: cells[f'{i},{j}'].append(price)
+            if n % 500 == 0: print('parcel cells done', n, 'failed', failed, flush=True)
+    print('parcel cells failed', failed, flush=True)
     from statistics import median
     added = {k: round(median(v), 2) for k, v in cells.items() if len(v) >= 5 and k not in rates}
     print('tax years', years, 'new rate cells', len(added), flush=True)

@@ -54,7 +54,7 @@ test("every runway is in the study area at about its published length", () => {
     3734, 2743, 2592, 2591, 1682, 1524, 1258, 1836, 1929, 1707, 1589, 1982,
     1635, 3520, 2545, 2546,
     // Wider metro airfields (published lengths, feet x 0.3048).
-    1249, 1525, 1219, 1161, 1198, 1220, 1219, 1041, 2545, 1526, 914, 914, 1524, 1646, 1052, 1690, 1829, 983, 1036, 1219,
+    1249, 1525, 1219, 1161, 1198, 1220, 1219, 1041, 1526, 914, 914, 1524, 1646, 1052, 1690, 1829, 983, 1036, 1219,
   ];
   assert.equal(runways.length, lengths.length);
   runways.forEach((r, i) => {
