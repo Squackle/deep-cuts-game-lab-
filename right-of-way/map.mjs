@@ -160,7 +160,7 @@ export function createMap(canvas, geo, data, s, ui) {
     g.fillText(t, ...sp(p));
   }
   const layers = {};
-  for (const [key, groups] of Object.entries(geo)) {
+  const index = (key, groups) => {
     layers[key] = Object.values(groups).map((lines) => {
       const path = new Path2D();
       let l = Infinity,
@@ -181,7 +181,8 @@ export function createMap(canvas, geo, data, s, ui) {
       }
       return { l, r, t, b, path };
     });
-  }
+  };
+  for (const [key, groups] of Object.entries(geo)) index(key, groups);
   // Static geography is drawn once into 512 px bitmaps per zoom level and reused
   // while panning. Levels are powers of two, so a bitmap is never scaled more than
   // about 1.2x. Only tiles touched by a demolition are redrawn.
@@ -295,6 +296,27 @@ export function createMap(canvas, geo, data, s, ui) {
         for (const v of layers[k] || [])
           if (v.r >= l - 50 && v.l <= r + 50 && v.t <= b + 50 && v.b >= t - 50)
             g.stroke(v.path);
+      }
+    },
+    // Real rail lines as railroad track (a rail with ties), grey so they
+    // never read as one of the player's lines.
+    rails(g, zz, l, t, r, b) {
+      for (const [k, color, width] of [
+        ["freight", "#6d727a", 1.6],
+        ["passenger", "#3f444b", 2],
+      ]) {
+        g.strokeStyle = color;
+        const shown = (layers[k] || []).filter(
+          (v) => v.r >= l - 50 && v.l <= r + 50 && v.t <= b + 50 && v.b >= t - 50,
+        );
+        g.lineCap = "butt";
+        g.lineWidth = (width * 4) / zz;
+        g.setLineDash([(width * 0.8) / zz, (width * 4) / zz]);
+        for (const v of shown) g.stroke(v.path);
+        g.setLineDash([]);
+        g.lineCap = "round";
+        g.lineWidth = width / zz;
+        for (const v of shown) g.stroke(v.path);
       }
     },
     home: heat("home"),
@@ -663,8 +685,14 @@ export function createMap(canvas, geo, data, s, ui) {
     g.font = "bold 11px system-ui";
     g.textAlign = "center";
     for (const leg of draft.legs) {
-      for (let k = 1; k < leg.length - 1; k++)
+      // Track traced along real rail has many points; show them spaced out.
+      let last = sp(leg[0]);
+      for (let k = 1; k < leg.length - 1; k++) {
+        const q = sp(leg[k]);
+        if (Math.hypot(q[0] - last[0], q[1] - last[1]) < 18) continue;
         dot(leg[k], 6, "white", "#18a46f", 2.5);
+        last = q;
+      }
       for (const b of slow(leg, cruise)) {
         const [x, y] = sp(b.mid),
           t = String(b.kmh),
@@ -1030,6 +1058,7 @@ export function createMap(canvas, geo, data, s, ui) {
     demolitions();
     blit("base");
     if (ui.heat) blit(ui.heat);
+    if (ui.rails && layers.freight) blit("rails");
     if (ui.actual) blit("transit", ui.opacity);
     reached();
     ox = cx - x * z;
@@ -1074,7 +1103,8 @@ export function createMap(canvas, geo, data, s, ui) {
         path(curve(pending, draft.mode), "#18a46f", 4);
         c.setLineDash([]);
       }
-      for (const v of via) dot(v, 4, "white", "#18a46f", 2);
+      // Points that follow real track sit between the tapped bends.
+      for (const v of via) if (v.length < 3) dot(v, 4, "white", "#18a46f", 2);
     }
     route(draft, s.lines.length, true);
     if (ui.tab === 0 && draft.mode >= 2 && !ui.placing && !ui.erasing)
@@ -1138,6 +1168,12 @@ export function createMap(canvas, geo, data, s, ui) {
     render,
     focus,
     water,
+    // Real rail lines arrive after start, the first time they are shown.
+    rails(data) {
+      for (const [key, groups] of Object.entries(data)) index(key, groups);
+      for (const k of tiles.keys()) if (k.startsWith("rails|")) tiles.delete(k);
+      render();
+    },
     get tilesDrawn() {
       return drawn;
     },
