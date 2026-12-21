@@ -717,9 +717,9 @@ export function createMap(canvas, geo, data, s, ui) {
         g.restore();
       }
     }
-    for (const [name, a, v] of fields)
+    for (const [name, a, v, short] of fields)
       if (near([a, v], l, t, r, b, pad))
-        text(name, [a, v], z > 0.09 ? 13 : 10, "#111");
+        text(z > 0.034 ? name : short, [a, v], z > 0.09 ? 13 : 10, "#111");
     if (z > 0.034) {
       for (const [name, a, v] of labels)
         if (

@@ -44,7 +44,8 @@ export const fields = {
   RND: "Randolph AFB",
 };
 // One map label per airfield, just above its runways: passenger airports
-// show their trips a day, the rest their name.
+// show their trips a day, the rest their name. The fourth item is the short
+// label for zoomed-out views, where airfields sit close together.
 export function fieldLabels() {
   return Object.entries(fields).map(([code, name]) => {
     const own = runways.filter((r) => r[0] === code),
@@ -58,6 +59,7 @@ export function fieldLabels() {
         (port ? Math.round(daily(port) / 1000) + "k/day" : name),
       (Math.min(...xs) + Math.max(...xs)) / 2,
       Math.min(...ys) - 180,
+      "✈ " + code,
     ];
   });
 }
