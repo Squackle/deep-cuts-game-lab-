@@ -2862,9 +2862,11 @@ function pointers() {
         d.points.length;
       if (drafting && e.pointerType === "mouse") hover(e, point(e));
       // Hovering track shows how deep it runs.
-      if (e.pointerType === "mouse" && !drafting && !tunnelling() && ui.marker < 0)
-        depthAt(point(e), e.clientX, e.clientY, 8);
-      else $("depth").hidden = true;
+      // A tapped depth stays up on touch until its timer hides it.
+      if (e.pointerType === "mouse")
+        if (!drafting && !tunnelling() && ui.marker < 0)
+          depthAt(point(e), e.clientX, e.clientY, 8);
+        else $("depth").hidden = true;
       if (ui.heat) inspect(point(e));
       return;
     }
@@ -2917,8 +2919,8 @@ function pointers() {
     painting = picking = false;
     moved = true;
   };
-  canvas.onpointerleave = () => {
-    $("depth").hidden = true;
+  canvas.onpointerleave = (e) => {
+    if (e.pointerType === "mouse") $("depth").hidden = true;
     if (!ui.cursor) return;
     ui.cursor = null;
     map.render();
