@@ -10,6 +10,7 @@ export const routes=[
  ["/mana-heist/","Game Lab | Mana Heist"],
  ["/graftbound/","GRAFTBOUND — Begin as nothing. Become everything."],
  ["/archemancy/","ARCHEMANCY | Deep Cuts Game Lab"],
+ ["/right-of-way/","Right of Way · Game Lab"],
  ["/mana-legends/","Mana Legends · Deep Cuts Game Lab"]
 ];
 // The Lab sits behind Cloudflare Access (owner only). CI authenticates with an

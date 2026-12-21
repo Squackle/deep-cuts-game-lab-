@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 540" role="img" aria-label="Fast train crossing a river below the Austin skyline">
+<defs>
+<linearGradient id="sky" x2="0" y2="1"><stop stop-color="#197584"/><stop offset=".6" stop-color="#ffc274"/><stop offset="1" stop-color="#ee6d52"/></linearGradient>
+<linearGradient id="steel" x2=".1" y2="1"><stop stop-color="#fffef1"/><stop offset=".65" stop-color="#f5e0b1"/><stop offset=".66" stop-color="#ef5733"/><stop offset="1" stop-color="#b33527"/></linearGradient>
+<pattern id="windows" width="40" height="27" patternUnits="userSpaceOnUse"><rect width="28" height="4" fill="#f9bb72"/></pattern>
+</defs>
+<path fill="url(#sky)" d="M0 0h960v540H0z"/>
+<circle cx="674" cy="224" r="152" fill="#ffdf8b"/>
+<path fill="#8b6b59" d="M0 305V180h90v-40h80v70h150v-90h30v60h80v36h116v-97h40v74h55v50h120v-70h53v-57h57v76h89v140z"/>
+<path fill="#235261" d="M0 350V98h70v129h48V62h29V22h12v40h34v160h52V102l48-40v146h37v-48h55v80h40V85h56v124h45v60h174v-67h41v108h84V140h22v-28h33v65h25v45h55v140z"/>
+<path fill="url(#windows)" d="M120 86h60v156h-60zM254 112h26v130h-26zM432 92h43v140h-43zM837 185h54v135h-54z"/>
+<path fill="#4a9391" d="M0 335h960v205H0z"/>
+<path fill="#ffcd80" d="M540 364h228l-53 12H540l60 7h202l-92 13H488l75 18h200l-120 23H515l109 9h175l-75 14H582z"/>
+<path fill="#112f40" d="M0 386l960-51v34L0 491zM80 436h104l-8 104H93zM461 392h66v148h-55zM800 360h45v149h-40z"/>
+<path d="M0 124l498 72q105 14 180 56l107 63q32 26-33 33L0 408z" fill="url(#steel)"/>
+<path fill="#11303e" d="M0 173l440 50v65L0 285zM479 226q93 10 162 42l57 31-148-3q-46-4-71-70"/>
+<path stroke="#f6e6c4" stroke-width="12" d="M84 165v135m96-116v118m88-105v104m70-96v96m57-90v86"/>
+<path fill="#fff" d="M620 315l79 1-28 9h-37z"/>
+<path fill="#102f39" d="M0 540v-53l222 53zm630 0l330-87v87z"/>
+</svg>
