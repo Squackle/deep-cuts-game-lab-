@@ -117,12 +117,15 @@ test("a new deploy shows the reload popup, and Reload keeps the save", async () 
   await page.route(/style\.css\?v=/, async (route) => {
     if (route.request().method() === "HEAD")
       return route.fulfill({ status: 200, contentType: "text/css", body: "" });
-    const real = await (await route.fetch()).text();
-    await route.fulfill({
-      status: 200,
-      contentType: "text/css",
-      body: real + (version ? "/*" + version + "*/" : ""),
-    });
+    // Reload can cancel a watcher request mid-fetch; its response is then gone.
+    try {
+      const real = await (await route.fetch()).text();
+      await route.fulfill({
+        status: 200,
+        contentType: "text/css",
+        body: real + (version ? "/*" + version + "*/" : ""),
+      });
+    } catch {}
   });
   await page.evaluate(() => window.__rightOfWay.checkForUpdate());
   await page.evaluate(() => window.__rightOfWay.checkForUpdate());
@@ -142,6 +145,7 @@ test("a new deploy shows the reload popup, and Reload keeps the save", async () 
   await ready(page);
   assert.equal((await saved(page)).lines.length, 1);
   assert.deepEqual(errors, []);
+  await page.unrouteAll({ behavior: "ignoreErrors" });
   await page.close();
 });
 
