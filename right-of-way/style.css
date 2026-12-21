@@ -1360,12 +1360,13 @@ details.rules summary {
   justify-content: space-between;
   gap: 6px;
   font-weight: 700;
-  font-size: 15px;
+  font-size: 14px;
   color: #142f3a;
   margin-bottom: 8px;
 }
 .confirm .facts span,
 .work .what {
+  white-space: nowrap;
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -1452,6 +1453,18 @@ details.rules summary {
 .work .assign button {
   margin: 0;
   padding: 9px;
+}
+/* The new or extended line's colour, ringed so it shows on any button. */
+.work .assign button span {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: currentColor;
+  box-shadow: 0 0 0 2px #fff;
+  font-size: 0;
+  vertical-align: -1px;
+  margin: 0 4px;
 }
 nav button.badge {
   position: relative;

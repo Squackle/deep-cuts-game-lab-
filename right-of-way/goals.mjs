@@ -161,7 +161,11 @@ export const coach = [
   {
     text: "Tap Build, confirm, then press play",
     target: (s) => (s.lines.length || building(s) ? "sp1" : "open"),
-    done: (s, c) => (s.lines.length > 0 || building(s)) && c.playing,
+    // Done once time runs with a build under way, or has already run.
+    done: (s, c) =>
+      s.lines.length > 0 ||
+      (s.works || []).some((w) => s.month > w.start) ||
+      (building(s) && c.playing),
   },
   {
     text: (s) =>
