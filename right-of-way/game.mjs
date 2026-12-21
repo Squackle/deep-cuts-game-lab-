@@ -296,7 +296,7 @@ function coachUpdate() {
     challenge();
     return save();
   }
-  $("coach").firstChild.textContent = i + 1 + "/3";
+  $("coach").querySelector("b").textContent = i + 1 + "/3";
   $("coachText").textContent = coach[i].text;
   if (ui.tab === 0 && !collapsed) {
     const target = $(coach[i].target(s));

@@ -98,6 +98,7 @@ for (const [name, options] of Object.entries(sizes))
       await page.locator("#close").click();
     const coach = page.locator("#coach");
     await coach.filter({ hasText: "1/3" }).waitFor();
+    assert.equal((await coach.innerText()).match(/\d\/3/g).length, 1);
     assert.match(await page.locator("#rides").innerText(), /0\s*\/\s*1k/);
     await shot("1-coach");
 
@@ -143,7 +144,9 @@ for (const [name, options] of Object.entries(sizes))
     await page.waitForTimeout(2500);
     await page.locator("#sp0").click();
     await shot("3-playing");
-    await page.locator("#tab1").click();
+    // Opening a line switches to the Lines tab; a second tap would fold it.
+    if (!(await page.locator("#tab1.active").count()))
+      await page.locator("#tab1").click();
     await page.locator(".ladder .next").waitFor();
     assert.equal(await page.locator(".ladder span").count(), 7);
     await shot("4-lines");
