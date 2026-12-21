@@ -73,7 +73,7 @@ export function movement(map, s, ui) {
         const legs = l.points
           .slice(1)
           .map((p, k) => path(l.legs?.[k] || [l.points[k], p]));
-        return { i, stops, legs, rail: l.mode >= 2 };
+        return { i, stops, legs, rail: l.mode >= 2, color: l.color };
       });
     }
     for (const r of routes) {
@@ -198,7 +198,7 @@ export function movement(map, s, ui) {
         c.fillRect(-size, -5, size * 2, 11);
         c.fillStyle = "#fff";
         c.fillRect(1 - size, -4, size * 2 - 2, 8);
-        c.fillStyle = colors[r.i % colors.length];
+        c.fillStyle = r.color || colors[r.i % colors.length];
         c.fillRect(2 - size, -3, size * 2 - 7, 6);
         c.fillStyle = "#153446";
         c.fillRect(size - 4, -3, 2, 6);

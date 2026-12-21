@@ -116,6 +116,20 @@ export function createMap(canvas, geo, data, s, ui) {
     g.strokeStyle = color;
     g.stroke();
   }
+  // A label anchor moved below any stop dot it would cover, so names like
+  // UT Austin don't hide the station the guide asks players to tap.
+  function clear(name, p, size) {
+    const half = (name.length * size * 0.3 + 10) / z,
+      above = (size + 8) / z,
+      below = 10 / z;
+    const hit = s.stations.find(
+      (v) =>
+        Math.abs(v.p[0] - p[0]) < half &&
+        v.p[1] > p[1] - above &&
+        v.p[1] < p[1] + below,
+    );
+    return hit ? [p[0], hit.p[1] + (size + 12) / z] : p;
+  }
   function text(t, p, size, color = "#445456") {
     g.font = "bold " + size + "px system-ui";
     g.textAlign = "center";
@@ -564,7 +578,7 @@ export function createMap(canvas, geo, data, s, ui) {
   }
   function route(l, i, dashed, box) {
     if (!l.points.length) return;
-    const col = colors[i % colors.length];
+    const col = l.color || colors[i % colors.length];
     const runs = pieces(l.legs?.length ? l.legs.flat() : l.points, box);
     const stroke = (color, width) => {
       for (const run of runs) {
@@ -663,8 +677,10 @@ export function createMap(canvas, geo, data, s, ui) {
             !["West Campus", "Bouldin Creek", "Holly", "Clarksville"].includes(
               name,
             ))
-        )
-          text(name, [a, v], z > 0.09 ? 14 : 11);
+        ) {
+          const size = z > 0.09 ? 14 : 11;
+          text(name, clear(name, [a, v], size), size);
+        }
     }
     for (const [name, a, v] of places)
       if ((z <= 0.034 || name !== "Austin") && near([a, v], l, t, r, b, pad))
@@ -703,6 +719,8 @@ export function createMap(canvas, geo, data, s, ui) {
           if (near(p, l, t, r, b, 900))
             dot(p, 900 * z, "#00877b16", "#00877b66");
     s.lines.forEach((line, i) => {
+      // The line being edited is drawn as the dashed draft instead.
+      if (line.id && line.id === ui.draft.editing) return;
       const e = extent(line);
       if (
         e[2] >= l - pad &&
@@ -773,6 +791,7 @@ export function createMap(canvas, geo, data, s, ui) {
       );
     parts.push(ui.tab === 3 ? id(ui.site) : 0);
     if (ui.tab === 0) parts.push(ui.draft.points.join(";"));
+    parts.push(ui.draft.editing || 0);
     return parts.join("|");
   }
   let shown = "",
