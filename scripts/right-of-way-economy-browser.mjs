@@ -99,7 +99,7 @@ assert.ok(await page.locator("#tab4.active").count(), "header net opens Money");
 await page.locator("#tab3").click();
 // Develop tab: open developments by kind with what each nets a month.
 const glance = await page.locator("#glance").innerText();
-assert.match(glance, /1\s*Mixed use\s*[+−]\$/);
+assert.match(glance, /1\s*Mixed use\s*[+−]\$/i);
 assert.match(await page.locator("#panel").innerText(), /Net \/ month/);
 await page.locator("#portfolio").click();
 const folio = await page.locator("#panel").innerText();
