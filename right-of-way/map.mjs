@@ -98,6 +98,22 @@ export function createMap(canvas, geo, data, s, ui) {
     ox = 0,
     oy = 0;
   const sp = ([a, b]) => [ox + a * z, oy + b * z];
+  // Areas whose commuters would switch from driving to the line being drawn.
+  // Drawn live each frame, so it stays out of the cached overlay tiles.
+  function switching(l, t, r, b) {
+    const v = ui.shift,
+      size = 500 * z;
+    c.fillStyle = "#18a46f";
+    for (let i = 0; i < v.length; i++) {
+      if (v[i] < 0.004) continue;
+      const [a, y] = data.zones[i];
+      if (a < l - 250 || a > r + 250 || y < t - 250 || y > b + 250) continue;
+      const [sx, sy] = sp([a - 250, y - 250]);
+      c.globalAlpha = Math.min(0.6, 0.15 + v[i] * 4);
+      c.fillRect(sx, sy, size, size);
+    }
+    c.globalAlpha = 1;
+  }
   function dot(p, r, fill, stroke, width = 1) {
     g.beginPath();
     g.arc(...sp(p), r, 0, Math.PI * 2);
@@ -669,7 +685,7 @@ export function createMap(canvas, geo, data, s, ui) {
         g.restore();
       }
     }
-    if (z > 0.042) {
+    if (z > 0.034) {
       for (const [name, a, v] of labels)
         if (
           near([a, v], l, t, r, b, pad) &&
@@ -683,7 +699,7 @@ export function createMap(canvas, geo, data, s, ui) {
         }
     }
     for (const [name, a, v] of places)
-      if ((z <= 0.042 || name !== "Austin") && near([a, v], l, t, r, b, pad))
+      if ((z <= 0.034 || name !== "Austin") && near([a, v], l, t, r, b, pad))
         text(name.toUpperCase(), [a, v], z < 0.006 ? 10 : 14, "#173b49");
     for (const site of s.sites) {
       if (!near(site.p, l, t, r, b, pad + 600)) continue;
@@ -905,6 +921,12 @@ export function createMap(canvas, geo, data, s, ui) {
           "#00877b16",
           "#00877b66",
         );
+    if (ui.tab === 0 && ui.shift) switching(left, top, right, bottom);
+    if (ui.tab === 0 && ui.hovered && draft.points.length) {
+      c.setLineDash([6, 6]);
+      path([draft.points.at(-1), ui.hovered.p], "#18a46f", 4);
+      c.setLineDash([]);
+    }
     route(draft, s.lines.length, true);
     if (ui.review)
       for (const v of ui.review.hits) polygon(v.ring, "#f0652bbe", "#a1330d");
