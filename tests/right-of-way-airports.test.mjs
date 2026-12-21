@@ -1,0 +1,185 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { forecast, census, inside } from "../right-of-way/engine.mjs";
+import {
+  airports,
+  blocked,
+  crosses,
+  daily,
+  runwayAt,
+  runways,
+  underground,
+  why,
+} from "../right-of-way/airports.mjs";
+import { streets } from "../right-of-way/streets.mjs";
+const load = (name) =>
+  readFileSync(new URL("../right-of-way/" + name, import.meta.url));
+const bytes = load("commutes.bin");
+const data = census(
+  JSON.parse(load("zones.json")),
+  new Uint16Array(bytes.buffer, bytes.byteOffset, bytes.length / 2),
+);
+const owned = [];
+for (let i = -3; i <= 3; i++)
+  for (let j = -2; j <= 3; j++) owned.push(i + "," + j);
+// Downtown to the Austin airport terminal, bored under the 18R runway.
+const toAUS = {
+  mode: 2,
+  fare: 2.5,
+  method: "deep",
+  points: [
+    [-300, -2050],
+    [-10, -300],
+    [2560, 80],
+    [3400, 3060],
+    [5500, 5600],
+    [7100, 7900],
+  ],
+};
+
+test("FAA 2025 boardings become trips a day at AUS and SAT", () => {
+  const aus = airports.find((a) => a.code === "AUS"),
+    sat = airports.find((a) => a.code === "SAT");
+  assert.equal(aus.enplaned, 10651727);
+  assert.equal(sat.enplaned, 5237816);
+  assert.equal(Math.round(daily(aus)), 58366);
+  assert.equal(Math.round(daily(sat)), 28700);
+});
+
+test("every runway is in the study area at about its published length", () => {
+  // Published lengths in metres (FAA via AirNav), in table order.
+  const lengths = [
+    3734, 2743, 2592, 2591, 1682, 1524, 1258, 1836, 1929, 1707, 1589, 1982,
+    1635, 3520, 2545, 2546,
+  ];
+  assert.equal(runways.length, lengths.length);
+  runways.forEach((r, i) => {
+    assert.ok(inside([r[2], r[3]]) && inside([r[4], r[5]]), r[0] + r[1]);
+    const m = Math.hypot(r[4] - r[2], r[5] - r[3]);
+    assert.ok(
+      Math.abs(m - lengths[i]) / lengths[i] < 0.01,
+      r[0] + r[1] + " " + m,
+    );
+  });
+  for (const a of airports)
+    assert.ok(
+      runways.some((r) => r[0] === a.code),
+      a.code + " has runways",
+    );
+});
+
+test("ground and elevated track, buses and stations stay off runways; tunnels go under", () => {
+  const across = [
+      [
+        [4800, 7600],
+        [9500, 7600],
+      ],
+    ],
+    beside = [
+      [
+        [4800, 4000],
+        [9500, 4000],
+      ],
+    ];
+  for (const method of ["surface", "elevated"]) {
+    const r = blocked(across, 2, method);
+    assert.equal(r?.[0], "AUS");
+    assert.match(why(r, 2), /Cut & cover or Deep tunnel/);
+  }
+  assert.ok(blocked(across, 0, "road"), "buses");
+  assert.match(why(blocked(across, 0, "road"), 0), /Roads don't cross/);
+  for (const method of ["cut", "deep"]) {
+    assert.ok(underground(2, method));
+    assert.equal(blocked(across, 2, method), null);
+  }
+  assert.equal(blocked(beside, 2, "surface"), null);
+  // A bend sitting on a runway, and track along it, count too.
+  assert.ok(
+    blocked(
+      [
+        [
+          [5000, 7000],
+          [6180, 7500],
+          [5000, 8000],
+        ],
+      ],
+      3,
+      "surface",
+    ),
+  );
+  assert.ok(crosses([6180, 6500], [6200, 9000]));
+  assert.equal(runwayAt([6180, 7500])[1], "18R/36L");
+  assert.equal(
+    runwayAt([7200, 7500]),
+    null,
+    "the terminal area between runways is free",
+  );
+  assert.equal(runwayAt([6210, 7500]), null);
+  assert.ok(runwayAt([6210, 7500], 20), "a station needs a little clearance");
+});
+
+test("no mapped road crosses a runway, so bus routes never meet one", () => {
+  const buf = load("streets.bin");
+  const ab = buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.length),
+    view = new DataView(ab);
+  let hits = 0;
+  for (let k = 4; k < ab.byteLength; ) {
+    const n = view.getUint32(k + 8, true);
+    let x = view.getInt32(k + 12, true),
+      y = view.getInt32(k + 16, true);
+    k += 20;
+    for (let j = 1; j < n; j++) {
+      const nx = x + view.getInt8(k++),
+        ny = y + view.getInt8(k++);
+      if (crosses([x, y], [nx, ny])) hits++;
+      x = nx;
+      y = ny;
+    }
+  }
+  assert.equal(hits, 0);
+  assert.ok(streets(ab));
+});
+
+test("a line to the terminal carries air passengers; one that misses it carries none", () => {
+  const none = forecast({ lines: [], sites: [], owned }, data);
+  assert.deepEqual(
+    none.airports.map((a) => [a.code, a.trips, a.riders]),
+    [
+      ["AUS", 58366, 0],
+      ["SAT", 28700, 0],
+    ],
+  );
+  const r = forecast({ lines: [toAUS], sites: [], owned, month: 24 }, data);
+  const aus = r.airports.find((a) => a.code === "AUS");
+  assert.ok(
+    aus.riders > 500 && aus.riders < aus.trips * 0.2,
+    aus.riders + " of " + aus.trips,
+  );
+  assert.equal(r.stats[0].air, aus.riders, "line counts its air riders");
+  assert.equal(r.airports.find((a) => a.code === "SAT").riders, 0);
+  const short = { ...toAUS, points: toAUS.points.slice(0, 4) };
+  const s = forecast({ lines: [short], sites: [], owned, month: 24 }, data);
+  assert.equal(s.airports.find((a) => a.code === "AUS").riders, 0);
+  assert.ok(!s.stats[0].air);
+  assert.ok(r.rides > s.rides + aus.riders * 0.5);
+});
+
+test("air passengers add to the network's rides", () => {
+  const port = airports.splice(0);
+  let without;
+  try {
+    without = forecast(
+      { lines: [toAUS], sites: [], owned, month: 24 },
+      data,
+    ).rides;
+  } finally {
+    airports.push(...port);
+  }
+  const r = forecast({ lines: [toAUS], sites: [], owned, month: 24 }, data);
+  const air = r.airports[0].riders;
+  assert.ok(
+    Math.abs(r.rides - without - air) <= 2,
+    r.rides + " " + without + " " + air,
+  );
+});
