@@ -758,17 +758,27 @@ export function createMap(canvas, geo, data, s, ui) {
         const selected = ui.draft.points.some(
           (p) => p[0] === v.p[0] && p[1] === v.p[1],
         );
+        // A planned station is a dashed outline until it is built.
+        const plan = v.plan && !ui.erasing;
+        if (plan) g.setLineDash([3, 2]);
         dot(
           v.p,
           8,
-          ui.erasing ? "#b3261e" : selected ? "#dc491f" : "#173f50",
-          "white",
+          ui.erasing
+            ? "#b3261e"
+            : selected
+              ? "#dc491f"
+              : plan
+                ? "#fffefa"
+                : "#173f50",
+          plan ? (selected ? "#dc491f" : "#173f50") : "white",
           2,
         );
+        g.setLineDash([]);
         const [a, u] = sp(v.p);
         g.font = "bold 10px system-ui";
         g.textAlign = "center";
-        g.fillStyle = "white";
+        g.fillStyle = plan && !selected ? "#173f50" : "white";
         g.fillText(i + 1, a, u + 3);
       }
     for (const site of s.sites) {
@@ -805,6 +815,7 @@ export function createMap(canvas, geo, data, s, ui) {
       ui.erasing,
       s.owned.length,
       s.stations.length,
+      s.stations.filter((v) => v.plan).length,
     ];
     for (const l of s.lines)
       parts.push(id(l), id(l.legs), l.points.length, l.mode, l.method);

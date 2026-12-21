@@ -1,5 +1,6 @@
 import { colors } from "./map.mjs";
 import { distance } from "./engine.mjs";
+import { progress } from "./works.mjs";
 // Precompute paths and entrances once. Each train repeats a round trip on a visual clock.
 function path(points) {
   const lengths = [0];
@@ -21,6 +22,33 @@ function path(points) {
     return [x + dx * f, y + dy * f, Math.atan2(dy, dx)];
   };
 }
+// A work's route as one polyline with running lengths, its stops placed along it.
+function survey(w) {
+  const pts = [],
+    cum = [],
+    stops = [];
+  let run = 0;
+  w.legs.forEach((leg, k) => {
+    stops.push({ p: w.points[k], at: run });
+    leg.forEach((p, j) => {
+      if (j === 0 && pts.length) return;
+      if (pts.length) run += distance(pts.at(-1), p);
+      pts.push(p);
+      cum.push(run);
+    });
+  });
+  stops.push({ p: w.points.at(-1), at: run });
+  const xs = pts.map((p) => p[0]),
+    ys = pts.map((p) => p[1]);
+  return {
+    w,
+    pts,
+    cum,
+    stops,
+    total: run,
+    box: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)],
+  };
+}
 export function movement(map, s, ui) {
   const canvas = document.createElement("canvas");
   canvas.style.cssText = "position:absolute;inset:0;pointer-events:none";
@@ -34,6 +62,111 @@ export function movement(map, s, ui) {
     version = "",
     dirty = true;
   const cache = new Map();
+  // Construction under way and finished track waiting for a line.
+  let works = [],
+    worksSeen = "";
+  function workSig() {
+    let sig = "";
+    for (const w of s.works || []) sig += w.id + (w.ready ? "r" : "b") + ",";
+    return sig;
+  }
+  function drawWorks(w, h, ox, oy, z, t) {
+    if (!works.length) return;
+    const part = ui.part ? ui.part() : 0,
+      pulse = 0.5 + 0.5 * Math.sin(t / 220);
+    c.lineCap = "round";
+    c.lineJoin = "round";
+    const to = ([a, b]) => [ox + a * z, oy + b * z];
+    for (const b of works) {
+      const [x0, y0, x1, y1] = b.box;
+      if (
+        ox + x1 * z < -40 ||
+        ox + x0 * z > w + 40 ||
+        oy + y1 * z < -40 ||
+        oy + y0 * z > h + 40
+      )
+        continue;
+      const ready = b.w.ready,
+        built = progress(b.w, s.month, part) * b.total;
+      // The whole planned route, dashed.
+      c.beginPath();
+      for (const p of b.pts) c.lineTo(...to(p));
+      c.setLineDash([7, 6]);
+      c.strokeStyle = "#5f6f73b0";
+      c.lineWidth = 3;
+      c.stroke();
+      c.setLineDash([]);
+      // Track laid so far, up to the crew.
+      let head = to(b.pts[0]);
+      if (built > 0) {
+        c.beginPath();
+        c.moveTo(...head);
+        for (let i = 1; i < b.pts.length; i++) {
+          if (b.cum[i] <= built) {
+            head = to(b.pts[i]);
+            c.lineTo(...head);
+            continue;
+          }
+          const f = (built - b.cum[i - 1]) / (b.cum[i] - b.cum[i - 1] || 1),
+            [ax, ay] = b.pts[i - 1],
+            [bx, by] = b.pts[i];
+          head = to([ax + (bx - ax) * f, ay + (by - ay) * f]);
+          c.lineTo(...head);
+          break;
+        }
+        c.strokeStyle = "#fffefa";
+        c.lineWidth = 8;
+        c.stroke();
+        c.strokeStyle = ready ? "#c47a14" : "#e9a23b";
+        c.lineWidth = 5;
+        c.stroke();
+      }
+      // Stations: dashed until the crew reaches them, then solid.
+      for (const st of b.stops) {
+        const [x, y] = to(st.p),
+          done = ready || st.at <= built + 1;
+        c.beginPath();
+        c.arc(x, y, 6, 0, Math.PI * 2);
+        c.fillStyle = "#fffefa";
+        c.fill();
+        if (!done) c.setLineDash([3, 2]);
+        c.strokeStyle = done ? "#c47a14" : "#5f6f73";
+        c.lineWidth = done ? 3 : 2;
+        c.stroke();
+        c.setLineDash([]);
+        // A finished route glows softly at each stop until it is on a line.
+        if (ready) {
+          c.beginPath();
+          c.arc(x, y, 9 + 5 * pulse, 0, Math.PI * 2);
+          c.strokeStyle = "rgba(233,162,59," + (0.55 - 0.4 * pulse) + ")";
+          c.lineWidth = 2;
+          c.stroke();
+        }
+      }
+      if (ready) continue;
+      // The crew: a pulsing amber marker with a few sparks while time runs.
+      const [hx, hy] = head;
+      c.beginPath();
+      c.arc(hx, hy, 7 + 5 * pulse, 0, Math.PI * 2);
+      c.fillStyle = "rgba(233,162,59,0.22)";
+      c.fill();
+      c.beginPath();
+      c.arc(hx, hy, 4.5, 0, Math.PI * 2);
+      c.fillStyle = "#f2b233";
+      c.fill();
+      c.strokeStyle = "#1d2b33";
+      c.lineWidth = 2;
+      c.stroke();
+      if (ui.speed) {
+        c.fillStyle = "#ffcf5a";
+        for (let i = 0; i < 4; i++) {
+          const a = (t / 90 + i * 1.7) % (Math.PI * 2),
+            r = 6 + ((t / 40 + i * 7) % 7);
+          c.fillRect((hx + Math.cos(a) * r) | 0, (hy + Math.sin(a) * r) | 0, 2, 2);
+        }
+      }
+    }
+  }
   function entrances(p) {
     const key = p.join(",");
     if (cache.has(key)) return cache.get(key);
@@ -109,6 +242,12 @@ export function movement(map, s, ui) {
       canvas.height = h;
       dirty = true;
     }
+    const sig = workSig();
+    if (sig !== worksSeen) {
+      worksSeen = sig;
+      works = (s.works || []).filter((v) => v.legs?.length).map(survey);
+      dirty = true;
+    }
     if (!ui.speed && !dirty && ox === oldX && oy === oldY && z === oldZ) {
       last = t;
       return;
@@ -121,6 +260,7 @@ export function movement(map, s, ui) {
     last = t;
     const begin = performance.now();
     c.clearRect(0, 0, w, h);
+    drawWorks(w, h, ox, oy, z, t);
     let remaining = budget;
     for (const r of routes) {
       const n = r.legs.length,

@@ -40,7 +40,6 @@ import { makeUpdateWatcher } from "./updates.mjs";
 import { createSound } from "./sound.mjs";
 import {
   addStop,
-  create,
   editCost,
   insertion,
   migrate,
@@ -52,6 +51,18 @@ import {
 import { rules, saleValue, settle, uplift } from "./economy.mjs";
 import { fares, migrateFares, record } from "./finance.mjs";
 import { createMoney } from "./money.mjs";
+import {
+  advanceWorks,
+  assign,
+  buildMonths,
+  migrateWorks,
+  planned,
+  progress,
+  startWork,
+  targets,
+  workAt,
+  workOn,
+} from "./works.mjs";
 const $ = (id) => document.getElementById(id);
 const key = "right-of-way.tx.1",
   num = (n) => Math.round(n).toLocaleString("en-US");
@@ -82,6 +93,16 @@ const icon = (d) =>
   '"/></svg>';
 // Waste bin, for deleting stations.
 const bin = "M4 7h16M10 11v6M14 11v6M5 7l1 13h12l1-13M9 7V4h6v3";
+// Map pin (locate), clock (build time) and crane (construction).
+const pin = "M12 21s-6-5.5-6-11a6 6 0 0 1 12 0c0 5.5-6 11-6 11zM12 10h.01";
+const clock = "M12 3a9 9 0 1 0 0 18 9 9 0 1 0 0-18M12 7v5l3 2";
+const crane = "M4 21h8M7 21V4l13 3M7 4l5 3M20 7v4M18 11h4v3h-4zM7 9h5";
+// The month a build finishes, as "Jul 2027".
+const readyOn = (m) =>
+  new Date(2026, m, 1).toLocaleDateString("en-US", {
+    month: "short",
+    year: "numeric",
+  });
 const sound = createSound();
 let message;
 function notify(t) {
@@ -109,6 +130,7 @@ try {
 } catch {}
 migrate(s);
 migrateFares(s);
+migrateWorks(s);
 s.stations ??= s.lines.flatMap((l) => l.points.map((p) => ({ p })));
 const cleared = new Set(s.cleared || []);
 let roads, db;
@@ -466,14 +488,20 @@ function coachUpdate() {
     challenge();
     return save();
   }
-  $("coach").querySelector("b").textContent = i + 1 + "/3";
-  $("coachText").textContent = coach[i].text;
-  if (ui.tab === 0 && !collapsed) {
-    const target = $(coach[i].target(s));
-    if (target && !target.classList.contains("active"))
-      target.classList.add("glow");
-  } else if (coach[i].target(s) !== "sp1") $("tab0").classList.add("glow");
-  if (coach[i].target(s) === "sp1") $("sp1")?.classList.add("glow");
+  const step = coach[i];
+  $("coach").querySelector("b").textContent = i + 1 + "/" + coach.length;
+  $("coachText").textContent =
+    typeof step.text === "function" ? step.text(s) : step.text;
+  const target = step.target(s);
+  if (target === "use") {
+    // Finished work is put on a line from the Lines tab.
+    if (ui.tab === 1 && !collapsed) $("use")?.classList.add("glow");
+    else $("tab1").classList.add("glow");
+  } else if (ui.tab === 0 && !collapsed) {
+    const el = $(target);
+    if (el && !el.classList.contains("active")) el.classList.add("glow");
+  } else if (target !== "sp1") $("tab0").classList.add("glow");
+  if (target === "sp1") $("sp1")?.classList.add("glow");
 }
 function month() {
   s.month++;
@@ -492,6 +520,17 @@ function month() {
       if (!s.manager && lot.term === 3)
         notify("Leases due soon · Develop → Portfolio");
     }
+  const finished = advanceWorks(s);
+  for (const w of finished)
+    notify(
+      "Built · " +
+        (w.line != null ? "add it to its line" : "put it on a line") +
+        " in Lines",
+    );
+  if (finished.length) {
+    sound.play("ready");
+    worksBadge();
+  }
   for (const lot of s.sites)
     if (lot.phase === "building" && lot.opens <= s.month) {
       lot.phase = "open";
@@ -509,10 +548,15 @@ function month() {
     save();
     if (
       ui.tab === 4 ||
-      (ui.tab === 3 && (ui.portfolio || ui.site?.phase === "building"))
+      (ui.tab === 3 && (ui.portfolio || ui.site?.phase === "building")) ||
+      (ui.tab === 1 &&
+        finished.length &&
+        document.activeElement?.tagName !== "INPUT")
     )
       panel();
   }
+  worksTick();
+  if (finished.length) coachUpdate();
 }
 function play(n) {
   speed = ui.speed = n;
@@ -531,14 +575,17 @@ function play(n) {
   );
   coachUpdate();
 }
-function pay(cost, action) {
-  if (!Number.isFinite(cost) || cost < 0)
-    return notify("Please check the estimate.");
-  if (s.cash < 0) return notify("Cash is below zero · borrow or sell first");
+// Why a payment can't be made now, or "" when it can.
+function shortfall(cost) {
+  if (!Number.isFinite(cost) || cost < 0) return "Please check the estimate.";
+  if (s.cash < 0) return "Cash is below zero · borrow or sell first";
   if (s.cash < cost)
-    return notify(
-      "Insufficient funds · need " + money(cost - s.cash) + " more",
-    );
+    return "Insufficient funds · need " + money(cost - s.cash) + " more";
+  return "";
+}
+function pay(cost, action) {
+  const short = shortfall(cost);
+  if (short) return notify(short);
   s.cash -= cost;
   action();
   refresh();
@@ -569,8 +616,10 @@ const methods = {
   deep: "Deep tunnel",
   elevated: "Elevated",
 };
+// Buses and BRT follow mapped roads. Rail stations go anywhere on land and
+// their track runs between them, whatever the construction.
 function routed() {
-  return d.mode < 2 || d.method === "cut";
+  return d.mode < 2;
 }
 // Deep tunnels are bored where the player draws them: a station, taps on the
 // map to bend the tunnel, then the next station.
@@ -609,6 +658,13 @@ function bend(p) {
 // left with one stop retires. Nothing is refunded.
 function eraseStation(v) {
   if (!v) return notify("Tap a station to delete it.");
+  const job = workAt(s, v.p);
+  if (job)
+    return notify(
+      job.ready
+        ? "Built and waiting for a line · Lines"
+        : "Under construction · it can be deleted once built",
+    );
   const at = (l) => l.points.some((q) => distance(q, v.p) < 1),
     using = s.lines.filter(at),
     ends = using.filter((l) => withoutStation(l, v.p).points.length < 2),
@@ -690,7 +746,7 @@ function editStop(pos) {
   const k = d.points.findIndex((a) => distance(a, pos) < 1);
   if (k < 0 && routed() && roads.snap(pos, 0) < 0)
     return notify(
-      "Choose a road station. Place in Bus or Cut & cover mode to snap.",
+      "Choose a road station. Plan it in Bus or BRT mode to snap.",
     );
   const next =
     k >= 0
@@ -714,6 +770,8 @@ function editStop(pos) {
   save();
 }
 function editLine(l) {
+  if (workOn(s, l.id))
+    return notify(lineName(l) + " has work underway · finish it in Lines");
   if (
     d.points.length &&
     d.editing !== l.id &&
@@ -756,7 +814,8 @@ function selectStation(p) {
       return notify("Choose dry land outside a project.");
     if (s.stations.some((a) => distance(a.p, pos) < 35))
       return notify("Station nearby. Use Connect to select it.");
-    s.stations.push({ p: pos });
+    // Planned for free; built when a confirmed route through it is finished.
+    s.stations.push({ p: pos, plan: true });
     sound.play("place");
     save();
   } else {
@@ -773,7 +832,7 @@ function selectStation(p) {
       return notify("Already on this route.");
     if (routed() && roads.snap(pos, 0) < 0)
       return notify(
-        "Choose a road station. Place in Bus or Cut & cover mode to snap.",
+        "Choose a road station. Plan it in Bus or BRT mode to snap.",
       );
     const attach = (leg) => {
       if (last) {
@@ -954,15 +1013,30 @@ function build() {
   ui.hovered = null;
   $("gain").hidden = true;
   const surface = ready && d.mode >= 2 && d.method === "surface";
-  const plan = surface ? d.points.join(";") + "|" + cleared.size : "";
+  const strip = surface ? d.points.join(";") + "|" + cleared.size : "";
   // The buyout review only changes when the route or clearances change.
-  if (plan !== reviewed) {
-    reviewed = plan;
+  if (strip !== reviewed) {
+    reviewed = strip;
     reviewCache = surface ? impact(d.points, true, db, cleared) : null;
   }
   const review = (ui.review = surface ? reviewCache : null);
-  const works = line ? editCost(quote(line, s.owned), q) : q.cost;
+  const before = line ? quote(line, s.owned) : null;
+  const works = line ? editCost(before, q) : q.cost;
   const sum = works + (review ? review.cost + review.clear : 0);
+  // New track or stops are built before they carry riders; an edit that only
+  // drops stops takes effect at once.
+  const adds =
+    !line ||
+    q.km > before.km + 0.005 ||
+    d.points.some((p) => !line.points.some((v) => distance(v, p) < 1));
+  const newKm = line ? Math.max(0, q.km - before.km) : q.km;
+  const months = adds ? buildMonths(d.mode, d.method, newKm) : 0;
+  const plan = ready
+    ? [d.points.flat().join(), d.mode, d.method, sum.toFixed(3)].join("|")
+    : "";
+  if (ui.confirm !== plan) ui.confirm = "";
+  const confirming = ready && adds && ui.confirm === plan;
+  const drafted = s.stations.filter(planned).length;
   $("panel").innerHTML =
     "<h2>" +
     (line
@@ -971,7 +1045,7 @@ function build() {
     '</h2><div class="pair steps">' +
     button(
       "place",
-      "1 · Place stations",
+      "1 · Plan stations",
       ui.placing && !ui.erasing ? "active" : "",
     ) +
     button(
@@ -986,8 +1060,8 @@ function build() {
       ? "Tap a station to delete it. Lines skip it; no refund."
       : ui.placing
         ? (routed()
-            ? "Click near a street to snap a station to the road."
-            : "Click on land to place rail stations.") +
+            ? "Tap near a street to plan a station on the road."
+            : "Tap on land to plan a rail station.") +
           " Switch to Connect when ready."
         : line
           ? "Tap a station to add it where it fits best. Tap a stop on the line to remove it."
@@ -1020,7 +1094,11 @@ function build() {
     row("Guideway / km", money(q.rate)) +
     row("Platform / stop", money(q.station)) +
     (ui.placing || ui.erasing
-      ? row("Stations on map", num(s.stations.length))
+      ? row(
+          "Stations",
+          num(s.stations.length - drafted) +
+            (drafted ? " · " + num(drafted) + " planned" : ""),
+        )
       : "") +
     fare(d, "ticket") +
     row("Connected · " + q.km.toFixed(2) + " km", d.points.length) +
@@ -1048,26 +1126,44 @@ function build() {
         button("cancel", line ? "Stop editing" : "Clear route") +
         "</div>"
       : "") +
-    (ready
-      ? button(
-          "open",
-          (line
-            ? review?.hits.length
-              ? "Clear & save"
-              : "Save changes"
-            : review?.hits.length
-              ? "Clear & open"
-              : "Open line") +
-            " · " +
-            money(sum) +
-            '<small id="openRides">… rides</small>',
-          "primary",
-        )
-      : "") +
+    (confirming
+      ? // Confirm: what it costs, how long it takes and when it is ready.
+        '<div id="confirmBox" class="confirm"><div class="facts"><span>' +
+        money(sum) +
+        "</span><span>" +
+        icon(clock) +
+        months +
+        " mo</span><span>" +
+        icon(crane) +
+        readyOn(s.month + months) +
+        "</span></div>" +
+        '<div class="pair">' +
+        button("back", "Back") +
+        button("open", "Confirm", "primary") +
+        "</div></div>"
+      : ready
+        ? button(
+            "open",
+            (adds ? icon(crane) : "") +
+              (line
+                ? !adds
+                  ? "Save changes"
+                  : review?.hits.length
+                    ? "Clear & build"
+                    : "Build changes"
+                : review?.hits.length
+                  ? "Clear & build"
+                  : "Build") +
+              " · " +
+              money(sum) +
+              '<small id="openRides">… rides</small>',
+            "primary",
+          )
+        : "") +
     '<p class="note">' +
     (line
-      ? "New track, platforms and vehicles are paid when you save. Removed track is not refunded."
-      : "Stations are planned for free. Each service pays for its platforms when it opens. Changing service or construction resets the route but keeps stations.") +
+      ? "New track and stops are paid when you confirm, built over a few months, then added to the line in Lines. Removed track is not refunded."
+      : "Plan stations and track for free. Confirm to pay and start building; once it is built, put it on a line in Lines. Changing service or construction resets the route but keeps stations.") +
     "</p>";
   const estimate = (r) => {
     shift(r);
@@ -1077,7 +1173,8 @@ function build() {
     $("pred").textContent = growth(t.rides);
     $("gainRow").textContent = gain(r);
     $("box").textContent = money(t.revenue);
-    $("openRides").textContent = growth(t.rides) + " rides";
+    if ($("openRides"))
+      $("openRides").textContent = growth(t.rides) + " rides";
   };
   forecastDraft(null, estimate);
   function update() {
@@ -1143,6 +1240,11 @@ function build() {
       update();
     });
   }
+  if (confirming)
+    on("back", () => {
+      ui.confirm = "";
+      update();
+    });
   if (ready)
     on("open", () => {
       if (!readFare("ticket", d)) return;
@@ -1160,6 +1262,14 @@ function build() {
         )
       )
         return notify("Clear your purchased site first.");
+      // First tap shows the cost, build time and finish date to confirm.
+      if (adds && !confirming) {
+        const short = shortfall(sum);
+        if (short) return notify(short);
+        ui.confirm = plan;
+        sound.play("place");
+        return update();
+      }
       if (
         review?.hits.length &&
         !confirm(
@@ -1172,34 +1282,164 @@ function build() {
         return;
       pay(sum, () => {
         if (review) demolish(review.hits, d.points);
-        if (line) {
+        if (line) line.fare = d.fare;
+        if (!adds) {
           Object.assign(line, {
             points: d.points,
             legs: d.legs,
-            fare: d.fare,
             cost: (line.cost || 0) + sum,
           });
           notify(lineName(line) + " updated");
           sound.play("update");
         } else {
-          const l = create(s, {
+          const w = startWork(s, {
             points: d.points,
             legs: d.legs,
             mode: d.mode,
+            method: d.method,
             fare: d.fare,
-            method: d.mode < 2 ? "road" : d.method,
+            line: line ? line.id : null,
             cost: sum,
-            opened: s.month,
+            km: newKm,
           });
-          s.lines.push(l);
-          notify(lineName(l) + " open · press play to advance time");
-          sound.play("open");
+          notify(
+            "Construction started · ready " +
+              readyOn(w.done) +
+              (speed ? "" : " · press play"),
+          );
+          sound.play("dig");
         }
         resetRoute();
         ui.tab = 1;
         pop($("cash").parentNode);
       });
     });
+}
+// Seconds into the current month, for smooth construction progress.
+let elapsed = 0,
+  tickAt = 0;
+function monthPart() {
+  if (!speed) return Math.min(0.999, elapsed / 5);
+  const run = Math.max(0, Math.min(1, (performance.now() - tickAt) / 1000));
+  return Math.min(0.999, (elapsed + run) / (speed === 1 ? 5 : 1));
+}
+ui.part = monthPart;
+const monthsLeft = (w) =>
+  Math.max(1, w.done - s.month) + " mo · " + readyOn(w.done);
+// Construction under way, and finished track and stations waiting for a line.
+function worksPanel() {
+  if (!s.works.length) return "";
+  let first = true;
+  return (
+    '<div class="works">' +
+    s.works
+      .map((w) => {
+        const l =
+          w.line != null ? s.lines.find((v) => v.id === w.line) : null;
+        const head =
+          '<div class="what">' +
+          icon(crane) +
+          "<b>" +
+          (l
+            ? '<span style="color:' + ink(l) + '">●</span> ' + lineName(l)
+            : modes[w.mode][0]) +
+          '</b><span class="meta">' +
+          num(w.points.length) +
+          " stops · " +
+          (w.km || 0).toFixed(1) +
+          " km</span>" +
+          button("find" + w.id, icon(pin), "find") +
+          "</div>";
+        if (!w.ready) {
+          const k = progress(w, s.month, monthPart());
+          return (
+            '<div class="work" data-work="' +
+            w.id +
+            '">' +
+            head +
+            '<div class="meter"><i style="width:' +
+            (100 * k).toFixed(1) +
+            '%"></i></div><small class="left">' +
+            monthsLeft(w) +
+            "</small></div>"
+          );
+        }
+        const options = targets(s, w)
+          .map((t, j) => {
+            const target = t == null ? null : s.lines.find((v) => v.id === t);
+            const id = first && !j ? "use" : "use" + w.id + "-" + j;
+            return button(
+              id,
+              target
+                ? (w.line === t ? "Add to " : "Extend ") +
+                    '<span style="color:' +
+                    ink(target) +
+                    '">●</span> ' +
+                    lineName(target)
+                  : '<span style="color:' +
+                    nextColor(s.lines) +
+                    '">●</span> New line',
+              j ? "" : "primary",
+            );
+          })
+          .join("");
+        first = false;
+        return (
+          '<div class="work ready" data-work="' +
+          w.id +
+          '">' +
+          head +
+          '<div class="assign">' +
+          options +
+          "</div></div>"
+        );
+      })
+      .join("") +
+    "</div>"
+  );
+}
+function worksWire() {
+  let first = true;
+  for (const w of s.works) {
+    on("find" + w.id, () => map.focus(w.points));
+    $("find" + w.id).title = $("find" + w.id).ariaLabel = "Locate";
+    if (!w.ready) continue;
+    targets(s, w).forEach((t, j) => {
+      const id = first && !j ? "use" : "use" + w.id + "-" + j;
+      on(id, () => {
+        const l = assign(s, w, t);
+        if (!l) return notify("That line has changed · pick again");
+        if (t == null) {
+          notify(lineName(l) + " open · " + num(l.points.length) + " stops");
+          sound.play("open");
+        } else {
+          notify(lineName(l) + " · " + num(l.points.length) + " stops");
+          sound.play("update");
+        }
+        worksBadge();
+        refresh();
+        coachUpdate();
+      });
+    });
+    first = false;
+  }
+}
+// Progress bars move each month without rebuilding the panel.
+function worksTick() {
+  if (ui.tab !== 1 || collapsed) return;
+  for (const w of s.works) {
+    const el = document.querySelector('[data-work="' + w.id + '"]');
+    if (!el || w.ready) continue;
+    el.querySelector(".meter i").style.width =
+      (100 * progress(w, s.month, 0)).toFixed(1) + "%";
+    el.querySelector(".left").textContent = monthsLeft(w);
+  }
+}
+// A dot on the Lines tab while finished work waits for a line.
+function worksBadge() {
+  const n = s.works.filter((w) => w.ready).length;
+  $("tab1")?.classList.toggle("badge", n > 0);
+  if ($("tab1")) $("tab1").dataset.count = n || "";
 }
 function network() {
   const r = now();
@@ -1224,7 +1464,8 @@ function network() {
       )
       .join("") +
     "</div>" +
-    (s.lines.length
+    worksPanel() +
+    (s.lines.length || s.works.length
       ? ""
       : "<p>Start a line in Build. Change fares here once it opens.</p>") +
     s.lines
@@ -1265,12 +1506,22 @@ function network() {
           (t.intercity ? row("Intercity trips", num(t.intercity)) : "") +
           '<div class="row">' +
           button("show" + i, "Locate") +
-          button("edit" + i, d.editing === l.id ? "Editing" : "Edit") +
+          button(
+            "edit" + i,
+            workOn(s, l.id)
+              ? icon(crane) + "Building"
+              : d.editing === l.id
+                ? "Editing"
+                : "Edit",
+            "",
+            !!workOn(s, l.id),
+          ) +
           button("close" + i, "Retire") +
           "</div>"
         );
       })
       .join("");
+  worksWire();
   s.lines.forEach((l, i) => {
     $("fare" + i).onchange = () => {
       if (readFare("fare" + i, l)) refresh();
@@ -1920,6 +2171,7 @@ function setup() {
   $("tabs").innerHTML = ["Build", "Lines", "Expand", "Develop", "Money"]
     .map((n, i) => button("tab" + i, icon(shapes[i]) + "<span>" + n + "</span>"))
     .join("");
+  worksBadge();
   // The monthly net in the header opens the Money tab.
   const net = $("net").parentNode;
   net.classList.add("link");
@@ -2049,9 +2301,10 @@ function setup() {
   play(0);
   // New players start with the guide open.
   if (fresh) document.querySelector("dialog").showModal();
-  let elapsed = 0;
   setInterval(() => {
-    if (speed && ++elapsed >= (speed === 1 ? 5 : 1)) {
+    if (!speed) return;
+    tickAt = performance.now();
+    if (++elapsed >= (speed === 1 ? 5 : 1)) {
       elapsed = 0;
       month();
     }
