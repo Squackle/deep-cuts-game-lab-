@@ -3,7 +3,8 @@
 // numbers and colours, editing an open line, the heatmap readout by tap, the
 // sound button, deleting stations, drawing a deep tunnel by hand and planning,
 // building and assigning new stations and track (PC and phone), and picking
-// districts by tap and drag for one checkout (PC and phone). Screenshots go
+// districts by tap and drag for one checkout (PC and phone), and runways that
+// only tunnels may cross. Screenshots go
 // to ROW_SHOTS when set.
 //   ROW_URL=http://127.0.0.1:4183/right-of-way/ node --test scripts/right-of-way-browser.mjs
 // PLAYWRIGHT_MODULE points at playwright-core's index.mjs (as in lab-browser-smoke).
@@ -705,6 +706,63 @@ test("a checkout the cash can't cover buys nothing", async () => {
   const s = await saved(page);
   assert.equal(s.owned.length, 4);
   assert.equal(s.cash, 60);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test("runways are black and only tunnels go under them", async () => {
+  // Two stations either side of Austin-Bergstrom's two runways.
+  const west = [4800, 7600],
+    east = [9500, 7600];
+  const { page, errors } = await open(
+    save([], {
+      cash: 9000,
+      owned: [...owned, "1,1", "2,1", "1,2", "2,2"],
+      stations: [{ p: west }, { p: east }],
+    }),
+  );
+  // Pan the opening view about 7.2 km east and 7.6 km south, in three drags.
+  const z = await page.evaluate(() => {
+    const c = document.getElementById("map").getBoundingClientRect();
+    return Math.min((c.width - 340) / 8800, c.height / 8500);
+  });
+  const step = [Math.round((7200 * z) / 3), Math.round((7600 * z) / 3)];
+  for (let k = 0; k < 3; k++) {
+    await page.mouse.move(1000, 640);
+    await page.mouse.down();
+    await page.mouse.move(1000 - step[0], 640 - step[1]);
+    await page.mouse.up();
+  }
+  const moved = [(3 * step[0]) / z, (3 * step[1]) / z];
+  const tap = async (p) =>
+    page.mouse.click(...(await spot(page, [p[0] - moved[0], p[1] - moved[1]])));
+  await shot(page, "runways");
+  await page.click("#connect");
+  await page.click("#mode2");
+  for (const method of ["surface", "elevated"]) {
+    await page.click("#" + method);
+    await tap(west);
+    await tap(east);
+    await page.locator("#notice", { hasText: "runway" }).waitFor();
+    assert.match(await page.locator("#notice").innerText(), /Deep tunnel/);
+    assert.equal((await saved(page)).draft.points.length, 1, method);
+  }
+  await shot(page, "runway-refused");
+  for (const method of ["cut", "deep"]) {
+    await page.click("#" + method);
+    await tap(west);
+    await tap(east);
+    await page.waitForFunction(
+      (key) => JSON.parse(localStorage.getItem(key)).draft.points.length === 2,
+      KEY,
+    );
+  }
+  await shot(page, "runway-tunnel");
+  // No station on a runway.
+  await page.click("#place");
+  await tap([6180, 7500]);
+  await page.locator("#notice", { hasText: "AUS runway" }).waitFor();
+  assert.equal((await saved(page)).stations.length, 2);
   assert.deepEqual(errors, []);
   await page.close();
 });

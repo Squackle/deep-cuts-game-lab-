@@ -27,7 +27,7 @@ jobs:
         run: |
           npm install --prefix "$RUNNER_TEMP/row-browser" --no-save --no-package-lock --ignore-scripts playwright-core@1.56.1
           node "$RUNNER_TEMP/row-browser/node_modules/playwright-core/cli.js" install --with-deps chromium
-      - name: Guide, update popup, saved route, line numbers, line editing, heatmap tap, sound button, station deleting, drawn tunnels, district checkout (headless Chromium)
+      - name: Guide, update popup, saved route, line numbers, line editing, heatmap tap, sound button, station deleting, drawn tunnels, district checkout, runways (headless Chromium)
         run: |
           python3 -m http.server 4183 --bind 127.0.0.1 > "$RUNNER_TEMP/row.log" 2>&1 &
           curl --fail --silent --retry 5 --retry-connrefused http://127.0.0.1:4183/right-of-way/ > /dev/null
