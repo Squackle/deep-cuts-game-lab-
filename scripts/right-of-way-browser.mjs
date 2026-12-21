@@ -5,7 +5,8 @@
 // (deep, elevated, surface), bus waypoints, editing a bent line, and planning,
 // building and assigning new stations and track (PC and phone), and picking
 // districts by tap and drag for one checkout (PC and phone), and runways that
-// only tunnels may cross. Screenshots go
+// only tunnels may cross, and real rail lines that rail bends follow.
+// Screenshots go
 // to ROW_SHOTS when set.
 //   ROW_URL=http://127.0.0.1:4183/right-of-way/ node --test scripts/right-of-way-browser.mjs
 // PLAYWRIGHT_MODULE points at playwright-core's index.mjs (as in lab-browser-smoke).
@@ -832,6 +833,56 @@ test("runways are black and only tunnels go under them", async () => {
   await shot(page, "airfields-san-antonio");
   await page.selectOption("#city", "Full corridor");
   await shot(page, "airfields-corridor");
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test("real rail lines show from Layers, and rail bends on them follow the track", async () => {
+  // Two stations beside the Union Pacific line west of downtown Austin.
+  const a = [-1700, 1450],
+    b = [-1380, -260];
+  const { page, errors } = await open(
+    save([], { cash: 9000, stations: [{ p: a }, { p: b }] }),
+  );
+  const tap = async (p) => page.mouse.click(...(await spot(page, p)));
+  await page.click("#layers");
+  const loaded = page.waitForResponse((r) => r.url().endsWith("rails.json"));
+  await page.check("#rails");
+  assert.equal((await loaded).status(), 200);
+  await page.click("#layers");
+  await page.waitForTimeout(500);
+  await shot(page, "real-rail");
+  await page.click("#connect");
+  await page.click("#mode2");
+  await page.click("#elevated");
+  await tap(a);
+  await tap([-1170, 370]);
+  let s = await saved(page);
+  const via = s.draft.via;
+  assert.ok(via.length > 2, "the bend follows the track from the station");
+  assert.equal(via.at(-1).length, 2, "the tapped bend");
+  assert.ok(via.slice(0, -1).every((v) => v.length === 3));
+  assert.deepEqual(via[0], [-1737, 1431, 1], "joins the track beside the station");
+  await page.locator("#undoStop", { hasText: "Undo bend" }).click();
+  assert.deepEqual((await saved(page)).draft.via, [], "Undo takes the whole bend off");
+  await tap([-1170, 370]);
+  await tap(b);
+  await page.locator("#open").waitFor();
+  s = await saved(page);
+  const track = s.draft.legs[0];
+  for (const p of [[-1372, 728], [-1008, 18], [-1357, -310]])
+    assert.ok(
+      track.some((v) => v[0] === p[0] && v[1] === p[1]),
+      "follows the rail through " + p,
+    );
+  assert.ok(track.every((v) => v.length === 2));
+  assert.deepEqual(track[0], a);
+  assert.deepEqual(track.at(-1), b);
+  await shot(page, "real-rail-traced");
+  // The layer stays on after a reload.
+  await page.reload();
+  await ready(page);
+  assert.equal(await page.isChecked("#rails"), true);
   assert.deepEqual(errors, []);
   await page.close();
 });

@@ -158,7 +158,7 @@ export function createMap(canvas, geo, data, s, ui) {
     g.fillText(t, ...sp(p));
   }
   const layers = {};
-  for (const [key, groups] of Object.entries(geo)) {
+  const index = (key, groups) => {
     layers[key] = Object.values(groups).map((lines) => {
       const path = new Path2D();
       let l = Infinity,
@@ -179,7 +179,8 @@ export function createMap(canvas, geo, data, s, ui) {
       }
       return { l, r, t, b, path };
     });
-  }
+  };
+  for (const [key, groups] of Object.entries(geo)) index(key, groups);
   // Static geography is drawn once into 512 px bitmaps per zoom level and reused
   // while panning. Levels are powers of two, so a bitmap is never scaled more than
   // about 1.2x. Only tiles touched by a demolition are redrawn.
@@ -293,6 +294,27 @@ export function createMap(canvas, geo, data, s, ui) {
         for (const v of layers[k] || [])
           if (v.r >= l - 50 && v.l <= r + 50 && v.t <= b + 50 && v.b >= t - 50)
             g.stroke(v.path);
+      }
+    },
+    // Real rail lines as railroad track (a rail with ties), grey so they
+    // never read as one of the player's lines.
+    rails(g, zz, l, t, r, b) {
+      for (const [k, color, width] of [
+        ["freight", "#6d727a", 1.6],
+        ["passenger", "#3f444b", 2],
+      ]) {
+        g.strokeStyle = color;
+        const shown = (layers[k] || []).filter(
+          (v) => v.r >= l - 50 && v.l <= r + 50 && v.t <= b + 50 && v.b >= t - 50,
+        );
+        g.lineCap = "butt";
+        g.lineWidth = (width * 4) / zz;
+        g.setLineDash([(width * 0.8) / zz, (width * 4) / zz]);
+        for (const v of shown) g.stroke(v.path);
+        g.setLineDash([]);
+        g.lineCap = "round";
+        g.lineWidth = width / zz;
+        for (const v of shown) g.stroke(v.path);
       }
     },
     home: heat("home"),
@@ -950,6 +972,7 @@ export function createMap(canvas, geo, data, s, ui) {
     demolitions();
     blit("base");
     if (ui.heat) blit(ui.heat);
+    if (ui.rails && layers.freight) blit("rails");
     if (ui.actual) blit("transit", ui.opacity);
     ox = cx - x * z;
     oy = cy - y * z;
@@ -993,7 +1016,8 @@ export function createMap(canvas, geo, data, s, ui) {
         path(pending, "#18a46f", 4);
         c.setLineDash([]);
       }
-      for (const v of via) dot(v, 4, "white", "#18a46f", 2);
+      // Points that follow real track sit between the tapped bends.
+      for (const v of via) if (v.length < 3) dot(v, 4, "white", "#18a46f", 2);
     }
     route(draft, s.lines.length, true);
     if (ui.review)
@@ -1051,6 +1075,12 @@ export function createMap(canvas, geo, data, s, ui) {
     render,
     focus,
     water,
+    // Real rail lines arrive after start, the first time they are shown.
+    rails(data) {
+      for (const [key, groups] of Object.entries(data)) index(key, groups);
+      for (const k of tiles.keys()) if (k.startsWith("rails|")) tiles.delete(k);
+      render();
+    },
     get tilesDrawn() {
       return drawn;
     },
