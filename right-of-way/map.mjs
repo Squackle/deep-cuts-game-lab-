@@ -1,0 +1,312 @@
+import { inside, tile } from "./engine.mjs";
+export const colors = [
+  "#ed5027",
+  "#2365cf",
+  "#008268",
+  "#b83693",
+  "#784ccc",
+  "#d28700",
+];
+export const places = [
+  ["Austin", 0, 0],
+  ["Round Rock", 6200, -26700],
+  ["Kyle", -12900, 30700],
+  ["San Marcos", -19200, 42500],
+  ["New Braunfels", -36700, 62700],
+  ["San Antonio", -72200, 93500],
+];
+const labels = [
+  ["Downtown", -10, -300],
+  ["UT Austin", 500, -2050],
+  ["East Austin", 2560, 80],
+  ["South Congress", -850, 2410],
+  ["Zilker", -2900, 690],
+  ["Bouldin Creek", -1650, 1800],
+  ["West Campus", -450, -2450],
+  ["Mueller", 3950, -3450],
+  ["Holly", 3030, 1450],
+  ["Clarksville", -1550, -900],
+  ["Hyde Park", 1500, -4670],
+  ["Barton Hills", -3700, 2750],
+  ["Riverside", 3400, 3060],
+  ["Airport", 7180, 7790],
+  ["The Domain", 2300, -14900],
+  ["Buda", -9400, 20200],
+  ["Schertz", -51600, 78700],
+  ["Pflugerville", 12100, -19200],
+];
+export function createMap(canvas, geo, data, s, ui) {
+  const c = canvas.getContext("2d");
+  let w,
+    h,
+    cx,
+    cy,
+    z = 1,
+    x = 0,
+    y = 0,
+    dirty = false;
+  const screen = ([a, b]) => [cx + (a - x) * z, cy + (b - y) * z];
+  const world = ([a, b]) => [x + (a - cx) / z, y + (b - cy) / z];
+  function resize() {
+    w = canvas.clientWidth;
+    h = canvas.clientHeight;
+    const d = Math.min(2, devicePixelRatio);
+    canvas.width = w * d;
+    canvas.height = h * d;
+    c.setTransform(d, 0, 0, d, 0, 0);
+    cx = w <= 760 ? w / 2 : (w + 320) / 2;
+    cy = h * (w <= 760 ? 0.37 : 0.5);
+    render();
+  }
+  function go(index) {
+    const dest = places[index];
+    x = dest ? dest[1] : -31500;
+    y = dest ? dest[2] : 42000;
+    z = dest
+      ? Math.min((w <= 760 ? w * 0.94 : w - 340) / 8800, h / 8500)
+      : Math.min(
+          (w <= 760 ? w : w - 330) / 130000,
+          h / (w <= 760 ? 310000 : 160000),
+        );
+    render();
+  }
+  function pan(dx, dy) {
+    x = Math.max(-103000, Math.min(30000, x - dx / z));
+    y = Math.max(-35000, Math.min(120000, y - dy / z));
+    render();
+  }
+  function zoom(f, p = [cx, cy]) {
+    const a = world(p);
+    z = Math.max(0.001, Math.min(0.7, z * f));
+    x = a[0] - (p[0] - cx) / z;
+    y = a[1] - (p[1] - cy) / z;
+    pan(0, 0);
+  }
+  function render() {
+    if (!dirty) {
+      dirty = true;
+      requestAnimationFrame(paint);
+    }
+  }
+  function dot(p, r, fill, stroke, width = 1) {
+    c.beginPath();
+    c.arc(...screen(p), r, 0, Math.PI * 2);
+    c.fillStyle = fill;
+    c.fill();
+    if (stroke) {
+      c.strokeStyle = stroke;
+      c.lineWidth = width;
+      c.stroke();
+    }
+  }
+  function path(points, color, width) {
+    c.beginPath();
+    for (const p of points) c.lineTo(...screen(p));
+    c.lineWidth = width;
+    c.strokeStyle = color;
+    c.stroke();
+  }
+  function text(t, p, size, color = "#445456") {
+    c.font = "bold " + size + "px system-ui";
+    c.textAlign = "center";
+    c.lineWidth = 3;
+    c.strokeStyle = "#fffff0cd";
+    c.strokeText(t, ...screen(p));
+    c.fillStyle = color;
+    c.fillText(t, ...screen(p));
+  }
+  const layers = {};
+  for (const [key, groups] of Object.entries(geo)) {
+    layers[key] = Object.values(groups).map((lines) => {
+      const path = new Path2D();
+      let l = Infinity,
+        r = -Infinity,
+        t = Infinity,
+        b = -Infinity;
+      for (const line of lines) {
+        path.moveTo(line[0], line[1]);
+        for (let i = 0; i < line.length; i += 2) {
+          const a = line[i],
+            v = line[i + 1];
+          l = Math.min(l, a);
+          r = Math.max(r, a);
+          t = Math.min(t, v);
+          b = Math.max(b, v);
+          path.lineTo(a, v);
+        }
+      }
+      return { l, r, t, b, path };
+    });
+  }
+  function paint() {
+    dirty = false;
+    const [left, top] = world([0, 0]),
+      [right, bottom] = world([w, h]);
+    c.fillStyle = "#e7e5dc";
+    c.fillRect(0, 0, w, h);
+    c.lineCap = "round";
+    c.lineJoin = "round";
+    c.save();
+    c.translate(cx - x * z, cy - y * z);
+    c.scale(z, z);
+    function layer(k, color, width) {
+      c.strokeStyle = c.fillStyle = color;
+      if (width) c.lineWidth = width / z;
+      for (const g of layers[k] || [])
+        if (g.r >= left && g.l <= right && g.t <= bottom && g.b >= top) {
+          if (width) c.stroke(g.path);
+          else c.fill(g.path, "evenodd");
+        }
+    }
+    layer("park", "#b9d8b5");
+    if (z > 0.014)
+      layer("road", "#fffefa", Math.min(9, Math.max(0.65, 34 * z)));
+    layer("water", "#89c9dc");
+    if (z > 0.04) layer("main", "#d1c7ab", Math.max(3, 59 * z));
+    layer("main", "#fffef5", Math.max(1, 46 * z));
+    layer("hwy", "#c9b784", Math.max(2, 80 * z));
+    layer("hwy", "#ffe1a0", Math.max(1, 60 * z));
+    if (ui.heat) {
+      const values = data[ui.heat];
+      data.zones.forEach(([a, b], i) => {
+        if (
+          a < left - 250 ||
+          a > right + 250 ||
+          b < top - 250 ||
+          b > bottom + 250 ||
+          !values[i]
+        )
+          return;
+        c.globalAlpha = Math.min(
+          0.85,
+          Math.sqrt(values[i] / (ui.heat === "home" ? 1100 : 2600)),
+        );
+        c.fillStyle = ui.heat === "home" ? "#087d85" : "#c54a18";
+        c.fillRect(a - 250, b - 250, 500, 500);
+      });
+      c.globalAlpha = 1;
+    }
+    if (ui.actual) {
+      c.globalAlpha = ui.opacity;
+      layer("bus", "#354bbc", 2.7);
+      layer("rail", "#b81254", 4);
+      c.globalAlpha = 1;
+    }
+    const cells = ui.grid || ui.tab === 2;
+    for (let a = Math.floor(left / 4000); a <= Math.floor(right / 4000); a++)
+      for (
+        let b = Math.floor(top / 4000);
+        b <= Math.floor(bottom / 4000);
+        b++
+      ) {
+        const key = [a, b].join(","),
+          open = s.owned.includes(key),
+          valid = inside([a * 4000 + 2000, b * 4000 + 2000]);
+        if (!open) {
+          c.fillStyle = valid ? "#42596622" : "#42596642";
+          c.fillRect(a * 4000, b * 4000, 4000, 4000);
+        }
+        if (cells && (z > 0.009 || open) && valid) {
+          c.strokeStyle = open ? "#277477aa" : "#3e54594a";
+          c.lineWidth = (open ? 1.4 : 0.8) / z;
+          c.setLineDash([5 / z, 4 / z]);
+          c.strokeRect(a * 4000, b * 4000, 4000, 4000);
+        }
+        if (ui.tab === 2 && key === ui.selected) {
+          c.fillStyle = "#ffa12845";
+          c.fillRect(a * 4000, b * 4000, 4000, 4000);
+        }
+      }
+    c.restore();
+    if (z > 0.06) {
+      for (const [name, a, b, angle] of [
+        ["Lady Bird Lake", 1250, 1090, 0.6],
+        ["Colorado River", -3040, -1900, 1.09],
+      ]) {
+        c.save();
+        c.translate(...screen([a, b]));
+        c.rotate(angle);
+        c.textAlign = "center";
+        c.fillStyle = "#29607b";
+        c.font = "italic 12px Georgia";
+        c.fillText(name, 0, 0);
+        c.restore();
+      }
+    }
+    if (z > 0.042) {
+      for (const [t, a, b] of labels)
+        if (
+          z > 0.077 ||
+          !["West Campus", "Bouldin Creek", "Holly", "Clarksville"].includes(t)
+        )
+          text(t, [a, b], z > 0.09 ? 14 : 11);
+    }
+    for (const [t, a, b] of places)
+      if (z <= 0.042 || t !== "Austin")
+        text(t.toUpperCase(), [a, b], z < 0.006 ? 10 : 14, "#173b49");
+    if (ui.tab === 3 && ui.site) dot(ui.site.p, 10, "#ffbe51", "#142f3a", 2);
+    for (const site of s.sites) {
+      const [a, b] = screen(site.p);
+      c.fillStyle = site.phase === "open" ? "#007758" : "#a26924";
+      c.fillRect(a - 7, b - 7, 14, 14);
+      c.strokeStyle = "white";
+      c.lineWidth = 2;
+      c.strokeRect(a - 7, b - 7, 14, 14);
+    }
+    const draft = ui.draft;
+    if (ui.tab === 0 || ui.tab === 3) {
+      for (const l of ui.tab === 0 ? [draft] : s.lines) {
+        const r = ui.tab === 3 ? 900 : [800, 950, 1100, 2200, 3000][l.mode];
+        for (const p of l.points) dot(p, r * z, "#00877b16", "#00877b66");
+      }
+    }
+    for (const [i, l] of [...s.lines, draft].entries()) {
+      if (!l.points.length) continue;
+      const col = colors[i % colors.length];
+      path(l.points, "#fff", 8);
+      if (l === draft) c.setLineDash([9, 5]);
+      path(l.points, col, 5);
+      c.setLineDash([]);
+      l.points.forEach((p) => dot(p, 5, "white", col, 3));
+    }
+    if (ui.ink) {
+      c.globalAlpha = 0.78;
+      for (const [color, ...points] of s.drawings) {
+        if (points.length === 1) dot(points[0], 2.5, color);
+        else path(points, color, 5);
+      }
+      c.globalAlpha = 1;
+    }
+    const scale = document.querySelector("#scale"),
+      m =
+        [100, 200, 500, 1000, 2000, 5000, 10000, 20000, 50000].find(
+          (n) => n * z > 47,
+        ) || 50000;
+    scale.style.width = m * z + "px";
+    scale.textContent = m >= 1000 ? m / 1000 + " km" : m + " m";
+  }
+  resize();
+  go(0);
+  new ResizeObserver(resize).observe(canvas);
+  function focus(points) {
+    x = points[0][0];
+    y = points[0][1];
+    z = 0.08;
+    render();
+  }
+  function water([x, y]) {
+    c.save();
+    c.resetTransform();
+    const found = layers.water.some(
+      (g) =>
+        g.r >= x &&
+        g.l <= x &&
+        g.t <= y &&
+        g.b >= y &&
+        c.isPointInPath(g.path, x, y, "evenodd"),
+    );
+    c.restore();
+    return found;
+  }
+  return { go, pan, zoom, world, screen, render, focus, water };
+}

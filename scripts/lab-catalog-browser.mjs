@@ -13,6 +13,7 @@ const games = new Map([
   ["GRAFTBOUND", "/graftbound/"],
   ["ARCHEMANCY", "/archemancy/"],
   ["Mana Legends", "/mana-legends/"],
+  ["Right of Way", "/right-of-way/"],
 ]);
 let browser;
 before(async () => {
@@ -28,7 +29,7 @@ for (const [name, width, height, mobile] of [
   ["mobile", 390, 844, true],
   ["short-phone", 360, 540, true],
 ]) {
-  test(name + " catalog renders six covers and opens Mana Legends", { timeout: 45000 }, async () => {
+  test(name + " catalog renders seven covers and opens Mana Legends", { timeout: 45000 }, async () => {
     const context = await browser.newContext({ viewport: { width, height }, isMobile: mobile, hasTouch: mobile, reducedMotion: "reduce" });
     context.setDefaultTimeout(10000);
     try {
@@ -56,7 +57,7 @@ for (const [name, width, height, mobile] of [
         }, games.size);
         const bounds = await page.evaluate(() => ({
           width: document.documentElement.scrollWidth,
-          tileBottom: document.querySelector(".game-legends").getBoundingClientRect().bottom,
+          tileBottom: document.querySelector(".game-transit").getBoundingClientRect().bottom,
           footerTop: document.querySelector(".lab-footer").getBoundingClientRect().top,
         }));
         assert.ok(bounds.width <= width, "No catalog horizontal overflow");
