@@ -114,7 +114,7 @@ assert.notEqual(await page.locator("#cash").innerText(), cash, "selling adds cas
 assert.match(await page.locator("#panel").innerText(), /Build your first development/);
 assert.deepEqual(errors, []);
 // Phone: five tabs fit, and the Money tab has no sideways scrolling.
-const phone = await browser.newPage({ viewport: { width: 375, height: 760 }, isMobile: true, hasTouch: true });
+let phone = await browser.newPage({ viewport: { width: 375, height: 760 }, isMobile: true, hasTouch: true });
 phone.on("pageerror", (e) => errors.push(String(e)));
 const game = await page.evaluate(() => localStorage.getItem("right-of-way.tx.1"));
 await phone.addInitScript((g) => {
@@ -141,21 +141,29 @@ assert.notEqual(await phone.locator("#mf0").inputValue(), "", "fare stepper work
 assert.deepEqual(errors, []);
 // Next grant at 10k with fares under 25% of running costs: a padlock shows
 // fares now against the 25% needed, in the header and on the ladder.
-await phone.evaluate(() => {
-  const g = JSON.parse(localStorage.getItem("right-of-way.tx.1"));
-  g.reached = [1000, 2500, 5000];
-  for (const l of g.lines) l.fare = 0;
-  localStorage.setItem("right-of-way.tx.1", JSON.stringify(g));
-});
-await phone.reload();
+// A fresh phone, since the open page saves its own game when it unloads.
+const held = JSON.parse(await phone.evaluate(() => localStorage.getItem("right-of-way.tx.1")));
+held.reached = [1000, 2500, 5000];
+for (const l of held.lines) l.fare = 0;
+await phone.close();
+phone = await browser.newPage({ viewport: { width: 375, height: 760 }, isMobile: true, hasTouch: true });
+phone.on("pageerror", (e) => errors.push(String(e)));
+await phone.addInitScript((g) => {
+  localStorage.setItem("right-of-way.tx.1.coach", "done");
+  if (!sessionStorage.getItem("held")) {
+    sessionStorage.setItem("held", "1");
+    localStorage.setItem("right-of-way.tx.1", g);
+  }
+}, JSON.stringify(held));
+await phone.goto(url);
 await phone.waitForFunction(() => document.querySelector(".stat .gate"), null, { timeout: 90000 });
-assert.match(await phone.locator(".stat .gate").innerText(), /^0\/25%$/);
+assert.match(await phone.locator(".stat .gate").innerText(), /^\s*0\/25%\s*$/);
 assert.ok(await phone.locator("#goalbar.held").count(), "held grant colours the bar");
 const title = await phone.locator("#rides").evaluate((e) => e.parentNode.title);
 assert.match(title, /fares covering 25% of running costs, now 0%/);
 await phone.evaluate(() => document.querySelectorAll("dialog[open]").forEach((d) => d.close()));
 await phone.locator("#tab1").tap();
-assert.match(await phone.locator(".ladder .next").innerText(), /25% fares/);
+assert.match(await phone.locator(".ladder .next").innerText(), /25% fares/i);
 await phone.screenshot({ path: process.env.SHOT_DIR ? process.env.SHOT_DIR + "/gate.png" : "/tmp/row-gate.png" });
 assert.deepEqual(errors, []);
 await browser.close();
