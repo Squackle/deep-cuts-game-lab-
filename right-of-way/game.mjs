@@ -67,6 +67,7 @@ const icon = (d) =>
 let message;
 function notify(t) {
   clearTimeout(message);
+  $("notice").classList.remove("pop");
   $("notice").textContent = t;
   $("notice").hidden = false;
   message = setTimeout(() => ($("notice").hidden = true), 3400);
@@ -174,12 +175,47 @@ async function start() {
   setup();
   refresh();
 }
+// Ride counter counts up to the new total and flashes the gain. One text
+// update per frame for under a second, so it costs nothing next to the map.
+let shown = null,
+  ticking = 0;
+function tick(rides, goal) {
+  const of = goal ? '<span class="of"> / ' + short(goal[0]) + "</span>" : "";
+  const from = shown ?? rides,
+    gain = rides - from;
+  shown = rides;
+  cancelAnimationFrame(ticking);
+  if (!gain || matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    $("rides").innerHTML = num(rides) + of;
+    return;
+  }
+  if (gain > 0) {
+    const stat = $("rides").parentNode;
+    stat.dataset.gain = "+" + num(gain);
+    stat.classList.remove("up");
+    void stat.offsetWidth;
+    stat.classList.add("up");
+  }
+  const t0 = performance.now();
+  const step = (now) => {
+    const k = Math.min(1, (now - t0) / 700),
+      e = 1 - (1 - k) ** 3;
+    $("rides").innerHTML = num(from + gain * e) + of;
+    if (k < 1) ticking = requestAnimationFrame(step);
+  };
+  ticking = requestAnimationFrame(step);
+}
+// Short pop on the element that just paid off.
+function pop(el) {
+  if (!el) return;
+  el.classList.remove("pop");
+  void el.offsetWidth;
+  el.classList.add("pop");
+}
 function status() {
   $("cash").textContent = money(s.cash);
   const goal = nextMilestone(s);
-  $("rides").innerHTML =
-    num(results.rides) +
-    (goal ? '<span class="of"> / ' + short(goal[0]) + "</span>" : "");
+  tick(results.rides, goal);
   $("goalbar").style.width =
     (goal ? Math.min(100, (100 * results.rides) / goal[0]) : 100) + "%";
   $("rides").parentNode.title = goal
@@ -207,12 +243,17 @@ function refresh() {
 }
 function goals() {
   for (const e of checkGoals(s, results)) {
-    if (e.type === "milestone")
+    if (e.type === "milestone") {
       notify(
         "★ " + num(e.rides) + " weekday rides · grant +" + cash(e.reward),
       );
-    else if (e.type === "won")
+      pop($("rides").parentNode);
+      pop($("notice"));
+    }
+    else if (e.type === "won") {
       notify("⚑ " + e.text + " · +" + cash(e.reward));
+      pop($("goal"));
+    }
     else if (e.type === "missed") notify("⚑ Missed: " + e.text);
   }
 }
@@ -620,6 +661,7 @@ function build() {
         resetRoute();
         ui.tab = 1;
         notify("Line " + s.lines.length + " open · press play to advance time");
+        pop($("cash").parentNode);
       });
     });
 }

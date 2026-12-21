@@ -44,8 +44,7 @@ const openSites = (s) => s.sites.filter((v) => v.phase === "open").length;
 export const challenges = [
   {
     id: "grow",
-    target: (s, r) =>
-      Math.max(1500, Math.ceil((r.rides * 1.5) / 500) * 500),
+    target: (s, r) => Math.max(1500, Math.ceil((r.rides * 1.5) / 500) * 500),
     text: (g) => "Reach " + g.target.toLocaleString("en-US") + " rides",
     done: (s, r, g) => r.rides >= g.target,
   },

@@ -806,3 +806,75 @@ a {
     padding: 9px;
   }
 }
+
+/* Small rewards: counter gain, pops. Transform/opacity only. */
+.stat {
+  position: relative;
+}
+.stat.up::after {
+  content: attr(data-gain);
+  position: absolute;
+  left: 100%;
+  top: 18px;
+  margin-left: 6px;
+  color: #82e2bc;
+  font-weight: 750;
+  font-size: 12px;
+  white-space: nowrap;
+  animation: gain 1.6s ease-out forwards;
+  pointer-events: none;
+}
+@keyframes gain {
+  0% {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  20% {
+    opacity: 1;
+    transform: none;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-10px);
+  }
+}
+.pop {
+  animation: pop 0.7s cubic-bezier(0.3, 1.6, 0.5, 1);
+}
+#notice.pop {
+  animation: none;
+  background: #dc491f;
+}
+@keyframes pop {
+  40% {
+    transform: scale(1.12);
+  }
+}
+#goal.pop {
+  animation: popChip 0.7s cubic-bezier(0.3, 1.6, 0.5, 1);
+}
+@keyframes popChip {
+  40% {
+    transform: translateX(-50%) scale(1.1);
+  }
+}
+@media (max-width: 760px) {
+  .stat.up::after {
+    left: auto;
+    right: 0;
+    top: -2px;
+  }
+  @keyframes popChip {
+    40% {
+      transform: scale(1.1);
+    }
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pop,
+  #goal.pop,
+  .glow,
+  .stat.up::after {
+    animation: none;
+  }
+}
