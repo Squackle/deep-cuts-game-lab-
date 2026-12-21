@@ -7,7 +7,7 @@ import {
   coachStep,
   nextMilestone,
   describe,
-  challenges,
+  challengeOf,
   short,
 } from "../right-of-way/goals.mjs";
 const owned = ["-1,-1", "0,-1", "-1,0", "0,0"];
@@ -74,7 +74,9 @@ test("challenges start with the first line, pay, expire and skip ones already me
   // Hub would be met already if both lines shared a stop: make it so.
   s.lines.push({ points: [points[1], points[2]], mode: 0, opened: 1 });
   checkGoals(s, { ...r, rides: 1600 });
-  assert.equal(challenges[s.goal.n].id, "cover", "met challenge skipped");
+  // Next in rotation: reach the nearest place no stop serves yet.
+  assert.equal(challengeOf(s.goal).id, "town");
+  assert.equal(s.goal.place.name, "Bouldin Creek");
   s.month = 14;
   const e = checkGoals(s, { ...r, rides: 1600 });
   assert.equal(e[0].type, "missed");
