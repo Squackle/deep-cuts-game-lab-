@@ -98,7 +98,7 @@ test("without ETags the file is fetched and hashed", async () => {
     calls.map(([m]) => m),
     ["HEAD", "GET"],
   );
-  files["/right-of-way/"].body = "<p>1</p>".replace("1", "1");
+  files["/right-of-way/"].body = ["<p>", "1", "</p>"].join("");
   await w.check();
   assert.equal(updates, 0);
   files["/right-of-way/"].body = "<p>2</p>";

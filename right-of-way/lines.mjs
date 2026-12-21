@@ -36,7 +36,10 @@ export function migrate(s) {
   let top = 0;
   s.lines.forEach((l, i) => {
     if (!Number.isInteger(l.id)) l.id = i + 1;
-    l.color ??= palette[i % 6];
+    // Lines 1 to 6 keep the colour they were drawn with; later ones, which
+    // used to repeat those, get a free colour.
+    if (!/^(#[0-9a-f]{6}|hsl\(\d{1,3} \d{1,3}% \d{1,3}%\))$/.test(l.color))
+      l.color = i < 6 ? palette[i] : nextColor(s.lines.slice(0, i));
     top = Math.max(top, l.id);
   });
   s.nextLine = Math.max(s.nextLine || 1, top + 1);

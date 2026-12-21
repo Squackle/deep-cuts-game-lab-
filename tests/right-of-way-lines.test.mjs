@@ -73,11 +73,19 @@ test("older saves keep the numbers and colours they showed", () => {
     s.lines.map((l) => l.id),
     [1, 2, 3, 4, 5, 6, 7],
   );
-  assert.equal(
-    s.lines[6].color,
-    palette[0],
-    "the old view repeated colours after six",
+  assert.deepEqual(
+    s.lines.slice(0, 6).map((l) => l.color),
+    palette.slice(0, 6),
   );
+  assert.equal(
+    new Set(s.lines.map((l) => l.color)).size,
+    7,
+    "line 7 no longer repeats line 1",
+  );
+  const bad = migrate({
+    lines: [{ mode: 0, color: '"><img src=x onerror=alert(1)>' }],
+  });
+  assert.equal(bad.lines[0].color, palette[0], "only colour syntax is kept");
   assert.equal(s.nextLine, 8);
   migrate(s);
   assert.equal(s.nextLine, 8, "migration is idempotent");

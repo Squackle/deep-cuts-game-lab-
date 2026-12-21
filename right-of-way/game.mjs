@@ -309,7 +309,12 @@ function resetRoute() {
   ui.edits = [];
   ui.review = null;
 }
-const lineName = (l) => modes[l.mode][0] + " " + l.id;
+const lineName = (l) => modes[l.mode][0] + " " + (l.id | 0);
+// A line's colour for markup; saves are user-editable, so only colour syntax passes.
+const ink = (l) =>
+  /^(#[0-9a-f]{6}|hsl\(\d{1,3} \d{1,3}% \d{1,3}%\))$/.test(l.color)
+    ? l.color
+    : "#5b6b70";
 // The line open for editing, if any.
 function edited() {
   if (!d.editing) return null;
@@ -484,7 +489,7 @@ function build() {
   $("panel").innerHTML =
     "<h2>" +
     (line
-      ? '<span style="color:' + line.color + '">●</span> Edit ' + lineName(line)
+      ? '<span style="color:' + ink(line) + '">●</span> Edit ' + lineName(line)
       : "Build a line") +
     '</h2><div class="pair">' +
     button("place", "1 · Place stations", ui.placing ? "active" : "") +
@@ -719,7 +724,7 @@ function network() {
         const t = r.stats[i];
         return (
           '<hr><h3><span style="color:' +
-          l.color +
+          ink(l) +
           '">●</span> ' +
           lineName(l) +
           " · " +
