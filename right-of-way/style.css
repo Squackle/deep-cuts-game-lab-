@@ -624,3 +624,19 @@ a {
 #panel:empty {
   display: none;
 }
+.gain {
+  position: fixed;
+  z-index: 20;
+  pointer-events: none;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: #0f2f2b;
+  color: #7ef0b8;
+  font: 700 13px system-ui;
+  box-shadow: 0 2px 8px #0005;
+}
+.row span svg {
+  width: 16px;
+  height: 16px;
+  vertical-align: -3px;
+}

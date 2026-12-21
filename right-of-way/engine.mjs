@@ -8,6 +8,24 @@ export const modes = [
   ["Regional", 85, 32, 12, 30, 970, 600],
   ["High speed", 205, 68, 100, 60, 2650, 740],
 ];
+// Running speed between stops (km/h) and minutes each stop adds (dwell, braking, pulling out).
+// Close stops reach more people but slow everyone riding through them.
+export const service = [
+  [26, 0.6],
+  [40, 0.7],
+  [55, 0.75],
+  [120, 1.5],
+  [280, 4],
+];
+// Riders change lines at stations up to 400 m apart. Changing costs the walk,
+// half the next line's wait and a penalty for the hassle, in minutes.
+export const change = { reach: 400, penalty: 5 };
+export const radius = [800, 950, 1100, 2200, 3000];
+// Share of a line's eventual riders who have switched from driving, by months open.
+export const growth = (age) => 1 - 0.65 * Math.exp(-Math.max(0, age) / 4);
+// The one adoption layer: share of a line's eventual riders on board in a month.
+// Lines saved before opening dates existed count as fully grown.
+export const adoption = (line, month) => growth(month - (line.opened ?? -1e3));
 export const distance = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 export const tile = ([x, y]) =>
   [Math.floor(x / 4000), Math.floor(y / 4000)].join(",");
@@ -16,7 +34,8 @@ export const inside = ([x, y]) =>
   y < 116000 &&
   Math.abs(x + Math.min(72000, Math.max(0, y * 0.78))) < 24000;
 export function quote({ points, mode, legs, method }, owned) {
-  const [, speed, perKm, stop, interval, hour, capacity] = modes[mode];
+  const [, , perKm, stop, interval, hour, capacity] = modes[mode];
+  const [cruise, dwell] = service[mode];
   let km = 0,
     rights = 0;
   const rate =
@@ -30,7 +49,8 @@ export function quote({ points, mode, legs, method }, owned) {
         }[method] ?? perKm);
   const station =
     stop + (mode < 2 ? 0 : { cut: 32, deep: 75, elevated: 16 }[method] || 0);
-  const times = [0];
+  const times = [0],
+    mine = new Set(owned);
   for (let i = 1; i < points.length; i++) {
     const leg = legs?.[i - 1] || [points[i - 1], points[i]];
     for (let j = 1; j < leg.length; j++) {
@@ -41,15 +61,18 @@ export function quote({ points, mode, legs, method }, owned) {
       const n = Math.ceil(length * 50);
       for (let k = 0; k < n; k++)
         if (
-          !owned.includes(
-            tile(a.map((v, m) => v + ((b[m] - v) * (k + 0.5)) / n)),
+          !mine.has(
+            tile([
+              a[0] + ((b[0] - a[0]) * (k + 0.5)) / n,
+              a[1] + ((b[1] - a[1]) * (k + 0.5)) / n,
+            ]),
           )
         )
           rights += length / n;
     }
-    times.push((km * 60) / speed);
+    times.push((km * 60) / cruise + i * dwell);
   }
-  const fleet = Math.ceil(((km * 120) / speed + 10) / interval);
+  const fleet = Math.ceil((2 * times.at(-1) + 10) / interval);
   return {
     km,
     rate,
@@ -83,106 +106,368 @@ export function census(zones, flows) {
   return { zones, home, work, links, total };
 }
 
-// Choose the lowest generalized time direct ride. Each OD pair contributes once.
-export function forecast({ lines, sites, owned, manager }, data) {
-  const { zones, home, work, links } = data;
-  const stats = lines.map((l) => ({ ...quote(l, owned), rides: 0, market: 0 }));
-  const served = new Map();
-  lines.forEach(({ points, mode }, i) => {
-    const radius = [800, 950, 1100, 2200, 3000][mode];
-    zones.forEach((z, id) => {
-      let near = radius,
-        index = -1;
-      points.forEach((p, k) => {
-        const d = distance(p, z);
-        if (d < near) {
-          near = d;
-          index = k;
-        }
-      });
-      if (index < 0) return;
-      if (!served.has(id)) served.set(id, new Map());
-      served.get(id).set(i, [index, near / (mode >= 3 ? 150 : 80)]);
-    });
+// Zones bucketed into 1 km cells so each stop only checks nearby zones.
+const grids = new WeakMap();
+function grid(zones) {
+  let g = grids.get(zones);
+  if (g) return g;
+  g = new Map();
+  zones.forEach(([x, y], id) => {
+    const k = cell(x, y);
+    if (!g.has(k)) g.set(k, []);
+    g.get(k).push(id);
   });
-  const added = new Map();
-  for (const s of sites) {
-    if (s.phase !== "open") continue;
+  grids.set(zones, g);
+  return g;
+}
+const cell = (x, y) =>
+  (Math.floor(x / 1000) + 500) * 4096 + Math.floor(y / 1000) + 500;
+function near(zones, [x, y], r, visit) {
+  const g = grid(zones),
+    r2 = r * r;
+  for (let a = Math.floor((x - r) / 1000); a <= Math.floor((x + r) / 1000); a++)
+    for (
+      let b = Math.floor((y - r) / 1000);
+      b <= Math.floor((y + r) / 1000);
+      b++
+    ) {
+      const ids = g.get((a + 500) * 4096 + b + 500);
+      if (ids)
+        for (const id of ids) {
+          const dx = zones[id][0] - x,
+            dy = zones[id][1] - y,
+            d2 = dx * dx + dy * dy;
+          if (d2 < r2) visit(id, Math.sqrt(d2));
+        }
+    }
+}
+function nearest(zones, p) {
+  for (let r = 400; r < 400000; r *= 2) {
     let best = Infinity,
-      id;
-    zones.forEach((z, k) => {
-      const d = distance(s.p, z);
+      id = -1;
+    near(zones, p, r, (k, d) => {
       if (d < best) {
         best = d;
         id = k;
       }
     });
+    if (id >= 0) return id;
+  }
+  return -1;
+}
+
+// Riders route over the whole network: walk to a stop, wait, ride, change
+// lines where stations sit close together, and walk from the last stop.
+// Generalized minutes include fares (3 minutes per dollar). Pure and DOM-free.
+export function routes(lines, stats) {
+  const base = [];
+  let n = 0;
+  lines.forEach((l) => {
+    base.push(n);
+    n += l.points.length;
+  });
+  const line = new Int16Array(n),
+    stop = new Int16Array(n),
+    adj = Array.from({ length: n }, () => []);
+  lines.forEach((l, i) => {
+    const { times } = stats[i];
+    for (let k = 0; k < l.points.length; k++) {
+      const u = base[i] + k;
+      line[u] = i;
+      stop[u] = k;
+      if (k) {
+        const t = times[k] - times[k - 1];
+        adj[u].push(u - 1, t, t);
+        adj[u - 1].push(u, t, t);
+      }
+    }
+  });
+  const wait = lines.map((l) => modes[l.mode][4] / 2);
+  const r2 = change.reach * change.reach;
+  for (let u = 0; u < n; u++) {
+    const [x, y] = lines[line[u]].points[stop[u]];
+    for (let v = u + 1; v < n; v++) {
+      if (line[u] === line[v]) continue;
+      const [a, b] = lines[line[v]].points[stop[v]],
+        d2 = (a - x) ** 2 + (b - y) ** 2;
+      if (d2 > r2) continue;
+      const walk = Math.sqrt(d2) / 80 + change.penalty,
+        fu = lines[line[u]].fare,
+        fv = lines[line[v]].fare;
+      adj[u].push(v, walk + wait[line[v]] + Math.max(0, fv - fu) * 3, 0);
+      adj[v].push(u, walk + wait[line[u]] + Math.max(0, fu - fv) * 3, 0);
+    }
+  }
+  const time = new Float32Array(n * n).fill(Infinity),
+    ride = new Float32Array(n * n),
+    from = new Int32Array(n * n).fill(-1),
+    heap = new Int32Array(n * 8 + 8),
+    done = new Uint8Array(n);
+  for (let s = 0; s < n; s++) {
+    const o = s * n;
+    done.fill(0);
+    time[o + s] = 0;
+    let size = 0;
+    const push = (v) => {
+      let i = size++;
+      heap[i] = v;
+      while (i) {
+        const p = (i - 1) >> 1;
+        if (time[o + heap[p]] <= time[o + v]) break;
+        heap[i] = heap[p];
+        i = p;
+      }
+      heap[i] = v;
+    };
+    const pop = () => {
+      const top = heap[0],
+        last = heap[--size];
+      let i = 0;
+      for (;;) {
+        let c = 2 * i + 1;
+        if (c >= size) break;
+        if (c + 1 < size && time[o + heap[c + 1]] < time[o + heap[c]]) c++;
+        if (time[o + heap[c]] >= time[o + last]) break;
+        heap[i] = heap[c];
+        i = c;
+      }
+      heap[i] = last;
+      return top;
+    };
+    push(s);
+    while (size) {
+      const u = pop();
+      if (done[u]) continue;
+      done[u] = 1;
+      const e = adj[u],
+        tu = time[o + u];
+      for (let j = 0; j < e.length; j += 3) {
+        const v = e[j],
+          t = tu + e[j + 1];
+        if (t < time[o + v] && !done[v] && size < heap.length) {
+          time[o + v] = t;
+          ride[o + v] = ride[o + u] + e[j + 2];
+          from[o + v] = u;
+          push(v);
+        }
+      }
+    }
+  }
+  const paths = new Map();
+  // Lines boarded on the best path from node s to node e, in order.
+  function path(s, e) {
+    const key = s * n + e;
+    let p = paths.get(key);
+    if (p) return p;
+    p = [];
+    for (let v = e; v >= 0; v = v === s ? -1 : from[s * n + v])
+      if (p.at(-1) !== line[v]) p.push(line[v]);
+    p.reverse();
+    paths.set(key, p);
+    return p;
+  }
+  return { n, base, line, stop, time, ride, path, wait };
+}
+
+// Each zone's 4 km district, for traffic.
+const districts = new WeakMap();
+function district(zones) {
+  let d = districts.get(zones);
+  if (d) return d;
+  const keys = [],
+    index = new Map(),
+    of = new Int32Array(zones.length);
+  zones.forEach((z, i) => {
+    const k = tile(z);
+    if (!index.has(k)) index.set(k, keys.push(k) - 1);
+    of[i] = index.get(k);
+  });
+  d = { keys, of };
+  districts.set(zones, d);
+  return d;
+}
+
+// state.traffic is last forecast's result.traffic: the share of each district's
+// commuters still driving. Fewer cars make driving there a little quicker.
+export function forecast(
+  { lines, sites, owned, manager, month = 0, traffic = {} },
+  data,
+) {
+  const { zones, home, work, links } = data;
+  const area = district(zones),
+    jam = area.keys.map((k) => traffic[k] ?? 1),
+    arrive = new Float64Array(area.keys.length),
+    jobs = new Float64Array(area.keys.length),
+    ages = lines.map((l) => adoption(l, month));
+  const stats = lines.map((l) => ({
+    ...quote(l, owned),
+    rides: 0,
+    market: 0,
+    transfers: 0,
+    settled: 0,
+    discount: 0,
+  }));
+  const net = routes(lines, stats);
+  // access[zone] = flat [node, minutes to stand on the platform, ...]
+  const access = new Array(zones.length),
+    served = [],
+    seen = new Float64Array(zones.length).fill(Infinity),
+    stopOf = new Int32Array(zones.length);
+  lines.forEach(({ points, mode, fare }, i) => {
+    const touched = [];
+    points.forEach((p, k) =>
+      near(zones, p, radius[mode], (id, d) => {
+        if (seen[id] === Infinity) touched.push(id);
+        if (d < seen[id]) {
+          seen[id] = d;
+          stopOf[id] = k;
+        }
+      }),
+    );
+    for (const id of touched) {
+      const k = stopOf[id],
+        d = seen[id];
+      seen[id] = Infinity;
+      if (!access[id]) (served.push(id), (access[id] = []));
+      access[id].push(
+        net.base[i] + k,
+        d / (mode >= 3 ? 150 : 80) + net.wait[i] + fare * 3,
+        d / (mode >= 3 ? 150 : 80),
+      );
+    }
+  });
+  const added = new Map();
+  for (const s of sites) {
+    if (s.phase !== "open") continue;
+    const id = nearest(zones, s.p);
     const a = added.get(id) || [0, 0];
     a[0] += s.residents * (s.occupancy ?? 1);
     a[1] += s.jobs * (s.occupancy ?? 1);
     added.set(id, a);
   }
+  const N = net.n,
+    // Riders and potential riders by boarding node * N + alighting node.
+    flow = new Float64Array(N * N),
+    pool = new Float64Array(N * N),
+    zoneTrips = new Float32Array(zones.length);
   function assign(a, b, n) {
-    if (!served.has(b) || a === b) return;
-    let winner = -1,
-      best = Infinity;
-    for (const [i, [from, walk]] of served.get(a)) {
-      const end = served.get(b).get(i);
-      if (!end || end[0] === from) continue;
-      const { fare, mode } = lines[i],
-        { times } = stats[i];
-      const t =
-        walk +
-        end[1] +
-        modes[mode][4] / 2 +
-        Math.abs(times[from] - times[end[0]]) +
-        fare * 3;
-      if (t < best) {
-        winner = i;
-        best = t;
+    if (a === b) return;
+    const A = access[a],
+      E = access[b];
+    if (!A || !E) return;
+    let best = Infinity,
+      key = -1;
+    for (let i = 0; i < A.length; i += 3) {
+      const o = A[i] * N,
+        start = A[i + 1];
+      for (let j = 0; j < E.length; j += 3) {
+        const k = o + E[j];
+        if (!(net.ride[k] > 0)) continue;
+        const t = start + net.time[k] + E[j + 2];
+        if (t < best) {
+          best = t;
+          key = k;
+        }
       }
     }
-    if (winner < 0) return;
-    const km = distance(zones[a], zones[b]) / 1000;
+    if (key < 0) return;
+    const dx = zones[a][0] - zones[b][0],
+      dy = zones[a][1] - zones[b][1],
+      km = Math.sqrt(dx * dx + dy * dy) / 1000;
     const car =
       7 +
-      Math.min(15, work[b] / 500) +
+      Math.min(15, work[b] / 500) * jam[area.of[b]] +
       Math.min(15, km) * 2.4 +
       Math.max(0, km - 15) * 0.98;
-    const s = stats[winner];
-    s.market += n;
-    s.rides += (n * 1.6) / (1 + Math.exp((best - car) / 10));
+    const r = (n * 1.6) / (1 + Math.exp((best - car) / 10));
+    flow[key] += r;
+    pool[key] += n;
+    zoneTrips[a] += r;
+    arrive[area.of[b]] += r;
   }
-  for (const a of served.keys()) {
+  for (const a of served) {
     const row = links[a];
     for (let j = 0; j < row.length; j += 2) assign(a, row[j], row[j + 1]);
   }
   // New projects use a separate gravity approximation, including unreachable destinations.
   for (const [id, counts] of added) {
-    if (!served.has(id)) continue;
+    if (!access[id]) continue;
+    const [x, y] = zones[id];
     counts.forEach((count, k) => {
       if (!count) return;
       let total = 0;
-      const weights = zones.map((z, b) => {
+      const from = k ? home : work;
+      for (let b = 0; b < zones.length; b++)
+        total +=
+          from[b] *
+          Math.exp(-Math.hypot(zones[b][0] - x, zones[b][1] - y) / 11000);
+      if (!total) return;
+      for (const b of served) {
         const w =
-          (k ? home : work)[b] * Math.exp(-distance(z, zones[id]) / 11000);
-        total += w;
-        return w;
-      });
-      for (const b of served.keys())
-        if (total) assign(k ? b : id, k ? id : b, (count * weights[b]) / total);
+          (from[b] *
+            Math.exp(-Math.hypot(zones[b][0] - x, zones[b][1] - y) / 11000)) /
+          total;
+        assign(k ? b : id, k ? id : b, count * w);
+      }
     });
+  }
+  const used = [];
+  let settled = 0;
+  for (let key = 0; key < flow.length; key++) {
+    if (!pool[key]) continue;
+    const p = net.path(Math.floor(key / N), key % N);
+    let g = 1;
+    for (const i of p) g = Math.min(g, ages[i]);
+    const r = flow[key] * g;
+    settled += flow[key];
+    used.push(key, r, p);
+    let paid = 0;
+    for (const i of p) {
+      const st = stats[i],
+        fare = lines[i].fare;
+      st.market += pool[key];
+      st.rides += r;
+      st.settled += flow[key];
+      if (p.length > 1) st.transfers += r;
+      st.discount += r * (fare - Math.max(0, fare - paid));
+      paid = Math.max(paid, fare);
+    }
   }
   const lots = parking(sites, lines, stats);
   let rides = 0,
     farebox = 0,
     ops = 0;
+  const kept = stats.map((s) => {
+    const raw = s.rides,
+      capped = Math.min(s.limit, Math.round(raw));
+    s.rides = capped;
+    s.settled = Math.min(s.limit, Math.round(s.settled));
+    s.transfers = Math.round(s.transfers * (raw ? capped / raw : 0));
+    return raw ? capped / raw : 1;
+  });
+  for (let j = 0; j < used.length; j += 3) {
+    let f = 1;
+    for (const i of used[j + 2]) f = Math.min(f, kept[i]);
+    rides += used[j + 1] * f;
+  }
   stats.forEach((s, i) => {
-    s.rides = Math.min(s.limit, Math.round(s.rides));
-    rides += s.rides;
-    s.revenue = (s.rides * 22 * lines[i].fare) / 1e6;
+    rides += (s.park || 0) * kept[i];
+    const raw = s.rides / (kept[i] || 1);
+    s.revenue =
+      (s.rides * 22 * (lines[i].fare - (raw ? s.discount / raw : 0))) / 1e6;
+    delete s.discount;
     farebox += s.revenue;
     ops += s.expense;
+  });
+  rides = Math.round(rides);
+  for (let z = 0; z < zones.length; z++) jobs[area.of[z]] += work[z];
+  const share = {};
+  area.keys.forEach((k, i) => {
+    if (arrive[i]) {
+      const w = jobs[i];
+      const left = Math.max(0, 1 - arrive[i] / 1.6 / w);
+      if (left < 0.999) share[k] = Math.round(left * 1000) / 1000;
+    }
   });
   const rent = sites.reduce(
     (a, s) => a + (s.phase === "open" && !s.spaces ? income(s) : 0),
@@ -194,6 +479,11 @@ export function forecast({ lines, sites, owned, manager }, data) {
   return {
     stats,
     rides,
+    settled: Math.round(settled),
+    // Commuters who leave the car at home on a weekday.
+    cars: Math.round(rides / 1.6),
+    traffic: share,
+    zoneTrips,
     farebox,
     ops,
     rent,

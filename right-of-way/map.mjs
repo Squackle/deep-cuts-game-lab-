@@ -88,6 +88,23 @@ export function createMap(canvas, geo, data, s, ui) {
       requestAnimationFrame(paint);
     }
   }
+  // Areas whose commuters would switch from driving to the line being drawn.
+  function switching() {
+    const v = ui.shift,
+      [l, t] = world([0, 0]),
+      [r, b] = world([canvas.clientWidth, canvas.clientHeight]),
+      size = 500 * (screen([1, 0])[0] - screen([0, 0])[0]);
+    c.fillStyle = "#18a46f";
+    for (let i = 0; i < v.length; i++) {
+      if (v[i] < 0.004) continue;
+      const [a, y] = data.zones[i];
+      if (a < l - 250 || a > r + 250 || y < t - 250 || y > b + 250) continue;
+      const [sx, sy] = screen([a - 250, y - 250]);
+      c.globalAlpha = Math.min(0.6, 0.15 + v[i] * 4);
+      c.fillRect(sx, sy, size, size);
+    }
+    c.globalAlpha = 1;
+  }
   function dot(p, r, fill, stroke, width = 1) {
     c.beginPath();
     c.arc(...screen(p), r, 0, Math.PI * 2);
@@ -384,6 +401,12 @@ export function createMap(canvas, geo, data, s, ui) {
         const r = ui.tab === 3 ? 900 : [800, 950, 1100, 2200, 3000][l.mode];
         for (const p of l.points) dot(p, r * z, "#00877b16", "#00877b66");
       }
+    }
+    if (ui.tab === 0 && ui.shift) switching();
+    if (ui.tab === 0 && ui.hovered && ui.draft.points.length) {
+      c.setLineDash([6, 6]);
+      path([ui.draft.points.at(-1), ui.hovered.p], "#18a46f", 4);
+      c.setLineDash([]);
     }
     for (const [i, l] of [...s.lines, draft].entries()) {
       if (!l.points.length) continue;

@@ -173,6 +173,7 @@ function status() {
 }
 function refresh() {
   results = forecast(s, data);
+  s.traffic = results.traffic;
   sync(results);
   if (results.rides >= 10000 && !s.bonus) {
     s.cash += 500;
@@ -187,7 +188,8 @@ function refresh() {
 function month() {
   s.month++;
   s.cash += results.net;
-  let change = false;
+  // Riders keep switching from cars to young lines for about two years.
+  let change = s.lines.some((l) => s.month - (l.opened ?? -1e3) < 24);
   for (const lot of s.sites)
     if (lot.phase === "open" && !lot.spaces) {
       const rentBefore = income(lot);
@@ -347,12 +349,75 @@ function impactRows(v) {
     row("Demolition", money(v.clear))
   );
 }
+// Forecasts with the line being drawn, cached by route so hovering is cheap.
+const previews = new Map();
+function withDraft(extra) {
+  const line = extra
+    ? {
+        ...d,
+        points: [...d.points, extra],
+        legs: [...d.legs, [d.points.at(-1), extra]],
+      }
+    : d;
+  if (line.points.length < 2) return null;
+  const key =
+    [line.mode, line.method, line.fare, s.lines.length, s.month].join() +
+    line.points.flat().join();
+  if (previews.get("base") !== results) previews.clear();
+  previews.set("base", results);
+  if (!previews.has(key)) {
+    if (previews.size > 12) (previews.clear(), previews.set("base", results));
+    previews.set(key, forecast({ ...s, lines: [...s.lines, line] }, data));
+  }
+  return previews.get(key);
+}
+// Share of each area's commuters who would leave the car for this line.
+function shift(r) {
+  if (!r) return (ui.shift = null);
+  const v = new Float32Array(r.zoneTrips.length),
+    base = results.zoneTrips;
+  for (let i = 0; i < v.length; i++)
+    if (data.home[i]) v[i] = (r.zoneTrips[i] - base[i]) / (1.6 * data.home[i]);
+  ui.shift = v;
+}
+function hover(e, p) {
+  const tag = $("gain"),
+    found = s.stations
+      .filter(
+        (a) =>
+          distance(map.screen(a.p), p) < 18 &&
+          !d.points.some((q) => distance(q, a.p) < 150),
+      )
+      .sort(
+        (a, b) => distance(map.screen(a.p), p) - distance(map.screen(b.p), p),
+      )[0];
+  if (!found) {
+    if (ui.hovered) {
+      ui.hovered = null;
+      tag.hidden = true;
+      shift(withDraft());
+      map.render();
+    }
+    return;
+  }
+  tag.style.left = e.clientX + 16 + "px";
+  tag.style.top = e.clientY - 12 + "px";
+  if (ui.hovered === found) return;
+  ui.hovered = found;
+  const r = withDraft(found.p);
+  shift(r);
+  tag.textContent = "+" + num(r.settled - results.settled);
+  tag.hidden = false;
+  map.render();
+}
 function build() {
   const q = quote(d, s.owned),
     ready = d.points.length >= 2;
-  const estimate = ready
-    ? forecast({ ...s, lines: [...s.lines, d] }, data).stats.at(-1)
-    : null;
+  const after = ready ? withDraft() : null,
+    estimate = after?.stats.at(-1);
+  ui.hovered = null;
+  $("gain").hidden = true;
+  shift(after);
   const review = (ui.review =
     ready && d.mode >= 2 && d.method === "surface"
       ? impact(d.points, true, db, cleared)
@@ -405,6 +470,12 @@ function build() {
       ? row(
           "Weekday rides",
           '<span id="pred">' + num(estimate.rides) + "</span>",
+        ) +
+        row(
+          "Network gain",
+          '<span id="gainRow">+' +
+            num(after.settled - results.settled) +
+            "</span>",
         ) +
         row(
           "Farebox / month",
@@ -474,9 +545,13 @@ function build() {
     if (Number.isFinite(n) && n >= 0 && n <= 250) {
       d.fare = Math.round(n * 100) / 100;
       if (ready) {
-        const t = forecast({ ...s, lines: [...s.lines, d] }, data).stats.at(-1);
+        const r = withDraft(),
+          t = r.stats.at(-1);
         $("pred").textContent = num(t.rides);
+        $("gainRow").textContent = "+" + num(r.settled - results.settled);
         $("box").textContent = money(t.revenue);
+        shift(r);
+        map.render();
       }
     }
   };
@@ -521,7 +596,11 @@ function build() {
         return;
       pay(sum, () => {
         if (review) demolish(review.hits, d.points);
-        s.lines.push({ ...d, method: d.mode < 2 ? "road" : d.method });
+        s.lines.push({
+          ...d,
+          opened: s.month,
+          method: d.mode < 2 ? "road" : d.method,
+        });
         resetRoute();
         ui.tab = 1;
         notify("Line " + s.lines.length + " open · press play to advance time");
@@ -537,6 +616,7 @@ function network() {
     row("Rent after management", money(r.rent - r.fee)) +
     row("Net parking", money(r.parkingNet)) +
     row("Operating costs", money(-r.ops)) +
+    row(icon(car) + " Cars off the road", num(r.cars)) +
     '<div class="hint">' +
     (s.bonus
       ? "Regional grant earned · $500M"
@@ -566,6 +646,7 @@ function network() {
           fare(l, "fare" + i) +
           row("Potential commuters", num(t.market)) +
           row("Weekday rides", num(t.rides)) +
+          (t.transfers ? row("Changing lines", num(t.transfers)) : "") +
           row("Monthly farebox", money(t.revenue)) +
           row("Monthly operations", money(t.expense)) +
           '<div class="row">' +
@@ -1101,6 +1182,13 @@ function pointers() {
   };
   canvas.onpointermove = (e) => {
     if (!touches.has(e.pointerId)) {
+      if (
+        ui.tab === 0 &&
+        !ui.placing &&
+        d.points.length &&
+        e.pointerType === "mouse"
+      )
+        hover(e, point(e));
       if (ui.heat) {
         const [x, y] = map
           .world(point(e))
@@ -1147,7 +1235,13 @@ function pointers() {
     map.zoom(Math.exp(-Math.sign(e.deltaY) * 0.2), point(e));
   };
 }
+const car =
+  "M5 17h14M6 17v2M18 17v2M4 17v-5l2-5h12l2 5v5M4 12h16M8 14.5h.01M16 14.5h.01";
 function setup() {
+  document.body.insertAdjacentHTML(
+    "beforeend",
+    '<div id="gain" class="gain" hidden></div>',
+  );
   const shapes = [
     "M4 8a3 3 0 1 0 0-6 3 3 0 1 0 0 6M4 8v6q0 5 5 5h6M16 19a3 3 0 1 0 6 0 3 3 0 1 0-6 0",
     "M3 6h18M3 12h18M3 18h18M7 3v6M16 9v6M10 15v6",
