@@ -222,23 +222,19 @@ def valuation():
     rates = {k: float(v) for k, v in re.findall(r'"(-?\d+,-?\d+)":\s*([\d.]+)', Path('rates.mjs').read_text())}
     assert len(rates) >= 408, len(rates)
     url = 'https://services2.arcgis.com/iDGPUUUgFO4fjN9P/arcgis/rest/services/Texas_Land_Parcels/FeatureServer/0/query'
-    ranges = {}
-    for county in COUNTIES.values():
-        try:
-            stats = post(url, dict(f='json', where=f"UPPER(COUNTY) LIKE '{county.upper()}%'", outStatistics=json.dumps([
-                {'statisticType': 'min', 'onStatisticField': 'OBJECTID', 'outStatisticFieldName': 'lo'},
-                {'statisticType': 'max', 'onStatisticField': 'OBJECTID', 'outStatisticFieldName': 'hi'},
-                {'statisticType': 'count', 'onStatisticField': 'OBJECTID', 'outStatisticFieldName': 'n'}])))
-            v = stats['features'][0]['attributes']
-            v = {k.lower(): x for k, x in v.items()}
-            if v.get('n'): ranges[county] = (v['lo'], v['hi'], v['n'])
-        except Exception as e:
-            print('parcel stats failed', county, e, stats if 'stats' in dir() else '', flush=True)
-    print('parcel ranges', ranges, flush=True)
+    probe = post(url, dict(f='json', objectIds='530011,2600011,5050011,7320011,14350011', outFields='OBJECTID,COUNTY,TAX_YEAR', returnGeometry='false'))
+    print('parcel probe', [f['attributes'] for f in probe.get('features', [])], probe.get('error'), flush=True)
     batches = []
-    for county, (lo, hi, n) in ranges.items():
-        step = max(1, (hi - lo) // 30000)
-        ids = list(range(lo, hi + 1, step))
+    for county in COUNTIES.values():
+        ids = []
+        for name in (county, county.upper(), county + ' County', county.upper() + ' COUNTY'):
+            r = post(url, dict(f='json', where=f"COUNTY='{name}'", returnIdsOnly='true'))
+            ids = r.get('objectIds') or []
+            if ids: break
+        ids.sort()
+        step = max(1, len(ids) // 30000)
+        print('parcels', county, len(ids), 'every', step, flush=True)
+        ids = ids[::step]
         batches += [(county, ids[i:i + 1000]) for i in range(0, len(ids), 1000)]
     def read(job):
         county, ids = job
@@ -260,13 +256,16 @@ def valuation():
                 c = parcel.get('centroid')
                 if not c: continue
                 x, y = xy(c['x'], c['y'])
-                if keep(x, y): cells[f'{x//2000},{y//2000}'].append(price)
+                # New area only: corridor prices in saved games stay as they were.
+                if keep(x, y) and not old_playable(x, y): cells[f'{x//2000},{y//2000}'].append(price)
     from statistics import median
     added = {k: round(median(v), 2) for k, v in cells.items() if len(v) >= 5 and k not in rates}
     print('tax years', years, 'new rate cells', len(added), flush=True)
-    rates.update(added)
-    Path('rates.mjs').write_text('export const rates=' + json.dumps(rates) + ';\n')
-    return len(rates)
+    if added:
+        text = Path('rates.mjs').read_text().rstrip()
+        assert text.endswith('};')
+        Path('rates.mjs').write_text(text[:-2].rstrip().rstrip(',') + ',\n' + ''.join(f'  "{k}": {v},\n' for k, v in sorted(added.items())) + '};\n')
+    return len(rates) + len(added)
 
 def towns():
     """Incorporated towns with Census Bureau 2024 population estimates, for labels and station names."""

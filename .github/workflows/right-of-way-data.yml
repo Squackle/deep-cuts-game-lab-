@@ -36,7 +36,10 @@ jobs:
         working-directory: right-of-way
         env:
           STEPS: ${{ github.event.inputs.steps }}
-        run: PYTHONDONTWRITEBYTECODE=1 python -u region.py $STEPS
+        # A push can pick steps with a "steps: ..." line in its commit message.
+        run: |
+          [ -n "$STEPS" ] || STEPS=$(git log -1 --format=%B | sed -n 's/^steps: //p')
+          PYTHONDONTWRITEBYTECODE=1 python -u region.py $STEPS
       - name: Sizes
         run: ls -la right-of-way
       - name: Commit
