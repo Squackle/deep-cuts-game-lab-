@@ -1,5 +1,6 @@
 import { colors } from "./map.mjs";
-import { distance } from "./engine.mjs";
+import { distance, service } from "./engine.mjs";
+import { curve, glide } from "./curves.mjs";
 import { progress } from "./works.mjs";
 // Precompute paths and entrances once. Each train repeats a round trip on a visual clock.
 function path(points) {
@@ -30,7 +31,7 @@ function survey(w) {
   let run = 0;
   w.legs.forEach((leg, k) => {
     stops.push({ p: w.points[k], at: run });
-    leg.forEach((p, j) => {
+    curve(leg, w.mode).forEach((p, j) => {
       if (j === 0 && pts.length) return;
       if (pts.length) run += distance(pts.at(-1), p);
       pts.push(p);
@@ -187,7 +188,7 @@ export function movement(map, s, ui) {
   }
   function sync(results) {
     const id = [
-      s.lines.map((l) => l.points.join()).join(";"),
+      s.lines.map((l) => (l.legs?.length ? l.legs.flat() : l.points).join()).join(";"),
       s.sites.map((v) => v.phase),
       ui.cleared.size,
     ].join("|");
@@ -204,9 +205,12 @@ export function movement(map, s, ui) {
             )
             .map((v) => v.p),
         }));
-        const legs = l.points
-          .slice(1)
-          .map((p, k) => path(l.legs?.[k] || [l.points[k], p]));
+        // Trains pull away, slow for tight curves and brake into the next
+        // stop; buses keep an even pace along the streets.
+        const legs = l.points.slice(1).map((p, k) => {
+          const leg = l.legs?.[k] || [l.points[k], p];
+          return l.mode >= 2 ? glide(leg, service[l.mode][0]) : path(leg);
+        });
         return { i, stops, legs, rail: l.mode >= 2, color: l.color };
       });
     }
