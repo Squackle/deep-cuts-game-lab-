@@ -6,8 +6,8 @@ import assert from "node:assert/strict";
 import { test, before, after } from "node:test";
 import { createServer } from "node:http";
 import { createReadStream } from "node:fs";
-import { stat, mkdir } from "node:fs/promises";
-import { resolve, extname, join, sep } from "node:path";
+import { readdir, mkdir } from "node:fs/promises";
+import { extname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const { chromium } = await import(
@@ -25,16 +25,15 @@ const types = {
 };
 let server, base, browser;
 before(async () => {
-  server = createServer(async (req, res) => {
-    let path = resolve(root, "." + decodeURIComponent(req.url.split("?")[0]));
-    if (!path.startsWith(root.replace(/[\\/]$/, "") + sep) && path !== root)
-      return res.writeHead(403).end();
-    try {
-      if ((await stat(path)).isDirectory()) path = join(path, "index.html");
-      await stat(path);
-    } catch {
-      return res.writeHead(404).end();
-    }
+  // Serve a fixed list of files so no request path reaches the file system.
+  const files = new Map();
+  for (const name of await readdir(join(root, "right-of-way")))
+    files.set("/right-of-way/" + name, join(root, "right-of-way", name));
+  files.set("/right-of-way/", join(root, "right-of-way", "index.html"));
+  files.set("/lab/favicon.svg", join(root, "lab", "favicon.svg"));
+  server = createServer((req, res) => {
+    const path = files.get(req.url.split("?")[0]);
+    if (!path) return res.writeHead(404).end();
     res.writeHead(200, {
       "content-type": types[extname(path)] || "application/octet-stream",
     });
@@ -70,9 +69,24 @@ for (const [name, options] of Object.entries(sizes))
     const page = await context.newPage();
     const errors = [];
     page.on("pageerror", (e) => errors.push(e.message));
-    const shot = (label) =>
-      shots &&
-      page.screenshot({ path: join(shots, name + "-" + label + ".png") });
+    // Screenshots: files for the artifact, and a small JPEG in the log when
+    // RIGHT_OF_WAY_SHOTS_LOG is set, for reviewers who can't fetch artifacts.
+    const shot = async (label) => {
+      if (shots)
+        await page.screenshot({
+          path: join(shots, name + "-" + label + ".png"),
+        });
+      if (process.env.RIGHT_OF_WAY_SHOTS_LOG) {
+        const jpg = await page.screenshot({
+          type: "jpeg",
+          quality: 45,
+          scale: "css",
+        });
+        console.log(
+          "SHOT " + name + "-" + label + " " + jpg.toString("base64"),
+        );
+      }
+    };
     await page.goto(base + "/right-of-way/");
     await page.waitForFunction(
       () => document.getElementById("rides").textContent !== "—",

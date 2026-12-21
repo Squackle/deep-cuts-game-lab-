@@ -878,3 +878,7 @@ a {
     animation: none;
   }
 }
+#goal[hidden],
+#coach[hidden] {
+  display: none;
+}

@@ -31,6 +31,7 @@ jobs:
         run: |
           export PLAYWRIGHT_MODULE="$RUNNER_TEMP/row/node_modules/playwright-core/index.mjs"
           export RIGHT_OF_WAY_SHOTS="$RUNNER_TEMP/row-shots"
+          export RIGHT_OF_WAY_SHOTS_LOG=1
           node --test scripts/right-of-way-goals-browser.mjs
       - name: Upload screenshots
         if: always()
