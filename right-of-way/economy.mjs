@@ -21,6 +21,13 @@ export const rules = {
   premiumMonths: 24,
   capRate: 0.05,
   saleFee: 0.05,
+  // A 4 × 4 km district costs this share of its appraised land value: about
+  // the land a transit network takes up there (stops, depots, access roads)...
+  districtShare: 0.015,
+  // ...and at least $1M per 1,000 residents and jobs, since busy centres sell
+  // well above the appraisal median of their wider area.
+  districtPeople: 1000,
+  districtMin: 1,
 };
 const days = 22;
 
