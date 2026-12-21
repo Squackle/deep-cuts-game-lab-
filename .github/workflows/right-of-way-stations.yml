@@ -1,0 +1,44 @@
+name: Right of Way stations and vehicles
+on:
+  pull_request:
+    paths:
+      - 'right-of-way/**'
+      - 'scripts/right-of-way-fleet-sim.mjs'
+      - 'scripts/right-of-way-stations-browser.mjs'
+      - 'tests/right-of-way-fleet.test.mjs'
+      - '.github/workflows/right-of-way-stations.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: right-of-way-stations-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  stations:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+      - name: Vehicle rules and the money sim with and without them
+        run: |
+          node --test tests/right-of-way-fleet.test.mjs
+          node scripts/right-of-way-fleet-sim.mjs
+      - name: Install pinned isolated browser driver
+        run: |
+          npm install --prefix "$RUNNER_TEMP/row-stations" --no-save --no-package-lock --ignore-scripts playwright-core@1.56.1
+          node "$RUNNER_TEMP/row-stations/node_modules/playwright-core/cli.js" install --with-deps chromium
+      - name: Stations tab on PC and phone, vehicles changing over months (headless Chromium)
+        run: |
+          python3 -m http.server 4183 --bind 127.0.0.1 > "$RUNNER_TEMP/http.log" 2>&1 &
+          curl --fail --silent --retry 5 --retry-connrefused http://127.0.0.1:4183/right-of-way/ > /dev/null
+          export PLAYWRIGHT_MODULE="$RUNNER_TEMP/row-stations/node_modules/playwright-core/index.mjs"
+          export ROW_URL=http://127.0.0.1:4183/right-of-way/
+          export ROW_SHOTS="$RUNNER_TEMP/row-shots"
+          export ROW_SHOTS_LOG=1
+          node --test --test-concurrency=1 scripts/right-of-way-stations-browser.mjs

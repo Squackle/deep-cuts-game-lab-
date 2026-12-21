@@ -71,6 +71,13 @@ export function createMoney(ctx) {
       .join("");
   }
   const signed = (n) => (n >= 0 ? "+" : "") + money(n);
+  // Running costs follow the vehicles a line runs, which follow its riders.
+  const fleetNote = (i) => {
+    const t = ctx.now().stats[i];
+    return t?.fleet
+      ? num(t.fleet) + " vehicles, every " + Math.round(t.every * 10) / 10 + " min"
+      : "";
+  };
 
   function account(l, b, i, ledger) {
     const cover =
@@ -104,7 +111,9 @@ export function createMoney(ctx) {
       '<span class="m" data-k="Fares">' +
       money(b.revenue) +
       "</span>" +
-      '<span class="m" data-k="Costs">' +
+      '<span class="m" data-k="Costs" title="' +
+      fleetNote(i) +
+      '">' +
       money(-b.expense) +
       "</span>" +
       '<span class="m ' +
@@ -336,7 +345,7 @@ export function createMoney(ctx) {
       rules.rideGrant +
       " a ride) only when its fares cover " +
       rules.recovery * 100 +
-      "% of its running costs. Build grants repay 60% of a line over time, per ride. Riders who change lines pay only the difference when the next fare is higher. Higher fares bring in more per ride but lose riders, most on short trips that compete with driving. Ride milestones from 10,000 also need fares covering 25% across the network.</p></details>" +
+      "% of its running costs. Build grants repay 60% of a line over time, per ride. Lines add vehicles when they fill up and drop them when they run near empty at a loss, so running costs follow riders. Riders who change lines pay only the difference when the next fare is higher. Higher fares bring in more per ride but lose riders, most on short trips that compete with driving. Ride milestones from 10,000 also need fares covering 25% across the network. Buildings pay upkeep and 1.8% property tax a year. The area around each stop takes a set number of new homes and jobs, more as riders use it. Build past that and leases and rents fall.</p></details>" +
       "<hr>" +
       (s.lines.length
         ? '<div class="allfares"><h3>Lines</h3>' +

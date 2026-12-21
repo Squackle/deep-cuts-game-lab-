@@ -219,6 +219,7 @@ export function movement(map, s, ui) {
     }));
     for (const r of routes) {
       r.rides = results.stats[r.i].rides;
+      r.fleet = results.stats[r.i].fleet;
       r.stops.forEach((a) => (a.lots = []));
       for (const [lot, v] of results.lots)
         if (v.line === r.i && v.cars) r.stops[v.stop].lots.push(lot.p);
@@ -265,7 +266,8 @@ export function movement(map, s, ui) {
     for (const r of routes) {
       const n = r.legs.length,
         cycle = n * 14;
-      const vehicles = Math.max(1, Math.min(8, Math.ceil(n / 4)));
+      // As many vehicles as the line runs, up to 10 on screen.
+      const vehicles = Math.max(1, Math.min(10, r.fleet || Math.ceil(n / 4)));
       for (let j = 0; j < vehicles; j++) {
         const phase = (clock + (j * cycle) / vehicles + r.i * 1.39) % cycle;
         const step = Math.floor(phase / 7),

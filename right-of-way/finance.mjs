@@ -87,6 +87,8 @@ export function breakdown(r) {
     ["ops", "Running lines", r.ops || 0],
     ["interest", "Interest", r.interest || 0],
     ["fee", "Management", r.fee || 0],
+    ["tax", "Property tax", r.tax || 0],
+    ["upkeep", "Building upkeep", r.upkeep || 0],
     ["park", "Parking", Math.max(0, -park)],
   ].filter((x) => x[2] > 0);
   const sum = (a) => a.reduce((t, x) => t + x[2], 0);
@@ -114,6 +116,8 @@ export function snapshot(state, r, month = (state.month || 1) - 1) {
     b: round(r.build || 0),
     rent: round(r.rent || 0),
     fee: round(r.fee || 0),
+    tax: round(r.tax || 0),
+    up: round(r.upkeep || 0),
     park: round(r.parkingNet || 0),
     ops: round(r.ops || 0),
     i: round(r.interest || 0),
@@ -137,7 +141,8 @@ export function record(state, r) {
   return e;
 }
 export const incomeOf = (e) => e.f + e.g + e.b + e.rent + Math.max(0, e.park);
-export const costsOf = (e) => e.ops + e.i + e.fee + Math.max(0, -e.park);
+export const costsOf = (e) =>
+  e.ops + e.i + e.fee + (e.tax || 0) + (e.up || 0) + Math.max(0, -e.park);
 
 // Totals over the last n months of the ledger.
 export function totals(ledger, n = 12) {
