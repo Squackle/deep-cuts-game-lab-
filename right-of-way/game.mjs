@@ -3001,7 +3001,7 @@ function setup() {
   if (viewing) showShared();
   else if (shared?.error) {
     notify("That share link couldn't be opened");
-    history.replaceState(null, "", location.href.split("#")[0]);
+    window.history.replaceState(null, "", location.href.split("#")[0]);
   }
   // A share link pasted into this tab opens too.
   addEventListener("hashchange", () => {
