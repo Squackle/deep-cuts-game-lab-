@@ -7,6 +7,7 @@ import {
   blocked,
   crosses,
   daily,
+  fieldLabels,
   runwayAt,
   runways,
   underground,
@@ -182,4 +183,16 @@ test("air passengers add to the network's rides", () => {
     Math.abs(r.rides - without - air) <= 2,
     r.rides + " " + without + " " + air,
   );
+});
+
+test("every airfield with a runway has a map label; only AUS and SAT show trips", () => {
+  const labels = fieldLabels();
+  for (const code of new Set(runways.map((r) => r[0]))) {
+    const label = labels.find(([name]) => name.startsWith("✈ " + code + " "));
+    assert.ok(label, code + " labelled");
+    assert.ok(inside([label[1], label[2]]), code + " label in the study area");
+    if (airports.some((a) => a.code === code))
+      assert.match(label[0], /k\/day$/);
+    else assert.doesNotMatch(label[0], /day/);
+  }
 });

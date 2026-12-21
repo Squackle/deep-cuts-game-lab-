@@ -31,6 +31,36 @@ export const airports = [
 // riders extra minutes against the car.
 export const air = { reach: 20000, bags: 10, min: 0.01 };
 export const daily = (a) => (a.enplaned * 2) / 365;
+// Every airfield with runways drawn here, so no black runway goes unnamed.
+// Only AUS and SAT have airline passengers.
+export const fields = {
+  AUS: "Austin-Bergstrom",
+  SAT: "San Antonio International",
+  SSF: "Stinson",
+  EDC: "Austin Executive",
+  HYI: "San Marcos Regional",
+  BAZ: "New Braunfels National",
+  SKF: "Kelly Field",
+  RND: "Randolph AFB",
+};
+// One map label per airfield, just above its runways: passenger airports
+// show their trips a day, the rest their name.
+export function fieldLabels() {
+  return Object.entries(fields).map(([code, name]) => {
+    const own = runways.filter((r) => r[0] === code),
+      xs = own.flatMap((r) => [r[2], r[4]]),
+      ys = own.flatMap((r) => [r[3], r[5]]),
+      port = airports.find((a) => a.code === code);
+    return [
+      "✈ " +
+        code +
+        " " +
+        (port ? Math.round(daily(port) / 1000) + "k/day" : name),
+      (Math.min(...xs) + Math.max(...xs)) / 2,
+      Math.min(...ys) - 180,
+    ];
+  });
+}
 // [airport, runway, x1, y1, x2, y2, width in metres]
 export const runways = [
   ["AUS", "18R/36L", 6141, 5920, 6227, 9655, 46],

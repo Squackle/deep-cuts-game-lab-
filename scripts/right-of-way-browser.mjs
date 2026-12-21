@@ -763,6 +763,11 @@ test("runways are black and only tunnels go under them", async () => {
   await tap([6180, 7500]);
   await page.locator("#notice", { hasText: "AUS runway" }).waitFor();
   assert.equal((await saved(page)).stations.length, 2);
+  // Every airfield is named, near and far.
+  await page.selectOption("#city", "San Antonio");
+  await shot(page, "airfields-san-antonio");
+  await page.selectOption("#city", "Full corridor");
+  await shot(page, "airfields-corridor");
   assert.deepEqual(errors, []);
   await page.close();
 });
