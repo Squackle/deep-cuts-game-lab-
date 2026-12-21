@@ -30,7 +30,7 @@ import { forecast as forecastPlan, outlook, years } from "./outlook.mjs";
 import { createMap } from "./map.mjs";
 import { curve, moved } from "./curves.mjs";
 import { railGraph, nearest, follow } from "./rails.mjs";
-import { compare, reach } from "./reach.mjs";
+import { compare, reach as jobsWithin } from "./reach.mjs";
 import { createTiming } from "./timing.mjs";
 import { blocked, runwayAt, why } from "./airports.mjs";
 import {
@@ -41,12 +41,12 @@ import {
   jobMinutes,
   milestones,
   nextMilestone,
-  progress,
+  progress as goalProgress,
   ramp,
   rampMonths,
   reachFrom,
   short,
-  where,
+  where as goalPlace,
 } from "./goals.mjs";
 import { makeUpdateWatcher } from "./updates.mjs";
 import { createSound } from "./sound.mjs";
@@ -567,7 +567,7 @@ function goals() {
   if (from)
     results.jobsReach = {
       ...from,
-      jobs: reach(s.lines, data, from.p, {
+      jobs: jobsWithin(s.lines, data, from.p, {
         minutes: jobMinutes,
         owned: s.owned,
         sites: s.sites,
@@ -602,15 +602,15 @@ function challenge() {
       ? "<b>✓</b>"
       : g.over
         ? "<em>✗</em>"
-        : (progress(s, results, g) &&
-            "<em>" + progress(s, results, g) + "</em>") +
+        : (goalProgress(s, results, g) &&
+            "<em>" + goalProgress(s, results, g) + "</em>") +
           "<em>" +
           left +
           " mo</em><b>+" +
           cash(g.reward) +
           "</b>");
   // Place goals: a tap shows the place on the map.
-  const spot = where(g);
+  const spot = goalPlace(g);
   el.style.cursor = spot ? "pointer" : "";
   el.onclick = spot ? () => map.focus([spot]) : null;
   el.title =
