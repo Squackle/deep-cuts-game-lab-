@@ -27,6 +27,7 @@ export function movement(map, s, ui) {
   document.querySelector("#map").after(canvas);
   const c = canvas.getContext("2d");
   let routes = [],
+    walks = [],
     clock = 0,
     last = 0,
     budget = 3000,
@@ -76,6 +77,13 @@ export function movement(map, s, ui) {
         return { i, stops, legs, rail: l.mode >= 2, color: l.color };
       });
     }
+    // Riders walking between nearby stations to change lines; the busiest 60 paths.
+    walks = (results.walks || []).slice(0, 60).map(([ax, ay, bx, by, n]) => ({
+      a: [ax, ay],
+      b: [bx, by],
+      n,
+      long: Math.hypot(bx - ax, by - ay),
+    }));
     for (const r of routes) {
       r.rides = results.stats[r.i].rides;
       r.stops.forEach((a) => (a.lots = []));
@@ -204,6 +212,40 @@ export function movement(map, s, ui) {
         c.fillRect(size - 4, -3, 2, 6);
         if (r.rail) c.fillRect(-1, -4, 2, 8);
         c.restore();
+      }
+    }
+    if (z > 0.105) {
+      c.fillStyle = "#142b37";
+      const big = z > 0.45;
+      for (const k of walks) {
+        if (!remaining) break;
+        const [ax, ay] = k.a,
+          dx = (k.b[0] - ax) * z,
+          dy = (k.b[1] - ay) * z,
+          a = ox + ax * z,
+          b = oy + ay * z;
+        if (
+          Math.max(a, a + dx) < 0 ||
+          Math.min(a, a + dx) > w ||
+          Math.max(b, b + dy) < 0 ||
+          Math.min(b, b + dy) > h
+        )
+          continue;
+        // A steady stream, about one walker for every 8 riders, at walking pace.
+        const count = Math.min(20, Math.ceil(k.n / 8)),
+          span = 1 + k.long / 120,
+          len = Math.hypot(dx, dy) || 1,
+          nx = -dy / len,
+          ny = dx / len;
+        for (let i = 0; i < count && remaining; i++) {
+          const f = (clock / span + i / count + (i * 0.618) % 0.1) % 1,
+            side = ((i * 7) % 5) - 2;
+          const sx = a + dx * f + nx * side * 1.6,
+            sy = b + dy * f + ny * side * 1.6;
+          if (sx < 0 || sy < 0 || sx > w || sy > h) continue;
+          c.fillRect(sx | 0, sy | 0, big ? 3 : 2, big ? 5 : 3);
+          remaining--;
+        }
       }
     }
     if (performance.now() - begin > 10)

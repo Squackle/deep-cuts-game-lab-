@@ -187,7 +187,8 @@
       <h3>Operations</h3>
       <p>
         Press play to run vehicles. Zoom in to see riders walk between nearby
-        buildings and stops. The dots represent sampled trips on a compressed
+        buildings and stops, and between nearby stations when they change
+        lines. The dots represent sampled trips on a compressed
         clock. The map draws up to 3,000 people at once and reduces detail under
         load.
       </p>
@@ -212,11 +213,13 @@
       <p id="source"></p>
       <p>
         Only trips with both ends in the study area count. Each pair chooses the
-        fastest direct line including access, half a headway of waiting and 3
-        minutes per dollar. A comparison with driving estimates uptake, capped
-        by capacity. We assume 80% weekday attendance and two trips. New
-        development uses distance-weighted job and home counts. No transfers,
-        leisure trips or validated mode shares. This is a game estimate.
+        fastest route including access, half a headway of waiting and 3
+        minutes per dollar. Riders change lines at stations up to 800 m apart,
+        walking at 80 m a minute with 2 minutes added for the change, only when
+        that is faster. A comparison with driving estimates uptake, capped by
+        capacity. We assume 80% weekday attendance and two trips. New
+        development uses distance-weighted job and home counts. No leisure
+        trips or validated mode shares. This is a game estimate.
       </p>
       <p>
         <a href="https://www2.census.gov/geo/tiger/TIGER2024/"

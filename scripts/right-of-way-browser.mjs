@@ -117,12 +117,15 @@ test("a new deploy shows the reload popup, and Reload keeps the save", async () 
   await page.route(/style\.css\?v=/, async (route) => {
     if (route.request().method() === "HEAD")
       return route.fulfill({ status: 200, contentType: "text/css", body: "" });
-    const real = await (await route.fetch()).text();
-    await route.fulfill({
-      status: 200,
-      contentType: "text/css",
-      body: real + (version ? "/*" + version + "*/" : ""),
-    });
+    // Reload can cancel a watcher request mid-fetch; its response is then gone.
+    try {
+      const real = await (await route.fetch()).text();
+      await route.fulfill({
+        status: 200,
+        contentType: "text/css",
+        body: real + (version ? "/*" + version + "*/" : ""),
+      });
+    } catch {}
   });
   await page.evaluate(() => window.__rightOfWay.checkForUpdate());
   await page.evaluate(() => window.__rightOfWay.checkForUpdate());
@@ -142,6 +145,7 @@ test("a new deploy shows the reload popup, and Reload keeps the save", async () 
   await ready(page);
   assert.equal((await saved(page)).lines.length, 1);
   assert.deepEqual(errors, []);
+  await page.unrouteAll({ behavior: "ignoreErrors" });
   await page.close();
 });
 
@@ -393,3 +397,68 @@ for (const [name, opts] of [
     assert.deepEqual(errors, []);
     await page.close();
   });
+
+test("riders walk between two lines' stations a few hundred metres apart", async () => {
+  // A north-south line through Downtown and an east-west line whose nearest
+  // stop is about 460 m away: no shared station, so changing means a walk.
+  const ns = [
+    [-600, 3600],
+    [-850, 2410],
+    [-400, 1000],
+    [-10, -300],
+    [500, -2050],
+    [700, -3500],
+  ].map(stop);
+  const ew = [
+    [-3700, -150],
+    [-2400, -100],
+    [-1100, 0],
+    [250, 50],
+    [1600, 150],
+    [3000, 250],
+    [3800, 300],
+  ].map(stop);
+  const a = ns[3],
+    b = ew[3];
+  const d = Math.hypot(a[0] - b[0], a[1] - b[1]);
+  assert.ok(d > 300 && d < 800, "stops " + d + " m apart");
+  const { page, errors } = await open(save([bus(ns), bus(ew)]));
+  // Zoom in on the walk so riders are drawn, then let time run.
+  const mid = await spot(page, [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]);
+  await page.mouse.move(...mid);
+  for (let i = 0; i < 3; i++) {
+    await page.mouse.wheel(0, -100);
+    await page.waitForTimeout(150);
+  }
+  await page.locator("#sp1").click();
+  const [pa, pb] = [await spot(page, a), await spot(page, b)];
+  // Opening-view pixels around mid scale by the zoom: 1.2214^3.
+  const k = Math.exp(0.6);
+  const ends = [pa, pb].map(([x, y]) => [
+    mid[0] + (x - mid[0]) * k,
+    mid[1] + (y - mid[1]) * k,
+  ]);
+  let hits = 0;
+  for (let i = 0; i < 16; i++) {
+    await page.waitForTimeout(200);
+    hits += await page.evaluate(([[x0, y0], [x1, y1]]) => {
+      const c = document.querySelector("#map").nextElementSibling,
+        r = c.getBoundingClientRect(),
+        g = c.getContext("2d");
+      let n = 0;
+      // Dark rider pixels in a thin band along the middle 60% of the walk.
+      for (let t = 0.2; t <= 0.8; t += 0.02) {
+        const px = Math.round(x0 + (x1 - x0) * t - r.left),
+          py = Math.round(y0 + (y1 - y0) * t - r.top);
+        const { data } = g.getImageData(px - 4, py - 4, 9, 9);
+        for (let j = 0; j < data.length; j += 4)
+          if (data[j + 3] > 200 && data[j] < 40 && data[j + 2] < 80) n++;
+      }
+      return n;
+    }, ends);
+  }
+  await shot(page, "walking-transfer");
+  assert.ok(hits > 0, "riders seen walking between the stations");
+  assert.deepEqual(errors, []);
+  await page.close();
+});
