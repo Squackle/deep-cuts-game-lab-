@@ -26,7 +26,7 @@ const [south, ut] = [
   [-850, 2410],
   [500, -2050],
 ].map(stop);
-const via = [1200, 800];
+const via = [2600, 0];
 const save = () =>
   JSON.stringify({
     cash: 9000,
