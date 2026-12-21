@@ -114,6 +114,12 @@ const ui = {
   site: null,
 };
 const d = ui.draft;
+let speed = 0,
+  results,
+  data,
+  map,
+  collapsed = false;
+const canvas = $("map");
 // The route being drawn is saved with the game, so a reload keeps it.
 if (
   Array.isArray(s.draft?.points) &&
@@ -124,12 +130,6 @@ if (
   ui.placing = false;
 }
 s.draft = d;
-let speed = 0,
-  results,
-  data,
-  map,
-  collapsed = false;
-const canvas = $("map");
 async function file(path) {
   const res = await fetch(path);
   if (!res.ok) throw Error(path);
