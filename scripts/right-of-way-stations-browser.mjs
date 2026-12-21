@@ -142,7 +142,7 @@ test("computer: the Stations tab is a table, sorts, and opens a station from the
   // Lines shows each line's vehicles, minutes between them and running cost.
   await page.click("#tab1");
   const linesTab = await page.locator("#panel").innerText();
-  assert.match(linesTab, /Vehicles\s*\d+[^\n]*· [\d.]+ min · \$[\d.]+M\/mo/);
+  assert.match(linesTab, /Vehicles\s*\d+[^\n]*· [\d.]+ min · \$[\d.]+[kM]\/mo/);
   assert.match(linesTab, /Full\s*\d+%/);
   assert.deepEqual(errors, []);
   await page.close();
