@@ -1798,3 +1798,93 @@ body.sandbox #sandbox {
   gap: 8px;
   margin-top: 8px;
 }
+
+/* Shared network: a card with the sender's stats, Remix and close. */
+#shared {
+  position: absolute;
+  top: 20px;
+  left: calc(50% + 160px);
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: #fffefa;
+  box-shadow: var(--shadow);
+  border-radius: 14px;
+  padding: 6px 6px 6px 14px;
+  z-index: 2;
+  white-space: nowrap;
+}
+#shared[hidden] {
+  display: none;
+}
+#shared .chips {
+  display: flex;
+  gap: 12px;
+  font-variant-numeric: tabular-nums;
+}
+#shared .chips span {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 13px;
+}
+#shared .chips svg {
+  width: 15px;
+  height: 15px;
+  color: #63777b;
+}
+#shared small {
+  color: #63777b;
+  font-size: 11px;
+}
+#shared button {
+  padding: 7px 12px;
+}
+#unshare {
+  font-size: 17px;
+  padding: 4px 10px !important;
+}
+h2 .share {
+  float: right;
+  padding: 5px 10px;
+  font-size: 12px;
+  letter-spacing: 0;
+}
+h2 .share svg {
+  width: 15px;
+  height: 15px;
+}
+body.viewing header {
+  background: #123f4f;
+}
+body.viewing .logo > div::after {
+  content: "Shared";
+  background: #7fd8ff;
+}
+@media (max-width: 1000px) {
+  #shared .chips span:nth-child(n + 5) {
+    display: none;
+  }
+}
+@media (max-width: 760px) {
+  #shared {
+    top: 52px;
+    left: 8px;
+    right: 8px;
+    transform: none;
+    justify-content: space-between;
+    padding: 5px 4px 5px 10px;
+    gap: 6px;
+  }
+  #shared .chips {
+    gap: 8px;
+    overflow: hidden;
+  }
+  #shared .chips span:nth-child(n + 4) {
+    display: none;
+  }
+  #shared .chips span {
+    font-size: 12px;
+  }
+}
