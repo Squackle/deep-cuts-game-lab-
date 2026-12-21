@@ -1,0 +1,99 @@
+export const labels = [
+  "Apartments",
+  "Offices",
+  "Retail",
+  "Mixed use",
+  "Park & ride",
+];
+export function income(site) {
+  return site.rent * (site.occupancy ?? 1) * (site.price ?? 1);
+}
+export function lease(site, action) {
+  if (action === "renew") {
+    site.occupancy = Math.max(
+      0.3,
+      (site.occupancy ?? 1) - Math.max(0, (site.price ?? 1) - 1) * 0.4,
+    );
+    site.term = 12;
+  } else if (action === "market") {
+    site.occupancy = Math.min(1, (site.occupancy ?? 1) + 0.18);
+  } else site.price = action;
+}
+export function advance(site, manager) {
+  if (site.phase !== "open" || site.spaces) return false;
+  const before = site.occupancy ?? 1;
+  site.term = (site.term ?? 12) - 1;
+  if (manager) {
+    site.price = before < 0.8 ? 0.95 : 1;
+    if (site.term <= 2) lease(site, "renew");
+  }
+  if (site.term <= 0) {
+    site.occupancy = before * 0.75;
+    site.term = 12;
+  }
+  const target = Math.min(1, 0.94 - ((site.price ?? 1) - 1) * 1.65);
+  site.occupancy =
+    Math.round(
+      Math.max(
+        0.1,
+        Math.min(
+          1,
+          (site.occupancy ?? before) +
+            Math.max(
+              -0.05,
+              Math.min(
+                manager ? 0.1 : 0.04,
+                target - (site.occupancy ?? before),
+              ),
+            ),
+        ),
+      ) * 100,
+    ) / 100;
+  return before !== site.occupancy;
+}
+export function parking(sites, lines, stats) {
+  const lots = new Map();
+  for (const lot of sites) {
+    if (!lot.spaces || lot.phase !== "open") continue;
+    let best = 0,
+      line = -1,
+      stop = -1;
+    lines.forEach((l, i) =>
+      l.points.forEach(([x, y], k) => {
+        const d = Math.hypot(x - lot.p[0], y - lot.p[1]);
+        if (d > 900) return;
+        const share =
+          (1840 / 12192) *
+          Math.exp(
+            (250 - d) / 650 - (l.fare - 1.25) * 0.11 - (lot.fee || 0) * 0.14,
+          );
+        if (share > best) {
+          best = share;
+          line = i;
+          stop = k;
+        }
+      }),
+    );
+    let cars = 0;
+    if (line >= 0) {
+      const r = stats[line];
+      cars = Math.max(
+        0,
+        Math.min(
+          Math.round(best * lot.spaces),
+          lot.spaces,
+          Math.floor((r.limit - r.rides) / 2),
+        ),
+      );
+      r.rides += 2 * cars;
+      r.park = (r.park || 0) + 2 * cars;
+    }
+    lots.set(lot, {
+      line,
+      stop,
+      cars,
+      net: (cars * (lot.fee || 0) * 22 - lot.spaces * 6) / 1e6,
+    });
+  }
+  return lots;
+}
