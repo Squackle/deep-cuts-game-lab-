@@ -1,7 +1,8 @@
 // Right of Way browser checks in headless Chromium against a local static server:
 // first-visit guide, update popup, a half-built route surviving reload, stable line
 // numbers and colours, editing an open line, the heatmap readout by tap, the
-// sound button, deleting stations, drawing a deep tunnel by hand and planning,
+// sound button, deleting stations, drawing track by hand through waypoints
+// (deep, elevated, surface), bus waypoints, editing a bent line, and planning,
 // building and assigning new stations and track (PC and phone), and picking
 // districts by tap and drag for one checkout (PC and phone), and runways that
 // only tunnels may cross. Screenshots go
@@ -17,6 +18,7 @@ const { chromium } = await import(
 const url = process.env.ROW_URL || "http://127.0.0.1:4183/right-of-way/";
 const root = new URL("../right-of-way/", import.meta.url);
 const { streets } = await import(new URL("streets.mjs", root));
+const { splitLeg } = await import(new URL("lines.mjs", root));
 const KEY = "right-of-way.tx.1";
 
 const bytes = readFileSync(new URL("streets.bin", root));
@@ -307,6 +309,64 @@ test("building plays soft sounds, and the sound button mutes and is remembered",
   await page.close();
 });
 
+test("bus waypoints steer the route along the streets through them", async () => {
+  const { page, errors } = await open(save([], { cash: 9000 }));
+  const tap = async (p) => page.mouse.click(...(await spot(page, p)));
+  await page.click("#connect");
+  await page.locator(".hint", { hasText: "steer the route" }).waitFor();
+  const bend = stop([900, 900]);
+  await tap(south);
+  await tap([900, 900]);
+  let s = await saved(page);
+  assert.deepEqual(s.draft.via, [bend], "the bend snaps to a street");
+  await tap(downtown);
+  await page.locator("#open").waitFor();
+  s = await saved(page);
+  const pieces = [leg(south, bend), leg(bend, downtown)];
+  assert.deepEqual(
+    s.draft.legs[0],
+    pieces.reduce((a, b) => a.concat(b.slice(1)), [south]),
+  );
+  assert.deepEqual(s.draft.via, []);
+  await shot(page, "bus-waypoint");
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test("editing a bent rail line keeps its bends", async () => {
+  const via = [1200, 800];
+  const rail = {
+    points: [south, ut],
+    legs: [[south, via, ut]],
+    mode: 2,
+    fare: 2.5,
+    method: "elevated",
+  };
+  const { page, errors } = await open(save([rail], { cash: 9000 }));
+  await page.click("#tab1");
+  await page.click("#edit0");
+  await page.locator("#panel h2", { hasText: "Edit" }).waitFor();
+  await page.click("#center");
+  await page.mouse.click(...(await at(page, downtown)));
+  await page.locator("#open", { hasText: "Build changes" }).waitFor();
+  let s = await saved(page);
+  assert.deepEqual(s.draft.points, [south, downtown, ut]);
+  assert.deepEqual(
+    s.draft.legs,
+    splitLeg([south, via, ut], downtown),
+    "the new stop splits the bent leg and the bend stays",
+  );
+  // A bend tapped while editing leads an extension on from the last stop.
+  await page.mouse.click(...(await at(page, [2400, -1500])));
+  s = await saved(page);
+  assert.equal(s.draft.via.length, 1);
+  await page.locator("#undoStop", { hasText: "Undo bend" }).click();
+  assert.equal((await saved(page)).draft.via.length, 0);
+  await shot(page, "edit-bent-line");
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
 // World metres to page pixels at PC and phone sizes, as map.mjs go(0) frames Austin.
 const spot = (page, p) =>
   page.evaluate(([a, b]) => {
@@ -368,14 +428,18 @@ test("deleting a station: lines skip it, a one-stop line retires, no refund", as
   await page.close();
 });
 
-for (const [name, opts] of [
-  ["PC", {}],
-  [
-    "phone",
-    { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true },
-  ],
+const phone = {
+  viewport: { width: 390, height: 844 },
+  isMobile: true,
+  hasTouch: true,
+};
+for (const [name, opts, method] of [
+  ["PC", {}, "deep"],
+  ["PC", {}, "elevated"],
+  ["phone", phone, "deep"],
+  ["phone", phone, "surface"],
 ])
-  test(name + ": a deep tunnel is drawn station, bends, station", async () => {
+  test(name + ": " + method + " track is drawn station, bends, station", async () => {
     const { page, errors } = await open(save([], { cash: 9000 }), opts);
     const tap = async (p) => {
       const [x, y] = await spot(page, p);
@@ -384,8 +448,8 @@ for (const [name, opts] of [
     };
     await page.click("#connect");
     await page.click("#mode2");
-    await page.click("#deep");
-    await page.locator(".hint", { hasText: "bend the tunnel" }).waitFor();
+    await page.click("#" + method);
+    await page.locator(".hint", { hasText: "bend the track" }).waitFor();
     await tap(south);
     await tap([900, 1500]);
     await tap([1100, 400]);
@@ -396,7 +460,7 @@ for (const [name, opts] of [
       const [x, y] = await spot(page, [400, -200]);
       await page.mouse.move(x, y);
     }
-    await shot(page, name + "-tunnel-bending");
+    await shot(page, name + "-" + method + "-bending");
     await page.locator("#undoStop", { hasText: "Undo bend" }).click();
     assert.equal((await saved(page)).draft.via.length, 1);
     await tap(downtown);
@@ -411,14 +475,14 @@ for (const [name, opts] of [
     );
     const straight = Math.hypot(south[0] - downtown[0], south[1] - downtown[1]);
     assert.ok(km * 1000 > straight + 100, "length follows the drawn path");
-    await shot(page, name + "-tunnel-drawn");
+    await shot(page, name + "-" + method + "-drawn");
     await page.click("#open");
     await page.click("#open");
     s = await saved(page);
     assert.equal(s.works.length, 1, "the tunnel is under construction");
-    assert.equal(s.works[0].method, "deep");
+    assert.equal(s.works[0].method, method);
     assert.deepEqual(s.works[0].legs[0], [south, [900, 1500], downtown]);
-    await shot(page, name + "-tunnel-building");
+    await shot(page, name + "-" + method + "-building");
     assert.deepEqual(errors, []);
     await page.close();
   });
