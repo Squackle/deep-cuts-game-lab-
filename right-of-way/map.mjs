@@ -705,13 +705,13 @@ export function createMap(canvas, geo, data, s, ui) {
       const [u, v] = sp(p),
         [u2, v2] = sp(q),
         len = Math.hypot(u2 - u, v2 - v) || 1,
-        at = Math.min(17, len / 2),
+        at = Math.min(24, len / 2),
         a = Math.atan2(v2 - v, u2 - u),
         cx = u + ((u2 - u) / len) * at,
         cy = v + ((v2 - v) / len) * at;
       g.save();
       g.beginPath();
-      g.arc(cx, cy, 8, a - Math.PI / 2, a + Math.PI / 2);
+      g.arc(cx, cy, 10, a - Math.PI / 2, a + Math.PI / 2);
       g.closePath();
       g.fillStyle = "#1b2837";
       g.fill();
