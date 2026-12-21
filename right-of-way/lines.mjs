@@ -74,7 +74,9 @@ export function insertion(points, p) {
 
 // Adds stop p at index k of a route. leg(a, b) returns the path from a to b,
 // or null when none exists. Returns the new { points, legs }, or a reason.
-export function addStop({ points, legs }, p, k, leg) {
+// With split, a stop inside the route cuts the leg it sits on at its nearest
+// stretch, so drawn bends either side stay.
+export function addStop({ points, legs }, p, k, leg, split = false) {
   const next = points.slice(),
     paths = legs.slice();
   next.splice(k, 0, p);
@@ -83,8 +85,12 @@ export function addStop({ points, legs }, p, k, leg) {
   if (k < next.length - 1 && distance(p, next[k + 1]) < 150)
     return "Stops must be at least 150 m apart.";
   const made = [];
-  if (k > 0) made.push(leg(next[k - 1], p));
-  if (k < next.length - 1) made.push(leg(p, next[k + 1]));
+  if (split && k > 0 && k < next.length - 1 && legs[k - 1])
+    made.push(...splitLeg(legs[k - 1], p));
+  else {
+    if (k > 0) made.push(leg(next[k - 1], p));
+    if (k < next.length - 1) made.push(leg(p, next[k + 1]));
+  }
   if (made.some((m) => !m)) return "No connected path to that stop.";
   // Inside the route, one old leg becomes two; at an end a leg is added.
   paths.splice(
@@ -136,8 +142,53 @@ export function withoutStation({ points, legs }, p) {
   return { points: next, legs: next.length > 1 ? out : [] };
 }
 
-// A tunnel leg drawn from a, through the waypoints, to b.
-export const drawn = (a, via, b) => [a, ...(via || []), b];
+// A leg drawn from a, through the waypoints, to b.
+export const drawn = (a, via, b) => [
+  a,
+  ...(via || []).map((v) => (v.length > 2 ? [v[0], v[1]] : v)),
+  b,
+];
+
+// Road paths that meet end to end, as one path.
+export const joined = (parts) =>
+  parts.reduce((a, b) => a.concat(b.slice(1)), [parts[0][0]]);
+
+// A route's track as one path: the stations joined through each leg's bends.
+export function track({ points, legs }) {
+  if (
+    !legs?.length ||
+    legs.length !== points.length - 1 ||
+    !legs.every((l) => l?.length > 1)
+  )
+    return points.slice();
+  return joined(legs);
+}
+
+// Cuts a leg at p, a new stop beside it: up to the nearest stretch, then on
+// from it.
+export function splitLeg(leg, p) {
+  let best = 0,
+    gap = Infinity;
+  for (let j = 1; j < leg.length; j++) {
+    const a = leg[j - 1],
+      b = leg[j],
+      x = b[0] - a[0],
+      y = b[1] - a[1],
+      t = Math.min(
+        1,
+        Math.max(
+          0,
+          ((p[0] - a[0]) * x + (p[1] - a[1]) * y) / (x * x + y * y || 1),
+        ),
+      ),
+      g = Math.hypot(p[0] - a[0] - t * x, p[1] - a[1] - t * y);
+    if (g < gap) ((gap = g), (best = j));
+  }
+  return [
+    [...leg.slice(0, best), p],
+    [p, ...leg.slice(best)],
+  ];
+}
 
 // What an edit costs: new track, platforms and vehicles. Shortening a line
 // saves operating cost but refunds nothing already built.

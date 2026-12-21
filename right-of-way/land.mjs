@@ -1,6 +1,7 @@
 import { corridor, distance, inside, tile } from "./engine.mjs";
 import { region } from "./region.mjs";
 import { rules } from "./economy.mjs";
+import { track } from "./lines.mjs";
 export const sqft = 10.76391;
 export function area(p) {
   let a = 0;
@@ -100,7 +101,7 @@ export function validSite(p, s, water) {
   for (const line of s.lines)
     if (
       line.method === "surface" &&
-      line.points.some((v, i) => i && band(line.points[i - 1], v, p))
+      track(line).some((v, i, t) => i && band(t[i - 1], v, p))
     )
       return "Keep clear of surface track.";
   return "";

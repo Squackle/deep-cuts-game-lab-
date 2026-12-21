@@ -32,7 +32,7 @@
             fill="#ff693d"
           />
         </svg>
-        <div>Right of Way<small>Central Texas</small></div>
+        <div>Right of Way<small id="where">Central Texas</small></div>
       </div>
       <div class="stat"><small>Treasury</small><b id="cash">…</b></div>
       <div class="stat">
@@ -45,6 +45,7 @@
         <div id="speed"></div>
       </div>
       <div class="corner">
+        <button id="sandbox" title="Sandbox"></button>
         <button id="sound" title="Sound on" aria-label="Sound"></button>
         <button id="help" title="Guide and data sources">?</button>
       </div>
@@ -86,6 +87,16 @@
           id="opacity"
           aria-label="Real transit opacity"
         />
+        <label><input type="checkbox" id="rails" /> Real rail</label>
+        <small
+          >Rail bends on it follow the track ·
+          <a
+            href="https://www.openstreetmap.org/copyright"
+            target="_blank"
+            rel="noopener"
+            >© OpenStreetMap</a
+          ></small
+        >
         <label
           ><input type="checkbox" id="grid" checked /> Tile boundaries</label
         >
@@ -102,8 +113,10 @@
       <div id="zoom">
         <button id="plus" title="Zoom in">+</button
         ><button id="minus" title="Zoom out">−</button
-        ><button id="center" title="Return to Austin">⌖</button>
+        ><button id="center" title="Return to Austin">⌖</button
+        ><button id="clock"></button>
       </div>
+      <div id="reach" role="status" hidden></div>
       <div id="markers"></div>
       <div id="goal" role="status" hidden></div>
       <div id="coach" role="status" hidden>
@@ -152,8 +165,10 @@
         original geometry.
       </p>
       <p>
-        Rail track runs directly between stations; deep tunnels bend where you
-        tap. Each line has one construction method. Ground-level
+        Between stations, tap the map to add bends: rail track runs straight
+        from bend to bend, so it can skirt buildings or follow a real rail
+        corridor, and buses follow the streets through each one. Price, travel
+        time and runway checks follow the drawn track. Each line has one construction method. Ground-level
         projects purchase a 20 m strip and remove intersecting buildings. The
         model omits grade, bridges, easements and utility engineering.
       </p>
@@ -242,9 +257,23 @@
         and
         <a href="https://www.viainfo.net/BusService/google_transit.zip">VIA</a>
         GTFS snapshots via Mobility Database. Unofficial and simplified. Check
-        agency schedules for travel.
+        agency schedules for travel. Real rail lines are railways from
+        <a href="https://www.openstreetmap.org/copyright"
+          >© OpenStreetMap contributors</a
+        >
+        (ODbL), without yards and sidings.
       </p>
-      <button id="reset">Reset local game</button>
+      <h3>Sandbox</h3>
+      <p>
+        Design with no budget: every district is open, money never runs out
+        and lines open the moment you build them (switch Build time to Real
+        for construction months). Milestones, grants and challenges are off.
+        The sandbox has its own save, so your city is never touched.
+      </p>
+      <div class="modes-row">
+        <button id="mode" class="primary">Open sandbox</button>
+        <button id="reset">Reset local game</button>
+      </div>
     </dialog>
     <script type="module" src="game.mjs"></script>
   </body>

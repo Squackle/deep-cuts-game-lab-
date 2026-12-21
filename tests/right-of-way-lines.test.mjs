@@ -12,6 +12,9 @@ import {
   editCost,
   withoutStation,
   drawn,
+  splitLeg,
+  track,
+  joined as join,
 } from "../right-of-way/lines.mjs";
 import { quote } from "../right-of-way/engine.mjs";
 import { streets } from "../right-of-way/streets.mjs";
@@ -286,4 +289,53 @@ test("a drawn tunnel costs and takes time along its path, not the straight line"
   assert.equal(bent.km.toFixed(2), "5.00");
   assert.ok(bent.cost > direct.cost);
   assert.ok(bent.times[1] > direct.times[1]);
+});
+
+test("a new stop on a bent leg splits it and keeps the bends either side", () => {
+  const a = [0, 0],
+    b = [2000, 0],
+    leg = drawn(
+      a,
+      [
+        [500, 600],
+        [1500, 600],
+      ],
+      b,
+    );
+  const [first, second] = splitLeg(leg, [1000, 650]);
+  assert.deepEqual(first, [a, [500, 600], [1000, 650]]);
+  assert.deepEqual(second, [[1000, 650], [1500, 600], b]);
+  const line = { points: [a, b], legs: [leg] };
+  const next = addStop(line, [1000, 650], 1, straight, true);
+  assert.deepEqual(next.points, [a, [1000, 650], b]);
+  assert.deepEqual(next.legs, [first, second]);
+  // Without split the leg is replaced by straight track.
+  assert.deepEqual(addStop(line, [1000, 650], 1, straight).legs, [
+    [a, [1000, 650]],
+    [[1000, 650], b],
+  ]);
+  // A stop at an end adds a new leg either way.
+  assert.deepEqual(addStop(line, [3000, 0], 2, straight, true).legs, [
+    leg,
+    [b, [3000, 0]],
+  ]);
+});
+
+test("a route's track runs through its bends; road pieces join end to end", () => {
+  const a = [0, 0],
+    b = [1000, 0],
+    c = [2000, 0];
+  assert.deepEqual(
+    track({ points: [a, b, c], legs: [drawn(a, [[500, 300]], b), [b, c]] }),
+    [a, [500, 300], b, c],
+  );
+  assert.deepEqual(track({ points: [a, b] }), [a, b]);
+  assert.deepEqual(track({ points: [a], legs: [] }), [a]);
+  assert.deepEqual(
+    join([
+      [a, [100, 50], b],
+      [b, [1500, 50], c],
+    ]),
+    [a, [100, 50], b, [1500, 50], c],
+  );
 });
