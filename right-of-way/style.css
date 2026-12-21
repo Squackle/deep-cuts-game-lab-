@@ -462,7 +462,8 @@ a {
     gap: 4px;
   }
   #help,
-  #sound {
+  #sound,
+  #sandbox {
     width: 28px;
     height: 28px;
   }
@@ -1684,4 +1685,48 @@ nav button.badge::after {
   font-style: normal;
   font-weight: 700;
   font-size: 12px;
+}
+
+/* Sandbox: a different header with a striped edge and a badge, so it never
+   passes for the city. */
+body.sandbox header {
+  background: #2a2145;
+  box-shadow:
+    inset 0 -4px 0 #ffb600,
+    0 2px 8px #192f3722;
+}
+body.sandbox #where,
+body.sandbox .goalbar {
+  display: none;
+}
+body.sandbox .logo > div::after {
+  content: "Sandbox";
+  display: block;
+  width: fit-content;
+  margin-top: 3px;
+  padding: 1px 8px;
+  border-radius: 99px;
+  background: #ffb600;
+  color: #1b1630;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.8px;
+  text-transform: uppercase;
+}
+body.sandbox #sandbox {
+  color: #ffb600;
+}
+.row.instant span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.row.instant button {
+  min-width: 76px;
+}
+.modes-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
 }

@@ -32,7 +32,7 @@
             fill="#ff693d"
           />
         </svg>
-        <div>Right of Way<small>Central Texas</small></div>
+        <div>Right of Way<small id="where">Central Texas</small></div>
       </div>
       <div class="stat"><small>Treasury</small><b id="cash">…</b></div>
       <div class="stat">
@@ -45,6 +45,7 @@
         <div id="speed"></div>
       </div>
       <div class="corner">
+        <button id="sandbox" title="Sandbox"></button>
         <button id="sound" title="Sound on" aria-label="Sound"></button>
         <button id="help" title="Guide and data sources">?</button>
       </div>
@@ -242,7 +243,17 @@
         GTFS snapshots via Mobility Database. Unofficial and simplified. Check
         agency schedules for travel.
       </p>
-      <button id="reset">Reset local game</button>
+      <h3>Sandbox</h3>
+      <p>
+        Design with no budget: every district is open, money never runs out
+        and lines open the moment you build them (switch Build time to Real
+        for construction months). Milestones, grants and challenges are off.
+        The sandbox has its own save, so your city is never touched.
+      </p>
+      <div class="modes-row">
+        <button id="mode" class="primary">Open sandbox</button>
+        <button id="reset">Reset local game</button>
+      </div>
     </dialog>
     <script type="module" src="game.mjs"></script>
   </body>
