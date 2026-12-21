@@ -143,7 +143,11 @@ export function withoutStation({ points, legs }, p) {
 }
 
 // A leg drawn from a, through the waypoints, to b.
-export const drawn = (a, via, b) => [a, ...(via || []), b];
+export const drawn = (a, via, b) => [
+  a,
+  ...(via || []).map((v) => (v.length > 2 ? [v[0], v[1]] : v)),
+  b,
+];
 
 // Road paths that meet end to end, as one path.
 export const joined = (parts) =>

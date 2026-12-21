@@ -3,6 +3,7 @@
 import { census, forecast } from "./engine.mjs";
 import { streets } from "./streets.mjs";
 import { forecast as planned } from "./outlook.mjs";
+import { compare } from "./reach.mjs";
 let data, roads;
 self.onmessage = ({ data: m }) => {
   if (m.kind === "load") {
@@ -14,6 +15,11 @@ self.onmessage = ({ data: m }) => {
     return self.postMessage({
       id: m.id,
       leg: roads.route(m.from, m.to, m.owned),
+    });
+  if (m.kind === "reach")
+    return self.postMessage({
+      id: m.id,
+      reach: compare(m.lines, m.plan, data, m.origin, m.opts),
     });
   // settle: the last line is a plan, forecast at the service it would run.
   const result = (m.settle ? planned : forecast)(m.state, data);
