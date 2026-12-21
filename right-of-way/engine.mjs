@@ -1,3 +1,4 @@
+import { ramp } from "./goals.mjs";
 import { parking, income } from "./operations.mjs";
 // Distances in metres, capital in millions USD, time in minutes.
 export const modes = [
@@ -84,7 +85,7 @@ export function census(zones, flows) {
 }
 
 // Choose the lowest generalized time direct ride. Each OD pair contributes once.
-export function forecast({ lines, sites, owned, manager }, data) {
+export function forecast({ lines, sites, owned, manager, month }, data) {
   const { zones, home, work, links } = data;
   const stats = lines.map((l) => ({ ...quote(l, owned), rides: 0, market: 0 }));
   const served = new Map();
@@ -178,7 +179,12 @@ export function forecast({ lines, sites, owned, manager }, data) {
     farebox = 0,
     ops = 0;
   stats.forEach((s, i) => {
-    s.rides = Math.min(s.limit, Math.round(s.rides));
+    // Riders build up over the months after opening (goals.mjs).
+    s.potential = Math.min(s.limit, Math.round(s.rides));
+    s.rides = Math.min(
+      s.limit,
+      Math.round(s.rides * ramp(month - lines[i].opened)),
+    );
     rides += s.rides;
     s.revenue = (s.rides * 22 * lines[i].fare) / 1e6;
     farebox += s.revenue;

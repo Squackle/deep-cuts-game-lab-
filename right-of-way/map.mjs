@@ -331,7 +331,7 @@ export function createMap(canvas, geo, data, s, ui) {
         c.restore();
       }
     }
-    if (z > 0.042) {
+    if (z > 0.034) {
       for (const [t, a, b] of labels)
         if (
           z > 0.077 ||
@@ -340,7 +340,7 @@ export function createMap(canvas, geo, data, s, ui) {
           text(t, [a, b], z > 0.09 ? 14 : 11);
     }
     for (const [t, a, b] of places)
-      if (z <= 0.042 || t !== "Austin")
+      if (z <= 0.034 || t !== "Austin")
         text(t.toUpperCase(), [a, b], z < 0.006 ? 10 : 14, "#173b49");
     for (const site of s.sites) {
       const open = site.phase === "open",

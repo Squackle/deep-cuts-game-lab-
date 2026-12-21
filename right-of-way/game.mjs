@@ -25,9 +25,22 @@ import {
   inside,
 } from "./engine.mjs";
 import { createMap, colors } from "./map.mjs";
+import {
+  checkGoals,
+  coach,
+  coachStep,
+  describe,
+  milestones,
+  nextMilestone,
+  ramp,
+  rampMonths,
+  short,
+} from "./goals.mjs";
 const $ = (id) => document.getElementById(id);
 const key = "right-of-way.tx.1",
   num = (n) => Math.round(n).toLocaleString("en-US");
+// Whole millions drop the ".00" (rewards, milestones).
+const cash = (n) => money(n).replace(".00M", "M");
 const money = (n) =>
   (n < 0 ? "−" : "") +
   "$" +
@@ -163,7 +176,19 @@ async function start() {
 }
 function status() {
   $("cash").textContent = money(s.cash);
-  $("rides").textContent = num(results.rides);
+  const goal = nextMilestone(s);
+  $("rides").innerHTML =
+    num(results.rides) +
+    (goal ? '<span class="of"> / ' + short(goal[0]) + "</span>" : "");
+  $("goalbar").style.width =
+    (goal ? Math.min(100, (100 * results.rides) / goal[0]) : 100) + "%";
+  $("rides").parentNode.title = goal
+    ? num(goal[0] - results.rides) +
+      " more weekday rides for a " +
+      money(goal[1]) +
+      " grant"
+    : "Every ride milestone reached";
+  challenge();
   $("net").textContent = (results.net >= 0 ? "+" : "") + money(results.net);
   $("net").style.color = results.net >= 0 ? "#82e2bc" : "#ff9678";
   $("date").textContent = new Date(2026, s.month, 1).toLocaleDateString(
@@ -174,20 +199,77 @@ function status() {
 function refresh() {
   results = forecast(s, data);
   sync(results);
-  if (results.rides >= 10000 && !s.bonus) {
-    s.cash += 500;
-    s.bonus = true;
-    notify("10,000 rides! Regional grant awarded · $500M");
-  }
+  goals();
   status();
   panel();
   map.render();
   save();
 }
+function goals() {
+  for (const e of checkGoals(s, results)) {
+    if (e.type === "milestone")
+      notify(
+        "★ " + num(e.rides) + " weekday rides · grant +" + cash(e.reward),
+      );
+    else if (e.type === "won")
+      notify("⚑ " + e.text + " · +" + cash(e.reward));
+    else if (e.type === "missed") notify("⚑ Missed: " + e.text);
+  }
+}
+// Challenge chip on the map: flag, task, months left, reward.
+function challenge() {
+  const g = s.goal,
+    el = $("goal");
+  el.hidden = !g || ui.coach >= 0;
+  if (el.hidden) return;
+  const left = g.due - s.month;
+  el.className = g.over || "";
+  el.innerHTML =
+    "<b>⚑</b><span>" +
+    describe(g) +
+    "</span>" +
+    (g.over === "won"
+      ? "<b>✓</b>"
+      : g.over
+        ? "<em>✗</em>"
+        : "<em>" + left + " mo</em><b>+" + cash(g.reward) + "</b>");
+  el.title =
+    (g.over === "won" ? "Done. " : g.over ? "Missed. " : "") +
+    "Challenge: " +
+    describe(g) +
+    (g.over ? "" : " within " + left + " months for " + money(g.reward)) +
+    ". A new one starts next month.";
+}
+// First visit: three short steps on the map, highlighting the button to press.
+function coachUpdate() {
+  if (!$("coach")) return;
+  const i = (ui.coach = coachStep(s, {
+    draft: d,
+    playing: speed > 0,
+  }));
+  document
+    .querySelectorAll(".glow")
+    .forEach((el) => el.classList.remove("glow"));
+  $("coach").hidden = i < 0 || document.querySelector("dialog").open;
+  if (i < 0) {
+    challenge();
+    return save();
+  }
+  $("coach").firstChild.textContent = i + 1 + "/3";
+  $("coachText").textContent = coach[i].text;
+  if (ui.tab === 0 && !collapsed) {
+    const target = $(coach[i].target(s));
+    if (target && !target.classList.contains("active"))
+      target.classList.add("glow");
+  } else if (coach[i].target(s) !== "sp1") $("tab0").classList.add("glow");
+  if (coach[i].target(s) === "sp1") $("sp1")?.classList.add("glow");
+}
 function month() {
   s.month++;
   s.cash += results.net;
-  let change = false;
+  // Lines still building up riders need a fresh forecast each month.
+  let change = s.lines.some((l) => s.month - l.opened <= rampMonths);
+  goals();
   for (const lot of s.sites)
     if (lot.phase === "open" && !lot.spaces) {
       const rentBefore = income(lot);
@@ -233,6 +315,7 @@ function play(n) {
       on("sp" + i, () => play(i));
     },
   );
+  coachUpdate();
 }
 function pay(cost, action) {
   if (!Number.isFinite(cost) || cost < 0)
@@ -279,9 +362,11 @@ function resetRoute() {
   d.legs = [];
   ui.review = null;
 }
+// Station dots are small; fingers need a wider catch radius than a mouse.
+const reach = matchMedia("(pointer: coarse)").matches ? 34 : 18;
 function selectStation(p) {
   const found = s.stations
-    .filter((a) => distance(map.screen(a.p), map.screen(p)) < 18)
+    .filter((a) => distance(map.screen(a.p), map.screen(p)) < reach)
     .sort((a, b) => distance(p, a.p) - distance(p, b.p))[0];
   if (ui.placing) {
     const node = roads.snap(p, 180, s.owned);
@@ -347,6 +432,8 @@ function impactRows(v) {
     row("Demolition", money(v.clear))
   );
 }
+// Opening-month riders → riders once the line has built up.
+const growth = (n) => num(n * ramp(0)) + " → " + num(n);
 function build() {
   const q = quote(d, s.owned),
     ready = d.points.length >= 2;
@@ -404,7 +491,7 @@ function build() {
     (ready
       ? row(
           "Weekday rides",
-          '<span id="pred">' + num(estimate.rides) + "</span>",
+          '<span id="pred">' + growth(estimate.rides) + "</span>",
         ) +
         row(
           "Farebox / month",
@@ -428,7 +515,10 @@ function build() {
           "open",
           (review?.hits.length ? "Clear & open" : "Open line") +
             " · " +
-            money(sum),
+            money(sum) +
+            '<small id="openRides">' +
+            growth(estimate.rides) +
+            " rides</small>",
           "primary",
         )
       : "") +
@@ -475,7 +565,8 @@ function build() {
       d.fare = Math.round(n * 100) / 100;
       if (ready) {
         const t = forecast({ ...s, lines: [...s.lines, d] }, data).stats.at(-1);
-        $("pred").textContent = num(t.rides);
+        $("pred").textContent = growth(t.rides);
+        $("openRides").textContent = growth(t.rides) + " rides";
         $("box").textContent = money(t.revenue);
       }
     }
@@ -521,7 +612,11 @@ function build() {
         return;
       pay(sum, () => {
         if (review) demolish(review.hits, d.points);
-        s.lines.push({ ...d, method: d.mode < 2 ? "road" : d.method });
+        s.lines.push({
+          ...d,
+          method: d.mode < 2 ? "road" : d.method,
+          opened: s.month,
+        });
         resetRoute();
         ui.tab = 1;
         notify("Line " + s.lines.length + " open · press play to advance time");
@@ -537,14 +632,23 @@ function network() {
     row("Rent after management", money(r.rent - r.fee)) +
     row("Net parking", money(r.parkingNet)) +
     row("Operating costs", money(-r.ops)) +
-    '<div class="hint">' +
-    (s.bonus
-      ? "Regional grant earned · $500M"
-      : num(r.rides) +
-        " / " +
-        (r.rides < 1000
-          ? "1,000 weekday rides"
-          : "10,000 rides for a $500M grant")) +
+    '<div class="ladder" title="Weekday ride milestones and their grants">' +
+    milestones
+      .map(
+        ([n, reward]) =>
+          '<span class="' +
+          ((s.reached || []).includes(n)
+            ? "got"
+            : nextMilestone(s)?.[0] === n
+              ? "next"
+              : "") +
+          '"><b>' +
+          short(n) +
+          "</b>" +
+          cash(reward) +
+          "</span>",
+      )
+      .join("") +
     "</div>" +
     (s.lines.length
       ? ""
@@ -565,7 +669,15 @@ function network() {
           (l.mode >= 2 ? row("Alignment", methods[l.method] || "Legacy") : "") +
           fare(l, "fare" + i) +
           row("Potential commuters", num(t.market)) +
-          row("Weekday rides", num(t.rides)) +
+          row(
+            "Weekday rides",
+            t.potential > t.rides
+              ? num(t.rides) +
+                  ' <span class="grow" title="Riders still building up">↗ ' +
+                  num(t.potential) +
+                  "</span>"
+              : num(t.rides),
+          ) +
           row("Monthly farebox", money(t.revenue)) +
           row("Monthly operations", money(t.expense)) +
           '<div class="row">' +
@@ -1018,13 +1130,14 @@ function panel() {
     $("tab" + i).classList.toggle("active", ui.tab === i && !collapsed);
   if (collapsed) {
     $("panel").innerHTML = "";
-    return;
+    return coachUpdate();
   }
   const pos = $("panel").scrollTop,
     outer = $("tabs").parentNode.scrollTop;
   [build, network, expand, land][ui.tab]();
   $("panel").scrollTop = pos;
   $("tabs").parentNode.scrollTop = outer;
+  coachUpdate();
 }
 function click(p) {
   if (collapsed) return;
@@ -1172,6 +1285,7 @@ function setup() {
     }),
   );
   $("markers").innerHTML =
+    button("pens", icon("M3 21l3-1 13-13-2-2L4 18zM15 5l2 2")) +
     inks
       .map((col, i) => button("pen" + i, '<i style="--c:' + col + '"></i>'))
       .join("") +
@@ -1182,6 +1296,14 @@ function setup() {
     $("pen" + i).title = i === 5 ? name : name + " marker";
     $("pen" + i).setAttribute("aria-label", $("pen" + i).title);
     on("pen" + i, () => marker(ui.marker === i ? -1 : i));
+  });
+  $("pens").title = "Sketch on the map";
+  $("pens").setAttribute("aria-label", $("pens").title);
+  // Phones show only this pencil until it is tapped (style.css).
+  on("pens", () => {
+    const open = $("markers").classList.toggle("open");
+    $("pens").classList.toggle("active", open);
+    if (!open) marker(-1);
   });
   $("undo").title = "Undo drawing";
   on("undo", () => {
@@ -1226,6 +1348,11 @@ function setup() {
     document.querySelector("dialog").showModal();
   });
   on("close", () => document.querySelector("dialog").close());
+  document.querySelector("dialog").addEventListener("close", coachUpdate);
+  on("coachSkip", () => {
+    s.coached = true;
+    coachUpdate();
+  });
   on("reset", () => {
     if (confirm("Delete your local Right of Way save and start again?")) {
       localStorage.removeItem(key);
