@@ -5,8 +5,11 @@ export const labels = [
   "Mixed use",
   "Park & ride",
 ];
-export function income(site, uplift = 1) {
-  return site.rent * (site.occupancy ?? 1) * (site.price ?? 1) * uplift;
+import { rentRoll } from "./market.mjs";
+// Net monthly income after upkeep and property tax. m: the site's station
+// area from the forecast (results.markets).
+export function income(site, uplift = 1, m = null, month = 0) {
+  return rentRoll(site, uplift, m, month).net;
 }
 export function lease(site, action) {
   if (action === "renew") {
@@ -19,19 +22,21 @@ export function lease(site, action) {
     site.occupancy = Math.min(1, (site.occupancy ?? 1) + 0.18);
   } else site.price = action;
 }
-export function advance(site, manager) {
+// cap: share of tenants the station area's demand supports (1 = all).
+export function advance(site, manager, cap = 1) {
   if (site.phase !== "open" || site.spaces) return false;
   const before = site.occupancy ?? 1;
   site.term = (site.term ?? 12) - 1;
   if (manager) {
-    site.price = before < 0.8 ? 0.95 : 1;
+    site.price = before < 0.8 * (cap ?? 1) ? 0.95 : 1;
     if (site.term <= 2) lease(site, "renew");
   }
   if (site.term <= 0) {
     site.occupancy = before * 0.75;
     site.term = 12;
   }
-  const target = Math.min(1, 0.94 - ((site.price ?? 1) - 1) * 1.65);
+  const target =
+    Math.min(1, 0.94 - ((site.price ?? 1) - 1) * 1.65) * (cap ?? 1);
   site.occupancy =
     Math.round(
       Math.max(

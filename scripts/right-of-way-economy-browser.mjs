@@ -97,10 +97,16 @@ await page.locator("#tab0").click();
 await page.locator("#net").click();
 assert.ok(await page.locator("#tab4.active").count(), "header net opens Money");
 await page.locator("#tab3").click();
+// Develop tab: open developments by kind with what each nets a month.
+const glance = await page.locator("#glance").innerText();
+assert.match(glance, /1\s*Mixed use\s*[+−]\$/i);
+assert.match(await page.locator("#panel").innerText(), /Net \/ month/);
 await page.locator("#portfolio").click();
 const folio = await page.locator("#panel").innerText();
 console.log(folio.slice(0, 500));
 assert.match(folio, /Station premium\s*\+\d+%/);
+for (const text of ["Upkeep", "Property tax", "Rent market", "Area demand used"])
+  assert.ok(folio.includes(text), "portfolio shows " + text);
 assert.match(folio, /Sell · \$/);
 const cash = await page.locator("#cash").innerText();
 await page.locator("#sell0").click();
@@ -108,7 +114,7 @@ assert.notEqual(await page.locator("#cash").innerText(), cash, "selling adds cas
 assert.match(await page.locator("#panel").innerText(), /Build your first development/);
 assert.deepEqual(errors, []);
 // Phone: five tabs fit, and the Money tab has no sideways scrolling.
-const phone = await browser.newPage({ viewport: { width: 375, height: 760 }, isMobile: true, hasTouch: true });
+let phone = await browser.newPage({ viewport: { width: 375, height: 760 }, isMobile: true, hasTouch: true });
 phone.on("pageerror", (e) => errors.push(String(e)));
 const game = await page.evaluate(() => localStorage.getItem("right-of-way.tx.1"));
 await phone.addInitScript((g) => {
@@ -132,6 +138,33 @@ const fit = await phone.evaluate(() => {
 assert.deepEqual(fit, { nav: true, panel: true, head: "none" });
 await phone.locator("#fu0").tap();
 assert.notEqual(await phone.locator("#mf0").inputValue(), "", "fare stepper works by tap");
+assert.deepEqual(errors, []);
+// Next grant at 10k with fares under 25% of running costs: a padlock shows
+// fares now against the 25% needed, in the header and on the ladder.
+// A fresh phone, since the open page saves its own game when it unloads.
+const held = JSON.parse(await phone.evaluate(() => localStorage.getItem("right-of-way.tx.1")));
+held.reached = [1000, 2500, 5000];
+for (const l of held.lines) l.fare = 0;
+await phone.close();
+phone = await browser.newPage({ viewport: { width: 375, height: 760 }, isMobile: true, hasTouch: true });
+phone.on("pageerror", (e) => errors.push(String(e)));
+await phone.addInitScript((g) => {
+  localStorage.setItem("right-of-way.tx.1.coach", "done");
+  if (!sessionStorage.getItem("held")) {
+    sessionStorage.setItem("held", "1");
+    localStorage.setItem("right-of-way.tx.1", g);
+  }
+}, JSON.stringify(held));
+await phone.goto(url);
+await phone.waitForFunction(() => document.querySelector(".stat .gate"), null, { timeout: 90000 });
+assert.match(await phone.locator(".stat .gate").innerText(), /^\s*0\/25%\s*$/);
+assert.ok(await phone.locator("#goalbar.held").count(), "held grant colours the bar");
+const title = await phone.locator("#rides").evaluate((e) => e.parentNode.title);
+assert.match(title, /fares covering 25% of running costs, now 0%/);
+await phone.evaluate(() => document.querySelectorAll("dialog[open]").forEach((d) => d.close()));
+await phone.locator("#tab1").tap();
+assert.match(await phone.locator(".ladder .next").innerText(), /25% fares/i);
+await phone.screenshot({ path: process.env.SHOT_DIR ? process.env.SHOT_DIR + "/gate.png" : "/tmp/row-gate.png" });
 assert.deepEqual(errors, []);
 await browser.close();
 console.log("Right of Way money screens OK");

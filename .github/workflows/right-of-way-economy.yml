@@ -5,6 +5,7 @@ on:
       - 'right-of-way/**'
       - 'scripts/right-of-way-economy-*.mjs'
       - 'tests/right-of-way-economy.test.mjs'
+      - 'tests/right-of-way-market.test.mjs'
       - '.github/workflows/right-of-way-economy.yml'
   workflow_dispatch:
 permissions:
@@ -25,7 +26,7 @@ jobs:
           node-version: '24'
       - name: Money rules and scripted seasons
         run: |
-          node --test tests/right-of-way-economy.test.mjs
+          node --test tests/right-of-way-economy.test.mjs tests/right-of-way-market.test.mjs
           node scripts/right-of-way-economy-sim.mjs
       - name: Install pinned isolated browser driver
         run: |

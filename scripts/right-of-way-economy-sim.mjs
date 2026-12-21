@@ -3,8 +3,9 @@
 import { readFileSync } from "node:fs";
 import { census, forecast, quote, tile } from "../right-of-way/engine.mjs";
 import { borrow, coversFares, settle, uplift } from "../right-of-way/economy.mjs";
-import { income } from "../right-of-way/operations.mjs";
-import { districtPrice, project } from "../right-of-way/land.mjs";
+import { condition, refitCost } from "../right-of-way/market.mjs";
+import { advance, income } from "../right-of-way/operations.mjs";
+import { districtPrice, landRate, project, sqft } from "../right-of-way/land.mjs";
 
 const load = (n) => readFileSync(new URL("../right-of-way/" + n, import.meta.url));
 const bytes = load("commutes.bin");
@@ -123,6 +124,8 @@ function play(label, { old = false, pricing = "set", loans = false, homes = 0, m
   for (const [y, t] of Object.entries(marks)) console.log(`  year ${y}: ${t}`);
 }
 
+const only = process.argv.includes("--long") || process.argv.includes("--dev");
+if (!only) {
 play("Wait with no lines · old rules", { old: true, pricing: null });
 play("Wait with no lines · new rules", { pricing: null });
 play("Free fares · old rules", { old: true, pricing: "free" });
@@ -133,3 +136,80 @@ play("Same fares, borrowing · new rules", { loans: true });
 play("Same fares, borrowing, 3 blocks by regional stations · new rules", { loans: true, homes: 3 });
 play("Same fares, borrowing, buying districts at old prices", { loans: true, buy: "old" });
 play("Same fares, borrowing, buying districts at new prices", { loans: true, buy: "new" });
+}
+
+// A developer: the four lines with loans, then a mixed-use block by a stop
+// every month cash allows, up to 12 per stop, with a manager running leases.
+// This is the long game that ran up a $43B treasury in Dec 2026.
+const rings = [250, 500].flatMap((d) =>
+  [0, 1, 2, 3, 4, 5].map((k) => [
+    Math.round(d * Math.cos((k * Math.PI) / 3 + d)),
+    Math.round(d * Math.sin((k * Math.PI) / 3 + d)),
+  ]),
+);
+// Most-built station area: homes and jobs built against what it takes.
+function demand(r) {
+  const m = (r.markets || []).filter(Boolean);
+  if (!m.length) return "";
+  const top = m.reduce((a, v) => (v.used > a.used ? v : a));
+  const leased = m.reduce((a, v) => a + v.cap, 0) / m.length;
+  return ` · busiest area ${top.built.toLocaleString()}/${top.room.toLocaleString()} · avg lease cap ${Math.round(leased * 100)}%`;
+}
+function developer(label, months, years, smart = true) {
+  const s = { cash: 850, owned, lines: [], sites: [], stations: [], month: 0, manager: true };
+  // The fast train never pays for itself in time, so the developer skips it.
+  const queue = plan.slice(0, 3),
+    marks = {};
+  let r = forecast(s, data),
+    turn = 0;
+  for (; s.month < months; s.month++) {
+    while (queue.length) {
+      const l = line(queue[0], fares.set[queue[0]]),
+        cost = quote(l, s.owned).cost;
+      while (s.cash < cost && borrow(s, r)) r = forecast(s, data);
+      if (s.cash < cost) break;
+      s.cash -= cost;
+      s.lines.push({ ...l, cost, opened: s.month });
+      queue.shift();
+      r = forecast(s, data);
+    }
+    const stops = s.lines.flatMap((l) => l.points);
+    for (let tries = 0; !queue.length && tries < stops.length && s.cash > 300; tries++) {
+      const k = turn++ % stops.length,
+        at = s.sites.filter((v) => v.stop === k).length;
+      if (at >= rings.length) continue;
+      // Under the market rules a sensible developer stops where the station
+      // area's demand is used up.
+      const i = s.sites.findIndex((v) => v.stop === k),
+        m = smart && i >= 0 ? r.markets?.[i] : null;
+      if (m && (m.built + m.pipeline + 700) / m.room > 1) continue;
+      const p = stops[k].map((v, j) => v + rings[at][j]),
+        q = project(10000, { use: 3, stories: 6, coverage: 60, share: 70 }),
+        land = (landRate(p) * 10000 * sqft) / 1e6,
+        cost = land * 1.1 * uplift(p, s.lines, s.month) + q.cost + 1;
+      s.cash -= cost;
+      s.sites.push({ p, stop: k, land, phase: "building", opens: s.month + q.time, occupancy: 0.75, term: 12, ...q, spent: q.cost });
+      break;
+    }
+    s.sites.forEach((v, i) => {
+      if (v.phase === "building" && v.opens <= s.month) (v.phase = "open"), (v.refit = s.month);
+      else if (v.phase === "open") {
+        advance(v, true, r.markets?.[i]?.cap);
+        // The manager refits below 80% condition, as in the game.
+        if (condition(v, s.month) < 0.8 && s.cash > 2 * refitCost(v, s.month))
+          (s.cash -= refitCost(v, s.month)), (v.refit = s.month);
+      }
+    });
+    r = forecast(s, data);
+    if (!s.bonus && r.rides >= 10000 && coversFares(r)) (s.bonus = true), (s.cash += 500);
+    settle(s, r);
+    const y = (s.month + 1) / 12;
+    if (years.includes(y))
+      marks[y] = `$${Math.round(s.cash).toLocaleString()}M · ${s.sites.length} blocks · rent ${r.rent.toFixed(1)}${r.tax != null ? ` − tax ${r.tax.toFixed(1)} − upkeep ${r.upkeep.toFixed(1)}` : ""} · fares ${r.farebox.toFixed(1)} · ${r.rides.toLocaleString()} rides · net ${r.net.toFixed(1)}/mo${demand(r)}`;
+  }
+  console.log(`\n${label}`);
+  for (const [y, t] of Object.entries(marks)) console.log(`  year ${y}: ${t}`);
+}
+if (process.argv.includes("--long"))
+  developer("Developer, 300 years", 3600, [1, 5, 10, 25, 50, 100, 150, 200, 300]);
+else developer("Developer, 25 years", 300, [1, 5, 10, 25]);
