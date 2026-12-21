@@ -2,7 +2,7 @@
 // and prints cash, rides and monthly net. Run: node scripts/right-of-way-economy-sim.mjs
 import { readFileSync } from "node:fs";
 import { census, forecast, quote } from "../right-of-way/engine.mjs";
-import { borrow, earnsMilestone, settle, uplift } from "../right-of-way/economy.mjs";
+import { borrow, coversFares, settle, uplift } from "../right-of-way/economy.mjs";
 import { income } from "../right-of-way/operations.mjs";
 import { project } from "../right-of-way/land.mjs";
 
@@ -72,7 +72,7 @@ function play(label, { old = false, pricing = "set", loans = false, homes = 0, m
     }
     for (const v of s.sites) if (v.phase === "building" && v.opens <= s.month) v.phase = "open";
     r = forecast(s, data);
-    if (!s.bonus && (old ? r.rides >= 10000 : earnsMilestone(r))) {
+    if (!s.bonus && r.rides >= 10000 && (old || coversFares(r))) {
       s.bonus = true;
       s.cash += 500;
     }

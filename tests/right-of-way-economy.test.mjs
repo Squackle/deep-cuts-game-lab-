@@ -1,11 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { census, forecast, quote } from "../right-of-way/engine.mjs";
+import { census, forecast, modes, quote } from "../right-of-way/engine.mjs";
 import {
   borrow,
   credit,
-  earnsMilestone,
+  headways,
   repay,
   rules,
   saleValue,
@@ -13,6 +13,7 @@ import {
   uplift,
 } from "../right-of-way/economy.mjs";
 import { income } from "../right-of-way/operations.mjs";
+import { checkGoals } from "../right-of-way/goals.mjs";
 
 const load = (name) =>
   readFileSync(new URL("../right-of-way/" + name, import.meta.url));
@@ -158,8 +159,16 @@ test("intercity trips fill an Austin–San Antonio fast train", () => {
   assert.ok(quote(fast, owned).cost > 5000);
 });
 
-test("the $500M grant needs fares covering a quarter of running costs", () => {
-  assert.equal(earnsMilestone({ rides: 12000, farebox: 0, ops: 4 }), false);
-  assert.equal(earnsMilestone({ rides: 12000, farebox: 1, ops: 4 }), true);
-  assert.equal(earnsMilestone({ rides: 9000, farebox: 4, ops: 4 }), false);
+test("ride milestones from 10,000 need fares covering a quarter of running costs", () => {
+  const s = { cash: 0, lines: [], sites: [], owned, stations: [], month: 0 };
+  checkGoals(s, { rides: 12000, farebox: 0, ops: 4 });
+  assert.equal(s.cash, 15 + 30 + 60);
+  assert.ok(!s.bonus);
+  checkGoals(s, { rides: 12000, farebox: 1, ops: 4 });
+  assert.equal(s.cash, 105 + 500);
+  assert.ok(s.bonus);
+});
+
+test("intercity waits use the same headways as the engine", () => {
+  assert.deepEqual(headways, modes.map((m) => m[4]));
 });

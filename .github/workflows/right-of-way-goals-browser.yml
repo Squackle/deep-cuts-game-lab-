@@ -1,0 +1,43 @@
+name: Right of Way first visit
+on:
+  pull_request:
+    paths:
+      - 'right-of-way/**'
+      - 'scripts/right-of-way-goals-browser.mjs'
+      - '.github/workflows/right-of-way-goals-browser.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: right-of-way-goals-browser-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  first-visit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+      - name: Install pinned isolated browser driver
+        run: |
+          npm install --prefix "$RUNNER_TEMP/row" --no-save --no-package-lock --ignore-scripts playwright-core@1.56.1
+          node "$RUNNER_TEMP/row/node_modules/playwright-core/cli.js" install --with-deps chromium
+      - name: Coach, goals and phone layout at PC and phone sizes
+        run: |
+          export PLAYWRIGHT_MODULE="$RUNNER_TEMP/row/node_modules/playwright-core/index.mjs"
+          export RIGHT_OF_WAY_SHOTS="$RUNNER_TEMP/row-shots"
+          export RIGHT_OF_WAY_SHOTS_LOG=1
+          node --test scripts/right-of-way-goals-browser.mjs
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: right-of-way-shots-${{ github.event.pull_request.head.sha || github.sha }}
+          path: ${{ runner.temp }}/row-shots
+          if-no-files-found: ignore
+          retention-days: 7

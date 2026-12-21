@@ -29,7 +29,7 @@ await page.addInitScript(() => {
         name: "Mixed use", plan: { use: 3, stories: 6, coverage: 60, share: 70 }, rent: 0.4,
         occupancy: 0.9, term: 12, residents: 100, jobs: 100, homes: 80, spent: 100, land: 3, cost: 3.3,
       }],
-      stations: [], drawings: [], month: 32, bonus: false,
+      stations: [], drawings: [], month: 32, bonus: false, coached: true, seen: true,
     }),
   );
 });

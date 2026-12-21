@@ -1,7 +1,7 @@
 // Money rules for Right of Way. Every function here is pure or only touches the
 // state object it is given, so the forecast can run off the main thread.
 // Capital in millions USD, rides are weekday trips, months have 22 weekdays.
-import { modes } from "./engine.mjs";
+// No imports: goals.mjs and engine.mjs both read these rules.
 
 export const rules = {
   rideGrant: 15, // $ per weekday ride, paid on 22 days a month
@@ -159,13 +159,15 @@ function mass(data, p, r) {
   cache.set(k, m);
   return m;
 }
+// Minutes between departures, as in engine.mjs modes.
+export const headways = [15, 10, 10, 30, 60];
 export const travel = { gravity: 0.005, minKm: 40, rampKm: 20, scale: 18 };
 export function intercity(lines, stats, data, scale = []) {
   const best = new Map();
   lines.forEach((l, i) => {
     const pts = l.points;
     if (pts.length < 2) return;
-    const [, , , , interval] = modes[l.mode],
+    const interval = headways[l.mode],
       r = reachOf(l.mode),
       access = l.mode >= 3 ? 14 : r / 80,
       wait = Math.min(15, interval / 2),
@@ -196,12 +198,9 @@ export function intercity(lines, stats, data, scale = []) {
   }
 }
 
-// The one-time $500M regional grant needs 10,000 rides with fares covering a
-// quarter of running costs across the network.
-export const milestone = { rides: 10000, award: 500 };
-export function earnsMilestone(results) {
-  return (
-    results.rides >= milestone.rides &&
-    results.farebox >= rules.recovery * results.ops
-  );
+// Ride milestone grants from 10,000 rides on (the $500M regional grant and
+// above) need fares covering a quarter of running costs across the network.
+export const fareGate = 10000;
+export function coversFares(results) {
+  return results.farebox >= rules.recovery * results.ops;
 }
