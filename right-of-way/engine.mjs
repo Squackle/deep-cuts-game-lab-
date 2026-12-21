@@ -1,4 +1,5 @@
 import { parking, income } from "./operations.mjs";
+import { grants, interest, intercity, rules, uplift } from "./economy.mjs";
 import { ramp } from "./goals.mjs";
 // Distances in metres, capital in millions USD, time in minutes.
 export const modes = [
@@ -291,16 +292,17 @@ function district(zones) {
 
 // state.traffic is last forecast's result.traffic: the share of each district's
 // commuters still driving. Fewer cars make driving there a little quicker.
-export function forecast(
-  { lines, sites, owned, manager, month = 0, traffic = {} },
-  data,
-) {
+export function forecast(state, data) {
+  const { lines, sites, owned, manager, month = 0, traffic = {}, cut } = state;
   const { zones, home, work, links } = data;
   const area = district(zones),
     jam = area.keys.map((k) => traffic[k] ?? 1),
     arrive = new Float64Array(area.keys.length),
     jobs = new Float64Array(area.keys.length),
-    ages = lines.map((l) => adoption(l, month));
+    // A service cut below zero cash loses riders on every line.
+    ages = lines.map(
+      (l) => adoption(l, month) * (cut ? rules.cutRides : 1),
+    );
   const stats = lines.map((l) => ({
     ...quote(l, owned),
     rides: 0,
@@ -435,6 +437,8 @@ export function forecast(
       paid = Math.max(paid, fare);
     }
   }
+  intercity(lines, stats, data, ages);
+  if (cut) for (const t of stats) t.expense *= rules.cutCost;
   const lots = parking(sites, lines, stats);
   let rides = 0,
     farebox = 0,
@@ -453,7 +457,7 @@ export function forecast(
     rides += used[j + 1] * f;
   }
   stats.forEach((s, i) => {
-    rides += (s.park || 0) * kept[i];
+    rides += ((s.park || 0) + (s.intercity || 0)) * kept[i];
     const raw = s.rides / (kept[i] || 1);
     s.revenue =
       (s.rides * 22 * (lines[i].fare - (raw ? s.discount / raw : 0))) / 1e6;
@@ -472,12 +476,17 @@ export function forecast(
     }
   });
   const rent = sites.reduce(
-    (a, s) => a + (s.phase === "open" && !s.spaces ? income(s) : 0),
+    (a, s) =>
+      a +
+      (s.phase === "open" && !s.spaces
+        ? income(s, uplift(s.p, lines, month))
+        : 0),
     0,
   );
   const fee = manager ? rent * 0.06 : 0,
     parkingNet = [...lots.values()].reduce((sum, v) => sum + v.net, 0);
-  const grant = 4 + Math.min(32, rides * 0.00045);
+  const { ride: grant, build } = grants(lines, stats),
+    owed = interest(state);
   return {
     stats,
     rides,
@@ -490,9 +499,11 @@ export function forecast(
     ops,
     rent,
     grant,
+    build,
+    interest: owed,
     fee,
     lots,
     parkingNet,
-    net: grant + farebox + rent - ops - fee + parkingNet,
+    net: grant + build + farebox + rent - ops - fee + parkingNet - owed,
   };
 }

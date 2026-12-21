@@ -1,6 +1,7 @@
 // Goals and pacing: ridership that builds up after opening, city milestones,
 // rotating short challenges and the three-step first-visit coach.
 // Pure state logic, no DOM, so node tests and a forecast worker can share it.
+import { coversFares, fareGate } from "./economy.mjs";
 
 // Share of a line's mature ridership it carries `age` months after opening.
 // 40% on day one, ~87% after a year, ~97% after two. Lines from older saves
@@ -87,7 +88,11 @@ export function checkGoals(s, r) {
   const events = [];
   s.reached ??= s.bonus ? [10000] : [];
   for (const [n, reward] of milestones)
-    if (r.rides >= n && !s.reached.includes(n)) {
+    if (
+      r.rides >= n &&
+      !s.reached.includes(n) &&
+      (n < fareGate || coversFares(r))
+    ) {
       s.reached.push(n);
       s.cash += reward;
       if (n === 10000) s.bonus = true;

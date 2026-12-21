@@ -47,6 +47,15 @@ import {
   nextColor,
   removeStop,
 } from "./lines.mjs";
+import {
+  borrow,
+  credit,
+  repay,
+  rules,
+  saleValue,
+  settle,
+  uplift,
+} from "./economy.mjs";
 const $ = (id) => document.getElementById(id);
 const key = "right-of-way.tx.1",
   num = (n) => Math.round(n).toLocaleString("en-US");
@@ -280,6 +289,9 @@ function refreshLater(quiet = false) {
     manager: s.manager,
     month: s.month,
     traffic: s.traffic,
+    cash: s.cash,
+    debt: s.debt,
+    cut: s.cut,
   });
   pending = { state, sites: [...s.sites], quiet };
   if (!sim) return now();
@@ -289,12 +301,22 @@ function refreshLater(quiet = false) {
 // Ridership previews while planning. Only the latest request per slot answers.
 // whole: done gets the full result instead of the new line's stats.
 function preview(
-  { lines, sites, owned, manager, month, traffic },
+  { lines, sites, owned, manager, month, traffic, cash, debt, cut },
   done,
   whole = false,
   slot = "preview",
 ) {
-  const state = { lines, sites, owned, manager, month, traffic };
+  const state = {
+    lines,
+    sites,
+    owned,
+    manager,
+    month,
+    traffic,
+    cash,
+    debt,
+    cut,
+  };
   if (!sim) {
     const r = forecast(state, data);
     return done(whole ? r : r.stats.at(-1));
@@ -346,6 +368,7 @@ function pop(el) {
 function status() {
   const results = now();
   $("cash").textContent = money(s.cash);
+  $("cash").style.color = s.cash < 0 ? "#ff9678" : "";
   const goal = nextMilestone(s);
   tick(results.rides, goal);
   $("goalbar").style.width =
@@ -433,9 +456,11 @@ function coachUpdate() {
 }
 function month() {
   s.month++;
-  s.cash += now().net;
+  const cut = s.cut;
+  for (const note of settle(s, now())) notify(note);
   // Lines still building up riders need a fresh forecast each month.
-  let change = s.lines.some((l) => s.month - l.opened <= rampMonths);
+  let change =
+    cut !== s.cut || s.lines.some((l) => s.month - l.opened <= rampMonths);
   goals();
   for (const lot of s.sites)
     if (lot.phase === "open" && !lot.spaces) {
@@ -483,6 +508,7 @@ function play(n) {
 function pay(cost, action) {
   if (!Number.isFinite(cost) || cost < 0)
     return notify("Please check the estimate.");
+  if (s.cash < 0) return notify("Cash is below zero · borrow or sell first");
   if (s.cash < cost)
     return notify(
       "Insufficient funds · need " + money(cost - s.cash) + " more",
@@ -1029,7 +1055,12 @@ function build() {
       pay(sum, () => {
         if (review) demolish(review.hits, d.points);
         if (line) {
-          Object.assign(line, { points: d.points, legs: d.legs, fare: d.fare });
+          Object.assign(line, {
+            points: d.points,
+            legs: d.legs,
+            fare: d.fare,
+            cost: (line.cost || 0) + sum,
+          });
           notify(lineName(line) + " updated");
           sound.play("update");
         } else {
@@ -1039,6 +1070,7 @@ function build() {
             mode: d.mode,
             fare: d.fare,
             method: d.mode < 2 ? "road" : d.method,
+            cost: sum,
             opened: s.month,
           });
           s.lines.push(l);
@@ -1055,11 +1087,29 @@ function network() {
   const r = now();
   $("panel").innerHTML =
     "<h2>My network</h2><small>Monthly ledger</small>" +
-    row("Transit grants", money(r.grant)) +
+    row("Ride grants", money(r.grant)) +
+    (r.build ? row("Build grants", money(r.build)) : "") +
     row("Fare revenue", money(r.farebox)) +
     row("Rent after management", money(r.rent - r.fee)) +
     row("Net parking", money(r.parkingNet)) +
     row("Operating costs", money(-r.ops)) +
+    (r.interest ? row("Interest", money(-r.interest)) : "") +
+    row("Debt", money(s.debt || 0)) +
+    '<div class="row">' +
+    button(
+      "borrow",
+      "Borrow " + money(rules.loanStep),
+      "",
+      credit(s, r) <= 0,
+    ) +
+    button(
+      "repay",
+      "Repay " + money(rules.loanStep),
+      "",
+      !s.debt || s.cash <= 0,
+    ) +
+    "</div>" +
+    '<p class="note">Loans cost 5% a year. Below zero, cash costs 18% a year, building stops, and after 3 months service is cut by a quarter. Lines earn the full ride grant only when fares cover 25% of running costs. Build grants repay 60% of a line over time, per ride. Ride milestones from 10,000 also need fares covering 25%.</p>' +
     row(icon(car) + " Cars off the road", num(r.cars)) +
     '<div class="ladder" title="Weekday ride milestones and their grants">' +
     milestones
@@ -1108,6 +1158,18 @@ function network() {
           (t.transfers ? row("Changing lines", num(t.transfers)) : "") +
           row("Monthly farebox", money(t.revenue)) +
           row("Monthly operations", money(t.expense)) +
+          row(
+            "Fares cover",
+            num((t.recovery || 0) * 100) +
+              "% · " +
+              (t.recovery >= rules.recovery
+                ? "full"
+                : t.recovery > 0
+                  ? "partial"
+                  : "no") +
+              " grant",
+          ) +
+          (t.intercity ? row("Intercity trips", num(t.intercity)) : "") +
           '<div class="row">' +
           button("show" + i, "Locate") +
           button("edit" + i, d.editing === l.id ? "Editing" : "Edit") +
@@ -1116,6 +1178,15 @@ function network() {
         );
       })
       .join("");
+  on("borrow", () => {
+    const n = borrow(s, r);
+    if (n) notify("Borrowed " + money(n));
+    refresh();
+  });
+  on("repay", () => {
+    repay(s);
+    refresh();
+  });
   s.lines.forEach((l, i) => {
     $("fare" + i).onchange = () => {
       if (readFare("fare" + i, l)) refresh();
@@ -1204,8 +1275,11 @@ function reviewLot() {
   if (issue) return notify(issue);
   const [x, y, r, b] = bounds(ring);
   const p = [(x + r) / 2, (y + b) / 2];
-  if (!s.lines.some((l) => l.points.some((a) => distance(a, p) <= 900)))
-    return notify("Keep the site centre within 900 m of an open stop.");
+  if (
+    !s.lines.some((l) => l.points.some((a) => distance(a, p) <= 900)) &&
+    !s.stations.some((v) => distance(v.p, p) <= 900)
+  )
+    return notify("Keep the site centre within 900 m of a station.");
   const v = impact(ring, false, db, cleared);
   if (
     v.hits.some((hit) =>
@@ -1215,11 +1289,13 @@ function reviewLot() {
     return notify(
       "One building is already in a pending buyout. Clear that site first.",
     );
+  const u = uplift(p, s.lines, s.month);
   ui.site = {
     p,
     ring,
     phase: "listed",
-    cost: v.cost,
+    land: v.land,
+    cost: (v.land * u + v.improvements) * 1.1,
     clear: v.clear,
     occupied: v.hits.length > 0,
   };
@@ -1308,6 +1384,7 @@ function designer(lot) {
           rent: q.rent,
           homes: q.homes,
           opens: s.month + q.time,
+          spent: q.cost,
           phase: "building",
         });
         notify("Construction started. Press play to advance time.");
@@ -1355,6 +1432,8 @@ function portfolio() {
       v.plan && ["building", "open"].includes(v.phase)
         ? labels[v.plan.use]
         : "Land";
+    const worth = saleValue(v, income, s.lines, s.month),
+      premium = uplift(v.p, s.lines, s.month);
     appendPanel(
       "<hr><h3>" +
         (i + 1) +
@@ -1362,6 +1441,10 @@ function portfolio() {
         title +
         "</h3>" +
         button("loc" + i, "Locate") +
+        (worth ? button("sell" + i, "Sell · " + money(worth)) : "") +
+        (premium > 1.005
+          ? row("Station premium", "+" + num((premium - 1) * 100) + "%")
+          : "") +
         (v.phase !== "open"
           ? row(
               "Status",
@@ -1383,7 +1466,10 @@ function portfolio() {
                   " " +
                   button("more" + i, "+"),
               )
-            : row("Monthly income", money(income(v))) +
+            : row(
+                "Monthly income",
+                money(income(v, uplift(v.p, s.lines, s.month))),
+              ) +
               row("Leased", num((v.occupancy ?? 1) * 100) + "%") +
               row("Renew in", num(v.term ?? 12) + " months") +
               (s.manager
@@ -1407,6 +1493,14 @@ function portfolio() {
                   ) +
                   "</div>")),
     );
+    if (worth)
+      on("sell" + i, () => {
+        if (!confirm("Sell this site for " + money(worth) + "?")) return;
+        s.sites.splice(s.sites.indexOf(v), 1);
+        s.cash += worth;
+        notify("Sold for " + money(worth));
+        refresh();
+      });
     on("loc" + i, () => {
       ui.portfolio = false;
       ui.site = v;
@@ -1451,7 +1545,7 @@ function land() {
       ui.drawing ? "Cancel outline" : "Draw polygon",
       ui.drawing ? "active" : "",
     ) +
-    '<p class="note">Zoom in and click corners around land near an open stop. Select a purchased site to continue.</p>';
+    '<p class="note">Zoom in and click corners around land near a station. Land gains value over two years once a station opens, so buying early costs less. Select a purchased site to continue.</p>';
   on("portfolio", () => {
     ui.portfolio = true;
     panel();
@@ -1495,6 +1589,12 @@ function land() {
     ui.review = v;
     appendPanel(
       impactRows(v) +
+        (uplift(lot.p, s.lines, s.month) > 1.005
+          ? row(
+              "Station premium on land",
+              "+" + num((uplift(lot.p, s.lines, s.month) - 1) * 100) + "%",
+            )
+          : "") +
         row("All-in site estimate", money(cost + lot.clear)) +
         '<p class="note">' +
         (ring.every(hasRate)
@@ -1549,7 +1649,10 @@ function land() {
         row(
           phase === "open" ? "Income / month" : "Time to open",
           phase === "open"
-            ? money(now().lots.get(lot)?.net ?? income(lot))
+            ? money(
+                now().lots.get(lot)?.net ??
+                  income(lot, uplift(lot.p, s.lines, s.month)),
+              )
             : lot.opens - s.month + " months",
         ),
     );

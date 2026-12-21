@@ -5,8 +5,8 @@ export const labels = [
   "Mixed use",
   "Park & ride",
 ];
-export function income(site) {
-  return site.rent * (site.occupancy ?? 1) * (site.price ?? 1);
+export function income(site, uplift = 1) {
+  return site.rent * (site.occupancy ?? 1) * (site.price ?? 1) * uplift;
 }
 export function lease(site, action) {
   if (action === "renew") {
