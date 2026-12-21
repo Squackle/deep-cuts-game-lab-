@@ -97,8 +97,8 @@ for (const [name, options] of Object.entries(sizes))
     if (await page.locator("dialog[open]").count())
       await page.locator("#close").click();
     const coach = page.locator("#coach");
-    await coach.filter({ hasText: "1/3" }).waitFor();
-    assert.equal((await coach.innerText()).match(/\d\/3/g).length, 1);
+    await coach.filter({ hasText: "1/4" }).waitFor();
+    assert.equal((await coach.innerText()).match(/\d\/4/g).length, 1);
     assert.match(await page.locator("#rides").innerText(), /0\s*\/\s*1k/);
     await shot("1-coach");
 
@@ -117,7 +117,7 @@ for (const [name, options] of Object.entries(sizes))
     const tap = ([x, y]) =>
       options.hasTouch ? page.touchscreen.tap(x, y) : page.mouse.click(x, y);
     for (const p of toScreen) await tap(p);
-    await coach.filter({ hasText: "2/3" }).waitFor();
+    await coach.filter({ hasText: "2/4" }).waitFor();
     assert.ok(
       await page.locator("#connect.glow").count(),
       "Connect is highlighted",
@@ -126,7 +126,7 @@ for (const [name, options] of Object.entries(sizes))
     for (const p of toScreen) await tap(p);
     const open = page.locator("#open");
     await open.waitFor();
-    await coach.filter({ hasText: "3/3" }).waitFor();
+    await coach.filter({ hasText: "3/4" }).waitFor();
     // The estimate arrives from the background forecast worker.
     await page
       .locator("#openRides")
@@ -139,7 +139,19 @@ for (const [name, options] of Object.entries(sizes))
       aside = await page.locator("aside").boundingBox();
     assert.ok(box.y + box.height <= aside.y + aside.height + 1);
 
+    // Build, then confirm: the line is built before it carries riders.
     await open.click();
+    await page.locator("#confirmBox").waitFor();
+    await shot("2b-confirm");
+    await open.click();
+    await page.locator("#sp2").click();
+    await coach.filter({ hasText: "4/4" }).waitFor();
+    // Once built, put it on a new line from the Lines tab.
+    const use = page.locator("#use");
+    await use.waitFor({ timeout: 20000 });
+    await page.locator("#sp0").click();
+    await shot("2c-built");
+    await use.click();
     await page.locator("#sp2").click();
     await coach.waitFor({ state: "hidden" });
     const goal = page.locator("#goal");
@@ -167,7 +179,7 @@ for (const [name, options] of Object.entries(sizes))
       JSON.parse(localStorage.getItem("right-of-way.tx.1")),
     );
     assert.equal(saved.coached, true);
-    assert.equal(saved.lines[0].opened, 0);
+    assert.ok(saved.lines[0].opened >= 1, "opens once built");
     assert.ok(saved.goal);
     assert.deepEqual(errors, []);
     await context.close();

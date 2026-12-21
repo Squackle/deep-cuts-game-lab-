@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   ramp,
   checkGoals,
+  coach,
   coachStep,
   nextMilestone,
   describe,
@@ -80,17 +81,27 @@ test("challenges start with the first line, pay, expire and skip ones already me
   assert.equal(s.goal.over, "missed");
 });
 
-test("coach walks place, connect, open and play", () => {
+test("coach walks plan, connect, build and play, then putting it on a line", () => {
   const s = state();
   const ctx = { draft: { points: [] }, playing: false };
   assert.equal(coachStep(s, ctx), 0);
-  s.stations.push({ p: points[0] }, { p: points[1] });
+  s.stations.push({ p: points[0], plan: true }, { p: points[1], plan: true });
   assert.equal(coachStep(s, ctx), 1);
   ctx.draft.points.push(points[0], points[1]);
   assert.equal(coachStep(s, ctx), 2);
-  s.lines.push({ points });
+  assert.equal(coach[2].target(s), "open");
+  s.works = [{ id: 1, points, ready: false }];
   assert.equal(coachStep(s, ctx), 2);
+  assert.equal(coach[2].target(s), "sp1");
   ctx.playing = true;
+  assert.equal(coachStep(s, ctx), 3);
+  assert.equal(coach[3].target(s), "sp1");
+  assert.match(coach[3].text(s), /Building/);
+  s.works[0].ready = true;
+  assert.equal(coach[3].target(s), "use");
+  assert.match(coach[3].text(s), /line/);
+  s.works = [];
+  s.lines.push({ points });
   assert.equal(coachStep(s, ctx), -1);
   assert.equal(s.coached, true);
   assert.equal(coachStep(state({ coached: true }), ctx), -1);

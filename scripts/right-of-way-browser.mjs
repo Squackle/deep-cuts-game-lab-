@@ -1,8 +1,9 @@
 // Right of Way browser checks in headless Chromium against a local static server:
 // first-visit guide, update popup, a half-built route surviving reload, stable line
 // numbers and colours, editing an open line, the heatmap readout by tap, the
-// sound button, deleting stations and drawing a deep tunnel by hand (PC and
-// phone). Screenshots go to ROW_SHOTS when set.
+// sound button, deleting stations, drawing a deep tunnel by hand and planning,
+// building and assigning new stations and track (PC and phone). Screenshots go
+// to ROW_SHOTS when set.
 //   ROW_URL=http://127.0.0.1:4183/right-of-way/ node --test scripts/right-of-way-browser.mjs
 // PLAYWRIGHT_MODULE points at playwright-core's index.mjs (as in lab-browser-smoke).
 import test from "node:test";
@@ -201,19 +202,31 @@ test("an open line can be extended and shortened", async () => {
     "service is fixed while editing",
   );
   await page.mouse.click(...(await at(page, ut)));
-  await page.locator("#open", { hasText: "Save changes" }).waitFor();
+  await page.locator("#open", { hasText: "Build changes" }).waitFor();
   const cash = (await saved(page)).cash;
+  // Build, confirm, then the new stop and track are built before use.
+  await page.click("#open");
+  await page.locator("#confirmBox", { hasText: "mo" }).waitFor();
   await page.click("#open");
   let s = await saved(page);
+  assert.equal(s.works.length, 1);
+  assert.equal(s.works[0].line, 1);
+  assert.equal(s.lines[0].points.length, 2, "runs as before while building");
+  assert.ok(s.cash < cash, "the extension was paid for");
+  assert.ok(await page.locator("#edit0[disabled]").count(), "no edits meanwhile");
+  await page.click("#sp2");
+  await page.locator("#use", { hasText: "Add to" }).click({ timeout: 15000 });
+  await page.click("#sp0");
+  s = await saved(page);
+  assert.equal(s.works.length, 0);
   assert.equal(s.lines[0].points.length, 3);
   assert.equal(s.lines[0].legs.length, 2);
   assert.equal(s.lines[0].id, 1);
-  assert.ok(s.cash < cash, "the extension was paid for");
-  // Remove the middle stop again: no refund.
+  // Remove the middle stop again: at once, no refund.
   await page.click("#edit0");
   await page.click("#center");
   await page.mouse.click(...(await at(page, downtown)));
-  await page.click("#open");
+  await page.locator("#open", { hasText: "Save changes" }).click();
   s = await saved(page);
   assert.equal(s.lines[0].points.length, 2);
   assert.equal(s.lines[0].legs.length, 1);
@@ -263,18 +276,27 @@ test("building plays soft sounds, and the sound button mutes and is remembered",
   await page.click("#edit0");
   await page.click("#center");
   await page.mouse.click(...(await at(page, ut)));
-  await page.locator("#open", { hasText: "Save changes" }).waitFor();
+  await page.locator("#open", { hasText: "Build changes" }).waitFor();
   const placed = await tones();
   assert.ok(placed >= 1, "adding a stop taps softly");
   await page.click("#open");
-  assert.ok((await tones()) > placed, "saving the line chimes");
+  await page.locator("#confirmBox").waitFor();
+  const asked = await tones();
+  await page.click("#open");
+  assert.ok((await tones()) > asked, "starting construction rings");
+  // Finishing it chimes.
+  const dug = await tones();
+  await page.click("#sp2");
+  await page.locator("#use").waitFor({ timeout: 15000 });
+  await page.click("#sp0");
+  assert.ok((await tones()) > dug, "finished construction chimes");
   await sound.click();
   assert.equal(await sound.getAttribute("aria-pressed"), "false");
   const quiet = await tones();
-  await page.click("#edit0");
-  await page.click("#center");
-  await page.mouse.click(...(await at(page, downtown)));
-  await page.click("#open");
+  await page.click("#use");
+  await page.click("#tab0");
+  await page.click("#place");
+  await page.mouse.click(...(await at(page, [300, 900])));
   assert.equal(await tones(), quiet, "no sound while muted");
   await page.reload();
   await ready(page);
@@ -389,11 +411,119 @@ for (const [name, opts] of [
     assert.ok(km * 1000 > straight + 100, "length follows the drawn path");
     await shot(page, name + "-tunnel-drawn");
     await page.click("#open");
+    await page.click("#open");
+    s = await saved(page);
+    assert.equal(s.works.length, 1, "the tunnel is under construction");
+    assert.equal(s.works[0].method, "deep");
+    assert.deepEqual(s.works[0].legs[0], [south, [900, 1500], downtown]);
+    await shot(page, name + "-tunnel-building");
+    assert.deepEqual(errors, []);
+    await page.close();
+  });
+
+for (const [name, opts] of [
+  ["PC", {}],
+  [
+    "phone",
+    { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true },
+  ],
+])
+  test(name + ": rail stations are planned anywhere, built over months, then put on lines", async () => {
+    const { page, errors } = await open(
+      save([], { cash: 9000, stations: [] }),
+      opts,
+    );
+    const tap = async (p) => {
+      const [x, y] = await spot(page, p);
+      if (opts.hasTouch) await page.touchscreen.tap(x, y);
+      else await page.mouse.click(x, y);
+    };
+    // Downtown, a spot between it and UT, and UT: light rail, cut & cover.
+    const rail = [
+      [-10, -300],
+      [260, -1150],
+      [500, -2050],
+    ];
+    await page.click("#mode2");
+    for (const p of rail) await tap(p);
+    let s = await saved(page);
+    assert.equal(s.stations.length, 3);
+    assert.ok(s.stations.every((v) => v.plan), "planned, not built");
+    s.stations.forEach((v, i) =>
+      assert.ok(
+        Math.hypot(v.p[0] - rail[i][0], v.p[1] - rail[i][1]) < 60,
+        "a rail station stays where it was tapped, off the road grid too",
+      ),
+    );
+    await page.click("#connect");
+    for (const v of s.stations) await tap(v.p);
+    const build = page.locator("#open", { hasText: "Build" });
+    await build.waitFor();
+    await build.click();
+    const box = page.locator("#confirmBox");
+    await box.waitFor();
+    assert.match(await box.innerText(), /\d+ mo/);
+    await shot(page, name + "-build-confirm");
+    // Back leaves the plan as it was; Build again, then Confirm.
+    await page.click("#back");
+    await build.click();
+    const cash = (await saved(page)).cash;
+    await page.click("#open");
+    s = await saved(page);
+    assert.equal(s.works.length, 1);
+    assert.ok(s.cash < cash, "paid on confirm");
+    assert.equal(s.lines.length, 0, "no line until it is built and assigned");
+    assert.ok(s.stations.every((v) => v.plan), "stations wait for the crew");
+    assert.ok(await page.locator(".work .meter").count(), "progress shows");
+    // A station under construction can't be deleted.
+    await page.click("#tab0");
+    await page.click("#erase");
+    await tap(s.stations[1].p);
+    await page.locator("#notice", { hasText: "Under construction" }).waitFor();
+    assert.equal((await saved(page)).stations.length, 3);
+    await page.click("#connect");
+    await page.click("#tab1");
+    await page.click("#sp1");
+    await page.waitForTimeout(2500);
+    await shot(page, name + "-under-construction");
+    await page.click("#sp2");
+    const use = page.locator("#use", { hasText: "New line" });
+    await use.waitFor({ timeout: 40000 });
+    await page.click("#sp0");
+    s = await saved(page);
+    assert.ok(s.works[0].ready);
+    assert.ok(s.stations.every((v) => !v.plan), "stations are built");
+    assert.match(
+      (await page.locator("#tab1").getAttribute("class")) || "",
+      /badge/,
+    );
+    await shot(page, name + "-built");
+    await use.click();
+    s = await saved(page);
+    assert.equal(s.works.length, 0);
+    assert.equal(s.lines.length, 1);
+    assert.equal(s.lines[0].mode, 2);
+    assert.equal(s.lines[0].points.length, 3);
+    assert.equal(s.lines[0].opened, s.month);
+    // Extend it: plan one more station past UT, build, then extend the line.
+    await page.click("#tab0");
+    await page.click("#place");
+    await tap([700, -3000]);
+    await page.click("#connect");
+    await tap(s.lines[0].points[2]);
+    await tap((await saved(page)).stations[3].p);
+    await build.click();
+    await page.click("#open");
+    await page.click("#sp2");
+    const extend = page.locator(".work button", { hasText: "Extend" });
+    await extend.waitFor({ timeout: 40000 });
+    await page.click("#sp0");
+    await extend.click();
     s = await saved(page);
     assert.equal(s.lines.length, 1);
-    assert.equal(s.lines[0].method, "deep");
-    assert.deepEqual(s.lines[0].legs[0], [south, [900, 1500], downtown]);
-    await shot(page, name + "-tunnel-open");
+    assert.equal(s.lines[0].points.length, 4);
+    assert.equal(s.lines[0].legs.length, 3);
+    await shot(page, name + "-extended");
     assert.deepEqual(errors, []);
     await page.close();
   });

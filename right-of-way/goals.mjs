@@ -142,23 +142,38 @@ function issue(s, r, n) {
   return g;
 }
 
-// First-visit coach: 3 steps, each done when the player has acted.
-// ctx: {placing, draft, playing}
+// First-visit coach: 4 steps, each done when the player has acted.
+// ctx: {draft, playing}. A confirmed route is built over a few months, then
+// put on a line.
+const building = (s) => (s.works || []).length > 0;
 export const coach = [
   {
-    text: "Tap near a street to place 2 stations",
+    text: "Tap near a street to plan 2 stations",
     target: () => "place",
-    done: (s, c) => s.lines.length > 0 || s.stations.length >= 2,
+    done: (s, c) => s.lines.length > 0 || building(s) || s.stations.length >= 2,
   },
   {
     text: "Tap Connect, then your stations in order",
     target: () => "connect",
-    done: (s, c) => s.lines.length > 0 || c.draft.points.length >= 2,
+    done: (s, c) =>
+      s.lines.length > 0 || building(s) || c.draft.points.length >= 2,
   },
   {
-    text: "Open the line, then press play",
-    target: (s) => (s.lines.length ? "sp1" : "open"),
-    done: (s, c) => s.lines.length > 0 && c.playing,
+    text: "Tap Build, confirm, then press play",
+    target: (s) => (s.lines.length || building(s) ? "sp1" : "open"),
+    // Done once time runs with a build under way, or has already run.
+    done: (s, c) =>
+      s.lines.length > 0 ||
+      (s.works || []).some((w) => s.month > w.start) ||
+      (building(s) && c.playing),
+  },
+  {
+    text: (s) =>
+      (s.works || []).some((w) => w.ready)
+        ? "Built! Put it on a line in Lines"
+        : "Building… keep time running",
+    target: (s) => ((s.works || []).some((w) => w.ready) ? "use" : "sp1"),
+    done: (s) => s.lines.length > 0,
   },
 ];
 export function coachStep(s, ctx) {

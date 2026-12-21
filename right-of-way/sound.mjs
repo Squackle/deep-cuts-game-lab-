@@ -40,6 +40,23 @@ export const recipes = {
       [N.D5, 0.1, 1.6, 0.5],
     ],
   },
+  // Construction starts: two low, soft notes.
+  dig: {
+    gap: 0.6,
+    notes: [
+      [N.G4, 0, 1.2, 0.55],
+      [N.C5, 0.18, 1.3, 0.45],
+    ],
+  },
+  // Track and stations finished: a calm three-note chime.
+  ready: {
+    gap: 0.8,
+    notes: [
+      [N.G5, 0, 1.6, 0.6],
+      [N.E5, 0.18, 1.8, 0.5],
+      [N.C6, 0.4, 2.2, 0.45],
+    ],
+  },
   // A ride milestone, grant or finished challenge: a slow rising arpeggio.
   goal: {
     gap: 1.2,
