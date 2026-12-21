@@ -1,12 +1,13 @@
 // Right of Way browser checks in headless Chromium against a local static server:
 // first-visit guide, update popup, a half-built route surviving reload, stable line
-// numbers and colours, editing an open line, the heatmap readout by tap and the
-// sound button.
+// numbers and colours, editing an open line, the heatmap readout by tap, the
+// sound button, deleting stations and drawing a deep tunnel by hand (PC and
+// phone). Screenshots go to ROW_SHOTS when set.
 //   ROW_URL=http://127.0.0.1:4183/right-of-way/ node --test scripts/right-of-way-browser.mjs
 // PLAYWRIGHT_MODULE points at playwright-core's index.mjs (as in lab-browser-smoke).
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, mkdirSync } from "node:fs";
 const { chromium } = await import(
   process.env.PLAYWRIGHT_MODULE || "playwright-core"
 );
@@ -277,3 +278,113 @@ test("building plays soft sounds, and the sound button mutes and is remembered",
   assert.deepEqual(errors, []);
   await page.close();
 });
+
+// World metres to page pixels at PC and phone sizes, as map.mjs go(0) frames Austin.
+const spot = (page, p) =>
+  page.evaluate(([a, b]) => {
+    const c = document.getElementById("map").getBoundingClientRect();
+    const phone = c.width <= 760;
+    const z = Math.min(
+      (phone ? c.width * 0.94 : c.width - 340) / 8800,
+      c.height / 8500,
+    );
+    const cx = phone ? c.width / 2 : (c.width + 320) / 2,
+      cy = c.height * (phone ? 0.37 : 0.5);
+    return [c.left + cx + a * z, c.top + cy + b * z];
+  }, p);
+const shot = async (page, name) => {
+  if (!process.env.ROW_SHOTS) return;
+  mkdirSync(process.env.ROW_SHOTS, { recursive: true });
+  await page.screenshot({ path: process.env.ROW_SHOTS + "/" + name + ".png" });
+};
+
+test("deleting a station: lines skip it, a one-stop line retires, no refund", async () => {
+  const { page, errors } = await open(
+    save([bus([south, downtown, ut]), bus([downtown, ut])], { cash: 900 }),
+  );
+  const before = await saved(page);
+  await page.click("#erase");
+  assert.match(await page.locator("#erase").getAttribute("class"), /active/);
+  await shot(page, "erase-mode");
+  await page.mouse.click(...(await at(page, ut)));
+  await page.waitForFunction(
+    (key) => JSON.parse(localStorage.getItem(key)).stations.length === 2,
+    KEY,
+  );
+  const s = await saved(page);
+  assert.equal(s.lines.length, 1, "the line left with one stop retired");
+  assert.deepEqual(s.lines[0].points, [south, downtown]);
+  assert.equal(s.lines[0].legs.length, 1);
+  assert.deepEqual(s.lines[0].legs[0], before.lines[0].legs[0]);
+  assert.equal(s.lines[0].id, 1, "the line keeps its number");
+  assert.equal(s.cash, before.cash, "no refund, no charge");
+  // A middle stop: its two legs join along the same streets.
+  await page.mouse.click(...(await at(page, downtown)));
+  await page.waitForFunction(
+    (key) => JSON.parse(localStorage.getItem(key)).stations.length === 1,
+    KEY,
+  );
+  assert.equal((await saved(page)).lines.length, 0);
+  // Connect leaves delete mode.
+  await page.click("#connect");
+  assert.doesNotMatch(
+    (await page.locator("#erase").getAttribute("class")) || "",
+    /active/,
+  );
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+for (const [name, opts] of [
+  ["PC", {}],
+  [
+    "phone",
+    { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true },
+  ],
+])
+  test(name + ": a deep tunnel is drawn station, bends, station", async () => {
+    const { page, errors } = await open(save([], { cash: 9000 }), opts);
+    const tap = async (p) => {
+      const [x, y] = await spot(page, p);
+      if (opts.hasTouch) await page.touchscreen.tap(x, y);
+      else await page.mouse.click(x, y);
+    };
+    await page.click("#connect");
+    await page.click("#mode2");
+    await page.click("#deep");
+    await page.locator(".hint", { hasText: "bend the tunnel" }).waitFor();
+    await tap(south);
+    await tap([900, 1500]);
+    await tap([1100, 400]);
+    let s = await saved(page);
+    assert.equal(s.draft.via.length, 2, "two bends");
+    if (!opts.hasTouch) {
+      // On PC the tunnel follows the pointer until the next tap.
+      const [x, y] = await spot(page, [400, -200]);
+      await page.mouse.move(x, y);
+    }
+    await shot(page, name + "-tunnel-bending");
+    await page.locator("#undoStop", { hasText: "Undo bend" }).click();
+    assert.equal((await saved(page)).draft.via.length, 1);
+    await tap(downtown);
+    await page.locator("#open").waitFor();
+    s = await saved(page);
+    assert.deepEqual(s.draft.legs[0], [south, [900, 1500], downtown]);
+    assert.deepEqual(s.draft.via, []);
+    const km = Number(
+      (
+        await page.locator("#panel .row", { hasText: "Connected" }).innerText()
+      ).match(/([\d.]+) km/)[1],
+    );
+    const straight = Math.hypot(south[0] - downtown[0], south[1] - downtown[1]);
+    assert.ok(km * 1000 > straight + 100, "length follows the drawn path");
+    await shot(page, name + "-tunnel-drawn");
+    await page.click("#open");
+    s = await saved(page);
+    assert.equal(s.lines.length, 1);
+    assert.equal(s.lines[0].method, "deep");
+    assert.deepEqual(s.lines[0].legs[0], [south, [900, 1500], downtown]);
+    await shot(page, name + "-tunnel-open");
+    assert.deepEqual(errors, []);
+    await page.close();
+  });

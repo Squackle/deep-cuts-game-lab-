@@ -948,3 +948,11 @@ a {
   height: 16px;
   vertical-align: -3px;
 }
+.pair.steps {
+  grid-template-columns: 1fr 1fr auto;
+}
+.pair.steps #erase {
+  padding: 6px 10px;
+  display: grid;
+  place-items: center;
+}
