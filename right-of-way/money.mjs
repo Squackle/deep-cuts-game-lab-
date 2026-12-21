@@ -1,0 +1,405 @@
+// The Money tab: monthly picture, history chart, income and costs, debt, and
+// an account per line with its own fare. game.mjs passes in its helpers.
+import { borrow, credit, repay, rules } from "./economy.mjs";
+import {
+  bestFares,
+  books,
+  breakdown,
+  chart,
+  clampFare,
+  fareCurve,
+  fareTrials,
+  maxFare,
+  runway,
+  scaleFares,
+  spark,
+  stepFare,
+  totals,
+  withFare,
+} from "./finance.mjs";
+
+const person =
+  "M16 20v-1a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v1M10 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8M20 20v-1a4 4 0 0 0-3-3.9M15 3.1a4 4 0 0 1 0 7.8";
+const trend = "M3 17l6-6 4 4 8-8M15 7h6v6";
+
+export function createMoney(ctx) {
+  const { ui, $, row, money, num, button, on, icon, lineName, ink } = ctx;
+  ui.money ??= { view: "net", span: 24 };
+  let timer = 0;
+  const fareKey = (s) => s.lines.map((l) => l.id + ":" + l.fare).join();
+
+  // Fare edits update the number at once and forecast once the taps stop.
+  function changed() {
+    clearTimeout(timer);
+    timer = setTimeout(() => ctx.refreshLater(false), 350);
+  }
+  function setFare(l, fare) {
+    l.fare = clampFare(fare);
+    const i = ctx.s().lines.indexOf(l),
+      input = $("mf" + i);
+    if (input) input.value = l.fare.toFixed(2);
+    changed();
+  }
+
+  function tile(label, value, css = "", title = "") {
+    return (
+      '<div class="tile ' +
+      css +
+      '"' +
+      (title ? ' title="' + title + '"' : "") +
+      "><b>" +
+      value +
+      "</b><small>" +
+      label +
+      "</small></div>"
+    );
+  }
+  function flow(items, scale, css) {
+    return items
+      .map(
+        ([, name, v]) =>
+          '<div class="flowrow ' +
+          css +
+          '"><span>' +
+          name +
+          '</span><i style="--w:' +
+          Math.max(2, Math.round((100 * v) / scale)) +
+          '%"></i><b>' +
+          money(v) +
+          "</b></div>",
+      )
+      .join("");
+  }
+  const signed = (n) => (n >= 0 ? "+" : "") + money(n);
+
+  function account(l, b, i, ledger) {
+    const cover =
+      b.recovery >= rules.recovery ? "ok" : b.recovery > 0 ? "part" : "no";
+    return (
+      '<div class="acct">' +
+      '<span class="nm" title="' +
+      lineName(l) +
+      '"><i style="color:' +
+      ink(l) +
+      '">●</i>' +
+      lineName(l) +
+      "</span>" +
+      '<span class="fare">' +
+      button("fd" + i, "−", "step") +
+      '<input aria-label="' +
+      lineName(l) +
+      ' fare in dollars" type="number" min="0" max="' +
+      maxFare +
+      '" step=".05" id="mf' +
+      i +
+      '" value="' +
+      l.fare.toFixed(2) +
+      '">' +
+      button("fu" + i, "+", "step") +
+      "</span>" +
+      '<div class="ms"><span class="m" data-k="Rides">' +
+      icon(person) +
+      num(b.rides) +
+      "</span>" +
+      '<span class="m" data-k="Fares">' +
+      money(b.revenue) +
+      "</span>" +
+      '<span class="m" data-k="Costs">' +
+      money(-b.expense) +
+      "</span>" +
+      '<span class="m ' +
+      cover +
+      '" data-k="Cover" title="Fares cover ' +
+      Math.round(b.recovery * 100) +
+      "% of running costs. The full ride grant needs " +
+      rules.recovery * 100 +
+      '%.">' +
+      Math.round(b.recovery * 100) +
+      "%</span>" +
+      '<span class="m" data-k="Grants">' +
+      money(b.grant + b.build) +
+      "</span>" +
+      '<span class="m wide" data-k="Per ride" title="Average fare paid after transfer discounts, and running cost per ride">$' +
+      b.paid.toFixed(2) +
+      " / $" +
+      b.cost.toFixed(2) +
+      "</span>" +
+      '<span class="m wide trend">' +
+      spark(ledger, l.id) +
+      "</span></div>" +
+      '<b class="pf ' +
+      (b.profit >= 0 ? "pos" : "neg") +
+      '" title="Fares and grants minus running costs, per month">' +
+      signed(b.profit) +
+      "</b>" +
+      button(
+        "ft" + i,
+        icon(trend),
+        "test" + (ui.fareTest?.id === l.id ? " active" : ""),
+      ) +
+      "</div>" +
+      (ui.fareTest?.id === l.id ? testView(l) : "")
+    );
+  }
+
+  function testView(l) {
+    const t = ui.fareTest;
+    if (!t.points)
+      return (
+        '<div class="faretest"><p>Trying ' + t.trials + " fares…</p></div>"
+      );
+    const { money: m, riders: r } = t.best,
+      base = t.points.find((p) => p.fare === t.from) || t.points[0];
+    return (
+      '<div class="faretest">' +
+      fareCurve(t.points, l.fare, t.best) +
+      '<div class="picks">' +
+      button(
+        "pickMoney",
+        '<i class="dot money"></i>' +
+          (r?.fare === m.fare ? '<i class="dot riders"></i>' : "") +
+          "$" +
+          m.fare.toFixed(2) +
+          " · " +
+          signed(m.net - base.net) +
+          "/mo",
+        "",
+        m.fare === l.fare,
+      ) +
+      (r && r.fare !== m.fare
+        ? button(
+            "pickRiders",
+            '<i class="dot riders"></i>$' +
+              r.fare.toFixed(2) +
+              " · " +
+              (r.rides >= base.rides ? "+" : "−") +
+              num(Math.abs(r.rides - base.rides)) +
+              " rides",
+            "",
+            r.fare === l.fare,
+          )
+        : "") +
+      "</div>" +
+      '<p class="legend"><span><i class="ln"></i>net / mo</span><span><i class="br"></i>rides</span><span><i class="br thin"></i>grant cut</span></p>' +
+      "</div>"
+    );
+  }
+
+  // Forecasts the network once per trial fare, in the worker, newest test wins.
+  function runTest(i) {
+    const s = ctx.s(),
+      l = s.lines[i],
+      trials = fareTrials(l),
+      got = new Array(trials.length);
+    let left = trials.length;
+    const run = (ui.fareTest = {
+      id: l.id,
+      trials: trials.length,
+      from: clampFare(l.fare),
+      key: fareKey(s),
+    });
+    const base = {
+      sites: s.sites,
+      owned: s.owned,
+      manager: s.manager,
+      month: s.month,
+      traffic: s.traffic,
+      cash: s.cash,
+      debt: s.debt,
+      cut: s.cut,
+    };
+    trials.forEach((fare, k) =>
+      ctx.preview(
+        { ...base, lines: withFare(s.lines, i, fare) },
+        (r) => {
+          if (ui.fareTest !== run) return;
+          got[k] = {
+            fare,
+            net: r.net,
+            rides: r.rides,
+            recovery: r.stats[i]?.recovery || 0,
+          };
+          if (--left) return;
+          run.points = got;
+          run.best = bestFares(got);
+          if (ui.tab === 4) ctx.panel();
+        },
+        true,
+        "fare" + k,
+      ),
+    );
+  }
+
+  function render() {
+    const s = ctx.s(),
+      r = ctx.now(),
+      ledger = s.ledger || [],
+      acc = books(s.lines, r.stats),
+      flowAll = breakdown(r),
+      cover = r.ops ? r.farebox / r.ops : 0,
+      left = runway(s.cash, r.net),
+      year = totals(ledger, 12),
+      v = ui.money;
+    if (ui.fareTest && ui.fareTest.key !== fareKey(s)) ui.fareTest = null;
+    const scale = Math.max(flowAll.totalIn, flowAll.totalOut, 1e-6);
+    const svg = chart(ledger, { view: v.view, span: v.span });
+    $("panel").innerHTML =
+      "<h2>Money</h2>" +
+      '<div class="tiles">' +
+      tile(
+        "per month",
+        signed(r.net),
+        r.net >= 0 ? "pos" : "neg",
+        "Net this month, after interest",
+      ) +
+      tile(
+        "fares cover",
+        Math.round(cover * 100) + "%",
+        cover >= rules.recovery ? "" : "neg",
+        "Fares as a share of running costs, whole network",
+      ) +
+      tile("debt", money(s.debt || 0), "", "Loans at 5% a year") +
+      (left < Infinity
+        ? tile(
+            "months of cash",
+            left < 1 ? "<1" : Math.floor(left),
+            left < 6 ? "neg" : "",
+            "How long cash lasts at this rate",
+          )
+        : tile(
+            "credit left",
+            money(credit(s, r)),
+            "",
+            "How much more you can borrow",
+          )) +
+      "</div>" +
+      '<div class="seg">' +
+      [
+        ["net", "In / out"],
+        ["cash", "Cash"],
+        ["rides", "Rides"],
+      ]
+        .map(([k, n]) => button("mv" + k, n, v.view === k ? "active" : ""))
+        .join("") +
+      '<span class="gap"></span>' +
+      [
+        [24, "2 y"],
+        [0, "All"],
+      ]
+        .map(([k, n]) => button("ms" + k, n, v.span === k ? "active" : ""))
+        .join("") +
+      "</div>" +
+      (svg || '<p class="empty">The chart fills in as months pass.</p>') +
+      (year.months
+        ? '<div class="year" title="Totals over the last ' +
+          year.months +
+          ' months"><small>' +
+          year.months +
+          " mo</small><span>↑ " +
+          money(year.income) +
+          "</span><span>↓ " +
+          money(year.costs) +
+          '</span><b class="' +
+          (year.net >= 0 ? "pos" : "neg") +
+          '">' +
+          signed(year.net) +
+          "</b></div>"
+        : "") +
+      '<div class="flow"><h3>In <b>' +
+      money(flowAll.totalIn) +
+      "</b></h3>" +
+      flow(flowAll.income, scale, "in") +
+      "<h3>Out <b>" +
+      money(flowAll.totalOut) +
+      "</b></h3>" +
+      flow(flowAll.costs, scale, "out") +
+      "</div>" +
+      "<hr>" +
+      row("Debt · 5% a year", money(s.debt || 0)) +
+      (r.interest ? row("Interest per month", money(-r.interest)) : "") +
+      row("Can still borrow", money(credit(s, r))) +
+      '<div class="row">' +
+      button(
+        "borrow",
+        "Borrow " + money(rules.loanStep),
+        "",
+        credit(s, r) <= 0,
+      ) +
+      button(
+        "repay",
+        "Repay " + money(rules.loanStep),
+        "",
+        !s.debt || s.cash <= 0,
+      ) +
+      "</div>" +
+      '<details class="rules"><summary>How money works</summary><p class="note">Loans cost 5% a year. Below zero, cash costs 18% a year, building stops, and after 3 months service is cut by a quarter. Each line earns the full ride grant ($' +
+      rules.rideGrant +
+      " a ride) only when its fares cover " +
+      rules.recovery * 100 +
+      "% of its running costs. Build grants repay 60% of a line over time, per ride. Riders who change lines pay only the difference when the next fare is higher. Higher fares bring in more per ride but lose riders, most on short trips that compete with driving. Ride milestones from 10,000 also need fares covering 25% across the network.</p></details>" +
+      "<hr>" +
+      (s.lines.length
+        ? '<div class="allfares"><h3>Lines</h3>' +
+          button("fallDown", "All −10%") +
+          button("fallUp", "All +10%") +
+          "</div>" +
+          '<div class="accts"><div class="acct head"><span>Line</span><span>Fare</span><span>Rides</span><span>Fares</span><span>Costs</span><span>Cover</span><span>Grants</span><span class="wide">Paid / cost</span><span class="wide">2 y</span><span>Profit</span><span></span></div>' +
+          s.lines.map((l, i) => account(l, acc[i], i, ledger)).join("") +
+          "</div>"
+        : "<p>Open a line in Build to set its fare here.</p>");
+
+    for (const [k] of [["net"], ["cash"], ["rides"]])
+      on("mv" + k, () => ((v.view = k), ctx.panel()));
+    for (const k of [24, 0]) on("ms" + k, () => ((v.span = k), ctx.panel()));
+    on("borrow", () => {
+      const n = borrow(s, r);
+      if (n) ctx.notify("Borrowed " + money(n));
+      ctx.refresh();
+    });
+    on("repay", () => {
+      repay(s);
+      ctx.refresh();
+    });
+    if (!s.lines.length) return;
+    on("fallDown", () => (scaleFares(s.lines, 0.9), ctx.refresh()));
+    on("fallUp", () => (scaleFares(s.lines, 1.1), ctx.refresh()));
+    s.lines.forEach((l, i) => {
+      on("fd" + i, () => setFare(l, stepFare(l, -1)));
+      on("fu" + i, () => setFare(l, stepFare(l, 1)));
+      $("mf" + i).onchange = () => {
+        const n = $("mf" + i).valueAsNumber;
+        if (!Number.isFinite(n) || n < 0 || n > maxFare) {
+          ctx.notify("Choose a fare between $0 and $" + maxFare);
+          $("mf" + i).value = l.fare.toFixed(2);
+          return;
+        }
+        setFare(l, n);
+      };
+      $("ft" + i).title = "Test fares for " + lineName(l);
+      on("ft" + i, () => {
+        if (ui.fareTest?.id === l.id) ui.fareTest = null;
+        else runTest(i);
+        ctx.panel();
+      });
+    });
+    const t = ui.fareTest,
+      i = t ? s.lines.findIndex((l) => l.id === t.id) : -1;
+    if (i >= 0 && t.points) {
+      const use = (p) => () => {
+        ui.fareTest = null;
+        s.lines[i].fare = p.fare;
+        ctx.refresh();
+      };
+      if ($("pickMoney")) {
+        on("pickMoney", use(t.best.money));
+        $("pickMoney").title = "Fare with the most money per month";
+      }
+      if ($("pickRiders")) {
+        on("pickRiders", use(t.best.riders));
+        $("pickRiders").title =
+          "Fare with the most riders while keeping the full ride grant";
+      }
+    }
+  }
+  return { render };
+}
