@@ -704,26 +704,32 @@ export function createMap(canvas, geo, data, s, ui) {
     for (const site of s.sites) {
       if (!near(site.p, l, t, r, b, pad + 600)) continue;
       const open = site.phase === "open",
-        building = site.phase === "building";
+        building = site.phase === "building",
+        // Zoomed in, the lot fades so the floor plan inside it stands out.
+        plan = (open || building) && z > 0.25;
       polygon(
         site.ring,
-        open ? "#15977880" : building ? "#f4b74b99" : "#dca56c88",
+        open
+          ? plan ? "#15977838" : "#15977880"
+          : building
+            ? plan ? "#f4b74b4d" : "#f4b74b99"
+            : "#dca56c88",
         site === ui.site && ui.tab === 3 ? "#dc491f" : "#20504d",
         2,
       );
-      if ((open || building) && z > 0.25) {
+      if (plan) {
         const size = Math.sqrt(site.plan.coverage / 100);
         g.save();
         g.clip();
         const base = site.ring.map((p) =>
           p.map((v, i) => site.p[i] + (v - site.p[i]) * size),
         );
-        polygon(base, "#294751", "#fff");
-        const h = Math.min(42, site.plan.stories * z * 2);
+        // Flat 2D floor plan: the building's footprint inside its lot.
         polygon(
-          base.map(([x, y]) => [x, y - h / z]),
-          open ? "#63c8ac" : "#f6d67c",
-          "#fff",
+          base,
+          open ? "#1f9b7a" : "#e7a83a",
+          open ? "#0f4f40" : "#8a5a12",
+          1.5,
         );
         g.restore();
       }
