@@ -1754,6 +1754,7 @@ nav button.badge::after {
   #reach > svg {
     display: none;
   }
+}
 
 /* Sandbox: a different header with a striped edge and a badge, so it never
    passes for the city. */
@@ -1837,6 +1838,9 @@ body.sandbox #sandbox {
 #shared small {
   color: #63777b;
   font-size: 11px;
+  text-transform: none;
+  letter-spacing: 0;
+  font-weight: 600;
 }
 #shared button {
   padding: 7px 12px;

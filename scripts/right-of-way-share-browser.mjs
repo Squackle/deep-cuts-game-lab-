@@ -77,6 +77,7 @@ async function open(path = "", opts = {}, seed = [[CAREER, career]]) {
   const errors = [],
     dialogs = [];
   page.on("pageerror", (e) => errors.push(e.message));
+  page.on("console", (m) => m.type() === "error" && console.log("console: " + m.text()));
   page.on("dialog", (d) => (dialogs.push(d.message()), d.accept()));
   await page.addInitScript((seed) => {
     if (!sessionStorage.getItem("seeded")) {
@@ -90,7 +91,13 @@ async function open(path = "", opts = {}, seed = [[CAREER, career]]) {
     });
   }, seed);
   await page.goto(url + path);
-  await ready(page);
+  try {
+    await ready(page);
+  } catch (e) {
+    console.log("errors: " + errors.join(" | "));
+    console.log("notice: " + (await page.locator("#notice").textContent().catch(() => "")));
+    throw e;
+  }
   return { page, errors, dialogs };
 }
 const ready = (page) =>
@@ -130,7 +137,7 @@ test("computer: Share on the Lines tab copies a link with the network inside", a
   assert.equal(await view.evaluate(() => document.body.classList.contains("viewing")), true);
   await view.click("#tab1");
   assert.equal(await lineCount(view), 2);
-  assert.match(await view.locator("#shared").innerText(), /2\s*lines/);
+  assert.match(await view.locator("#shared").innerText(), /2\s*lines/i);
   await view.close();
   assert.deepEqual(errors, []);
   await page.close();
@@ -145,9 +152,9 @@ test("computer: a shared link shows the network and stats, and Remix puts it in 
   const badge = await page.evaluate(() => getComputedStyle(document.querySelector(".logo > div"), "::after").content);
   assert.match(badge, /Shared/);
   const card = await page.locator("#shared").innerText();
-  assert.match(card, /23,456\s*rides/);
+  assert.match(card, /23,456\s*rides/i);
   assert.match(card, /\+\$1\.75M/);
-  assert.match(card, /3\s*lines/);
+  assert.match(card, /3\s*lines/i);
   assert.match(card, /Mar 2028/);
   assert.equal(await page.locator("#cash").innerText(), "∞");
   assert.equal(await page.locator("dialog[open]").count(), 0, "no guide");

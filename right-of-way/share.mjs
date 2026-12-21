@@ -256,7 +256,11 @@ export async function fromHash(hash) {
   const code = codeFrom(hash);
   if (!code) return { error: "bad link" };
   try {
-    return await decode(code);
+    // A link that never finishes unpacking counts as broken.
+    return await Promise.race([
+      decode(code),
+      new Promise((_, no) => setTimeout(() => no(new Error("timeout")), 4000)),
+    ]);
   } catch (e) {
     return { error: String(e?.message || e) };
   }
