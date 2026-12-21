@@ -87,9 +87,12 @@ export function movement(map, s, ui) {
   let oldX, oldY, oldZ;
   function frame(t) {
     requestAnimationFrame(frame);
-    if (t - last < 32 || document.hidden) return;
+    if (document.hidden) return;
     const [ox, oy] = map.screen([0, 0]),
       z = map.screen([1, 0])[0] - ox;
+    // Follow the camera every frame while it moves; animate at about 30 FPS otherwise.
+    const still = ox === oldX && oy === oldY && z === oldZ;
+    if (still && t - last < 32) return;
     const base = document.querySelector("#map");
     const w = base.clientWidth,
       h = base.clientHeight;
@@ -129,7 +132,7 @@ export function movement(map, s, ui) {
           // One batch alights at this stop while another walks toward the next departure.
           if (time < 2) {
             const [u, v] = map.screen(r.stops[forward ? k : k + 1].p);
-            c.fillStyle = "#234556";
+            c.fillStyle = "#142b37";
             for (let i = 0; i < Math.min(22, r.rides); i++) {
               const f = Math.max(0, 1 - (time - 0.55 - i * 0.035) * 2);
               if (f)
@@ -180,7 +183,7 @@ export function movement(map, s, ui) {
               const sx = a + dx * f + jitter,
                 sy = b + dy * f + ((seed % 17) - 8) * 0.6;
               if (sx < 0 || sy < 0 || sx > w || sy > h) continue;
-              c.fillStyle = i % 3 ? "#142b37" : "#b63b18";
+              c.fillStyle = "#142b37";
               c.fillRect(sx | 0, sy | 0, z > 0.45 ? 3 : 2, z > 0.45 ? 5 : 3);
               remaining--;
             }
