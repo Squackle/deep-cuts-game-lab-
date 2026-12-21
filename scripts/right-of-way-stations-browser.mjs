@@ -115,7 +115,9 @@ test("computer: the Stations tab is a table, sorts, and opens a station from the
   await page.waitForSelector("button.stn");
   const panel = await page.locator("#panel").innerText();
   assert.match(panel, /Stations/);
-  for (const t of ["stations", "get on", "change", "crowded"]) assert.ok(panel.includes(t), "tile " + t);
+  // Tile labels may be drawn in capitals.
+  for (const t of ["stations", "get on", "change", "crowded"])
+    assert.ok(panel.toLowerCase().includes(t), "tile " + t);
   assert.ok(await page.locator(".stn.head").isVisible(), "table headings on computers");
   assert.ok((await page.locator("aside").boundingBox()).width > 500, "wide panel");
   assert.equal(await page.locator("button.stn").count(), 8, "one row per station");

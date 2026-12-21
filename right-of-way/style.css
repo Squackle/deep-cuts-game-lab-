@@ -1552,7 +1552,8 @@ nav button.badge::after {
   color: #c4401c;
   font-weight: 650;
 }
-.stn .m small {
+.stn .m em {
+  font-style: normal;
   font-size: 10px;
 }
 .stn.head {
@@ -1571,7 +1572,7 @@ nav button.badge::after {
   }
   aside.wide .stn .ms {
     display: grid;
-    grid-template-columns: repeat(4, 46px) 42px 34px 54px 78px;
+    grid-template-columns: repeat(4, 46px) 42px 34px 54px 84px;
     gap: 0 4px;
   }
   aside.wide .stn .m {

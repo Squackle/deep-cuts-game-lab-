@@ -132,9 +132,10 @@ export function createStations(ctx) {
       cell("Wait", Math.round(st.wait * 10) / 10 + "′") +
       cell("People", num(st.people)) +
       cell(
-        "land",
         "Land",
-        "$" + num(st.land) + (st.gain >= 0.005 ? ' <small class="pos">+' + Math.round(st.gain * 100) + "%</small>" : ""),
+        "$" + num(st.land) + (st.gain >= 0.005 ? ' <em class="pos">+' + Math.round(st.gain * 100) + "%</em>" : ""),
+        "",
+        "Per square metre" + (st.gain >= 0.005 ? ", up " + Math.round(st.gain * 100) + "% from the station" : ""),
       ) +
       "</span></button>" +
       (open ? detail(st, s) : "")
