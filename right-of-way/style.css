@@ -754,6 +754,32 @@ a {
   border-color: #f17a51;
   background: #fff0e9;
 }
+/* Grants held back until fares cover 25% of running costs. */
+.stat .gate,
+.ladder .gate {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: 6px;
+  font-size: 11px;
+  font-weight: 700;
+  font-style: normal;
+  color: #ffb547;
+}
+.stat .gate svg,
+.ladder .gate svg {
+  width: 11px;
+  height: 11px;
+}
+.ladder .gate {
+  display: flex;
+  justify-content: center;
+  margin: 2px 0 0;
+  color: #b06a00;
+}
+.goalbar i.held {
+  background: #ffb547;
+}
 .grow {
   color: #0d7a57;
   font-weight: 600;
@@ -1593,4 +1619,34 @@ nav button.badge::after {
   aside.wide .stn.head .m {
     color: #63777b;
   }
+}
+/* Develop tab: open developments by kind and what each nets a month. */
+.glance {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+  gap: 5px;
+  margin: 10px 0 4px;
+  cursor: pointer;
+}
+.glance span {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 6px 4px;
+  text-align: center;
+  font-size: 11px;
+  color: #63777b;
+}
+.glance b {
+  display: block;
+  font-size: 16px;
+  color: #142f3a;
+}
+.glance small {
+  display: block;
+}
+.glance i {
+  display: block;
+  font-style: normal;
+  font-weight: 700;
+  font-size: 12px;
 }

@@ -1,5 +1,6 @@
-import { parking, income } from "./operations.mjs";
+import { parking } from "./operations.mjs";
 import { grants, interest, intercity, rules, uplift } from "./economy.mjs";
+import { areas, cycle, rentRoll, siteMarkets } from "./market.mjs";
 import { ramp } from "./goals.mjs";
 import { cycleOf, every, vehicles } from "./fleet.mjs";
 import { airports, air, daily } from "./airports.mjs";
@@ -597,12 +598,16 @@ export function forecast(state, data) {
     return raw ? capped / raw : 1;
   });
   // Riders who walk between nearby stations to change lines, by from/to node.
-  const walking = new Map();
+  const walking = new Map(),
+    // Riders boarding or leaving at each stop node.
+    use = new Float64Array(N);
   for (let j = 0; j < used.length; j += 3) {
     let f = 1;
     const p = used[j + 2];
     for (const i of p) f = Math.min(f, kept[i]);
     rides += used[j + 1] * f;
+    use[Math.floor(used[j] / N)] += used[j + 1] * f;
+    use[used[j] % N] += used[j + 1] * f;
     for (const v of flying)
       if (v.into[used[j]])
         v.riders += (used[j + 1] * f * v.into[used[j]]) / flow[used[j]];
@@ -648,14 +653,25 @@ export function forecast(state, data) {
       if (left < 0.999) share[k] = Math.round(left * 1000) / 1000;
     }
   });
-  const rent = sites.reduce(
-    (a, s) =>
-      a +
-      (s.phase === "open" && !s.spaces
-        ? income(s, uplift(s.p, lines, month))
-        : 0),
-    0,
+  // Station areas take a limited amount of new homes and jobs (market.mjs).
+  const markets = siteMarkets(
+    sites,
+    areas(
+      lines,
+      use,
+      (p, r, visit) => near(zones, p, r, visit),
+      (z) => home[z] + work[z],
+    ),
   );
+  let rent = 0,
+    upkeep = 0,
+    tax = 0;
+  sites.forEach((s, i) => {
+    const r = rentRoll(s, uplift(s.p, lines, month), markets[i], month);
+    rent += r.gross;
+    upkeep += r.upkeep;
+    tax += r.tax;
+  });
   const fee = manager ? rent * 0.06 : 0,
     parkingNet = [...lots.values()].reduce((sum, v) => sum + v.net, 0);
   const { ride: grant, build } = grants(lines, stats),
@@ -674,13 +690,27 @@ export function forecast(state, data) {
     farebox,
     ops,
     rent,
+    upkeep,
+    tax,
+    markets,
+    market: cycle(month),
     grant,
     build,
     interest: owed,
     fee,
     lots,
     parkingNet,
-    net: grant + build + farebox + rent - ops - fee + parkingNet - owed,
+    net:
+      grant +
+      build +
+      farebox +
+      rent -
+      upkeep -
+      tax -
+      ops -
+      fee +
+      parkingNet -
+      owed,
   };
 }
 
