@@ -123,6 +123,13 @@ header button:hover {
   background: #ff693d;
   color: #142f3a;
 }
+.corner {
+  display: flex;
+  gap: 8px;
+}
+#sound[aria-pressed="false"] {
+  color: #9fb1b9;
+}
 #help {
   border: 1px solid #60747e;
   border-radius: 50%;
@@ -449,9 +456,13 @@ a {
     height: 24px;
     width: 28px;
   }
-  #help {
+  .corner {
     grid-column: 5;
     grid-row: 1;
+    gap: 4px;
+  }
+  #help,
+  #sound {
     width: 28px;
     height: 28px;
   }

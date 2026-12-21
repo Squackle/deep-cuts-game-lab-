@@ -1,6 +1,7 @@
 // Right of Way browser checks in headless Chromium against a local static server:
 // first-visit guide, update popup, a half-built route surviving reload, stable line
-// numbers and colours, editing an open line, and the heatmap readout by tap.
+// numbers and colours, editing an open line, the heatmap readout by tap and the
+// sound button.
 //   ROW_URL=http://127.0.0.1:4183/right-of-way/ node --test scripts/right-of-way-browser.mjs
 // PLAYWRIGHT_MODULE points at playwright-core's index.mjs (as in lab-browser-smoke).
 import test from "node:test";
@@ -52,11 +53,12 @@ let browser;
 test.before(async () => (browser = await chromium.launch()));
 test.after(() => browser?.close());
 
-async function open(state, opts = {}) {
+async function open(state, { init, ...opts } = {}) {
   const page = await browser.newPage({
     viewport: { width: 1280, height: 800 },
     ...opts,
   });
+  if (init) await page.addInitScript(init);
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
   page.on("dialog", (d) => d.accept());
@@ -230,6 +232,48 @@ test("the heatmap readout works by tap on a phone", async () => {
     /resident workers/.test(document.querySelector("#inspect").textContent),
   );
   assert.ok(await page.locator("#inspect").isVisible());
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test("building plays soft sounds, and the sound button mutes and is remembered", async () => {
+  const { page, errors } = await open(
+    save([bus([south, downtown])], { cash: 900 }),
+    {
+      // Count the tones the game makes without needing speakers.
+      init: () => {
+        window.__tones = 0;
+        const make = AudioContext.prototype.createOscillator;
+        AudioContext.prototype.createOscillator = function () {
+          window.__tones++;
+          return make.call(this);
+        };
+      },
+    },
+  );
+  const tones = () => page.evaluate(() => window.__tones);
+  const sound = page.locator("#sound");
+  assert.equal(await sound.getAttribute("aria-pressed"), "true");
+  await page.click("#tab1");
+  await page.click("#edit0");
+  await page.click("#center");
+  await page.mouse.click(...(await at(page, ut)));
+  await page.locator("#open", { hasText: "Save changes" }).waitFor();
+  const placed = await tones();
+  assert.ok(placed >= 1, "adding a stop taps softly");
+  await page.click("#open");
+  assert.ok((await tones()) > placed, "saving the line chimes");
+  await sound.click();
+  assert.equal(await sound.getAttribute("aria-pressed"), "false");
+  const quiet = await tones();
+  await page.click("#edit0");
+  await page.click("#center");
+  await page.mouse.click(...(await at(page, downtown)));
+  await page.click("#open");
+  assert.equal(await tones(), quiet, "no sound while muted");
+  await page.reload();
+  await ready(page);
+  assert.equal(await sound.getAttribute("aria-pressed"), "false");
   assert.deepEqual(errors, []);
   await page.close();
 });

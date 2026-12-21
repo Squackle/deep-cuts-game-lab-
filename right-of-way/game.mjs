@@ -26,6 +26,7 @@ import {
 } from "./engine.mjs";
 import { createMap } from "./map.mjs";
 import { makeUpdateWatcher } from "./updates.mjs";
+import { createSound } from "./sound.mjs";
 import {
   addStop,
   create,
@@ -61,6 +62,7 @@ const icon = (d) =>
   '<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="' +
   d +
   '"/></svg>';
+const sound = createSound();
 let message;
 function notify(t) {
   clearTimeout(message);
@@ -252,6 +254,7 @@ function finish(quiet) {
     s.cash += 500;
     s.bonus = true;
     notify("10,000 rides! Regional grant awarded · $500M");
+    sound.play("goal");
   }
   status();
   panel();
@@ -314,6 +317,7 @@ function month() {
       lot.phase = "open";
       change = true;
       notify(lot.name + " opened");
+      sound.play("built");
     }
   if (change) {
     const editing =
@@ -447,6 +451,7 @@ function editStop(pos) {
     return notify("Unlock the districts between stations first.");
   ui.edits.push({ points: d.points, legs: d.legs });
   Object.assign(d, next);
+  sound.play("place");
   save();
 }
 function editLine(l) {
@@ -492,6 +497,7 @@ function selectStation(p) {
     if (s.stations.some((a) => distance(a.p, pos) < 35))
       return notify("Station nearby. Use Connect to select it.");
     s.stations.push({ p: pos });
+    sound.play("place");
     save();
   } else {
     if (!found)
@@ -529,6 +535,7 @@ function selectStation(p) {
         d.legs.pop();
         return notify("Unlock the districts between stations first.");
       }
+      sound.play("place");
     };
     if (!last || !routed()) return attach(last ? [last, pos] : null);
     // Long road routes are found in the worker; ignore the answer if the plan moved on.
@@ -784,6 +791,7 @@ function build() {
         if (line) {
           Object.assign(line, { points: d.points, legs: d.legs, fare: d.fare });
           notify(lineName(line) + " updated");
+          sound.play("update");
         } else {
           const l = create(s, {
             points: d.points,
@@ -794,6 +802,7 @@ function build() {
           });
           s.lines.push(l);
           notify(lineName(l) + " open · press play to advance time");
+          sound.play("open");
         }
         resetRoute();
         ui.tab = 1;
@@ -1504,6 +1513,26 @@ function setup() {
           : "Point at a cell for its counts";
       map.render();
     };
+  const speaker = () => {
+    const off = sound.muted;
+    $("sound").innerHTML = icon(
+      "M11 5 6 9H3v6h3l5 4z" +
+        (off
+          ? "M16 9l5 6M21 9l-5 6"
+          : "M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"),
+    );
+    $("sound").title = off ? "Sound off" : "Sound on";
+    $("sound").setAttribute("aria-label", "Sound");
+    $("sound").setAttribute("aria-pressed", String(!off));
+  };
+  speaker();
+  on("sound", () => {
+    sound.toggle();
+    speaker();
+    sound.play("place");
+  });
+  // Browsers start audio only after a tap, so wake it on the first one.
+  addEventListener("pointerdown", () => sound.prime(), { once: true });
   on("help", () => {
     play(0);
     document.querySelector("dialog").showModal();
