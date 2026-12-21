@@ -634,24 +634,52 @@ test("riders walk between two lines' stations a few hundred metres apart", async
     mid[0] + (x - mid[0]) * k,
     mid[1] + (y - mid[1]) * k,
   ]);
+  // Riders are drawn by the graphics card, so read them from screenshots:
+  // dark rider pixels that are not there with the moving layer hidden.
+  const layer = (shown) =>
+    page.evaluate((shown) => {
+      for (const c of document.querySelectorAll("#map ~ canvas"))
+        c.style.visibility = shown ? "" : "hidden";
+    }, shown);
+  const pixels = async () =>
+    "data:image/png;base64," + (await page.screenshot()).toString("base64");
+  await layer(false);
+  const bare = await pixels();
+  await layer(true);
   let hits = 0;
   for (let i = 0; i < 16; i++) {
     await page.waitForTimeout(200);
-    hits += await page.evaluate(([[x0, y0], [x1, y1]]) => {
-      const c = document.querySelector("#map").nextElementSibling,
-        r = c.getBoundingClientRect(),
-        g = c.getContext("2d");
-      let n = 0;
-      // Dark rider pixels in a thin band along the middle 60% of the walk.
-      for (let t = 0.2; t <= 0.8; t += 0.02) {
-        const px = Math.round(x0 + (x1 - x0) * t - r.left),
-          py = Math.round(y0 + (y1 - y0) * t - r.top);
-        const { data } = g.getImageData(px - 4, py - 4, 9, 9);
-        for (let j = 0; j < data.length; j += 4)
-          if (data[j + 3] > 200 && data[j] < 40 && data[j + 2] < 80) n++;
-      }
-      return n;
-    }, ends);
+    hits += await page.evaluate(
+      async ([ends, bare, now]) => {
+        const read = async (src) => {
+          const img = new Image();
+          img.src = src;
+          await img.decode();
+          const c = document.createElement("canvas");
+          c.width = img.width;
+          c.height = img.height;
+          const g = c.getContext("2d");
+          g.drawImage(img, 0, 0);
+          return g;
+        };
+        const [a, b] = [await read(bare), await read(now)],
+          k = a.canvas.width / innerWidth,
+          [[x0, y0], [x1, y1]] = ends;
+        const dark = (d, j) => d[j] < 40 && d[j + 2] < 80;
+        let n = 0;
+        // Dark rider pixels in a thin band along the middle 60% of the walk.
+        for (let t = 0.2; t <= 0.8; t += 0.02) {
+          const px = Math.round((x0 + (x1 - x0) * t) * k),
+            py = Math.round((y0 + (y1 - y0) * t) * k);
+          const was = a.getImageData(px - 4, py - 4, 9, 9).data,
+            is = b.getImageData(px - 4, py - 4, 9, 9).data;
+          for (let j = 0; j < is.length; j += 4)
+            if (dark(is, j) && !dark(was, j)) n++;
+        }
+        return n;
+      },
+      [ends, bare, await pixels()],
+    );
   }
   await shot(page, "walking-transfer");
   assert.ok(hits > 0, "riders seen walking between the stations");
