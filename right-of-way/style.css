@@ -1667,6 +1667,9 @@ nav button.badge::after {
   font-variant-numeric: tabular-nums;
   z-index: 2;
 }
+#reach[hidden] {
+  display: none;
+}
 #reach button {
   border: none;
   background: transparent;
