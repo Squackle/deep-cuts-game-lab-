@@ -340,7 +340,7 @@ input[type="number"] {
   outline: 2px solid #133440;
   outline-offset: 2px;
 }
-#markers button:nth-child(6) {
+#markers #pen5 {
   border-left: 1px solid var(--line);
   border-radius: 0;
   margin-left: 5px;
@@ -628,6 +628,264 @@ a {
   box-shadow: 0 0 0 4px #fffefa;
 }
 #panel:empty {
+  display: none;
+}
+
+/* Goals: ride progress in the header, challenge chip, milestone ladder. */
+.stat .of {
+  font-size: 12px;
+  font-weight: 600;
+  color: #acc2c7;
+}
+.goalbar {
+  display: block;
+  height: 3px;
+  margin-top: 4px;
+  background: #ffffff26;
+  border-radius: 2px;
+  overflow: hidden;
+}
+.goalbar i {
+  display: block;
+  height: 100%;
+  width: 0;
+  background: #ff693d;
+  transition: width 0.4s;
+}
+#goal,
+#coach {
+  position: absolute;
+  top: 20px;
+  left: calc(50% + 160px);
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: #fffefa;
+  box-shadow: var(--shadow);
+  border-radius: 999px;
+  padding: 7px 14px;
+  font-size: 13px;
+  white-space: nowrap;
+  z-index: 1;
+}
+#goal em {
+  font-style: normal;
+  color: #63777b;
+  font-variant-numeric: tabular-nums;
+}
+#goal b:first-child {
+  color: var(--accent);
+}
+#goal b:last-child {
+  color: #0d7a57;
+}
+#goal.won {
+  background: #e3f5ec;
+}
+#goal.missed {
+  opacity: 0.7;
+}
+#coach {
+  background: #132d38;
+  color: white;
+  padding: 6px 6px 6px 14px;
+  z-index: 3;
+}
+#coach b {
+  color: #ff9d7c;
+  font-variant-numeric: tabular-nums;
+}
+#coach button {
+  background: transparent;
+  color: #bac9ca;
+  border: 0;
+  padding: 2px 8px;
+  font-size: 16px;
+}
+.glow {
+  animation: glow 1.4s ease-in-out infinite;
+}
+@keyframes glow {
+  50% {
+    box-shadow: 0 0 0 4px #ff693d88;
+  }
+}
+.ladder {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin: 12px 0 4px;
+}
+.ladder span {
+  flex: 1 0 22%;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 5px 4px;
+  text-align: center;
+  font-size: 11px;
+  color: #63777b;
+}
+.ladder b {
+  display: block;
+  font-size: 14px;
+  color: #142f3a;
+}
+.ladder .got {
+  background: #e3f5ec;
+  border-color: #9fd8bf;
+}
+.ladder .got b::after {
+  content: " ✓";
+  color: #0d7a57;
+}
+.ladder .next {
+  border-color: #f17a51;
+  background: #fff0e9;
+}
+.grow {
+  color: #0d7a57;
+  font-weight: 600;
+}
+#open small {
+  display: block;
+  width: 100%;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+  color: #ffe1d6;
+  margin-top: 2px;
+}
+#open {
+  flex-wrap: wrap;
+}
+#pens {
+  display: none;
+}
+@media (max-width: 760px) {
+  .stat .of {
+    font-size: 10px;
+  }
+  .goalbar {
+    margin-top: 2px;
+  }
+  #goal,
+  #coach {
+    top: 52px;
+    left: 8px;
+    right: auto;
+    transform: none;
+    max-width: calc(100% - 16px);
+    white-space: normal;
+    font-size: 12px;
+    padding: 6px 10px;
+  }
+  #coach {
+    right: 8px;
+    justify-content: space-between;
+    padding: 5px 4px 5px 12px;
+  }
+  #coach span {
+    flex: 1;
+  }
+  /* Pens collapse to one pencil above the zoom buttons. */
+  #markers {
+    top: auto;
+    left: auto;
+    right: 8px;
+    bottom: calc(44% + 120px);
+    flex-direction: row-reverse;
+  }
+  #pens {
+    display: inline-flex;
+  }
+  #markers:not(.open) > :not(#pens) {
+    display: none;
+  }
+  #markers #pen5 {
+    border-left: 0;
+    border-right: 1px solid var(--line);
+    margin: 0 5px 0 0;
+  }
+  #open {
+    padding: 9px;
+  }
+}
+
+/* Small rewards: counter gain, pops. Transform/opacity only. */
+.stat {
+  position: relative;
+}
+.stat.up::after {
+  content: attr(data-gain);
+  position: absolute;
+  left: 100%;
+  top: 18px;
+  margin-left: 6px;
+  color: #82e2bc;
+  font-weight: 750;
+  font-size: 12px;
+  white-space: nowrap;
+  animation: gain 1.6s ease-out forwards;
+  pointer-events: none;
+}
+@keyframes gain {
+  0% {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  20% {
+    opacity: 1;
+    transform: none;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-10px);
+  }
+}
+.pop {
+  animation: pop 0.7s cubic-bezier(0.3, 1.6, 0.5, 1);
+}
+#notice.pop {
+  animation: none;
+  background: #dc491f;
+}
+@keyframes pop {
+  40% {
+    transform: scale(1.12);
+  }
+}
+#goal.pop {
+  animation: popChip 0.7s cubic-bezier(0.3, 1.6, 0.5, 1);
+}
+@keyframes popChip {
+  40% {
+    transform: translateX(-50%) scale(1.1);
+  }
+}
+@media (max-width: 760px) {
+  .stat.up::after {
+    left: auto;
+    right: 0;
+    top: -2px;
+  }
+  @keyframes popChip {
+    40% {
+      transform: scale(1.1);
+    }
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pop,
+  #goal.pop,
+  .glow,
+  .stat.up::after {
+    animation: none;
+  }
+}
+#goal[hidden],
+#coach[hidden] {
   display: none;
 }
 #update {
