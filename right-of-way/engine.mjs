@@ -1,4 +1,5 @@
 import { parking, income } from "./operations.mjs";
+import { ramp } from "./goals.mjs";
 // Distances in metres, capital in millions USD, time in minutes.
 export const modes = [
   // name, km/h including stops, $M/km, $M/stop, minutes between departures, $/vehicle hour, capacity
@@ -22,8 +23,8 @@ export const service = [
 export const change = { reach: 400, penalty: 5 };
 export const radius = [800, 950, 1100, 2200, 3000];
 // Share of a line's eventual riders who have switched from driving, by months open.
-// Same curve as goals.mjs ramp(): 40% on opening, about 87% at a year, 97% at two.
-export const growth = (age) => 1 - 0.6 * Math.exp(-Math.max(0, age) / 8);
+// goals.mjs ramp(): 40% on opening, about 87% at a year, 97% at two.
+export const growth = ramp;
 // The one adoption layer: share of a line's eventual riders on board in a month.
 // Lines saved before opening dates existed count as fully grown.
 export const adoption = (line, month) => growth(month - (line.opened ?? -1e3));

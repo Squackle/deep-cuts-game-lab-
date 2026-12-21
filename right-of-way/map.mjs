@@ -685,7 +685,7 @@ export function createMap(canvas, geo, data, s, ui) {
         g.restore();
       }
     }
-    if (z > 0.042) {
+    if (z > 0.034) {
       for (const [name, a, v] of labels)
         if (
           near([a, v], l, t, r, b, pad) &&
@@ -699,7 +699,7 @@ export function createMap(canvas, geo, data, s, ui) {
         }
     }
     for (const [name, a, v] of places)
-      if ((z <= 0.042 || name !== "Austin") && near([a, v], l, t, r, b, pad))
+      if ((z <= 0.034 || name !== "Austin") && near([a, v], l, t, r, b, pad))
         text(name.toUpperCase(), [a, v], z < 0.006 ? 10 : 14, "#173b49");
     for (const site of s.sites) {
       if (!near(site.p, l, t, r, b, pad + 600)) continue;
