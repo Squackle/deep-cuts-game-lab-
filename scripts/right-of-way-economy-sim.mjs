@@ -3,6 +3,7 @@
 import { readFileSync } from "node:fs";
 import { census, forecast, quote, tile } from "../right-of-way/engine.mjs";
 import { borrow, coversFares, settle, uplift } from "../right-of-way/economy.mjs";
+import { condition, refitCost } from "../right-of-way/market.mjs";
 import { advance, income } from "../right-of-way/operations.mjs";
 import { districtPrice, landRate, project, sqft } from "../right-of-way/land.mjs";
 
@@ -192,7 +193,12 @@ function developer(label, months, years, smart = true) {
     }
     s.sites.forEach((v, i) => {
       if (v.phase === "building" && v.opens <= s.month) (v.phase = "open"), (v.refit = s.month);
-      else if (v.phase === "open") advance(v, true, r.markets?.[i]?.cap);
+      else if (v.phase === "open") {
+        advance(v, true, r.markets?.[i]?.cap);
+        // The manager refits below 80% condition, as in the game.
+        if (condition(v, s.month) < 0.8 && s.cash > 2 * refitCost(v, s.month))
+          (s.cash -= refitCost(v, s.month)), (v.refit = s.month);
+      }
     });
     r = forecast(s, data);
     if (!s.bonus && r.rides >= 10000 && coversFares(r)) (s.bonus = true), (s.cash += 500);
@@ -205,5 +211,5 @@ function developer(label, months, years, smart = true) {
   for (const [y, t] of Object.entries(marks)) console.log(`  year ${y}: ${t}`);
 }
 if (process.argv.includes("--long"))
-  developer("Developer, 300 years", 3600, [1, 5, 10, 25, 50, 100, 200, 300]);
+  developer("Developer, 300 years", 3600, [1, 5, 10, 25, 50, 100, 150, 200, 300]);
 else developer("Developer, 25 years", 300, [1, 5, 10, 25]);
