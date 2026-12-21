@@ -223,6 +223,13 @@ for (const [name, options] of Object.entries(sizes))
     assert.match(await goal.innerText(), /\d\/1\.5k/);
 
     // Place goals: a real place, how far off it is, and a tap shows it.
+    await page.addInitScript(() => {
+      const seed = sessionStorage.getItem("seed");
+      if (seed) {
+        localStorage.setItem("right-of-way.tx.1", seed);
+        sessionStorage.removeItem("seed");
+      }
+    });
     const placed = async (g, text, prog) => {
       await page.evaluate((v) => {
         const s = JSON.parse(localStorage.getItem("right-of-way.tx.1"));
@@ -233,7 +240,9 @@ for (const [name, options] of Object.entries(sizes))
           reward: 20,
           base: { owned: s.owned.length, lines: s.lines.length, sites: 0 },
         };
-        localStorage.setItem("right-of-way.tx.1", JSON.stringify(s));
+        // The page saves on the way out, so the seeded save is written by the
+        // init script below once the next page starts.
+        sessionStorage.setItem("seed", JSON.stringify(s));
       }, g);
       await page.reload();
       await page.waitForFunction(
