@@ -24,7 +24,9 @@ import {
   tile,
   distance,
   inside,
+  adoption,
 } from "./engine.mjs";
+import { forecast as forecastPlan, outlook, years } from "./outlook.mjs";
 import { createMap } from "./map.mjs";
 import { railGraph, nearest, follow } from "./rails.mjs";
 import { compare } from "./reach.mjs";
@@ -125,6 +127,10 @@ const bin = "M4 7h16M10 11v6M14 11v6M5 7l1 13h12l1-13M9 7V4h6v3";
 const pin = "M12 21s-6-5.5-6-11a6 6 0 0 1 12 0c0 5.5-6 11-6 11zM12 10h.01";
 const clock = "M12 3a9 9 0 1 0 0 18 9 9 0 1 0 0-18M12 7v5l3 2";
 const crane = "M4 21h8M7 21V4l13 3M7 4l5 3M20 7v4M18 11h4v3h-4zM7 9h5";
+// Rider (weekday riders) and coin stack (profit a month).
+const rider = "M9 7a3 3 0 1 0 6 0a3 3 0 1 0-6 0M5 21v-1a7 7 0 0 1 14 0v1";
+const coins =
+  "M4 7c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3M4 7v5c0 1.7 3.6 3 8 3s8-1.3 8-3V7M4 12v5c0 1.7 3.6 3 8 3s8-1.3 8-3v-5";
 // The month a build finishes, as "Jul 2027".
 const readyOn = (m) =>
   new Date(2026, m, 1).toLocaleDateString("en-US", {
@@ -407,11 +413,13 @@ function refreshLater(quiet = false) {
 }
 // Ridership previews while planning. Only the latest request per slot answers.
 // whole: done gets the full result instead of the new line's stats.
+// settle: the last line is a plan, forecast at the service it would settle at.
 function preview(
   { lines, sites, owned, manager, month, traffic, cash, debt, cut },
   done,
   whole = false,
   slot = "preview",
+  settle = false,
 ) {
   const state = {
     lines,
@@ -425,10 +433,14 @@ function preview(
     cut,
   };
   if (!sim) {
-    const r = forecast(state, data);
+    const r = (settle ? forecastPlan : forecast)(state, data);
     return done(whole ? r : r.stats.at(-1));
   }
-  latest[slot] = { done, whole, id: ask({ state: structuredClone(state) }) };
+  latest[slot] = {
+    done,
+    whole,
+    id: ask({ state: structuredClone(state), settle }),
+  };
 }
 // Travel time from a spot, now and with the line being drawn (reach.mjs).
 let timing = null;
@@ -1138,7 +1150,7 @@ function forecastDraft(extra, done, slot) {
         legs: [...d.legs, drawn(d.points.at(-1), d.via, extra)],
       }
     : d;
-  if (line.points.length < 2) return done(null);
+  if (line.points.length < 2) return done(null, line);
   const base = now(),
     key =
       [
@@ -1152,7 +1164,7 @@ function forecastDraft(extra, done, slot) {
       ].join() + line.points.flat().join();
   if (previews.get("base") !== base) previews.clear();
   previews.set("base", base);
-  if (previews.has(key)) return done(previews.get(key));
+  if (previews.has(key)) return done(previews.get(key), line);
   if (previews.size > 12) (previews.clear(), previews.set("base", base));
   const state = withDraft();
   state.lines[state.lines.length - 1] = line;
@@ -1160,10 +1172,11 @@ function forecastDraft(extra, done, slot) {
     state,
     (r) => {
       previews.set(key, r);
-      done(r);
+      done(r, line);
     },
     true,
     slot,
+    true,
   );
 }
 // Share of each area's commuters who would leave the car for this line.
@@ -1176,6 +1189,53 @@ function shift(r) {
   ui.shift = v;
 }
 const gain = (r) => "+" + num(r.settled - now().settled);
+// What confirming a drawn line costs now and how long it takes to build, as
+// the Build panel works it out (the panel adds any surface buyout).
+function costOf(plan) {
+  const old = edited(),
+    q = quote(plan, s.owned),
+    before = old ? quote(old, s.owned) : null,
+    adds =
+      !old ||
+      q.km > before.km + 0.005 ||
+      plan.points.some((p) => !old.points.some((v) => distance(v, p) < 1));
+  return {
+    spend: old ? editCost(before, q) : q.cost,
+    months: adds
+      ? buildMonths(plan.mode, plan.method, old ? Math.max(0, q.km - before.km) : q.km)
+      : 0,
+  };
+}
+// Riders, profit a month and payback for a drawn line, from its forecast.
+// Other lines gain feeders or lose riders to it; that counts too.
+function judge(r, plan, spend, months) {
+  if (!r?.stats?.length) return null;
+  const old = edited(),
+    base = now(),
+    i = old ? s.lines.indexOf(old) : -1,
+    net = (t) => (t.revenue || 0) + (t.grant || 0) - (t.expense || 0);
+  let others = 0;
+  for (const t of r.stats.slice(0, -1)) others += net(t);
+  base.stats.forEach((t, j) => {
+    if (j !== i) others -= net(t);
+  });
+  return outlook({
+    line: {
+      ...plan,
+      cost: (old?.cost || 0) + spend,
+      granted: old?.granted || 0,
+    },
+    t: r.stats.at(-1),
+    before: old ? base.stats[i] : null,
+    grown: old ? adoption(old, s.month) : 1,
+    spend,
+    months,
+    others,
+  });
+}
+const profitText = (o) => (o.profit < 0 ? "" : "+") + money(o.profit);
+// Payback only means something when confirming costs money.
+const paybackText = (o, spend) => (spend > 0 ? years(o.payback) : "–");
 function hover(e, p) {
   const tag = $("gain"),
     found = s.stations
@@ -1211,10 +1271,14 @@ function hover(e, p) {
   }
   forecastDraft(
     found.p,
-    (r) => {
+    (r, plan) => {
       if (ui.hovered !== found) return;
       shift(r);
-      tag.textContent = gain(r);
+      const { spend, months } = costOf(plan),
+        o = judge(r, plan, spend, months);
+      tag.textContent =
+        gain(r) +
+        (o ? " · " + profitText(o) + "/mo · " + paybackText(o, spend) : "");
       tag.hidden = false;
       map.render();
     },
@@ -1341,10 +1405,16 @@ function build() {
     fare(d, "ticket") +
     row("Connected · " + q.km.toFixed(2) + " km", d.points.length) +
     (ready
-      ? row("Weekday rides", '<span id="pred">…</span>') +
-        row("Network gain", '<span id="gainRow">…</span>') +
-        row("Farebox / month", '<span id="box">…</span>') +
-        row("Operations / month", money(q.expense)) +
+      ? // Riders once built up, network gain, profit a month, payback.
+        '<div class="facts outlook"><span title="Weekday riders once they build up">' +
+        icon(rider) +
+        '<b id="pred">…</b></span><span id="gainRow" title="Riders gained across the network">…</span>' +
+        '<span title="Profit a month once riders build up, other lines included">' +
+        icon(coins) +
+        '<b id="profit">…</b></span><span title="Years to pay back, from when you confirm">' +
+        icon(clock) +
+        '<b id="payback">…</b></span></div>' +
+        '<div id="split" class="split">…</div>' +
         (line
           ? row("New track, platforms & fleet", money(works))
           : row("Track, platforms & fleet", money(q.cost - q.rights * 2)) +
@@ -1403,14 +1473,31 @@ function build() {
       ? "New track and stops are paid when you confirm, built over a few months, then added to the line in Lines. Removed track is not refunded."
       : "Plan stations and track for free. Confirm to pay and start building; once it is built, put it on a line in Lines. Changing service or construction resets the route but keeps stations.") +
     "</p>";
-  const estimate = (r) => {
+  const estimate = (r, plan) => {
     shift(r);
     map.render();
     if (!r || !$("pred")) return;
-    const t = r.stats.at(-1);
-    $("pred").textContent = growth(t.rides);
+    const t = r.stats.at(-1),
+      o = judge(r, plan, sum, months);
     $("gainRow").textContent = gain(r);
-    $("box").textContent = money(t.revenue);
+    if (o) {
+      $("pred").textContent = num(o.riders);
+      $("profit").textContent = profitText(o);
+      $("profit").parentNode.classList.toggle("neg", o.profit < 0);
+      $("payback").textContent = paybackText(o, sum);
+      $("split").textContent =
+        "Opens " +
+        num(o.riders * ramp(0)) +
+        " · fares " +
+        money(o.fares) +
+        " + grants " +
+        money(o.grant) +
+        " − " +
+        o.vehicles +
+        " vehicles " +
+        money(o.costs) +
+        " a month";
+    }
     if ($("openRides"))
       $("openRides").textContent = growth(t.rides) + " rides";
   };

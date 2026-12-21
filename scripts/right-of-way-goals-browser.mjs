@@ -123,7 +123,19 @@ for (const [name, options] of Object.entries(sizes))
       "Connect is highlighted",
     );
     await page.locator("#connect").click();
-    for (const p of toScreen) await tap(p);
+    await tap(toScreen[0]);
+    // PC: hovering the next station shows riders gained, profit a month
+    // and payback beside the pointer, before the tap.
+    if (!options.hasTouch) {
+      await page.mouse.move(toScreen[1][0] + 20, toScreen[1][1] + 20);
+      await page.mouse.move(...toScreen[1], { steps: 4 });
+      await page
+        .locator("#gain")
+        .filter({ hasText: /^\+[\d,]+ · [+−]\$[\d.,]+[kM]\/mo · (\d|–)/ })
+        .waitFor({ timeout: 20000 });
+      await shot("2a-hover");
+    }
+    await tap(toScreen[1]);
     const open = page.locator("#open");
     await open.waitFor();
     await coach.filter({ hasText: "3/4" }).waitFor();
@@ -132,6 +144,26 @@ for (const [name, options] of Object.entries(sizes))
       .locator("#openRides")
       .filter({ hasText: /\d.*rides/ })
       .waitFor();
+    // Riders, profit a month and payback fill in from the same forecast,
+    // in one row that fits the panel at both sizes.
+    await page
+      .locator("#payback")
+      .filter({ hasText: /\d|–/ })
+      .waitFor({ timeout: 20000 });
+    assert.match(await page.locator("#pred").innerText(), /^[\d,]+$/);
+    assert.match(await page.locator("#profit").innerText(), /^[+−]\$[\d.,]+[kM]$/);
+    assert.match(await page.locator("#payback").innerText(), /^(\d[\d.]* (y|mo)|100\+ y)$/);
+    assert.match(await page.locator("#split").innerText(), /vehicles/);
+    const row = await page.locator(".outlook").boundingBox(),
+      side = await page.locator("aside").boundingBox();
+    assert.ok(row.x + row.width <= side.x + side.width + 1, "outlook fits");
+    console.log(
+      name,
+      "outlook",
+      await page.locator(".outlook").innerText(),
+      "|",
+      await page.locator("#split").innerText(),
+    );
     await open.scrollIntoViewIfNeeded();
     await shot("2-ready");
     // The estimate rides inside the sticky Open button, so it stays visible.
