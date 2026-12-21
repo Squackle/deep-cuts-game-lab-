@@ -97,10 +97,16 @@ await page.locator("#tab0").click();
 await page.locator("#net").click();
 assert.ok(await page.locator("#tab4.active").count(), "header net opens Money");
 await page.locator("#tab3").click();
+// Develop tab: open developments by kind with what each nets a month.
+const glance = await page.locator("#glance").innerText();
+assert.match(glance, /1\s*Mixed use\s*[+−]\$/);
+assert.match(await page.locator("#panel").innerText(), /Net \/ month/);
 await page.locator("#portfolio").click();
 const folio = await page.locator("#panel").innerText();
 console.log(folio.slice(0, 500));
 assert.match(folio, /Station premium\s*\+\d+%/);
+for (const text of ["Upkeep", "Property tax", "Rent market", "Area demand used"])
+  assert.ok(folio.includes(text), "portfolio shows " + text);
 assert.match(folio, /Sell · \$/);
 const cash = await page.locator("#cash").innerText();
 await page.locator("#sell0").click();
@@ -132,6 +138,25 @@ const fit = await phone.evaluate(() => {
 assert.deepEqual(fit, { nav: true, panel: true, head: "none" });
 await phone.locator("#fu0").tap();
 assert.notEqual(await phone.locator("#mf0").inputValue(), "", "fare stepper works by tap");
+assert.deepEqual(errors, []);
+// Next grant at 10k with fares under 25% of running costs: a padlock shows
+// fares now against the 25% needed, in the header and on the ladder.
+await phone.evaluate(() => {
+  const g = JSON.parse(localStorage.getItem("right-of-way.tx.1"));
+  g.reached = [1000, 2500, 5000];
+  for (const l of g.lines) l.fare = 0;
+  localStorage.setItem("right-of-way.tx.1", JSON.stringify(g));
+});
+await phone.reload();
+await phone.waitForFunction(() => document.querySelector(".stat .gate"), null, { timeout: 90000 });
+assert.match(await phone.locator(".stat .gate").innerText(), /^0\/25%$/);
+assert.ok(await phone.locator("#goalbar.held").count(), "held grant colours the bar");
+const title = await phone.locator("#rides").evaluate((e) => e.parentNode.title);
+assert.match(title, /fares covering 25% of running costs, now 0%/);
+await phone.evaluate(() => document.querySelectorAll("dialog[open]").forEach((d) => d.close()));
+await phone.locator("#tab1").tap();
+assert.match(await phone.locator(".ladder .next").innerText(), /25% fares/);
+await phone.screenshot({ path: process.env.SHOT_DIR ? process.env.SHOT_DIR + "/gate.png" : "/tmp/row-gate.png" });
 assert.deepEqual(errors, []);
 await browser.close();
 console.log("Right of Way money screens OK");
