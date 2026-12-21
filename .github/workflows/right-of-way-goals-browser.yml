@@ -1,15 +1,15 @@
-name: Right of Way browser
+name: Right of Way first visit
 on:
   pull_request:
     paths:
       - 'right-of-way/**'
       - 'scripts/right-of-way-goals-browser.mjs'
-      - '.github/workflows/right-of-way-browser.yml'
+      - '.github/workflows/right-of-way-goals-browser.yml'
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
-  group: right-of-way-browser-${{ github.ref }}
+  group: right-of-way-goals-browser-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   first-visit:
