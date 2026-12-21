@@ -693,7 +693,8 @@ export function createMap(canvas, geo, data, s, ui) {
       g.setLineDash([]);
     }
     g.lineDashOffset = 0;
-    // Tunnel portals: a dark mouth across the track just inside the tunnel.
+    // Tunnel portals: a dark dome just inside the tunnel, its round side
+    // pointing in, so entrances and exits read at any zoom.
     for (const c of changes(l)) {
       if (!c.portal) continue;
       const p = l.points[c.at];
@@ -704,20 +705,18 @@ export function createMap(canvas, geo, data, s, ui) {
       const [u, v] = sp(p),
         [u2, v2] = sp(q),
         len = Math.hypot(u2 - u, v2 - v) || 1,
-        dx = (u2 - u) / len,
-        dy = (v2 - v) / len,
-        cx = u + dx * Math.min(16, len / 2),
-        cy = v + dy * Math.min(16, len / 2);
+        at = Math.min(17, len / 2),
+        a = Math.atan2(v2 - v, u2 - u),
+        cx = u + ((u2 - u) / len) * at,
+        cy = v + ((v2 - v) / len) * at;
       g.save();
       g.beginPath();
-      g.moveTo(cx - dy * 9, cy + dx * 9);
-      g.lineTo(cx + dy * 9, cy - dx * 9);
-      g.lineCap = "round";
-      g.lineWidth = 7;
+      g.arc(cx, cy, 8, a - Math.PI / 2, a + Math.PI / 2);
+      g.closePath();
+      g.fillStyle = "#1b2837";
+      g.fill();
+      g.lineWidth = 2;
       g.strokeStyle = "#fff";
-      g.stroke();
-      g.lineWidth = 4;
-      g.strokeStyle = "#1b2837";
       g.stroke();
       g.restore();
     }

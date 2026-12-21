@@ -943,6 +943,15 @@ test("PC: hovering track shows how deep it runs, and Lines names the portal", as
   await page
     .locator("#panel .row", { hasText: /Alignment.*1 portal/ })
     .waitFor();
+  // Close in on the portal at downtown with trains running: the portal dome
+  // and dark trains with lit windows in the tunnel.
+  await page.click("#sp1");
+  await page.mouse.move(...(await spot(page, downtown)));
+  for (let i = 0; i < 6; i++) await page.mouse.wheel(0, -200);
+  await page.waitForTimeout(2500);
+  await shot(page, "portal-and-tunnel-trains");
+  await page.waitForTimeout(2500);
+  await shot(page, "portal-and-tunnel-trains-2");
   assert.deepEqual(errors, []);
   await page.close();
 });
