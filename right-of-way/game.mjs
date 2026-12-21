@@ -26,6 +26,7 @@ import {
   inside,
 } from "./engine.mjs";
 import { createMap } from "./map.mjs";
+import { railGraph, nearest, follow } from "./rails.mjs";
 import { compare } from "./reach.mjs";
 import { createTiming } from "./timing.mjs";
 import { blocked, runwayAt, why } from "./airports.mjs";
@@ -205,6 +206,7 @@ const ui = {
   opacity: 0.3,
   heat: "",
   actual: false,
+  rails: localStorage.getItem("right-of-way.rails") === "on",
   marker: -1,
   site: null,
   edits: [],
@@ -792,21 +794,55 @@ const crossesSite = (path) =>
   s.sites.some(
     (l) => l.ring && path.some((v, i) => i && band(path[i - 1], v, l.ring)),
   );
+// Real rail lines, loaded the first time they are shown.
+let railNet = null,
+  railLoading = false;
+function showRails() {
+  if (railNet || railLoading || !ui.rails) return;
+  railLoading = true;
+  file("rails.json")
+    .then((data) => {
+      railNet = railGraph(data);
+      map.rails(data);
+    })
+    .catch(() => notify("Real rail lines didn't load. Try again later."))
+    .finally(() => (railLoading = false));
+}
+// World distance covered by a number of screen pixels at the current zoom.
+const onScreen = (px) => distance(map.world([0, 0]), map.world([px, 0]));
+// A station or bend close enough to real track to follow it.
+const railBeside = (p) =>
+  !!(railNet && ui.rails && d.mode >= 2 && nearest(railNet, p, 150));
+// After a bend on real track, the last stretch follows it to a station
+// beside the track too.
+function railTail(from, pos) {
+  if (!railBeside(pos) || !railNet || !nearest(railNet, from, 2)) return [];
+  return follow(railNet, from, pos, 150) || [];
+}
 function bend(p) {
   const via = d.via,
     last = d.points.at(-1),
     from = via.at(-1) || last;
   if (distance(map.screen(from), map.screen(p)) < 12) return;
-  if (via.length >= 40)
+  if (via.filter((v) => v.length < 3).length >= 40)
     return notify("Up to 40 bends. Tap a station to finish.");
-  let pos = p.map(Math.round);
+  let pos = p.map(Math.round),
+    along = [];
   if (routed()) {
     const node = roads.snap(p, 180, d.mode < 3 ? s.owned : null);
     if (node < 0) return notify("Bend on a street · buses follow roads.");
     pos = roads.point(node);
     if (distance(pos, from) < 1) return;
   } else {
-    const piece = [from, pos];
+    // With real rail shown, a bend near it lands on the track, and the route
+    // follows the track there from the last station or bend beside it.
+    const hit = railNet && ui.rails && nearest(railNet, p, onScreen(22));
+    if (hit) {
+      pos = hit.p;
+      along = (railBeside(from) && follow(railNet, from, pos, 150)) || [];
+      if (distance(pos, from) < 1) return;
+    }
+    const piece = [from, ...along, pos];
     if (crossesSite(piece))
       return notify("Track conflicts with a project. Bend around it.");
     const strip = blocked([piece], d.mode, d.method);
@@ -817,13 +853,16 @@ function bend(p) {
         {
           ...d,
           points: [...d.points, pos],
-          legs: [...d.legs, drawn(last, via, pos)],
+          legs: [...d.legs, drawn(last, [...via, ...along], pos)],
         },
         s.owned,
       ).rights
     )
       return notify("Unlock the districts on the way first.");
   }
+  // Points that follow the track carry a third number, so Undo takes them
+  // off with the bend that made them.
+  for (const v of along) via.push([v[0], v[1], 1]);
   via.push(pos);
   sound.play("place");
   save();
@@ -1040,7 +1079,11 @@ function selectStation(p) {
       save();
     };
     if (!last || !routed())
-      return attach(last ? drawn(last, d.via, pos) : null);
+      return attach(
+        last
+          ? drawn(last, [...d.via, ...railTail(d.via.at(-1) || last, pos)], pos)
+          : null,
+      );
     // Long road routes are found in the worker, one stretch between
     // waypoints at a time; ignore the answer if the plan moved on.
     const key = () =>
@@ -1430,7 +1473,10 @@ function build() {
   $("ticket").onchange = () => readFare("ticket", d);
   if (d.points.length) {
     on("undoStop", () => {
-      if (d.via.length) d.via.pop();
+      if (d.via.length) {
+        d.via.pop();
+        while (d.via.at(-1)?.length > 2) d.via.pop();
+      }
       else if (line) Object.assign(d, ui.edits.pop());
       else {
         d.points.pop();
@@ -2763,7 +2809,9 @@ function setup() {
   $("layers").innerHTML =
     icon("M2 7l10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5") + "Layers";
   on("layers", () => ($("legend").hidden = !$("legend").hidden));
-  for (const name of ["grid", "ink", "actual", "opacity", "heat"])
+  $("rails").checked = ui.rails;
+  showRails();
+  for (const name of ["grid", "ink", "actual", "opacity", "heat", "rails"])
     $(name).oninput = (e) => {
       ui[name] =
         name === "opacity"
@@ -2771,6 +2819,10 @@ function setup() {
           : name === "heat"
             ? e.target.value
             : e.target.checked;
+      if (name === "rails") {
+        localStorage.setItem("right-of-way.rails", ui.rails ? "on" : "off");
+        showRails();
+      }
       if (!ui.ink) marker(-1);
       $("inspect").hidden = !ui.heat;
       if (name === "heat" && ui.heat)
