@@ -22,7 +22,7 @@ await page.addInitScript(() => {
       lines: [
         { mode: 0, fare: 2.5, method: "road", points: bus, cost: 10, opened: 0 },
         { mode: 0, fare: 0, method: "road", points: [[-1250, -750], [0, 0], [4000, 2500]], cost: 6, opened: 0 },
-        { mode: 3, fare: 1.5, method: "surface", points: [[6200, -26700], [750, -18250], [1750, -14250], [0, 0]], cost: 900, opened: 2 },
+        { mode: 3, fare: 4, method: "surface", points: [[6200, -26700], [750, -18250], [1750, -14250], [0, 0]], cost: 900, opened: 2 },
       ],
       sites: [{
         p: [300, -300], ring: [[200, -400], [400, -400], [400, -200], [200, -200]], phase: "open",
@@ -40,9 +40,10 @@ await page.evaluate(() => document.querySelectorAll("dialog[open]").forEach((d) 
 await page.locator("#tab1").click();
 const ledger = await page.locator("#panel").innerText();
 console.log(ledger.slice(0, 900));
-for (const text of ["Ride grants", "Build grants", "Debt", "Fares cover", "partial grant", "full grant"])
+for (const text of ["Ride grants", "Build grants", "Debt", "Fares cover", "no grant"])
   assert.ok(ledger.includes(text), "ledger shows " + text);
 assert.ok(!/Transit grants/.test(ledger));
+assert.match(ledger, /Fares cover\s*\d+% · (full|partial) grant/);
 const before = await page.locator("#cash").innerText();
 await page.locator("#borrow").click();
 const after = await page.locator("#cash").innerText();

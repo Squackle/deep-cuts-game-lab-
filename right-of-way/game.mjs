@@ -884,7 +884,11 @@ function network() {
             "Fares cover",
             num((t.recovery || 0) * 100) +
               "% · " +
-              (t.recovery >= rules.recovery ? "full" : "partial") +
+              (t.recovery >= rules.recovery
+                ? "full"
+                : t.recovery > 0
+                  ? "partial"
+                  : "no") +
               " grant",
           ) +
           (t.intercity ? row("Intercity trips", num(t.intercity)) : "") +
