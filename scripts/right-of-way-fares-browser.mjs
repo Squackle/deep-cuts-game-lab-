@@ -85,6 +85,32 @@ const s = await saved(page);
 assert.equal(s.lines[1].fareKind, "km");
 assert.ok(s.lines[1].offPeak === 0.1);
 assert.deepEqual(errors, []);
+// Max profit: one tap sets every line's fare, rate and discount, with undo.
+await page.locator("#tab4").click();
+const sig = (g) => JSON.stringify(g.lines.map((l) => [l.fare, l.perKm ?? null, l.perZone ?? null, l.offPeak]));
+const before = sig(await saved(page));
+await page.locator("#fallBest").click();
+await page.locator("#fallUndo").waitFor({ timeout: 90000 });
+const gain = (await page.locator(".allfares .gain").innerText()).trim();
+console.log("max profit", gain);
+assert.match(gain, /^\+\$[\d.,]+[kM]\/mo$/);
+const sigIn = ([k, b]) =>
+  JSON.stringify(
+    JSON.parse(localStorage.getItem(k)).lines.map((l) => [l.fare, l.perKm ?? null, l.perZone ?? null, l.offPeak]),
+  ) === b;
+// Saved fares move off the old ones, then Undo puts them back.
+await page.waitForFunction(
+  ([k, b]) =>
+    JSON.stringify(
+      JSON.parse(localStorage.getItem(k)).lines.map((l) => [l.fare, l.perKm ?? null, l.perZone ?? null, l.offPeak]),
+    ) !== b,
+  [key, before],
+  { timeout: 15000 },
+);
+await page.locator("#fallUndo").click();
+await page.waitForFunction(sigIn, [key, before], { timeout: 15000 });
+assert.equal(await page.locator("#fallUndo").count(), 0, "undo goes once used");
+assert.deepEqual(errors, []);
 // Phone: the fare type row fits without sideways scrolling.
 const game = JSON.stringify(s);
 await page.close();

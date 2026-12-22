@@ -313,6 +313,7 @@ export function project(m2, { use, stories, coverage, share }) {
     floor,
     homes,
     jobs,
+    shops: Math.min(jobs, Math.floor((floor * retail) / 440)),
     residents: Math.round(homes * 1.25),
     hard,
     soft,

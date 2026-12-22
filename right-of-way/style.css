@@ -1415,6 +1415,7 @@ details.rules summary {
 }
 .allfares {
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
   align-items: center;
 }
@@ -1424,6 +1425,23 @@ details.rules summary {
 .allfares button {
   padding: 5px 9px;
   font-size: 12px;
+}
+.allfares button.best,
+.allfares button.undo {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.allfares button svg {
+  width: 15px;
+  height: 15px;
+}
+.allfares button.best span {
+  min-width: 3ch;
+}
+.allfares .gain {
+  font-size: 12px;
+  white-space: nowrap;
 }
 .accts {
   margin-top: 8px;
@@ -2011,6 +2029,28 @@ nav button.badge::after {
   font-style: normal;
   font-weight: 700;
   font-size: 12px;
+}
+/* How full a station area is (Develop tab) */
+.afill {
+  display: inline-block;
+  width: 54px;
+  height: 6px;
+  margin-right: 6px;
+  border-radius: 3px;
+  background: #e3e6e1;
+  vertical-align: middle;
+  overflow: hidden;
+}
+.afill i {
+  display: block;
+  height: 100%;
+  background: #1f9b7a;
+}
+.afill.near i {
+  background: #e7a83a;
+}
+.afill.over i {
+  background: #b3261e;
 }
 /* Travel time from a spot (timing.mjs) */
 #reach {

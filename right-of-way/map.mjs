@@ -58,6 +58,12 @@ const towns = region.towns.filter(
 const [west, north, east, south] = region.bounds;
 // Airfields are labelled at every zoom, since their runways always show.
 const fields = fieldLabels();
+// Station area tints: fill, edge, label. Roomy, nearly full, over.
+const fills = [
+  ["#00877b16", "#00877b66", "#00695f"],
+  ["#e7a83a1e", "#b4712088", "#8a5a12"],
+  ["#b3261e1a", "#b3261e88", "#b3261e"],
+];
 export function createMap(canvas, geo, data, s, ui) {
   // The screen canvas; snapshot() points it at another one for a moment.
   let c = canvas.getContext("2d");
@@ -998,11 +1004,20 @@ export function createMap(canvas, geo, data, s, ui) {
       }
       if (z < 0.22) dot(site.p, 4, open ? "#007758" : "#b47120", "white", 1);
     }
+    // Develop tab: each station area, tinted by how full it is.
     if (ui.tab === 3)
-      for (const line of s.lines)
-        for (const p of line.points)
-          if (near(p, l, t, r, b, 900))
-            dot(p, 900 * z, "#00877b16", "#00877b66");
+      for (const a of ui.areas || [])
+        if (near(a.p, l, t, r, b, 900)) {
+          const k = a.fill > 1 ? 2 : a.fill > 0.75 ? 1 : 0;
+          dot(a.p, 900 * z, fills[k][0], fills[k][1]);
+          if (z > 0.06 && a.built + a.pipeline > 0)
+            text(
+              Math.round(((a.built + a.pipeline) / a.room) * 100) + "%",
+              [a.p[0], a.p[1] - 22 / z],
+              12,
+              fills[k][2],
+            );
+        }
     // Lines sharing track sit side by side (ribbons.mjs): every line's bed
     // and casing first, then the colours, then the stations once.
     const bundle = ribbons(s.lines),
@@ -1110,6 +1125,9 @@ export function createMap(canvas, geo, data, s, ui) {
         v.plan?.coverage,
       );
     parts.push(ui.tab === 3 ? id(ui.site) : 0);
+    if (ui.tab === 3)
+      for (const a of ui.areas || [])
+        parts.push(Math.round(((a.built + a.pipeline) / a.room) * 100));
     if (ui.tab === 0) parts.push(ui.draft.points.join(";"));
     parts.push(ui.draft.editing || 0);
     return parts.join("|");

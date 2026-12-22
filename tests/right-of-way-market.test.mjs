@@ -5,11 +5,17 @@ import {
   condition,
   cycle,
   fit,
+  fullness,
+  grown,
   market,
+  mixRoom,
   refitCost,
   rentRoll,
+  roomWith,
+  shopJobs,
   siteMarkets,
 } from "../right-of-way/market.mjs";
+import { project } from "../right-of-way/land.mjs";
 import { advance } from "../right-of-way/operations.mjs";
 import { breakdown, costsOf, snapshot } from "../right-of-way/finance.mjs";
 
@@ -72,6 +78,7 @@ test("rent roll: gross less upkeep and property tax", () => {
 test("sites by one stop share its demand; riders add room", () => {
   const lines = [
     {
+      opened: 0,
       points: [
         [0, 0],
         [5000, 0],
@@ -104,7 +111,10 @@ test("sites by one stop share its demand; riders add room", () => {
   assert.equal(m[0].built, 4000);
   assert.equal(m[1].built, 4000);
   assert.equal(m[0].pipeline, 800);
-  assert.ok(Math.abs(m[0].used - 4000 / list[0].room) < 1e-3);
+  // 3,500 new residents and 500 office jobs: they make room for 250 more.
+  const mix = 500 * 2 * market.mix;
+  assert.equal(m[0].room, Math.round(list[0].room + mix));
+  assert.ok(Math.abs(m[0].used - 4000 / (list[0].room + mix)) < 1e-3);
   assert.ok(m[0].cap < 1);
   assert.equal(m[2].area, 1);
   assert.equal(m[2].cap, 1);
@@ -144,4 +154,72 @@ test("the Money tab books property tax and upkeep", () => {
   delete e.tax;
   delete e.up;
   assert.equal(costsOf(e), 2.3);
+});
+
+const one = (over = {}) => [{ opened: 0, points: [[0, 0]], ...over }];
+const none = () => {};
+
+test("a stop's room grows each year it is open, faster when busy", () => {
+  const at = (month, riders, lines = one()) =>
+    areas(lines, new Float64Array([riders]), none, () => 0, { month })[0];
+  assert.equal(at(0, 0).room, market.base);
+  assert.equal(at(120, 0).room, market.base + 10 * market.grow);
+  // A busy stop grows faster than a quiet one.
+  const busy = at(120, 2000).room - at(0, 2000).room;
+  assert.equal(busy, 10 * (market.grow + 2000 * market.growRiders));
+  assert.ok(busy > at(120, 0).room - at(0, 0).room);
+  // Growth stops after growYears.
+  assert.equal(at(12 * market.growYears, 500).room, at(12 * 80, 500).room);
+  assert.ok(at(12 * market.growYears - 12, 500).room < at(12 * 80, 500).room);
+  assert.equal(grown(0, -5, 100), 0);
+  // The oldest line through a stop sets its age; lines without a date count as old.
+  const two = [...one({ opened: 100 }), ...one({ opened: 40 })];
+  assert.equal(at(160, 0, two).since, 40);
+  assert.equal(at(160, 0, [{ points: [[0, 0]] }]).grown, market.growYears * market.grow);
+});
+
+test("homes, jobs and shops at one stop feed each other", () => {
+  // Homes alone or offices alone add nothing; a balanced mix does.
+  assert.equal(mixRoom(1000, 0), 0);
+  assert.equal(mixRoom(0, 1000), 0);
+  assert.equal(mixRoom(1000, 1000), 1000 * 2 * market.mix);
+  assert.equal(mixRoom(1000, 300), 300 * 2 * market.mix);
+  // New residents keep shops busy.
+  assert.equal(mixRoom(0, 100, 100), 0);
+  assert.equal(mixRoom(2000, 100, 100), 100);
+  assert.equal(mixRoom(2000, 300, 300), 2000 * market.shops);
+  const list = () =>
+    areas(one(), new Float64Array([0]), (p, r, v) => v(0, 10), () => 0);
+  const apts = block({ residents: 900, jobs: 0 }),
+    offices = block({ residents: 0, jobs: 900 });
+  const alone = siteMarkets([apts, block({ residents: 900, jobs: 0 })], list())[0],
+    mixed = siteMarkets([apts, offices], list())[0];
+  assert.equal(alone.built, mixed.built);
+  assert.ok(mixed.used < alone.used, `${mixed.used} < ${alone.used}`);
+  assert.equal(mixed.room, market.base + 900 * 2 * market.mix);
+  // What-ifs: an office planned next to the apartments counts its mix.
+  const m = siteMarkets([apts], list())[0];
+  assert.equal(roomWith(m), market.base);
+  assert.equal(roomWith(m, { jobs: 400 }), market.base + 400 * 2 * market.mix);
+});
+
+test("shop jobs come from the plan for old saves", () => {
+  const q = project(10000, { use: 3, stories: 6, coverage: 60, share: 70 });
+  assert.ok(q.shops > 0 && q.shops < q.jobs);
+  const old = { jobs: q.jobs, plan: { use: 3, stories: 6, coverage: 60, share: 70 } };
+  assert.ok(Math.abs(shopJobs(old) - q.shops) <= 1);
+  assert.equal(shopJobs({ jobs: 50, plan: { use: 2 } }), 50);
+  assert.equal(shopJobs({ jobs: 50, plan: { use: 1 } }), 0);
+  assert.equal(shopJobs({ jobs: 50, shops: 7 }), 7);
+  assert.equal(project(10000, { use: 1, stories: 6, coverage: 60 }).shops, 0);
+});
+
+test("fullness lists each area for the map", () => {
+  const list = areas(one(), new Float64Array([0]), none, () => 0);
+  siteMarkets([block({ residents: 1500, jobs: 0 })], list);
+  const [a] = fullness(list);
+  assert.deepEqual(a.p, [0, 0]);
+  assert.equal(a.room, market.base);
+  assert.equal(a.built, 1500);
+  assert.equal(a.fill, 1.5);
 });
