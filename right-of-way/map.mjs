@@ -5,6 +5,7 @@ import { fieldLabels, runways } from "./airports.mjs";
 import { sharpness } from "./sharp.mjs";
 import { below, changes, kindAt } from "./depth.mjs";
 import { region } from "./region.mjs";
+import { offset, ribbons, ringRadius } from "./ribbons.mjs";
 import { field as heatField, palettes, shade as shadeHeat } from "./heat.mjs";
 export const colors = [
   "#ed5027",
@@ -685,7 +686,9 @@ export function createMap(canvas, geo, data, s, ui) {
     ways.set(l.legs, { n: l.legs.length, last: l.legs.at(-1), path });
     return path;
   }
-  function route(l, i, dashed, box) {
+  // A line's track, rounded on rail, each leg as drawn: offset onto the line's
+  // own ribbon where it shares track with other lines (ribbons.mjs).
+  function route(l, i, dashed, box, rib, phase) {
     if (!l.points.length) return;
     const col = l.color || colors[i % colors.length];
     const legs =
@@ -699,7 +702,9 @@ export function createMap(canvas, geo, data, s, ui) {
       const k = kindAt(l, j),
         last = groups.at(-1);
       // Rail legs are drawn along their curves (curves.mjs).
-      const shaped = curve(leg, l.mode);
+      const shaped = rib
+        ? offset(rib, z, rib.starts[j], rib.starts[j + 1])
+        : curve(leg, l.mode);
       if (last?.k === k) last.way.push(...shaped.slice(1));
       else groups.push({ k, way: shaped.slice() });
     });
@@ -711,17 +716,22 @@ export function createMap(canvas, geo, data, s, ui) {
         path(run.pts, color, width);
       }
     };
-    for (const v of groups)
-      if (v.k === "surface") stroke(v.runs, "#a84b2955", Math.max(10, 20 * z));
-    for (const v of groups)
-      if (v.k === "elevated") {
-        g.save();
-        g.translate(0, 5);
-        stroke(v.runs, "#1b283740", 12);
-        g.restore();
-        stroke(v.runs, "#294246", 10);
-      }
-    for (const v of groups) stroke(v.runs, "#fff", 8);
+    // Beds and white casing go under every line's colour, so lines side by
+    // side on shared track don't cover each other.
+    if (phase !== "over") {
+      for (const v of groups)
+        if (v.k === "surface") stroke(v.runs, "#a84b2955", Math.max(10, 20 * z));
+      for (const v of groups)
+        if (v.k === "elevated") {
+          g.save();
+          g.translate(0, 5);
+          stroke(v.runs, "#1b283740", 12);
+          g.restore();
+          stroke(v.runs, "#294246", 10);
+        }
+      for (const v of groups) stroke(v.runs, "#fff", 8);
+    }
+    if (phase === "under") return;
     for (const v of groups) {
       if (dashed) g.setLineDash([9, 5]);
       else if (below(v.k)) g.setLineDash(v.k === "cut" ? [14, 3] : [3, 4]);
@@ -756,9 +766,37 @@ export function createMap(canvas, geo, data, s, ui) {
       g.stroke();
       g.restore();
     }
+    // Open lines' stops are drawn once for all lines (stops below).
+    if (phase) return;
     for (const p of l.points)
       if (!box || near(p, box[0], box[1], box[2], box[3], 0))
         dot(p, 5, "white", col, 3);
+  }
+  // Each station on open lines: a white circle ringed in the colour of every
+  // line that stops there, each arc facing that line's ribbon.
+  function stops(bundle, skip, l, t, r, b) {
+    for (const v of bundle.stops.values()) {
+      if (!near(v.p, l, t, r, b, 20 / z)) continue;
+      const serving = v.lines.filter((e) => !skip.has(e.i));
+      if (!serving.length) continue;
+      const [u, w] = sp(v.p),
+        radius = ringRadius(v.spread),
+        n = serving.length;
+      g.beginPath();
+      g.arc(u, w, radius, 0, Math.PI * 2);
+      g.fillStyle = "white";
+      g.fill();
+      g.lineWidth = v.spread ? 4 : 3;
+      // The first line's arc is centred on its left, the next round from it.
+      const start = v.angle + Math.PI - Math.PI / n;
+      serving.forEach((e, k) => {
+        const line = s.lines[e.i];
+        g.beginPath();
+        g.arc(u, w, radius, start + (k * 2 * Math.PI) / n, start + ((k + 1) * 2 * Math.PI) / n);
+        g.strokeStyle = line.color || colors[e.i % colors.length];
+        g.stroke();
+      });
+    }
   }
   // Rail bends on the route being drawn: a handle to drag on each, and the
   // speed of any curve that slows trains below their running speed.
@@ -937,9 +975,14 @@ export function createMap(canvas, geo, data, s, ui) {
               fills[k][2],
             );
         }
+    // Lines sharing track sit side by side (ribbons.mjs): every line's bed
+    // and casing first, then the colours, then the stations once.
+    const bundle = ribbons(s.lines),
+      shown = [],
+      skip = new Set();
     s.lines.forEach((line, i) => {
       // The line being edited is drawn as the dashed draft instead.
-      if (line.id && line.id === ui.draft.editing) return;
+      if (line.id && line.id === ui.draft.editing) return skip.add(i);
       const e = extent(line);
       if (
         e[2] >= l - pad &&
@@ -947,8 +990,11 @@ export function createMap(canvas, geo, data, s, ui) {
         e[3] >= t - pad &&
         e[1] <= b + pad
       )
-        route(line, i, false, box);
+        shown.push(i);
     });
+    for (const i of shown) route(s.lines[i], i, false, box, bundle.lines[i], "under");
+    for (const i of shown) route(s.lines[i], i, false, box, bundle.lines[i], "over");
+    stops(bundle, skip, l, t, r, b);
     if (ui.tab === 0)
       for (const [i, v] of s.stations.entries()) {
         if (!near(v.p, l, t, r, b, pad)) continue;

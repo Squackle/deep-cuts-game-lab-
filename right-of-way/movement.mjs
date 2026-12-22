@@ -5,6 +5,7 @@ import { progress } from "./works.mjs";
 import { sprites, flat } from "./sprites.mjs";
 import { below, kindAt } from "./depth.mjs";
 import { behind, busyness, hourOf, stall } from "./rush.mjs";
+import { laneAt, ribbons, SPACING } from "./ribbons.mjs";
 // Precompute paths and entrances once. Each train repeats a round trip on a visual clock.
 function path(points) {
   const lengths = [0];
@@ -23,7 +24,7 @@ function path(points) {
     const [x, y] = points[l],
       dx = points[h][0] - x,
       dy = points[h][1] - y;
-    return [x + dx * f, y + dy * f, Math.atan2(dy, dx)];
+    return [x + dx * f, y + dy * f, Math.atan2(dy, dx), target];
   };
 }
 // A work's route as one polyline with running lengths, its stops placed along it.
@@ -203,6 +204,8 @@ export function movement(map, s, ui) {
     if (id !== version) {
       version = id;
       cache.clear();
+      // Vehicles run on their own line's ribbon where lines share track.
+      const bundle = ribbons(s.lines);
       routes = s.lines.map((l, i) => {
         const stops = l.points.map((p) => ({
           p,
@@ -221,7 +224,7 @@ export function movement(map, s, ui) {
         });
         // Legs in a tunnel: trains there run dark with their windows lit.
         const dark = legs.map((_, k) => below(kindAt(l, k)));
-        return { i, stops, legs, dark, rail: l.mode >= 2, color: l.color };
+        return { i, stops, legs, dark, rail: l.mode >= 2, color: l.color, rib: bundle.lines[i] };
       });
     }
     // Riders walking between nearby stations to change lines; the busiest 60 paths.
@@ -273,9 +276,11 @@ export function movement(map, s, ui) {
           k = forward ? step : 2 * n - step - 1;
         const time = phase % 7;
         const u = Math.max(0, (time - 2) / 5);
-        const [px, py, angle] = r.legs[k](forward ? u : 1 - u);
-        const x = ox + px * z,
-          y = oy + py * z;
+        const [px, py, angle, along] = r.legs[k](forward ? u : 1 - u);
+        // Shifted sideways onto the line's ribbon, in screen pixels.
+        const lane = r.rib?.shared ? laneAt(r.rib, k, along) * SPACING : 0;
+        const x = ox + px * z - Math.sin(angle) * lane,
+          y = oy + py * z + Math.cos(angle) * lane;
         if (z > 0.105 && r.rides && remaining) {
           // One batch alights at this stop while another walks toward the next departure.
           if (time < 2) {

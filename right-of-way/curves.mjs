@@ -191,7 +191,9 @@ export function glide(leg, cruise) {
   for (let i = 1; i < n; i++) v[i] = Math.min(v[i], Math.sqrt(v[i - 1] ** 2 + 2 * a * len(i)));
   for (let i = n - 2; i >= 0; i--) v[i] = Math.min(v[i], Math.sqrt(v[i + 1] ** 2 + 2 * a * len(i + 1)));
   for (let i = 1; i < n; i++) t[i] = t[i - 1] + (2 * len(i)) / (v[i - 1] + v[i] || 1e-6);
-  const total = t[n - 1] || 1;
+  const total = t[n - 1] || 1,
+    run = new Float64Array(n);
+  for (let i = 1; i < n; i++) run[i] = run[i - 1] + len(i);
   return (u) => {
     const target = u * total;
     let l = 0,
@@ -205,7 +207,8 @@ export function glide(leg, cruise) {
       [x, y] = pts[l],
       dx = pts[h][0] - x,
       dy = pts[h][1] - y;
-    return [x + dx * f, y + dy * f, Math.atan2(dy, dx)];
+    // Fourth: metres along the leg, so vehicles can follow a line's ribbon.
+    return [x + dx * f, y + dy * f, Math.atan2(dy, dx), run[l] + (run[h] - run[l]) * f];
   };
 }
 
