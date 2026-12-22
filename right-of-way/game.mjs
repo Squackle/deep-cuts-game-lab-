@@ -147,7 +147,7 @@ import {
   value,
 } from "./daily.mjs";
 import { createDaily } from "./daily-ui.mjs";
-import { fitFor, offer, offerPrice, yearly } from "./growth.mjs";
+import { campusZones, fitFor, offer, offerPrice, openCampuses, yearly } from "./growth.mjs";
 import { clip, deliver, still } from "./picture.mjs";
 import { createSaves, disk } from "./saves-ui.mjs";
 import { fit as fitStore } from "./saves.mjs";
@@ -921,7 +921,7 @@ function goals() {
       jobs: jobsWithin(s.lines, data, from.p, {
         minutes: jobMinutes,
         owned: s.owned,
-        sites: s.sites,
+        sites: [...s.sites, ...openCampuses(s)],
       }).jobs,
     };
   for (const e of checkGoals(s, results)) {
@@ -3903,7 +3903,7 @@ function inspect(at) {
   $("inspect").textContent =
     num(data.home[id] || 0) +
     " resident workers · " +
-    num(data.work[id] || 0) +
+    num((data.work[id] || 0) + (campusZones(data.zones, s).get(id) || 0)) +
     " jobs";
 }
 // The lot being shaped in Develop takes presses on its corners, + dots,
@@ -4383,7 +4383,8 @@ function setup() {
       owned: s.owned,
       sites: s.sites
         .filter((v) => v.phase === "open" && v.jobs)
-        .map(({ phase, p, jobs, occupancy }) => ({ phase, p, jobs, occupancy })),
+        .map(({ phase, p, jobs, occupancy }) => ({ phase, p, jobs, occupancy }))
+        .concat(openCampuses(s)),
     }),
     render: () => {
       kitBusy();

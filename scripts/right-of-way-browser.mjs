@@ -373,7 +373,7 @@ test("heat maps fade the map and paint every step, quiet to busy", async () => {
   await page.click("#layers");
   await page.waitForTimeout(1200);
   const jobs = await read();
-  assert.ok(jobs.rust > plain.rust + 0.05, "workplaces shade Austin: " + jobs.rust);
+  assert.ok(jobs.rust > plain.rust + 0.05, "workplaces shade Austin: " + jobs.rust + " " + errors.join(" | "));
   await shot(page, "heat-jobs");
   // Panning stays smooth with the layer on.
   const fps = await page.evaluate(

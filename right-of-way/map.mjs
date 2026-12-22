@@ -9,6 +9,7 @@ import { region } from "./region.mjs";
 import { offset, ribbons, ringRadius } from "./ribbons.mjs";
 import { mids } from "./lot.mjs";
 import { field as heatField, palettes, shade as shadeHeat } from "./heat.mjs";
+import { jobsWithCampuses } from "./growth.mjs";
 export const colors = [
   "#ed5027",
   "#2365cf",
@@ -411,10 +412,26 @@ export function createMap(canvas, geo, data, s, ui) {
   // Census layers in five log steps with rounded edges (heat.mjs): each tile
   // is shaded at half size and scaled up smoothly, which softens the edges.
   const heats = {};
-  let shadeBuf = null;
+  let shadeBuf = null,
+    campusPrint = "";
+  // Open campuses add their jobs to the jobs heat map: redraw it when one opens.
+  function campusHeat() {
+    const print = (s.growth?.campuses || [])
+      .filter((c) => c.opens <= s.month)
+      .map((c) => c.p.join() + ":" + c.jobs)
+      .join(";");
+    if (print === campusPrint) return;
+    campusPrint = print;
+    delete heats.work;
+    for (const k of [...tiles.keys()]) if (k.startsWith("work|")) tiles.delete(k);
+  }
   function heat(kind) {
     return (g, zz, l, t, r, b) => {
-      const f = (heats[kind] ||= heatField(data.zones, data[kind], region.bounds));
+      const f = (heats[kind] ||= heatField(
+        data.zones,
+        kind === "work" ? jobsWithCampuses(data, s) : data[kind],
+        region.bounds,
+      ));
       const T = g.canvas.width,
         S = T / 2;
       shadeBuf ||= document.createElement("canvas");
@@ -1118,6 +1135,32 @@ export function createMap(canvas, geo, data, s, ui) {
       }
       if (z < 0.22) dot(site.p, 4, open ? "#007758" : "#b47120", "white", 1);
     }
+    // Employer campuses won with your land (growth.mjs) fill the lot you drew:
+    // dark once open, amber while it is built, with its floor plan inside.
+    for (const c of ui.showSites === false ? [] : s.growth?.campuses || []) {
+      if (!c.ring?.length || !near(c.p, l, t, r, b, pad + 600)) continue;
+      const open = c.opens <= s.month,
+        plan = z > 0.25;
+      polygon(
+        c.ring,
+        open
+          ? plan ? "#2b2f3a40" : "#2b2f3aa6"
+          : plan ? "#f4b74b4d" : "#f4b74b99",
+        open ? "#1b1e26" : "#8a5a12",
+        2,
+      );
+      if (plan) {
+        g.save();
+        g.clip();
+        polygon(
+          c.ring.map((q) => q.map((v, i) => c.p[i] + (v - c.p[i]) * 0.8)),
+          open ? "#3b4151" : "#e7a83a",
+          open ? "#14161c" : "#8a5a12",
+          1.5,
+        );
+        g.restore();
+      }
+    }
     // Develop tab: each station area, tinted by how full it is.
     if (ui.tab === 3)
       for (const a of ui.areas || [])
@@ -1214,18 +1257,23 @@ export function createMap(canvas, geo, data, s, ui) {
       g.fillStyle = "#fff";
       g.fillText(["⌂", "▥", "$", "M", "P"][site.plan.use] || "·", a, u + 4);
     }
-    // Employer campuses won with your land (growth.mjs): a dark square.
+    // Each campus's mark on its lot: a round badge like the developments',
+    // or a square for one with no lot outline.
     for (const c of s.growth?.campuses || []) {
       if (!near(c.p, l, t, r, b, pad)) continue;
       const [a, u] = sp(c.p),
-        k = 11;
-      g.fillStyle = c.opens > s.month ? "#995719" : "#2b2f3a";
-      g.strokeStyle = "white";
-      g.lineWidth = 2;
-      g.beginPath();
-      g.rect(a - k, u - k, 2 * k, 2 * k);
-      g.fill();
-      g.stroke();
+        k = 11,
+        fill = c.opens > s.month ? "#995719" : "#2b2f3a";
+      if (c.ring?.length) dot(c.p, 10, fill, "white", 2);
+      else {
+        g.fillStyle = fill;
+        g.strokeStyle = "white";
+        g.lineWidth = 2;
+        g.beginPath();
+        g.rect(a - k, u - k, 2 * k, 2 * k);
+        g.fill();
+        g.stroke();
+      }
       g.textAlign = "center";
       g.font = "bold 12px system-ui";
       g.fillStyle = "#fff";
@@ -1410,6 +1458,7 @@ export function createMap(canvas, geo, data, s, ui) {
       c.fillStyle = "rgba(247, 246, 241, 0.62)";
       c.fillRect(0, 0, c.canvas.width, c.canvas.height);
       c.restore();
+      if (ui.heat === "work") campusHeat();
       blit(ui.heat);
     }
     if (ui.rails && layers.freight) blit("rails");

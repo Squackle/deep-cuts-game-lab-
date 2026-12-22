@@ -85,6 +85,13 @@ test("real streets: a tap downtown snaps to the street beside it", () => {
   // A fresh lot passes the site rules on owned dry land.
   const s = { owned: ["-1,-1", "0,-1", "-1,0", "0,0"], sites: [], stations: [], lines: [] };
   assert.equal(validSite(ring, s, () => false), "");
+  // A campus built on land you sold keeps that land: no new lot over it.
+  const [cx, cy] = ring.reduce((a, q) => [a[0] + q[0] / ring.length, a[1] + q[1] / ring.length], [0, 0]);
+  const campus = (k) => ({ p: [cx, cy], ring: ring.map(([x, y]) => [cx + (x - cx) * k, cy + (y - cy) * k]), jobs: 2000, opens: 0 });
+  for (const k of [0.5, 1, 2])
+    assert.match(validSite(ring, { ...s, growth: { campuses: [campus(k)] } }, () => false), /campus/);
+  const away = { ...campus(1), p: [cx + 5000, cy], ring: ring.map(([x, y]) => [x + 5000, y]) };
+  assert.equal(validSite(ring, { ...s, growth: { campuses: [away] } }, () => false), "");
 });
 
 test("taps on the lot find corners first, then + dots, edges and the middle", () => {

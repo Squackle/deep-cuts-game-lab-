@@ -175,3 +175,41 @@ test("forecast: campuses bring riders once open", async () => {
   ).rides;
   assert.equal(later, without);
 });
+
+test("open campuses add their jobs to the jobs map, the nearest cell, and reach", async () => {
+  const { campusZones, jobsWithCampuses, openCampuses } = await import(
+    "../right-of-way/growth.mjs"
+  );
+  const ring = [
+    [-60, -60],
+    [60, -60],
+    [60, 60],
+    [-60, 60],
+  ];
+  const state = {
+    month: 30,
+    growth: {
+      campuses: [
+        { p: [700, 20], ring, jobs: 3000, kind: "Tech campus", opens: 24 },
+        { p: [0, 0], ring, jobs: 9000, kind: "Film studio", opens: 40 },
+      ],
+    },
+  };
+  const data = {
+    zones: [
+      [250, 250],
+      [750, 250],
+      [2250, 250],
+    ],
+    work: [10, 20, 30],
+  };
+  // Only the open one counts, at the cell nearest its lot.
+  assert.deepEqual(openCampuses(state), [{ phase: "open", p: [700, 20], jobs: 3000, occupancy: 1 }]);
+  assert.deepEqual([...campusZones(data.zones, state)], [[1, 3000]]);
+  assert.deepEqual(jobsWithCampuses(data, state), [10, 3020, 30]);
+  assert.equal(jobsWithCampuses(data, { growth: { campuses: [] } }), data.work);
+  // The jobs reached in 30 minutes count it like a development's jobs.
+  const { reach } = await import("../right-of-way/reach.mjs");
+  const near = reach([], { ...data, home: [0, 0, 0] }, [700, 20], { sites: openCampuses(state) });
+  assert.ok(near.jobs >= 3000);
+});
