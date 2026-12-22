@@ -32,6 +32,7 @@ import { forecast as forecastPlan, outlook, years } from "./outlook.mjs";
 import { createMap } from "./map.mjs";
 import { curve, moved } from "./curves.mjs";
 import { railGraph, nearest, follow } from "./rails.mjs";
+import { setOld } from "./corridors.mjs";
 import { compare, reach as jobsWithin } from "./reach.mjs";
 import { createTiming } from "./timing.mjs";
 import { blocked, runwayAt, why } from "./airports.mjs";
@@ -386,7 +387,9 @@ async function file(path) {
   return path.startsWith("commutes") ? new Uint16Array(bytes) : bytes;
 }
 async function start() {
-  const [base, streetMap, zones, od, graph, buildings] = await Promise.all(
+  // rails.json also prices track on old rail corridors, so it loads with the
+  // rest; the game still starts without it (no corridor discount then).
+  const [base, streetMap, zones, od, graph, buildings, rails] = await Promise.all(
     [
       "base.json",
       "road.json",
@@ -394,8 +397,11 @@ async function start() {
       "commutes.z.bin",
       "streets.z.bin",
       "buildings.bin",
-    ].map(file),
+      "rails.json",
+    ].map((n) => (n === "rails.json" ? file(n).catch(() => null) : file(n))),
   );
+  railData = rails;
+  setOld(rails);
   data = census(zones, od);
   $("source").innerHTML =
     '<a href="https://lehd.ces.census.gov/data/">US Census LODES 8</a> · Texas 2022 JT01 primary jobs. ' +
@@ -423,7 +429,13 @@ async function start() {
     });
     sim.onmessage = heard;
     sim.onerror = () => (sim = null);
-    sim.postMessage({ kind: "load", zones, od, graph: graph.slice(0) });
+    sim.postMessage({
+      kind: "load",
+      zones,
+      od,
+      graph: graph.slice(0),
+      old: rails?.old || null,
+    });
   } catch {
     sim = null;
   }
@@ -1138,11 +1150,12 @@ const crossesSite = (path, kind = d.method) =>
   );
 // Real rail lines, loaded the first time they are shown.
 let railNet = null,
-  railLoading = false;
+  railLoading = false,
+  railData = null;
 function showRails() {
   if (railNet || railLoading || !ui.rails) return;
   railLoading = true;
-  file("rails.json")
+  (railData ? Promise.resolve(railData) : file("rails.json"))
     .then((data) => {
       railNet = railGraph(data);
       map.rails(data);
@@ -1198,7 +1211,7 @@ function bend(p) {
           legs: [...d.legs, drawn(last, [...via, ...along], pos)],
         },
         s.owned,
-      ).rights
+      ).locked
     )
       return notify("Unlock the districts on the way first.");
   }
@@ -1347,7 +1360,7 @@ function editStop(pos) {
     );
     if (strip) return notify(why(strip, d.mode));
   }
-  if (d.mode < 3 && quote({ ...d, ...next }, s.owned).rights)
+  if (d.mode < 3 && quote({ ...d, ...next }, s.owned).locked)
     return notify("Unlock the districts between stations first.");
   ui.edits.push({ points: d.points, legs: d.legs, kinds: d.kinds });
   Object.assign(d, next);
@@ -1433,7 +1446,7 @@ function shapeFault(changed) {
     const strip = blocked([way], d.mode, kindAt(d, j));
     if (strip) return why(strip, d.mode);
   }
-  if (d.mode < 3 && quote(d, s.owned).rights)
+  if (d.mode < 3 && quote(d, s.owned).locked)
     return "Unlock the districts on the way first.";
   return "";
 }
@@ -1552,7 +1565,7 @@ function selectStation(p) {
         d.kinds.push(d.method);
       }
       d.points.push(pos);
-      if (d.mode < 3 && quote(d, s.owned).rights) {
+      if (d.mode < 3 && quote(d, s.owned).locked) {
         d.points.pop();
         d.legs.pop();
         d.kinds.pop();
@@ -1923,6 +1936,15 @@ function build() {
     row("Connected · " + q.km.toFixed(2) + " km", d.points.length) +
     (q.curves >= 0.05
       ? row("Curves", "+" + q.curves.toFixed(1) + " min")
+      : "") +
+    // Track on an old rail corridor: no rights, cheaper and quicker at surface.
+    (q.old >= 0.05
+      ? row(
+          '<span title="Old rail corridor: no rights to buy, surface track 30% cheaper and quicker to build">Old rail · ' +
+            q.old.toFixed(1) +
+            " km</span>",
+          "−" + money(q.saved),
+        )
       : "") +
     (ready
       ? // Riders once built up, network gain, profit a month, payback.

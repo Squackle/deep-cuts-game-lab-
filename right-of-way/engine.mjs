@@ -10,6 +10,7 @@ import { changes, kindAt } from "./depth.mjs";
 import { region } from "./region.mjs";
 import { curve, slowdown } from "./curves.mjs";
 import { lineWear } from "./renewal.mjs";
+import { onOld, reuse } from "./corridors.mjs";
 // Distances in metres, capital in millions USD, time in minutes.
 export const modes = [
   // name, km/h including stops, $M/km, $M/stop, minutes between departures, $/vehicle hour, capacity
@@ -83,7 +84,10 @@ export function quote(line, owned) {
   const [cruise, dwell] = service[mode];
   let km = 0,
     rights = 0,
-    track = 0;
+    track = 0,
+    old = 0,
+    saved = 0,
+    locked = 0;
   // A rail line may change construction from leg to leg; a station is built
   // for the deepest (dearest) track it serves.
   const rateOf = (k) => perKm + (mode < 2 ? 0 : (guideway[k] ?? 0));
@@ -98,7 +102,11 @@ export function quote(line, owned) {
       leg = curve(leg, mode);
       lost += slowdown(legs[i - 1], cruise).lost;
     }
-    const rate = rateOf(kindAt(line, i - 1));
+    const kind = kindAt(line, i - 1),
+      rate = rateOf(kind),
+      // Rail along an old corridor needs no rights; at surface level the
+      // graded bed is there too, so the base track costs less.
+      cut = kind === "surface" ? perKm * reuse.surface : 0;
     for (let j = 1; j < leg.length; j++) {
       const a = leg[j - 1],
         b = leg[j],
@@ -106,16 +114,17 @@ export function quote(line, owned) {
       km += length;
       track += length * rate;
       const n = Math.ceil(length * 50);
-      for (let k = 0; k < n; k++)
-        if (
-          !mine.has(
-            tile([
-              a[0] + ((b[0] - a[0]) * (k + 0.5)) / n,
-              a[1] + ((b[1] - a[1]) * (k + 0.5)) / n,
-            ]),
-          )
-        )
-          rights += length / n;
+      for (let k = 0; k < n; k++) {
+        const x = a[0] + ((b[0] - a[0]) * (k + 0.5)) / n,
+          y = a[1] + ((b[1] - a[1]) * (k + 0.5)) / n;
+        const free = mine.has(tile([x, y]));
+        if (!free) locked += length / n;
+        if (mode >= 2 && onOld(x, y)) {
+          old += length / n;
+          track -= (length / n) * cut;
+          saved += (length / n) * (cut + (free ? 0 : 2));
+        } else if (!free) rights += length / n;
+      }
     }
     times.push((km * 60) / cruise + i * dwell + lost);
   }
@@ -144,6 +153,11 @@ export function quote(line, owned) {
     station,
     times,
     rights,
+    // km over districts not yet unlocked, old corridors included.
+    locked,
+    // km on old rail corridors and $M those saved (corridors.mjs).
+    old,
+    saved,
     portals,
     levels,
     cost:

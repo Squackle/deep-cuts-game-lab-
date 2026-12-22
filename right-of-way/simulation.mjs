@@ -4,11 +4,13 @@ import { census, forecast } from "./engine.mjs";
 import { streets } from "./streets.mjs";
 import { forecast as planned } from "./outlook.mjs";
 import { compare } from "./reach.mjs";
+import { setOld } from "./corridors.mjs";
 let data, roads;
 self.onmessage = ({ data: m }) => {
   if (m.kind === "load") {
     data = census(m.zones, m.od);
     roads = streets(m.graph);
+    setOld(m.old ? { old: m.old } : null);
     return;
   }
   if (m.kind === "route")

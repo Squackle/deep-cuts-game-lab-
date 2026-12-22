@@ -944,9 +944,8 @@ test("real rail lines show from Layers, and rail bends on them follow the track"
   );
   const tap = async (p) => page.mouse.click(...(await spot(page, p)));
   await page.click("#layers");
-  const loaded = page.waitForResponse((r) => r.url().endsWith("rails.json"));
+  // rails.json loads with the game (it also prices old rail corridors).
   await page.check("#rails");
-  assert.equal((await loaded).status(), 200);
   await page.click("#layers");
   await page.waitForTimeout(500);
   await shot(page, "real-rail");
@@ -981,6 +980,41 @@ test("real rail lines show from Layers, and rail bends on them follow the track"
   await page.reload();
   await ready(page);
   assert.equal(await page.isChecked("#rails"), true);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test("old rail corridors show with real rail and make track along them cheaper", async () => {
+  // A regional draft on the MoKan corridor from east Austin toward Pflugerville.
+  const mokan = [
+    [7496, 333],
+    [8406, -1552],
+    [8390, -2293],
+    [8594, -3666],
+    [9387, -5187],
+  ];
+  const draft = {
+    mode: 3,
+    method: "surface",
+    kinds: ["surface"],
+    fare: 4,
+    points: [mokan[0], mokan.at(-1)],
+    legs: [mokan],
+    via: [],
+  };
+  const { page, errors } = await open(save([], { cash: 9000, draft }));
+  await page.click("#layers");
+  await page.check("#rails");
+  await page.click("#layers");
+  const old = page.locator("#panel .row", { hasText: "Old rail" });
+  await old.waitFor();
+  const text = await old.innerText();
+  const km = Number(text.match(/([\d.]+) km/)[1]);
+  assert.ok(km > 5 && km < 7, text);
+  assert.match(text, /−\$/);
+  await page.selectOption("#city", "Round Rock");
+  await page.waitForTimeout(800);
+  await shot(page, "old-rail-corridor");
   assert.deepEqual(errors, []);
   await page.close();
 });

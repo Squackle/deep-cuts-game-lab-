@@ -1,6 +1,7 @@
 // Plays scripted Right of Way strategies month by month under the money rules
 // and prints cash, rides and monthly net. Run: node scripts/right-of-way-economy-sim.mjs
 import { readFileSync } from "node:fs";
+import { setOld } from "../right-of-way/corridors.mjs";
 import { census, forecast, quote, tile } from "../right-of-way/engine.mjs";
 import { update as rushHour } from "../right-of-way/rush.mjs";
 import { borrow, coversFares, settle, uplift } from "../right-of-way/economy.mjs";
@@ -10,6 +11,8 @@ import { advance, income } from "../right-of-way/operations.mjs";
 import { districtPrice, landRate, project, sqft } from "../right-of-way/land.mjs";
 
 const load = (n) => readFileSync(new URL("../right-of-way/" + n, import.meta.url));
+// Track on old rail corridors costs what the game charges (corridors.mjs).
+setOld(JSON.parse(load("rails.json")));
 const bytes = load("commutes.bin");
 const data = census(
   JSON.parse(load("zones.json")),

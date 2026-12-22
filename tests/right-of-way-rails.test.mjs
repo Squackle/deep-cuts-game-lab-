@@ -66,7 +66,7 @@ test("real rail data covers the corridor and is connected along it", () => {
   const data = JSON.parse(
     readFileSync(new URL("../right-of-way/rails.json", import.meta.url)),
   );
-  assert.deepEqual(Object.keys(data).sort(), ["freight", "passenger"]);
+  assert.deepEqual(Object.keys(data).sort(), ["freight", "old", "passenger"]);
   const g = railGraph(data);
   for (const [a, b] of [
     [[-9400, 20200], [6200, -26700]], // Buda to Round Rock
@@ -82,4 +82,34 @@ test("real rail data covers the corridor and is connected along it", () => {
       Math.hypot(to.p[0] - from.p[0], to.p[1] - from.p[1]);
     assert.ok(ratio > 1 && ratio < 1.3, String(ratio));
   }
+});
+
+test("old rail corridors include the MoKan line from east Austin to Georgetown", async () => {
+  const { setOld, oldAlong } = await import("../right-of-way/corridors.mjs");
+  const data = JSON.parse(
+    readFileSync(new URL("../right-of-way/rails.json", import.meta.url)),
+  );
+  // East Austin (by US 183) to Pflugerville, then on to Georgetown.
+  const g = railGraph({ old: data.old });
+  const a = nearest(g, [7290, 370], 200),
+    b = nearest(g, [11070, -24360], 200),
+    c = nearest(g, [5410, -38750], 300);
+  assert.ok(a && b && c, "MoKan pieces are in the data");
+  const path = follow(g, a.p, b.p);
+  assert.ok(path, "one piece from east Austin to Pflugerville");
+  const ratio =
+    length([a.p, ...path, b.p]) / Math.hypot(b.p[0] - a.p[0], b.p[1] - a.p[1]);
+  assert.ok(ratio < 1.2, String(ratio));
+  setOld(data);
+  assert.ok(oldAlong([a.p, ...path, b.p]) > 20000);
+  setOld(null);
+  // Old corridors never sit on top of running track.
+  const live = railGraph({ freight: data.freight, passenger: data.passenger });
+  let close = 0,
+    all = 0;
+  for (const lines of Object.values(data.old))
+    for (const l of lines)
+      for (let i = 0; i < l.length; i += 2, all++)
+        if (nearest(live, [l[i], l[i + 1]], 10)) close++;
+  assert.ok(close / all < 0.05, close + " of " + all);
 });
