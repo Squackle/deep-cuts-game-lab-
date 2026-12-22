@@ -121,6 +121,17 @@ import {
   pack,
   stats as shareStats,
 } from "./share.mjs";
+import {
+  dailyKey,
+  dailyOn,
+  dailyState,
+  modeUrl,
+  over,
+  readStats,
+  today,
+  value,
+} from "./daily.mjs";
+import { createDaily } from "./daily-ui.mjs";
 import { clip, deliver, still } from "./picture.mjs";
 const $ = (id) => document.getElementById(id);
 // #net=… opens someone's shared network in a copy that is never saved. It
@@ -129,7 +140,16 @@ const shared = await fromHash(location.hash);
 const viewing = !!shared && !shared.error;
 // ?sandbox opens the no-budget sandbox, in its own save slot.
 const sandbox = sandboxOn(location.search) || viewing;
-const key = viewing ? null : sandbox ? sandboxKey : careerKey,
+// ?daily opens today's shared map, in its own save slot (see daily.mjs).
+const dailyMode = !sandbox && dailyOn(location.search),
+  day = dailyMode ? today() : "";
+const key = viewing
+    ? null
+    : sandbox
+      ? sandboxKey
+      : dailyMode
+        ? dailyKey
+        : careerKey,
   num = (n) => Math.round(n).toLocaleString("en-US");
 // Whole millions drop the ".00" (rewards, milestones).
 const cash = (n) => money(n).replace(".00M", "M");
@@ -195,7 +215,7 @@ const initial = {
   month: 0,
   bonus: false,
 };
-let s = sandbox ? sandboxState() : initial,
+let s = sandbox ? sandboxState() : dailyMode ? dailyState(day) : initial,
   fresh = true;
 if (viewing) {
   s.lines = shared.lines;
@@ -204,10 +224,23 @@ if (viewing) {
   s.nextLine = shared.nextLine;
 } else
   try {
-    const saved = localStorage.getItem(key);
-    fresh = !saved;
-    s = JSON.parse(saved) || s;
+    const saved = localStorage.getItem(key),
+      old = JSON.parse(saved);
+    // Yesterday's daily save gives way to today's map.
+    if (!dailyMode || old?.daily?.day === day) {
+      fresh = !saved;
+      s = old || s;
+    }
   } catch {}
+if (dailyMode) {
+  fresh = false;
+  // A second run of the day is practice: the first finished one counts.
+  try {
+    if (!s.daily.done && readStats(localStorage).days[day])
+      s.daily.practice = true;
+    s.coached ||= !!JSON.parse(localStorage.getItem(careerKey))?.coached;
+  } catch {}
+}
 // The sandbox skips the guide; it has its own paragraph there.
 if (sandbox) (prepare(s), (fresh = false));
 migrate(s);
@@ -314,6 +347,7 @@ const stationsTab = createStations({
 });
 let reviewed = "",
   reviewCache = null;
+let daily = null;
 let speed = 0,
   results,
   data,
@@ -638,12 +672,42 @@ function status() {
         : "")
     : "Every ride milestone reached";
   challenge();
+  if (daily) daily.card(s.daily.done?.score ?? standing(results));
   $("net").textContent = (results.net >= 0 ? "+" : "") + money(results.net);
   $("net").style.color = results.net >= 0 ? "#82e2bc" : "#ff9678";
   $("date").textContent = new Date(2026, s.month, 1).toLocaleDateString(
     "en-US",
     { month: "short", year: "numeric" },
   );
+}
+// Daily map score now: cash − debt + what the property would sell for.
+function standing(r) {
+  let sites = 0;
+  s.sites.forEach((v, i) => {
+    sites += saleValue(
+      v,
+      (site, u) => income(site, u, r.markets?.[i], s.month),
+      s.lines,
+      s.month,
+    );
+  });
+  return value(s, sites);
+}
+// Ten years are up: pause, keep the result and show it.
+function endDaily() {
+  play(0);
+  const r = now();
+  sound.play("goal");
+  daily.finish(standing(r), r).then(save);
+  save();
+  status();
+}
+// The daily town fills the view, with room for the panel.
+function lookAt() {
+  const w = canvas.clientWidth,
+    h = canvas.clientHeight;
+  map.focus([s.daily.p]);
+  map.zoom(Math.min((w <= 760 ? w * 0.94 : w - 340) / 17000, h / 17000) / 0.52);
 }
 function refresh() {
   pending = null;
@@ -875,8 +939,14 @@ function month() {
   }
   worksTick();
   if (finished.length) coachUpdate();
+  if (daily && over(s) && !s.daily.done) endDaily();
 }
 function play(n) {
+  // The daily map stops after ten years; play shows the results again.
+  if (n && daily && over(s)) {
+    n = 0;
+    daily.show();
+  }
   speed = ui.speed = n;
   $("speed").innerHTML = [
     icon("M8 5v14M16 5v14"),
@@ -3326,6 +3396,22 @@ const vehicle =
 const car =
   "M5 17h14M6 17v2M18 17v2M4 17v-5l2-5h12l2 5v5M4 12h16M8 14.5h.01M16 14.5h.01";
 function setup() {
+  if (dailyMode) {
+    daily = createDaily({
+      s,
+      $,
+      onCity: () => {
+        save();
+        location.href = modeUrl(location.href, "");
+      },
+      onAgain: () => {
+        resetting = true;
+        localStorage.removeItem(key);
+        location.reload();
+      },
+    });
+    lookAt();
+  }
   document.body.insertAdjacentHTML(
     "beforeend",
     '<div id="gain" class="gain" hidden></div><div id="depth" class="gain depth" hidden></div>',
@@ -3426,6 +3512,7 @@ function setup() {
   on("plus", () => map.zoom(1.5));
   on("minus", () => map.zoom(1 / 1.5));
   on("center", () => {
+    if (dailyMode) return lookAt();
     map.go(0);
     $("city").selectedIndex = 0;
   });
@@ -3491,11 +3578,33 @@ function setup() {
   const swap = () => {
     save();
     // A shared network goes back to the city, without the link.
-    location.href = switchTo(
+    location.href = modeUrl(
       viewing ? location.href.split("#")[0] : location.href,
-      !sandbox,
+      sandbox ? "" : "sandbox",
     );
   };
+  // Daily map in and out: the header calendar and the guide's button.
+  document.body.classList.toggle("daily", dailyMode);
+  const toDaily = () => {
+    save();
+    location.href = modeUrl(
+      viewing ? location.href.split("#")[0] : location.href,
+      dailyMode ? "" : "daily",
+    );
+  };
+  $("daily-go").innerHTML = dailyMode
+    ? icon("M3 11l9-8 9 8M5 10v10h14V10M10 20v-6h4v6")
+    : icon("M4 6h16v14H4zM4 10h16M8 3v4M16 3v4");
+  $("daily-go").title = $("daily-go").ariaLabel = dailyMode
+    ? "Back to my city"
+    : "Daily map · same start for everyone";
+  on("daily-go", toDaily);
+  $("day-go").textContent = dailyMode ? "Back to my city" : "Daily map";
+  on("day-go", toDaily);
+  if (dailyMode) {
+    $("where").textContent = "#" + s.daily.n + " · " + s.daily.place;
+    $("reset").textContent = "Restart today's map";
+  }
   $("sandbox").innerHTML = sandbox
     ? icon("M3 11l9-8 9 8M5 10v10h14V10M10 20v-6h4v6")
     : icon("M4 20h16M6 20l2-9h8l2 9M9 11V7a3 3 0 0 1 6 0v4");
@@ -3523,7 +3632,9 @@ function setup() {
       confirm(
         sandbox
           ? "Clear the sandbox and start a blank one? Your city is not touched."
-          : "Delete your local Right of Way save and start again?",
+          : dailyMode
+            ? "Start today's map again? Only your first finished run is scored. Your city is not touched."
+            : "Delete your local Right of Way save and start again?",
       )
     ) {
       resetting = true;
