@@ -8,6 +8,7 @@ import { fares, clampFare } from "./finance.mjs";
 import { range, standard } from "./fleet.mjs";
 import { palette, track } from "./lines.mjs";
 import { distance } from "./engine.mjs";
+import { tidy } from "./depth.mjs";
 
 export const version = 1;
 export const methods = ["surface", "cut", "deep", "elevated"];
@@ -115,6 +116,10 @@ export function pack(s, results) {
         Math.round((l.cost || 0) * 100),
         flat(l.points),
         legs ? legs.map(flat) : 0,
+        // Mixed construction: one alignment per leg.
+        ...(Array.isArray(l.kinds) && l.mode >= 2
+          ? [l.kinds.map((k) => Math.max(0, methods.indexOf(k)))]
+          : []),
       ];
     }),
     S: flat(
@@ -132,8 +137,9 @@ export function unpack(o) {
     month = Math.round(num(o.m, 0, 12000));
   let stops = 0;
   const lines = o.L.map((a, i) => {
-    if (!Array.isArray(a) || a.length !== 9) throw new Error("line");
-    const [mode, method, fare, every, col, opened, cost, pts, legs] = a;
+    if (!Array.isArray(a) || (a.length !== 9 && a.length !== 10))
+      throw new Error("line");
+    const [mode, method, fare, every, col, opened, cost, pts, legs, kinds] = a;
     if (!Number.isInteger(mode) || mode < 0 || mode > 4) throw new Error("mode");
     const points = unflat(pts, budget);
     if (points.length < 2) throw new Error("stops");
@@ -167,6 +173,16 @@ export function unpack(o) {
     };
     if (Number.isFinite(every) && every > 0)
       l.every = num(every / 2, range[mode][0], range[mode][1], standard[mode]);
+    if (kinds !== undefined && mode >= 2) {
+      if (
+        !Array.isArray(kinds) ||
+        kinds.length !== points.length - 1 ||
+        !kinds.every((k) => Number.isInteger(k) && methods[k])
+      )
+        throw new Error("kinds");
+      l.kinds = kinds.map((k) => methods[k]);
+      tidy(l);
+    }
     return l;
   });
   // Every stop is a station; other built stations come along too.

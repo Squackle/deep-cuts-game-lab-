@@ -172,7 +172,7 @@ test("links that are out of shape or over a cap are refused", () => {
   assert.throws(bad((o) => (o.L[0][7] = [caps.far + 1, 0, 5, 5])), /far/);
   assert.throws(bad((o) => (o.L[0][7] = [0, 0])), /stops/);
   assert.throws(bad((o) => (o.L[0][8] = [o.L[0][8][0]])), /legs/);
-  assert.throws(bad((o) => o.L[0].push(1)), /line/);
+  assert.throws(bad((o) => o.L[0].push(1, 1)), /line/);
   assert.throws(bad((o) => (o.L = Array(caps.lines + 1).fill(o.L[0]))), /lines/);
   assert.throws(
     bad((o) => {
@@ -232,6 +232,27 @@ test("a link that unpacks past the byte cap is stopped", async () => {
   const code = await encode(o);
   assert.ok(code.length < caps.code);
   await assert.rejects(decode(code), /too big/);
+});
+
+test("mixed construction comes back leg by leg", async () => {
+  const mixed = {
+    ...rail,
+    method: "cut",
+    kinds: ["surface", "deep"],
+  };
+  const got = await decode(await encode(pack({ ...state, lines: [mixed, bus] }, results)));
+  assert.deepEqual(got.lines[0].kinds, ["surface", "deep"]);
+  assert.equal(got.lines[1].kinds, undefined, "buses have none");
+  // A uniform list folds back into the line's method.
+  const o = pack({ ...state, lines: [{ ...rail, kinds: ["deep", "deep"] }] }, results);
+  const one = unpack(o).lines[0];
+  assert.equal(one.method, "deep");
+  assert.equal(one.kinds, undefined);
+  // Wrong length or unknown kinds are refused.
+  o.L[0][9] = [2];
+  assert.throws(() => unpack(o), /kinds/);
+  o.L[0][9] = [2, 7];
+  assert.throws(() => unpack(o), /kinds/);
 });
 
 test("a big network still makes a link of reasonable length", async () => {
