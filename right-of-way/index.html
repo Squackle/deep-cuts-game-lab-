@@ -45,6 +45,7 @@
         <div id="speed"></div>
       </div>
       <div class="corner">
+        <button id="daily-go" title="Daily map"></button>
         <button id="sandbox" title="Sandbox"></button>
         <button id="sound" title="Sound on" aria-label="Sound"></button>
         <button id="help" title="Guide and data sources">?</button>
@@ -120,6 +121,7 @@
       <div id="markers"></div>
       <div id="goal" role="status" hidden></div>
       <div id="shared" role="status" hidden></div>
+      <div id="daily" role="status" hidden></div>
       <div id="coach" role="status" hidden>
         <b>1/4</b><span id="coachText"></span
         ><button id="coachSkip" aria-label="Skip tips" title="Skip tips">
@@ -278,6 +280,14 @@
         for construction months). Milestones, grants and challenges are off.
         The sandbox has its own save, so your city is never touched.
       </p>
+      <h3>Daily map</h3>
+      <p>
+        One start a day for everyone: the same town, four districts and cash.
+        Play ten years; your score is cash less debt plus what your property
+        would sell for. Doing nothing scores the starting cash. Only your first
+        finished run of the day counts. It has its own save, so your city is
+        never touched. A new map comes at midnight Central time.
+      </p>
       <h3>Share</h3>
       <p>
         Share on the Lines tab makes a link with your network and its stats
@@ -285,7 +295,8 @@
         saves; Remix copies it into your sandbox to change.
       </p>
       <div class="modes-row">
-        <button id="mode" class="primary">Open sandbox</button>
+        <button id="day-go" class="primary">Daily map</button>
+        <button id="mode">Open sandbox</button>
         <button id="reset">Reset local game</button>
       </div>
     </dialog>
