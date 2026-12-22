@@ -6,6 +6,7 @@ import { sprites, flat } from "./sprites.mjs";
 import { below, kindAt } from "./depth.mjs";
 import { behind, busyness, day as serviceDay, hourOf, stall, visual } from "./rush.mjs";
 import { laneAt, ribbons, SPACING } from "./ribbons.mjs";
+import { vehicle } from "./vehicles.mjs";
 // Precompute paths and entrances once. Each train repeats a round trip on a visual clock.
 function path(points) {
   const lengths = [0];
@@ -224,7 +225,7 @@ export function movement(map, s, ui) {
         });
         // Legs in a tunnel: trains there run dark with their windows lit.
         const dark = legs.map((_, k) => below(kindAt(l, k)));
-        return { i, stops, legs, dark, rail: l.mode >= 2, color: l.color, rib: bundle.lines[i] };
+        return { i, stops, legs, dark, rail: l.mode >= 2, mode: l.mode, color: l.color, rib: bundle.lines[i] };
       });
     }
     // Riders walking between nearby stations to change lines; the busiest 60 paths.
@@ -381,29 +382,11 @@ export function movement(map, s, ui) {
         const turn = angle + (forward ? 0 : Math.PI),
           cos = Math.cos(turn),
           sin = Math.sin(turn),
-          size = r.rail ? 14 : 9,
           color = r.color || colors[r.i % colors.length];
-        if (r.dark[k]) {
-          // Underground: a dark car, the line colour along its roof and a
-          // row of lit windows.
-          fly.turned(x, y, cos, sin, -size, -5, size * 2, 11, "#050c12");
-          fly.turned(x, y, cos, sin, 1 - size, -4, size * 2 - 2, 8, "#1a262e");
-          fly.turned(x, y, cos, sin, 1 - size, -4, size * 2 - 2, 2, color);
-          for (let wx = 3 - size; wx < size - 4; wx += 4) {
-            fly.turned(x, y, cos, sin, wx, -1, 2, 3, "#ffd66b");
-            if (packed) fly.turned(x, y, cos, sin, wx, 0, 2, 2, "#3a2c08");
-          }
-        } else {
-          fly.turned(x, y, cos, sin, -size, -5, size * 2, 11, "#102a39");
-          fly.turned(x, y, cos, sin, 1 - size, -4, size * 2 - 2, 8, "#fff");
-          fly.turned(x, y, cos, sin, 2 - size, -3, size * 2 - 7, 6, color);
-          fly.turned(x, y, cos, sin, size - 4, -3, 2, 6, "#153446");
-          if (r.rail) fly.turned(x, y, cos, sin, -1, -4, 2, 8, "#153446");
-          // Packed at this hour: riders standing shoulder to shoulder.
-          if (packed)
-            for (let wx = 4 - size; wx < size - 6; wx += 3)
-              fly.turned(x, y, cos, sin, wx, -1, 2, 2, "#142b37");
-        }
+        // The line's vehicle: underground ones run dark with lit windows,
+        // packed ones show riders standing shoulder to shoulder.
+        for (const q of vehicle(r.mode, r.dark[k], packed, color))
+          fly.turned(x, y, cos, sin, q[0], q[1], q[2], q[3], q[4]);
         // Stopped by a breakdown: a soft amber light, blinking slowly.
         if (stopped && Math.floor(clock * 1.5) % 2 === 0)
           fly.turned(x, y, cos, sin, -2, -9, 4, 4, "#f2b233");
