@@ -85,6 +85,7 @@ import {
   rebuildCost,
   refitCost,
   rentRoll,
+  roomWith,
 } from "./market.mjs";
 import { lineCondition, renew, renewal, renewCost } from "./renewal.mjs";
 import { fares, migrateFares, record } from "./finance.mjs";
@@ -164,6 +165,33 @@ const money = (n) =>
     : Math.abs(n).toFixed(2) + "M");
 const row = (a, b) =>
   '<div class="row"><span>' + a + "</span><b>" + b + "</b></div>";
+// How full a station area is: a bar and a percent, green to amber to red.
+const fillBar = (built, room) => {
+  const f = room > 0 ? built / room : 0;
+  return (
+    '<span class="afill ' +
+    (f > 1 ? "over" : f > 0.75 ? "near" : "ok") +
+    '" title="' +
+    num(built) +
+    " / " +
+    num(room) +
+    ' homes + jobs"><i style="width:' +
+    Math.min(100, Math.round(f * 100)) +
+    '%"></i></span>' +
+    num(f * 100) +
+    "%"
+  );
+};
+// The station area nearest a point (as siteMarkets picks), or null.
+function areaAt(p) {
+  let best = null,
+    d = 1500;
+  for (const a of now().areas || []) {
+    const e = Math.hypot(a.p[0] - p[0], a.p[1] - p[1]);
+    if (e < d) (d = e), (best = a);
+  }
+  return best;
+}
 const button = (id, label, css = "", disabled = false) =>
   '<button id="' +
   id +
@@ -527,6 +555,7 @@ function now() {
 }
 function finish(quiet) {
   s.traffic = results.traffic;
+  ui.areas = results.areas || [];
   timing?.update();
   sync(results);
   goals();
@@ -2778,7 +2807,8 @@ function designer(lot) {
     // net once leased up at today's market.
     const m = now().markets?.[s.sites.indexOf(lot)],
       add = q.residents + q.jobs,
-      used = m ? (m.built + m.pipeline + add) / m.room : 0,
+      room = m ? roomWith(m, q) : 0,
+      used = m ? (m.built + m.pipeline + add) / room : 0,
       u = uplift(lot.p, s.lines, s.month),
       net = rentRoll(
         {
@@ -2815,14 +2845,8 @@ function designer(lot) {
         row("Total incl. site", money(q.cost + lot.cost + lot.clear)) +
         (m
           ? row(
-              "Area demand",
-              '<span class="' +
-                (used > 1 ? "neg" : "") +
-                '">' +
-                num(m.built + m.pipeline + add) +
-                " / " +
-                num(m.room) +
-                "</span>",
+              "Station area",
+              fillBar(m.built + m.pipeline + add, room),
             )
           : "") +
         row("Net rent / month", money(net)) +
@@ -2837,6 +2861,7 @@ function designer(lot) {
           name: q.name,
           residents: q.residents,
           jobs: q.jobs,
+          shops: q.shops,
           rent: q.rent,
           homes: q.homes,
           opens: s.month + q.time,
@@ -2906,7 +2931,7 @@ function portfolio() {
     (worn.length
       ? button("refitAll", "Refit " + worn.length + " · " + money(refitAll))
       : "") +
-    '<p class="note">Each stop\'s area takes a set number of new homes and jobs, more as riders use it. Build past that and leases and rents fall. Buildings wear out after 15 years and last 50, then need rebuilding. Managers set rents, renew leases, refit below 80% and rebuild old buildings.</p>' +
+    '<p class="note">Each stop\'s area takes a set number of new homes and jobs, more as riders use it and more each year it is open. Homes and offices at the same stop add room for each other, and new homes keep shops busy. Build past that and leases and rents fall. Buildings wear out after 15 years and last 50, then need rebuilding. Managers set rents, renew leases, refit below 80% and rebuild old buildings.</p>' +
     (s.sites.length
       ? ""
       : "<p>Build your first development to start collecting rent.</p>");
@@ -2976,14 +3001,7 @@ function portfolio() {
             : row("Monthly income", money(income(v, premium, m, s.month))) +
               row("Leased", num((v.occupancy ?? 1) * 100) + "%") +
               (m
-                ? row(
-                    "Area demand used",
-                    '<span class="' +
-                      (m.used > 1 ? "neg" : "") +
-                      '">' +
-                      num(m.used * 100) +
-                      "%</span>",
-                  )
+                ? row("Station area", fillBar(m.built, m.room))
                 : "") +
               (c < 1 || old
                 ? row(
@@ -3127,6 +3145,17 @@ function glance() {
     )
   );
 }
+const centre = (ring) =>
+  [0, 1].map((k) => ring.reduce((a, p) => a + p[k], 0) / ring.length);
+// Row with how full the station area around p is (with what is under way).
+function stationArea(p, lot) {
+  if (!p) return "";
+  const m = lot ? now().markets?.[s.sites.indexOf(lot)] : null;
+  if (m && m.area >= 0)
+    return row("Station area", fillBar(m.built + m.pipeline, roomWith(m)));
+  const a = areaAt(p);
+  return a ? row("Station area", fillBar(a.built + a.pipeline, a.room)) : "";
+}
 function land() {
   if (ui.portfolio) return portfolio();
   const lot = ui.site;
@@ -3163,6 +3192,7 @@ function land() {
     appendPanel(
       row("Corners", ui.ring.length) +
         row("Area", (area(ui.ring) / 4046.86).toFixed(2) + " acres") +
+        stationArea(ui.ring.length ? centre(ui.ring) : null) +
         button("back", "Undo corner", "", !ui.ring.length) +
         button(
           "review",
@@ -3186,6 +3216,7 @@ function land() {
     (occupied ? "Redevelopment" : "Greenfield") + " · " + phase;
   if (ring)
     appendPanel(row("Site", (area(ring) / 4046.86).toFixed(2) + " acres"));
+  if (phase !== "ready") appendPanel(stationArea(lot.p, lot));
   if (phase === "listed" || phase === "owned") {
     const v = impact(ring, false, db, cleared);
     ui.review = v;

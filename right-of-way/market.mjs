@@ -1,7 +1,10 @@
 // Property market for developments. Each station area can take a limited
 // number of new homes and jobs: a base amount, a share of the people already
-// living and working around the stop, and more for every rider using it.
-// Build past that and leases and rents fall. Buildings also pay upkeep and
+// living and working around the stop, more for every rider using it, and more
+// every year the stop has been open (busier stops grow faster). New homes and
+// jobs at one stop feed each other (offices bring people who want to live
+// nearby and homes bring workers), and shops are carried by the residents
+// around them. Build past that and leases and rents fall. Buildings also pay upkeep and
 // property tax, wear out after 15 years and can be refitted. After 50 years a
 // refit no longer holds them up: rents fall until they are rebuilt. Pure.
 // Money in millions USD a month.
@@ -10,8 +13,13 @@ export const market = {
   reach: 900, // m: a stop's area is the land closer to it than to other stops
   merge: 150, // m: stops this close count as one station
   base: 1000, // homes + jobs any station area takes
-  local: 0.2, // ...plus this share of residents and jobs already there
-  riders: 2, // ...plus this many per weekday rider boarding or leaving there
+  local: 0.1, // ...plus this share of residents and jobs already there
+  riders: 1, // ...plus this many per weekday rider boarding or leaving there
+  grow: 40, // ...plus this many a year since the stop opened
+  growRiders: 0.04, // ...and this many a year per weekday rider there
+  growYears: 20, // growth stops after this many years
+  mix: 0.25, // each new home or job adds room for this many of the other kind
+  shops: 0.1, // shop jobs each new resident keeps busy
   noi: 0.62, // site.rent is stored as 62% of full gross rent
   upkeep: 0.15, // running costs: share of full gross rent, paid even when empty
   tax: 0.018, // property tax: share of assessed value a year (Travis County ~1.8%)
@@ -107,22 +115,70 @@ export function rentRoll(site, uplift = 1, m = null, month = 0) {
   return { gross, upkeep, tax, net: gross - upkeep - tax };
 }
 
+// Room an area gains from mixing: new homes and non-shop jobs feed each
+// other up to the smaller of the two, and new residents keep shops busy.
+// (Shoppers already living there count in the area's base room.)
+// homes: new residents, jobs: new jobs (shops included), shops: new shop jobs.
+export function mixRoom(homes = 0, jobs = 0, shops = 0) {
+  const s = Math.min(shops, jobs);
+  return (
+    market.mix * 2 * Math.min(homes, jobs - s) +
+    Math.min(s, market.shops * homes)
+  );
+}
+
+// Shop jobs in a site: stored since Dec 2026, else worked out from its plan.
+export function shopJobs(site) {
+  if (site.shops != null) return site.shops;
+  const p = site.plan,
+    jobs = site.jobs || 0;
+  if (!p || !jobs) return 0;
+  if (p.use === 2) return jobs;
+  if (p.use !== 3) return 0;
+  const res = (p.share ?? 70) / 100,
+    retail = Math.min(1 / (p.stories || 1), 1 - res),
+    office = Math.max(0, 1 - res - retail),
+    per = retail / 440 + office / 225;
+  return per > 0 ? Math.round((jobs * retail) / 440 / per) : 0;
+}
+
+// Years of growth a stop opened at month `since` has had by `month`.
+export function grown(since, month, riders = 0) {
+  const years = Math.min(
+    market.growYears,
+    Math.max(0, (month - since) / 12),
+  );
+  return years * (market.grow + market.growRiders * riders);
+}
+
 // Station areas from the lines' stops, the existing residents and jobs in
 // each, and the riders using each stop. near(p, r, visit(zone, d)) walks
 // zones; people(zone) gives residents plus jobs; use[node] riders by stop node.
-export function areas(lines, use, near, people) {
-  const out = [];
+// o.month is today (for growth).
+export function areas(lines, use, near, people, o = {}) {
+  const out = [],
+    month = o.month ?? 0;
   let node = 0;
-  for (const l of lines)
+  for (const l of lines) {
+    const since = l.opened ?? month - market.growYears * 12;
     for (const p of l.points) {
       const a = out.find(
         (v) => Math.hypot(v.p[0] - p[0], v.p[1] - p[1]) < market.merge,
       );
       const riders = use ? use[node] || 0 : 0;
       node++;
-      if (a) a.riders += riders;
-      else out.push({ p, riders, people: 0, built: 0, pipeline: 0 });
+      if (a) (a.riders += riders), (a.since = Math.min(a.since, since));
+      else
+        out.push({
+          p,
+          riders,
+          since,
+          people: 0,
+          built: 0,
+          pipeline: 0,
+        });
     }
+  }
   const best = new Map();
   out.forEach((a, i) =>
     near(a.p, market.reach, (z, d) => {
@@ -131,12 +187,19 @@ export function areas(lines, use, near, people) {
     }),
   );
   for (const [z, [i]] of best) out[i].people += people(z);
-  for (const a of out)
-    a.room = market.base + market.local * a.people + market.riders * a.riders;
+  for (const a of out) {
+    a.grown = grown(a.since, month, a.riders);
+    a.room =
+      market.base +
+      market.local * a.people +
+      market.riders * a.riders +
+      a.grown;
+  }
   return out;
 }
 
-// Each site's station area and how much of its demand is built.
+// Each site's station area and how much of its demand is built. Areas gain
+// room from the mix of what is open there (mixRoom).
 export function siteMarkets(sites, list) {
   const of = sites.map((s) => {
     if (s.spaces || !s.p) return -1;
@@ -148,17 +211,27 @@ export function siteMarkets(sites, list) {
     });
     return best;
   });
+  for (const a of list)
+    Object.assign(a, { homes: 0, jobs: 0, shops: 0, ph: 0, pj: 0, ps: 0 });
   sites.forEach((s, i) => {
     const a = list[of[i]];
     if (!a) return;
-    const n = (s.residents || 0) + (s.jobs || 0);
-    if (s.phase === "open") a.built += n;
-    else if (s.phase === "building") a.pipeline += n;
+    const h = s.residents || 0,
+      j = s.jobs || 0,
+      k = shopJobs(s);
+    if (s.phase === "open")
+      (a.built += h + j), (a.homes += h), (a.jobs += j), (a.shops += k);
+    else if (s.phase === "building")
+      (a.pipeline += h + j), (a.ph += h), (a.pj += j), (a.ps += k);
   });
+  for (const a of list) {
+    a.mixed = mixRoom(a.homes, a.jobs, a.shops);
+    a.fill = a.built / (a.room + a.mixed);
+  }
   return sites.map((s, i) => {
     if (s.spaces) return null;
     const a = list[of[i]];
-    const room = a ? a.room : market.base / 2,
+    const room = a ? a.room + a.mixed : market.base / 2,
       built = a ? a.built : (s.residents || 0) + (s.jobs || 0),
       used = built / room;
     return {
@@ -167,7 +240,38 @@ export function siteMarkets(sites, list) {
       built: Math.round(built),
       pipeline: Math.round(a ? a.pipeline : 0),
       used: Math.round(used * 1000) / 1000,
+      // For what-ifs (roomWith): the area's room before mixing, what is
+      // open and under way there by kind.
+      base: Math.round(a ? a.room : market.base / 2),
+      homes: a ? a.homes + a.ph : 0,
+      jobs: a ? a.jobs + a.pj : 0,
+      shops: a ? a.shops + a.ps : 0,
       ...fit(used),
     };
   });
+}
+
+// An area's room once everything under way there and a new building
+// (residents, jobs, shops) are open. m: a siteMarkets entry.
+export function roomWith(m, add = {}) {
+  if (!m) return market.base / 2;
+  return (
+    (m.base ?? m.room) +
+    mixRoom(
+      (m.homes || 0) + (add.residents || 0),
+      (m.jobs || 0) + (add.jobs || 0),
+      (m.shops || 0) + (add.shops || 0),
+    )
+  );
+}
+
+// Station areas for the map: where each is and how full it is.
+export function fullness(list) {
+  return list.map((a) => ({
+    p: a.p,
+    room: Math.round(a.room + (a.mixed || 0)),
+    built: Math.round(a.built),
+    pipeline: Math.round(a.pipeline),
+    fill: Math.round((a.fill || 0) * 100) / 100,
+  }));
 }

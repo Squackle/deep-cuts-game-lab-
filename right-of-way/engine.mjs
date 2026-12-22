@@ -1,6 +1,6 @@
 import { parking } from "./operations.mjs";
 import { grants, interest, intercity, rules, uplift } from "./economy.mjs";
-import { areas, cycle, rentRoll, siteMarkets } from "./market.mjs";
+import { areas, cycle, fullness, rentRoll, siteMarkets } from "./market.mjs";
 import { ramp } from "./goals.mjs";
 import { cycleOf, every, vehicles } from "./fleet.mjs";
 import { airports, air, daily } from "./airports.mjs";
@@ -787,15 +787,14 @@ export function forecast(state, data) {
     }
   });
   // Station areas take a limited amount of new homes and jobs (market.mjs).
-  const markets = siteMarkets(
-    sites,
-    areas(
+  const stopAreas = areas(
       lines,
       use,
       (p, r, visit) => near(zones, p, r, visit),
       (z) => home[z] + work[z],
+      { month },
     ),
-  );
+    markets = siteMarkets(sites, stopAreas);
   let rent = 0,
     upkeep = 0,
     tax = 0;
@@ -826,6 +825,7 @@ export function forecast(state, data) {
     upkeep,
     tax,
     markets,
+    areas: fullness(stopAreas),
     market: cycle(month),
     grant,
     build,
