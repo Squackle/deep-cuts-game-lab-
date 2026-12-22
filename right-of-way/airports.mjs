@@ -31,6 +31,14 @@ export const airports = [
     year: 2025,
   },
 ];
+// The passenger airport whose terminal lies within r metres of p (a stop's
+// walking reach, engine.mjs radius[mode]), or null. Air riders board only at
+// stops that reach the terminal cell, so this is what serving an airport means.
+export function servesAirport(p, r) {
+  for (const a of airports)
+    if (Math.hypot(p[0] - a.terminal[0], p[1] - a.terminal[1]) < r) return a;
+  return null;
+}
 // Each passenger trip spreads over the region by where people live and work,
 // fading with distance (metres). Luggage and unfamiliar routes cost transit
 // riders extra minutes against the car.
