@@ -102,10 +102,23 @@ import {
   sandboxState,
   switchTo,
 } from "./sandbox.mjs";
+import {
+  blurb,
+  encode,
+  fromHash,
+  hasLink,
+  linkFor,
+  pack,
+  stats as shareStats,
+} from "./share.mjs";
 const $ = (id) => document.getElementById(id);
+// #net=… opens someone's shared network in a copy that is never saved. It
+// runs like the sandbox, without reading or writing either save.
+const shared = await fromHash(location.hash);
+const viewing = !!shared && !shared.error;
 // ?sandbox opens the no-budget sandbox, in its own save slot.
-const sandbox = sandboxOn(location.search);
-const key = sandbox ? sandboxKey : careerKey,
+const sandbox = sandboxOn(location.search) || viewing;
+const key = viewing ? null : sandbox ? sandboxKey : careerKey,
   num = (n) => Math.round(n).toLocaleString("en-US");
 // Whole millions drop the ".00" (rewards, milestones).
 const cash = (n) => money(n).replace(".00M", "M");
@@ -132,6 +145,9 @@ const icon = (d) =>
   '<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="' +
   d +
   '"/></svg>';
+// Share (three joined dots).
+const shareIcon =
+  "M18 8a3 3 0 1 0 0-6 3 3 0 0 0 0 6M6 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6M18 22a3 3 0 1 0 0-6 3 3 0 0 0 0 6M8.6 13.5l6.8 4M15.4 6.5l-6.8 4";
 // Waste bin, for deleting stations.
 const bin = "M4 7h16M10 11v6M14 11v6M5 7l1 13h12l1-13M9 7V4h6v3";
 // Map pin (locate), clock (build time) and crane (construction).
@@ -168,11 +184,17 @@ const initial = {
 };
 let s = sandbox ? sandboxState() : initial,
   fresh = true;
-try {
-  const saved = localStorage.getItem(key);
-  fresh = !saved;
-  s = JSON.parse(saved) || s;
-} catch {}
+if (viewing) {
+  s.lines = shared.lines;
+  s.stations = shared.stations;
+  s.month = shared.month;
+  s.nextLine = shared.nextLine;
+} else
+  try {
+    const saved = localStorage.getItem(key);
+    fresh = !saved;
+    s = JSON.parse(saved) || s;
+  } catch {}
 // The sandbox skips the guide; it has its own paragraph there.
 if (sandbox) (prepare(s), (fresh = false));
 migrate(s);
@@ -198,7 +220,7 @@ for (const lot of s.sites)
 for (const lot of s.sites) if (lot.phase === "open") lot.refit ??= s.month;
 let resetting = false;
 function save() {
-  if (resetting) return;
+  if (resetting || !key) return;
   try {
     localStorage.setItem(key, JSON.stringify(s));
   } catch {
@@ -2070,7 +2092,12 @@ function worksBadge() {
 function network() {
   const r = now();
   $("panel").innerHTML =
-    "<h2>My network</h2>" +
+    "<h2>" +
+    (viewing ? "Shared network" : "My network") +
+    (s.lines.length
+      ? button("share", icon(shareIcon) + "<span>Share</span>", "share")
+      : "") +
+    "</h2>" +
     row(icon(car) + " Cars off the road", num(r.cars)) +
     (sandbox
       ? ""
@@ -2182,6 +2209,7 @@ function network() {
       })
       .join("");
   worksWire();
+  if (s.lines.length) on("share", shareNetwork);
   s.lines.forEach((l, i) => {
     $("fare" + i).onchange = () => {
       if (readFare("fare" + i, l)) refresh();
@@ -3327,9 +3355,14 @@ function setup() {
   });
   // Sandbox in and out: the header button and the guide's button.
   document.body.classList.toggle("sandbox", sandbox);
+  document.body.classList.toggle("viewing", viewing);
   const swap = () => {
     save();
-    location.href = switchTo(location.href, !sandbox);
+    // A shared network goes back to the city, without the link.
+    location.href = switchTo(
+      viewing ? location.href.split("#")[0] : location.href,
+      !sandbox,
+    );
   };
   $("sandbox").innerHTML = sandbox
     ? icon("M3 11l9-8 9 8M5 10v10h14V10M10 20v-6h4v6")
@@ -3341,6 +3374,18 @@ function setup() {
   $("mode").textContent = sandbox ? "Back to my city" : "Open sandbox";
   on("mode", swap);
   if (sandbox) $("reset").textContent = "Clear sandbox";
+  $("reset").hidden = viewing;
+  if (viewing) showShared();
+  else if (shared?.error) {
+    notify("That share link couldn't be opened");
+    window.history.replaceState(null, "", location.href.split("#")[0]);
+  }
+  // A share link pasted into this tab opens too.
+  addEventListener("hashchange", () => {
+    if (!hasLink(location.hash)) return;
+    save();
+    location.reload();
+  });
   on("reset", () => {
     if (
       confirm(
@@ -3367,6 +3412,95 @@ function setup() {
       month();
     }
   }, 1000);
+}
+// Share: a link with the network and its stats packed in. Phones get the
+// share sheet; elsewhere the link is copied.
+async function shareNetwork() {
+  const r = now(),
+    text = blurb(shareStats(s, r));
+  let url;
+  try {
+    url = linkFor(location.href, await encode(pack(s, r)));
+  } catch {
+    return notify("This browser can't make share links");
+  }
+  if (navigator.share && matchMedia("(pointer: coarse)").matches)
+    try {
+      return await navigator.share({ title: "Right of Way", text, url });
+    } catch (e) {
+      if (e?.name === "AbortError") return;
+    }
+  try {
+    await navigator.clipboard.writeText(url);
+    notify(
+      url.length > 8000
+        ? "Link copied · long link, some apps may cut it short"
+        : "Link copied",
+    );
+  } catch {
+    prompt("Copy this link", url);
+  }
+}
+// The card over a shared network: its stats as sent, Remix and close.
+function showShared() {
+  const st = shared.stats,
+    chip = (d, v, unit, title) =>
+      '<span title="' +
+      title +
+      '">' +
+      (d ? icon(d) : "") +
+      "<b>" +
+      v +
+      "</b><small>" +
+      unit +
+      "</small></span>";
+  const el = $("shared");
+  el.innerHTML =
+    '<div class="chips">' +
+    chip(rider, num(st.rides), "rides", "Weekday rides when shared") +
+    chip(
+      coins,
+      (st.net >= 0 ? "+" : "") + money(st.net),
+      "/mo",
+      "Monthly net when shared",
+    ) +
+    chip("", st.lines, st.lines === 1 ? "line" : "lines", "Lines") +
+    chip("", st.stops, "stops", "Stations") +
+    chip("", st.km.toFixed(1), "km", "Route length") +
+    chip("", readyOn(st.month), st.sandbox ? "sandbox" : "", "Date when shared") +
+    "</div>" +
+    button("remix", "Remix", "primary") +
+    button("unshare", "×");
+  $("unshare").title = $("unshare").ariaLabel = "Back to my city";
+  $("remix").title = "Copy into your sandbox to change it";
+  el.hidden = false;
+  on("remix", remix);
+  on("unshare", () =>
+    location.assign(switchTo(location.href.split("#")[0], false)),
+  );
+}
+// Remix: this copy becomes the sandbox. The city save is never touched.
+function remix() {
+  let had = 0;
+  try {
+    had = JSON.parse(localStorage.getItem(sandboxKey))?.lines?.length || 0;
+  } catch {}
+  if (
+    had &&
+    !confirm(
+      "Replace your sandbox (" +
+        had +
+        (had === 1 ? " line" : " lines") +
+        ") with this network? Your city is not touched.",
+    )
+  )
+    return;
+  try {
+    localStorage.setItem(sandboxKey, JSON.stringify(prepare(s)));
+  } catch {
+    return notify("Storage unavailable. The remix cannot be saved.");
+  }
+  location.assign(switchTo(location.href.split("#")[0], true));
 }
 // Offers a reload when a new version is deployed while the game is open.
 function watchUpdates() {
