@@ -57,6 +57,12 @@ const towns = region.towns.filter(
 const [west, north, east, south] = region.bounds;
 // Airfields are labelled at every zoom, since their runways always show.
 const fields = fieldLabels();
+// Station area tints: fill, edge, label. Roomy, nearly full, over.
+const fills = [
+  ["#00877b16", "#00877b66", "#00695f"],
+  ["#e7a83a1e", "#b4712088", "#8a5a12"],
+  ["#b3261e1a", "#b3261e88", "#b3261e"],
+];
 export function createMap(canvas, geo, data, s, ui) {
   // The screen canvas; snapshot() points it at another one for a moment.
   let c = canvas.getContext("2d");
@@ -1049,12 +1055,6 @@ export function createMap(canvas, geo, data, s, ui) {
   const ids = new WeakMap();
   let made = 0;
   const id = (o) => (o ? ids.get(o) || (ids.set(o, ++made), made) : 0);
-  // Station area tints: fill, edge, label. Roomy, nearly full, over.
-  const fills = [
-    ["#00877b16", "#00877b66", "#00695f"],
-    ["#e7a83a1e", "#b4712088", "#8a5a12"],
-    ["#b3261e1a", "#b3261e88", "#b3261e"],
-  ];
   function fingerprint() {
     const parts = [
       z,
