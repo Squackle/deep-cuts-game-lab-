@@ -8,6 +8,7 @@ import { prices, relief } from "./fares.mjs";
 import { changes, kindAt } from "./depth.mjs";
 import { region } from "./region.mjs";
 import { curve, slowdown } from "./curves.mjs";
+import { lineWear } from "./renewal.mjs";
 // Distances in metres, capital in millions USD, time in minutes.
 export const modes = [
   // name, km/h including stops, $M/km, $M/stop, minutes between departures, $/vehicle hour, capacity
@@ -158,6 +159,15 @@ export function quote(line, owned) {
     fleet: running,
     curves: lost,
   };
+}
+
+function aged(q, w) {
+  q.condition = w.condition;
+  if (w.condition < 1) {
+    q.expense *= w.cost;
+    q.times = q.times.map((t) => t * w.slow);
+  }
+  return q;
 }
 
 export function census(zones, flows) {
@@ -439,8 +449,9 @@ export function forecast(state, data) {
     ages = lines.map(
       (l) => adoption(l, month) * (cut ? rules.cutRides : 1),
     );
+  // Worn lines cost more to run and run slower until renewed (renewal.mjs).
   const stats = lines.map((l) => ({
-    ...quote(l, owned),
+    ...aged(quote(l, owned), lineWear(l, month, state.sandbox)),
     rides: 0,
     market: 0,
     transfers: 0,
