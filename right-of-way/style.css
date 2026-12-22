@@ -2172,6 +2172,12 @@ body.daily #daily-go {
   .stat small {
     white-space: nowrap;
   }
+  /* With a mode badge under it, the name stays on one line. */
+  body.daily .logo > div,
+  body.sandbox .logo > div {
+    white-space: nowrap;
+    font-size: 15px;
+  }
 }
 /* The challenge chip and tips sit under the daily card. */
 body.daily #goal,

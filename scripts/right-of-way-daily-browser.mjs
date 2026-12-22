@@ -183,7 +183,7 @@ test("phone: the daily header and card fit", async () => {
   const logo = await page.locator(".logo").boundingBox();
   assert.ok(logo.y + logo.height <= header.y + header.height, "badge inside the header");
   const stat = await page.locator(".stat").first().boundingBox();
-  assert.ok(stat.y + stat.height <= header.y + header.height + 1, "stats inside the header");
+  assert.ok(stat.y + stat.height <= header.y + header.height + 1, "stats inside the header " + JSON.stringify([stat, header, logo]));
   await page.waitForTimeout(500);
   await shot(page, "daily-phone");
   assert.deepEqual(errors, []);
