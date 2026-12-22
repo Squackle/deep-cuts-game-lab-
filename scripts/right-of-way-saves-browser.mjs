@@ -146,13 +146,14 @@ test("computer: a full store says so and nothing breaks", async () => {
   const { page, errors } = await open({ [CAREER]: city(3) });
   // Fill what is left of storage.
   await page.evaluate(() => {
-    const chunk = "x".repeat(256 * 1024);
-    for (let i = 0; i < 200; i++)
-      try {
-        localStorage.setItem("filler." + i, chunk);
-      } catch {
-        break;
-      }
+    let i = 0;
+    for (let size = 1 << 20; size >= 1; size >>= 1)
+      for (;;)
+        try {
+          localStorage.setItem("filler." + i++, "x".repeat(size));
+        } catch {
+          break;
+        }
   });
   await page.click("#saves-go");
   await page.click('#saves [data-act="save"][data-id="s3"]');
