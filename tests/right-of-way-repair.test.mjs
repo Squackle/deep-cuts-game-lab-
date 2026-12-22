@@ -85,3 +85,58 @@ test("removing stops never leaves a route that needs mending", () => {
     assert.equal(repairRoute(structuredClone(r)), false);
   }
 });
+
+import { readFileSync } from "node:fs";
+import { curve } from "../right-of-way/curves.mjs";
+import { ribbons } from "../right-of-way/ribbons.mjs";
+import { unspike } from "../right-of-way/repair.mjs";
+
+// Logan's city from Dec 22 2026: removing a stop from Light rail 15 left the
+// track running 2 m out to the old station and straight back, and the curve
+// fitted there threw points ~1e8 m away, so every visit ran out of memory.
+const crashed = JSON.parse(
+  readFileSync(new URL("fixtures/right-of-way-crash-save.json", import.meta.url)),
+);
+const spread = (path) => {
+  let most = 0;
+  for (let i = 1; i < path.length; i++)
+    most = Math.max(most, Math.hypot(path[i][0] - path[i - 1][0], path[i][1] - path[i - 1][1]));
+  return most;
+};
+
+test("a bend that doubles back is drawn as a tight corner, not thrown far away", () => {
+  const leg = [[0, 0], [400, 0], [402, 1], [400, 0], [400, 800]];
+  const path = curve(leg, 2);
+  assert.ok(path.every((p) => Math.abs(p[0]) < 1000 && Math.abs(p[1]) < 1000), JSON.stringify(path));
+  for (const l of crashed.lines)
+    for (const g of l.legs || []) assert.ok(spread(curve(g, l.mode)) < 20000);
+});
+
+test("the crashed city's shared-track layout builds quickly, before and after mending", () => {
+  const t = Date.now();
+  ribbons(structuredClone(crashed.lines));
+  const s = structuredClone(crashed);
+  assert.equal(repairSave(s), 1, "only Light rail 15's spur is mended");
+  ribbons(s.lines);
+  assert.ok(Date.now() - t < 5000);
+  const l = s.lines.find((v) => v.id === 15),
+    was = crashed.lines.find((v) => v.id === 15);
+  assert.deepEqual(l.points, was.points, "every stop kept");
+  assert.equal(l.legs[5].length, was.legs[5].length - 2, "the spur and its repeat go");
+  assert.equal(JSON.stringify(s.lines.filter((v) => v.id !== 15)), JSON.stringify(crashed.lines.filter((v) => v.id !== 15)));
+});
+
+test("removing a stop the track ran out to and back from leaves no spur", () => {
+  const S = [402, 1];
+  const r = {
+    mode: 2,
+    method: "surface",
+    points: [[0, 0], S, [400, 800]],
+    legs: [[[0, 0], [400, 0], S], [S, [400, 0], [400, 800]]],
+  };
+  const out = removeStop(r, 1, null, true);
+  assert.deepEqual(out.legs, [[[0, 0], [400, 0], [400, 800]]]);
+  assert.deepEqual(withoutStation(r, S).legs, [[[0, 0], [400, 0], [400, 800]]]);
+  // A real bend is kept.
+  assert.deepEqual(unspike([[0, 0], [400, 0], [400, 800]]), [[0, 0], [400, 0], [400, 800]]);
+});

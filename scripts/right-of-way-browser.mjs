@@ -225,6 +225,30 @@ test("after a crash, the next visit sets aside the open line edit and keeps the 
   await old.page.close();
 });
 
+test("the city that ran out of memory after a stop came off a line opens again", async () => {
+  // Logan's save from Dec 22 2026 (tests/fixtures): Light rail 15 kept a 2 m
+  // spur where a stop was removed, and every visit ran out of memory.
+  const fixture = readFileSync(
+    new URL("../tests/fixtures/right-of-way-crash-save.json", import.meta.url),
+    "utf8",
+  );
+  const { page, errors } = await open(fixture);
+  const s = await saved(page);
+  const was = JSON.parse(fixture);
+  assert.equal(s.lines.length, was.lines.length, "every line kept");
+  assert.equal(s.stations.length, was.stations.length, "every station kept");
+  assert.equal(s.sites.length, was.sites.length);
+  assert.equal(s.month, was.month);
+  const l = s.lines.find((v) => v.id === 15);
+  assert.deepEqual(l.points, was.lines.find((v) => v.id === 15).points);
+  assert.ok(!JSON.stringify(l.legs).includes("[9348,-3638]"), "the spur is gone");
+  await page.waitForTimeout(3000);
+  await page.click("#tab1");
+  await shot(page, "crashed-city-opens");
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
 test("lines keep their number and colour when another retires; colours don't repeat", async () => {
   const lines = Array.from({ length: 8 }, () => bus([south, downtown]));
   const { page, errors } = await open(save(lines));

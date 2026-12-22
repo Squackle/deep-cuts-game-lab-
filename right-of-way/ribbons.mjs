@@ -84,6 +84,9 @@ export function ribbons(lines) {
         x1 = Math.floor((Math.max(a[0], b[0]) + NEAR) / CELL),
         y0 = Math.floor((Math.min(a[1], b[1]) - NEAR) / CELL),
         y1 = Math.floor((Math.max(a[1], b[1]) + NEAR) / CELL);
+      // Densified track spans a few cells; a stretch that doesn't (a point
+      // far off or not a number) is left out rather than filling memory.
+      if (!((x1 - x0 + 1) * (y1 - y0 + 1) <= 4096)) continue;
       for (let gx = x0; gx <= x1; gx++)
         for (let gy = y0; gy <= y1; gy++) {
           const k = gx * 1e6 + gy;

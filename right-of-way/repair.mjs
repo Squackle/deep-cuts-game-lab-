@@ -28,6 +28,37 @@ const sound = (leg, a, b) =>
   near(leg[0], a) &&
   near(leg.at(-1), b);
 
+// Points where a leg doubles straight back on itself within a short way, like
+// a station 2 m off the track that a deleted stop left behind: the train
+// would run out and back. They are dropped, as are repeats of a point.
+export function unspike(leg) {
+  if (!Array.isArray(leg) || leg.length < 3) return leg;
+  const out = [leg[0]];
+  for (let i = 1; i < leg.length; i++) {
+    const p = leg[i],
+      a = out.at(-1);
+    if (Math.hypot(p[0] - a[0], p[1] - a[1]) < 0.5 && i < leg.length - 1) continue;
+    out.push(p);
+    // Each new point may expose a spike behind it.
+    while (out.length >= 3) {
+      const [x, y, z] = out.slice(-3),
+        ax = x[0] - y[0],
+        ay = x[1] - y[1],
+        bx = z[0] - y[0],
+        by = z[1] - y[1],
+        la = Math.hypot(ax, ay),
+        lb = Math.hypot(bx, by);
+      const back = la && lb ? (ax * bx + ay * by) / (la * lb) : 1;
+      if (!(back > 0.94 && Math.min(la, lb) < 60)) break;
+      out.splice(-2, 1);
+    }
+  }
+  // A leg ends where it ended.
+  if (out.at(-1) !== leg.at(-1)) out.push(leg.at(-1));
+  if (out.length < 2) return [leg[0], leg.at(-1)];
+  return out.length === leg.length ? leg : out;
+}
+
 // Mends one route ({ points, legs, kinds, ... }) in place. Returns true when
 // anything changed. Afterwards points are finite and no two in a row are the
 // same stop, legs has one sound leg per gap (a straight one replaces any that
@@ -77,7 +108,10 @@ export function repairRoute(r) {
     }
     if (legs && !along) changed = true;
     else if (carry) changed = true;
-    outLegs.push(along && along.length <= MOST ? along : [last, pt]);
+    let kept = along && along.length <= MOST ? along : [last, pt];
+    const smooth = unspike(kept);
+    if (smooth !== kept) ((changed = true), (kept = smooth));
+    outLegs.push(kept);
     outKinds.push(carryKind ?? kinds?.[i - 1]);
     carry = null;
     carryKind = null;
