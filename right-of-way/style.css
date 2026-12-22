@@ -445,14 +445,8 @@ input[type="number"] {
   font-size: 11px;
   color: #6c7f84;
 }
-#legend .shows {
-  display: grid;
-  grid-template-columns: auto auto;
-  column-gap: 10px;
-}
 #legend .shows label {
-  margin: 4px 0;
-  white-space: nowrap;
+  margin: 5px 0;
 }
 #credit {
   position: absolute;
