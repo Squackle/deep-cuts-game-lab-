@@ -9,6 +9,9 @@ import { condition, expired, rebuild, rebuildCost, refitCost } from "../right-of
 import { lineCondition, renew, renewCost } from "../right-of-way/renewal.mjs";
 import { advance, income } from "../right-of-way/operations.mjs";
 import { districtPrice, landRate, project, sqft } from "../right-of-way/land.mjs";
+import { yearly } from "../right-of-way/growth.mjs";
+// Regional growth pool (growth.mjs); --no-pool keeps the old per-stop growth.
+const pool = !process.argv.includes("--no-pool");
 
 const load = (n) => readFileSync(new URL("../right-of-way/" + n, import.meta.url));
 // Track on old rail corridors costs what the game charges (corridors.mjs).
@@ -229,9 +232,11 @@ function developer(label, months, years, smart = true) {
     if (!s.bonus && r.rides >= 10000 && coversFares(r)) (s.bonus = true), (s.cash += 500);
     settle(s, r), rushHour(s, r);
     renewLines(s, r);
+    // The game closes each year on the first month of the next.
+    if (pool && (s.month + 1) % 12 === 0) s.month++, yearly(s, r.areas, data, s.owned), s.month--;
     const y = (s.month + 1) / 12;
     if (years.includes(y))
-      marks[y] = `$${Math.round(s.cash).toLocaleString()}M · ${s.sites.length} blocks · rent ${r.rent.toFixed(1)}${r.tax != null ? ` − tax ${r.tax.toFixed(1)} − upkeep ${r.upkeep.toFixed(1)}` : ""} · fares ${r.farebox.toFixed(1)} · ${r.rides.toLocaleString()} rides · net ${r.net.toFixed(1)}/mo${demand(r)}`;
+      marks[y] = `$${Math.round(s.cash).toLocaleString()}M · ${s.sites.length} blocks · rent ${r.rent.toFixed(1)}${r.tax != null ? ` − tax ${r.tax.toFixed(1)} − upkeep ${r.upkeep.toFixed(1)}` : ""} · fares ${r.farebox.toFixed(1)} · ${r.rides.toLocaleString()} rides · net ${r.net.toFixed(1)}/mo${demand(r)}${s.growth ? ` · region ${(s.growth.people / 1e6).toFixed(2)}M, +${Math.round(s.growth.units / 1000)}k/yr, stations ${(s.growth.share * 100).toFixed(1)}%, pace ${s.growth.pace}` : ""}`;
   }
   console.log(`\n${label}${aging ? ` · renewals $${Math.round(renewals).toLocaleString()}M · rebuilds $${Math.round(rebuilds).toLocaleString()}M` : " · no aging"}`);
   for (const [y, t] of Object.entries(marks)) console.log(`  year ${y}: ${t}`);

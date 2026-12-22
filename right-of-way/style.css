@@ -2052,6 +2052,25 @@ nav button.badge::after {
 .afill.over i {
   background: #b3261e;
 }
+/* Regional growth (growth.mjs): why an area wins, employer searches */
+.note.why {
+  margin: -2px 0 6px;
+  font-size: 11px;
+  text-align: right;
+}
+.campus {
+  margin: 8px 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #2b2f3a;
+  color: #fff;
+  font-size: 13px;
+}
+.campus small {
+  display: block;
+  margin-top: 2px;
+  opacity: 0.8;
+}
 /* Travel time from a spot (timing.mjs) */
 #reach {
   position: absolute;
@@ -2553,4 +2572,7 @@ body.daily #coach {
 }
 #lotLive .note.neg {
   margin: 4px 0;
+}
+#offer {
+  margin-bottom: 12px;
 }

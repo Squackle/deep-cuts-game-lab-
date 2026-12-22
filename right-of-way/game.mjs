@@ -102,7 +102,7 @@ import { lineCondition, renew, renewal, renewCost } from "./renewal.mjs";
 import { fares, migrateFares, record } from "./finance.mjs";
 import { fareOf, kindOf } from "./fares.mjs";
 import { createMoney } from "./money.mjs";
-import { createStations } from "./stations.mjs";
+import { createStations, keyOf, nameAll } from "./stations.mjs";
 import { adjust, standardFleet } from "./fleet.mjs";
 import { clockText, day as serviceDay, hourOf, rush as rushHours, update as rushHour } from "./rush.mjs";
 import {
@@ -147,6 +147,7 @@ import {
   value,
 } from "./daily.mjs";
 import { createDaily } from "./daily-ui.mjs";
+import { fitFor, offer, offerPrice, yearly } from "./growth.mjs";
 import { clip, deliver, still } from "./picture.mjs";
 const $ = (id) => document.getElementById(id);
 // #net=… opens someone's shared network in a copy that is never saved. It
@@ -605,6 +606,7 @@ function refreshLater(quiet = false) {
     manager: s.manager,
     month: s.month,
     traffic: s.traffic,
+    growth: s.growth,
     cash: s.cash,
     debt: s.debt,
     cut: s.cut,
@@ -1022,8 +1024,13 @@ function month() {
   for (const note of settle(s, booked)) if (!sandbox) notify(note);
   pinCash(s);
   record(s, booked);
+  // Each new year the region grows and station areas win their share of it
+  // (growth.mjs); big employers start or stop looking for a site.
+  const newYear = s.month % 12 === 0;
+  if (newYear) for (const note of yearly(s, booked.areas || [], data)) notify(note);
   // Lines still building up riders need a fresh forecast each month.
   let change =
+    newYear ||
     fleet.length > 0 ||
     lateMoved ||
     cut !== s.cut ||
@@ -3376,9 +3383,95 @@ function stationArea(p, lot) {
   if (!p) return "";
   const m = lot ? now().markets?.[s.sites.indexOf(lot)] : null;
   if (m && m.area >= 0)
-    return row("Station area", fillBar(m.built + m.pipeline, roomWith(m)));
+    return row("Station area", fillBar(m.built + m.pipeline, roomWith(m))) + growthRow(p);
   const a = areaAt(p);
-  return a ? row("Station area", fillBar(a.built + a.pipeline, a.room)) : "";
+  return a ? row("Station area", fillBar(a.built + a.pipeline, a.room)) + growthRow(p) : "";
+}
+// Regional growth an area near p won last year, its rank among station
+// areas, and why (growth.mjs): jobs within 30 minutes, riders, built.
+function growthRow(p) {
+  const g = s.growth,
+    a = p && areaAt(p);
+  if (!g?.units || !a) return "";
+  const list = (now().areas || []).filter((v) => v.gain > 0),
+    rank = 1 + list.filter((v) => v.gain > a.gain).length,
+    why =
+      num(a.reach) +
+      " jobs in 30 min · " +
+      num(a.riders) +
+      " riders · " +
+      num(a.homes + a.jobs) +
+      " built";
+  return (
+    '<div class="row" title="Share of the region\'s new homes and jobs this station area won last year. More jobs within 30 minutes, riders and buildings win more.">' +
+    "<span>Growth / yr</span><b>▲" +
+    num(a.gain) +
+    (list.length > 1 ? " · #" + rank + " of " + list.length : "") +
+    '</b></div><p class="note why">' +
+    why +
+    "</p>"
+  );
+}
+// The region's yearly growth and your stations' share; an employer search.
+function regionRows() {
+  const g = s.growth;
+  if (!g?.units) return "";
+  let out = row(
+    "Region / yr",
+    '<span title="New homes and jobs across the Austin and San Antonio metros last year, and the share your station areas won. Transit access to jobs and new homes speed it up.">▲' +
+      num(g.units) +
+      " · stations " +
+      num(g.share * 100) +
+      "%</span>",
+  );
+  const f = g.search;
+  if (f) {
+    const named = nameAll((now().areas || []).map((a) => ({ p: a.p }))),
+      fits = f.fits
+        .slice(0, 3)
+        .map((v) => named.get(keyOf([v[0], v[1]])) || "")
+        .filter(Boolean);
+    out +=
+      '<div class="campus" id="campus"><b>▦ ' +
+      esc(f.kind) +
+      "</b> " +
+      num(f.jobs) +
+      " jobs · " +
+      Math.max(1, f.ends - s.month) +
+      " mo<small>" +
+      (fits.length
+        ? "Fits " + esc(fits.join(", ")) + (f.fits.length > 3 ? " +" + (f.fits.length - 3) : "")
+        : "Needs ★" + f.need + " · best ★" + f.best) +
+      " · " +
+      f.acres +
+      " ac cleared land</small></div>";
+  }
+  return out;
+}
+// Offering a cleared lot to the employer that is looking.
+function offerRows(lot) {
+  const f = s.growth?.search;
+  if (!f || !lot.ring) return;
+  const acres = area(lot.ring) / 4046.86,
+    fit = fitFor(s.growth, lot);
+  if (!fit) {
+    appendPanel('<p class="note">▦ ' + esc(f.kind) + " wants a station scoring ★" + f.need + "</p>");
+    return;
+  }
+  if (acres < f.acres) {
+    appendPanel('<p class="note">▦ ' + esc(f.kind) + " needs " + f.acres + " ac</p>");
+    return;
+  }
+  appendPanel(button("offer", "▦ Offer to " + esc(f.kind) + " · +" + money(offerPrice(lot)), "primary"));
+  on("offer", () => {
+    const kind = f.kind,
+      paid = offer(s, lot, acres);
+    if (typeof paid === "string") return notify(paid);
+    notify(kind + " picked your site · +" + money(paid) + " · opens in 2 years");
+    sound.play("built");
+    ui.site = null;
+    refresh();
+  });
 }
 function land() {
   if (ui.portfolio) return portfolio();
@@ -3393,6 +3486,7 @@ function land() {
       ui.drawing ? "active" : "",
     ) +
     glance() +
+    regionRows() +
     (s.sites.length || ui.drawing
       ? ""
       : '<p class="note">Tap land near a station to drop a lot. Drag its corners to shape it and tap + to add a corner. Land gains value over two years once a station opens, so buying early costs less.</p>');
@@ -3501,7 +3595,10 @@ function land() {
         }),
       );
     }
-  } else if (phase === "ready") designer(lot);
+  } else if (phase === "ready") {
+    offerRows(lot);
+    designer(lot);
+  }
   else {
     appendPanel(
       '<h3 id="projectName"></h3>' +

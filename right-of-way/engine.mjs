@@ -555,6 +555,15 @@ export function forecast(state, data) {
     a[1] += s.jobs * (s.occupancy ?? 1);
     added.set(id, a);
   }
+  // Employers that picked a site by your stations (growth.mjs) bring their
+  // jobs once the campus opens.
+  for (const c of state.growth?.campuses || []) {
+    if (c.opens > month) continue;
+    const id = nearest(zones, c.p);
+    const a = added.get(id) || [0, 0];
+    a[1] += c.jobs;
+    added.set(id, a);
+  }
   const N = net.n,
     // Riders and potential riders by boarding node * N + alighting node.
     flow = new Float64Array(N * N),
@@ -812,7 +821,11 @@ export function forecast(state, data) {
       use,
       (p, r, visit) => near(zones, p, r, visit),
       (z) => home[z] + work[z],
-      { month },
+      {
+        month,
+        won: state.growth?.won,
+        split: (z) => [home[z], work[z]],
+      },
     ),
     markets = siteMarkets(sites, stopAreas);
   let rent = 0,
