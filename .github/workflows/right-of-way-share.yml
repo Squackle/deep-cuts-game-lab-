@@ -1,10 +1,11 @@
-name: Right of Way share links
+name: Right of Way share links and saved pictures
 on:
   pull_request:
     paths:
       - 'right-of-way/**'
       - 'scripts/right-of-way-share-browser.mjs'
       - 'tests/right-of-way-share.test.mjs'
+      - 'tests/right-of-way-picture.test.mjs'
       - '.github/workflows/right-of-way-share.yml'
   workflow_dispatch:
 permissions:
@@ -25,12 +26,12 @@ jobs:
         with:
           node-version: '24'
       - name: Share link rules
-        run: node --test tests/right-of-way-share.test.mjs
+        run: node --test tests/right-of-way-share.test.mjs tests/right-of-way-picture.test.mjs
       - name: Install pinned isolated browser driver
         run: |
           npm install --prefix "$RUNNER_TEMP/row-share" --no-save --no-package-lock --ignore-scripts playwright-core@1.56.1
           node "$RUNNER_TEMP/row-share/node_modules/playwright-core/cli.js" install --with-deps chromium
-      - name: Share, open, remix on PC and phone, saves untouched (headless Chromium)
+      - name: Share, open, remix, save picture and GIF on PC and phone, saves untouched (headless Chromium)
         run: |
           python3 -m http.server 4187 --bind 127.0.0.1 > "$RUNNER_TEMP/http.log" 2>&1 &
           curl --fail --silent --retry 5 --retry-connrefused http://127.0.0.1:4187/right-of-way/ > /dev/null

@@ -112,6 +112,7 @@ import {
   pack,
   stats as shareStats,
 } from "./share.mjs";
+import { clip, deliver, still } from "./picture.mjs";
 const $ = (id) => document.getElementById(id);
 // #net=… opens someone's shared network in a copy that is never saved. It
 // runs like the sandbox, without reading or writing either save.
@@ -149,6 +150,8 @@ const icon = (d) =>
 // Share (three joined dots).
 const shareIcon =
   "M18 8a3 3 0 1 0 0-6 3 3 0 0 0 0 6M6 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6M18 22a3 3 0 1 0 0-6 3 3 0 0 0 0 6M8.6 13.5l6.8 4M15.4 6.5l-6.8 4";
+// Picture (framed hills), for saving the map.
+const pictureIcon = "M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M15 9h.01";
 // Waste bin, for deleting stations.
 const bin = "M4 7h16M10 11v6M14 11v6M5 7l1 13h12l1-13M9 7V4h6v3";
 // Map pin (locate), clock (build time) and crane (construction).
@@ -2104,7 +2107,11 @@ function network() {
     "<h2>" +
     (viewing ? "Shared network" : "My network") +
     (s.lines.length
-      ? button("share", icon(shareIcon) + "<span>Share</span>", "share")
+      ? '<span class="tools">' +
+        saveButton("png", icon(pictureIcon) + '<span class="wide">Picture</span>', "Save a picture") +
+        saveButton("gif", "GIF", "Save a GIF of the trains running") +
+        button("share", icon(shareIcon) + "<span>Share</span>", "share") +
+        "</span>"
       : "") +
     "</h2>" +
     row(icon(car) + " Cars off the road", num(r.cars)) +
@@ -2214,7 +2221,11 @@ function network() {
       })
       .join("");
   worksWire();
-  if (s.lines.length) on("share", shareNetwork);
+  if (s.lines.length) {
+    on("share", shareNetwork);
+    on("gif", () => saveMap("gif"));
+    on("png", () => saveMap("png"));
+  }
   s.lines.forEach((l, i) => {
     $("fare" + i).onchange = () => {
       if (readFare("fare" + i, l)) refresh();
@@ -3444,6 +3455,63 @@ async function shareNetwork() {
     );
   } catch {
     prompt("Copy this link", url);
+  }
+}
+// Save the network as a picture or a short GIF of the trains running. Phones
+// get the share sheet; elsewhere the file downloads. A file that took too
+// long to make for the share sheet waits on its button for one more tap.
+let making = false,
+  kept = null;
+// A small button beside Share; reads Send while its file waits for a tap.
+const saveButton = (kind, face, title) =>
+  '<button id="' +
+  kind +
+  '" class="share save' +
+  (kept?.kind === kind ? " ready" : "") +
+  '" title="' +
+  title +
+  '" aria-label="' +
+  title +
+  '">' +
+  face +
+  (kept?.kind === kind ? "<span>Send</span>" : "") +
+  "</button>";
+async function saveMap(kind) {
+  if (making) return;
+  const name = "right-of-way." + kind;
+  if (kept?.kind === kind) {
+    const blob = kept.blob;
+    kept = null;
+    if (ui.tab === 1) panel();
+    return deliver(blob, name).then((how) => {
+      if (how === "saved") notify(kind === "gif" ? "GIF saved" : "Picture saved");
+    });
+  }
+  making = true;
+  kept = null;
+  $(kind)?.classList.add("busy");
+  try {
+    const st = shareStats(s, now());
+    const blob =
+      kind === "gif"
+        ? await clip(map, sync, s, st, (f) =>
+            notify("Making GIF · " + Math.round(f * 100) + "%"),
+          )
+        : await still(map, sync, s, st);
+    if (!blob) return notify("Build a line first");
+    const how = await deliver(blob, name);
+    if (how === "tap") {
+      kept = { kind, blob };
+      notify(kind === "gif" ? "GIF ready · tap Send GIF" : "Picture ready · tap Send");
+      if (ui.tab === 1) panel();
+    } else if (how === "saved")
+      notify(kind === "gif" ? "GIF saved" : "Picture saved");
+  } catch (e) {
+    console.error(e);
+    notify("This browser couldn't make the " + (kind === "gif" ? "GIF" : "picture"));
+  } finally {
+    making = false;
+    $(kind)?.classList.remove("busy");
   }
 }
 // The card over a shared network: its stats as sent, Remix and close.
