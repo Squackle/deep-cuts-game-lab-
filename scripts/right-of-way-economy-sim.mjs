@@ -3,7 +3,8 @@
 import { readFileSync } from "node:fs";
 import { census, forecast, quote, tile } from "../right-of-way/engine.mjs";
 import { borrow, coversFares, settle, uplift } from "../right-of-way/economy.mjs";
-import { condition, refitCost } from "../right-of-way/market.mjs";
+import { condition, expired, rebuild, rebuildCost, refitCost } from "../right-of-way/market.mjs";
+import { lineCondition, renew, renewCost } from "../right-of-way/renewal.mjs";
 import { advance, income } from "../right-of-way/operations.mjs";
 import { districtPrice, landRate, project, sqft } from "../right-of-way/land.mjs";
 
@@ -72,6 +73,20 @@ const fares = {
   set: { bus: 3, brt: 2, regional: 1.5, fast: 25 },
 };
 // The old rule: $4M a month plus $450 per daily rider, up to $36M.
+// Lines below 80% condition are renewed when cash allows (twice the cost).
+// --no-aging plays as before Dec 22 2026: lines never wear and buildings
+// never reach the end of their life.
+const aging = !process.argv.includes("--no-aging");
+let renewals = 0,
+  rebuilds = 0;
+function renewLines(s, r) {
+  if (!aging) return;
+  s.lines.forEach((l, i) => {
+    const cost = renewCost(l, r.stats[i], s.month);
+    if (lineCondition(l, s.month) < 0.8 && s.cash > 2 * cost)
+      (s.cash -= cost), renew(l, s.month), (renewals += cost);
+  });
+}
 const oldNet = (r) =>
   r.net - r.grant - r.build + r.interest + 4 + Math.min(32, r.rides * 0.00045);
 
@@ -111,7 +126,7 @@ function play(label, { old = false, pricing = "set", loans = false, homes = 0, m
       s.cash += 500;
     }
     if (old) s.cash += oldNet(r);
-    else settle(s, r);
+    else settle(s, r), renewLines(s, r);
     const y = (s.month + 1) / 12;
     if ([1, 5, 10, 20].includes(y))
       marks[y] = `$${Math.round(s.cash)}M${s.debt ? ` (debt ${s.debt})` : ""} · ${r.rides.toLocaleString()} rides · ${(old ? oldNet(r) : r.net).toFixed(1)}/mo · ${s.lines.length} lines`;
@@ -156,6 +171,7 @@ function demand(r) {
   return ` · busiest area ${top.built.toLocaleString()}/${top.room.toLocaleString()} · avg lease cap ${Math.round(leased * 100)}%`;
 }
 function developer(label, months, years, smart = true) {
+  renewals = rebuilds = 0;
   const s = { cash: 850, owned, lines: [], sites: [], stations: [], month: 0, manager: true };
   // The fast train never pays for itself in time, so the developer skips it.
   const queue = plan.slice(0, 3),
@@ -188,26 +204,32 @@ function developer(label, months, years, smart = true) {
         land = (landRate(p) * 10000 * sqft) / 1e6,
         cost = land * 1.1 * uplift(p, s.lines, s.month) + q.cost + 1;
       s.cash -= cost;
-      s.sites.push({ p, stop: k, land, phase: "building", opens: s.month + q.time, occupancy: 0.75, term: 12, ...q, spent: q.cost });
+      s.sites.push({ p, stop: k, land, phase: "building", opens: s.month + q.time, occupancy: 0.75, term: 12, ...q, spent: q.cost, months: q.time });
       break;
     }
     s.sites.forEach((v, i) => {
       if (v.phase === "building" && v.opens <= s.month) (v.phase = "open"), (v.refit = s.month);
       else if (v.phase === "open") {
         advance(v, true, r.markets?.[i]?.cap);
-        // The manager refits below 80% condition, as in the game.
-        if (condition(v, s.month) < 0.8 && s.cash > 2 * refitCost(v, s.month))
+        // The manager refits below 80% condition, as in the game, and
+        // rebuilds past the building's life.
+        const c = condition(v, s.month);
+        if (aging && expired(v, s.month)) {
+          if (c < 0.8 && s.cash > 2 * rebuildCost(v))
+            (s.cash -= rebuildCost(v)), (rebuilds += rebuildCost(v)), rebuild(v, s.month);
+        } else if (c < 0.8 && s.cash > 2 * refitCost(v, s.month))
           (s.cash -= refitCost(v, s.month)), (v.refit = s.month);
       }
     });
     r = forecast(s, data);
     if (!s.bonus && r.rides >= 10000 && coversFares(r)) (s.bonus = true), (s.cash += 500);
     settle(s, r);
+    renewLines(s, r);
     const y = (s.month + 1) / 12;
     if (years.includes(y))
       marks[y] = `$${Math.round(s.cash).toLocaleString()}M · ${s.sites.length} blocks · rent ${r.rent.toFixed(1)}${r.tax != null ? ` − tax ${r.tax.toFixed(1)} − upkeep ${r.upkeep.toFixed(1)}` : ""} · fares ${r.farebox.toFixed(1)} · ${r.rides.toLocaleString()} rides · net ${r.net.toFixed(1)}/mo${demand(r)}`;
   }
-  console.log(`\n${label}`);
+  console.log(`\n${label}${aging ? ` · renewals $${Math.round(renewals).toLocaleString()}M · rebuilds $${Math.round(rebuilds).toLocaleString()}M` : " · no aging"}`);
   for (const [y, t] of Object.entries(marks)) console.log(`  year ${y}: ${t}`);
 }
 if (process.argv.includes("--long"))

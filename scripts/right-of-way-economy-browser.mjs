@@ -21,7 +21,7 @@ await page.addInitScript(() => {
       owned: ["-1,-1", "0,-1", "-1,0", "0,0", "0,-2", "1,-2", "0,-3", "1,-3", "0,-4", "1,-4", "0,-5", "1,-5", "0,-6", "1,-6", "1,-7"],
       lines: [
         { mode: 0, fare: 2.5, method: "road", points: bus, cost: 10, opened: 0 },
-        { mode: 0, fare: 0, method: "road", points: [[-1250, -750], [0, 0], [4000, 2500]], cost: 6, opened: 0 },
+        { mode: 0, fare: 0, method: "road", points: [[-1250, -750], [0, 0], [4000, 2500]], cost: 6, opened: 0, renewed: -200 },
         { mode: 3, fare: 4, method: "surface", points: [[6200, -26700], [750, -18250], [1750, -14250], [0, 0]], cost: 900, opened: 2 },
       ],
       sites: [{
@@ -57,6 +57,18 @@ await page.locator("#borrow").click();
 const after = await page.locator("#cash").innerText();
 assert.notEqual(before, after, "borrowing adds cash");
 assert.match(await page.locator("#panel").innerText(), /Interest/);
+// Lines tab again, with borrowed cash: a bus line 19 years old is worn: its condition shows, and renewing it pays
+// and restarts its clock.
+await page.locator("#tab1").click();
+assert.match(await page.locator("#panel").innerText(), /Condition\s*7\d%/);
+assert.equal(await page.locator("#renew1").count(), 1, "the worn line can be renewed");
+assert.equal(await page.locator("#renew0").count(), 0, "a line like new has nothing to renew");
+const cash0 = await page.locator("#cash").innerText();
+await page.locator("#renew1").click();
+await page.waitForFunction(() => JSON.parse(localStorage.getItem("right-of-way.tx.1")).lines[1].renewed >= 32, null, { timeout: 10000 });
+assert.notEqual(await page.locator("#cash").innerText(), cash0, "renewing costs money");
+assert.equal(await page.locator("#renew1").count(), 0, "a renewed line is like new");
+await page.locator("#tab4").click();
 // Per-line fare: + raises it by one step and the forecast follows.
 const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem("right-of-way.tx.1")));
 assert.equal(await page.locator("#mf0").inputValue(), "2.50");

@@ -75,7 +75,16 @@ import {
   settle,
   uplift,
 } from "./economy.mjs";
-import { condition, fit, refitCost, rentRoll } from "./market.mjs";
+import {
+  condition,
+  expired,
+  fit,
+  rebuild,
+  rebuildCost,
+  refitCost,
+  rentRoll,
+} from "./market.mjs";
+import { lineCondition, renew, renewal, renewCost } from "./renewal.mjs";
 import { fares, migrateFares, record } from "./finance.mjs";
 import { fareOf, kindOf } from "./fares.mjs";
 import { createMoney } from "./money.mjs";
@@ -253,8 +262,11 @@ for (const lot of s.sites)
     lot.homes = Math.round((lot.residents || 0) / 1.25);
     lot.legacy = true;
   }
-// Saves from before buildings aged start their clock today.
-for (const lot of s.sites) if (lot.phase === "open") lot.refit ??= s.month;
+// Saves from before buildings aged start their clock today, and so do
+// buildings' lives and lines' wear in saves from before those (Dec 2026).
+for (const lot of s.sites)
+  if (lot.phase === "open") (lot.refit ??= s.month), (lot.built ??= s.month);
+if (!sandbox) for (const l of s.lines) l.renewed ??= s.month;
 let resetting = false;
 function save() {
   if (resetting || !key) return;
@@ -827,7 +839,9 @@ function month() {
     s.lines.some((l) => s.month - l.opened <= rampMonths);
   goals();
   let refits = 0,
-    refitSpend = 0;
+    refitSpend = 0,
+    rebuilds = 0,
+    rebuildSpend = 0;
   s.sites.forEach((lot, i) => {
     if (lot.phase !== "open" || lot.spaces) return;
     const rentBefore = income(lot);
@@ -835,9 +849,21 @@ function month() {
       change = true;
     if (!s.manager && lot.term === 3)
       notify("Leases due soon · Develop → Portfolio");
-    // Wear: managers refit below 80% when cash allows; otherwise a reminder.
+    // Wear: managers refit below 80% when cash allows, and rebuild once a
+    // building is past its life; otherwise a reminder.
     const c = condition(lot, s.month);
-    if (c < 0.8 && s.manager && s.cash > refitCost(lot, s.month) * 2) {
+    if (expired(lot, s.month)) {
+      if (c < 0.8 && s.manager && s.cash > rebuildCost(lot) * 2) {
+        rebuildSpend += rebuildCost(lot);
+        s.cash -= rebuildCost(lot);
+        rebuild(lot, s.month);
+        rebuilds++;
+        change = true;
+      } else if (!lot.old) {
+        lot.old = true;
+        notify("Buildings at the end of their life · rebuild in Develop → Portfolio");
+      }
+    } else if (c < 0.8 && s.manager && s.cash > refitCost(lot, s.month) * 2) {
       refitSpend += refitCost(lot, s.month);
       s.cash -= refitCost(lot, s.month);
       lot.refit = s.month;
@@ -855,6 +881,23 @@ function month() {
         (refits > 1 ? " buildings · " : " building · ") +
         money(refitSpend),
     );
+  if (rebuilds)
+    notify(
+      "Manager is rebuilding " +
+        rebuilds +
+        (rebuilds > 1 ? " buildings · " : " building · ") +
+        money(rebuildSpend),
+    );
+  // Lines wear after their years like new: costs rise and trips slow.
+  if (!sandbox)
+    for (const l of s.lines) {
+      const c = lineCondition(l, s.month);
+      if (c < 1 && c > 0.5) change = true;
+      if (c < 0.8 && !l.worn) {
+        l.worn = true;
+        notify(lineName(l) + " is wearing out · renew it in Lines");
+      }
+    }
   const finished = advanceWorks(s);
   for (const w of finished)
     notify(
@@ -869,7 +912,7 @@ function month() {
   for (const lot of s.sites)
     if (lot.phase === "building" && lot.opens <= s.month) {
       lot.phase = "open";
-      lot.refit = s.month;
+      lot.refit = lot.built = s.month;
       change = true;
       notify(lot.name + " opened");
       sound.play("built");
@@ -2172,7 +2215,14 @@ function worksBadge() {
   if ($("tab1")) $("tab1").dataset.count = n || "";
 }
 function network() {
-  const r = now();
+  const r = now(),
+    // Lines past their years like new, and what renewing them all costs.
+    worn = sandbox
+      ? []
+      : s.lines
+          .map((l, i) => [l, lineCondition(l, s.month), renewCost(l, r.stats[i], s.month)])
+          .filter(([, c]) => c < 1),
+    renewAll = worn.reduce((a, v) => a + v[2], 0);
   $("panel").innerHTML =
     "<h2>" +
     (viewing ? "Shared network" : "My network") +
@@ -2212,6 +2262,9 @@ function network() {
       .join("") +
     "</div>") +
     worksPanel() +
+    (worn.length > 1
+      ? button("renewAll", "Renew " + worn.length + " lines · " + money(renewAll))
+      : "") +
     (s.lines.length || s.works.length
       ? ""
       : "<p>Start a line in Build. Change fares here once it opens.</p>") +
@@ -2271,6 +2324,18 @@ function network() {
               (t.rides ? (t.grant * 1e6) / (t.rides * 22) : 0).toFixed(2) +
               "/ride",
           ) +
+          (t.condition < 1
+            ? row(
+                "Condition",
+                '<span class="' +
+                  (t.condition < 0.8 ? "neg" : "") +
+                  '" title="Like new for ' +
+                  renewal.life[l.mode] +
+                  ' years, then running costs rise and trips slow until renewed">' +
+                  num(t.condition * 100) +
+                  "%</span>",
+              )
+            : "") +
           (t.intercity ? row("Intercity trips", num(t.intercity)) : "") +
           (t.air ? row("✈ Air passengers", num(t.air)) : "") +
           '<div class="row">' +
@@ -2286,6 +2351,9 @@ function network() {
             !!workOn(s, l.id),
           ) +
           button("close" + i, "Retire") +
+          (t.condition < 1
+            ? button("renew" + i, "Renew · " + money(renewCost(l, t, s.month)))
+            : "") +
           "</div>"
         );
       })
@@ -2296,12 +2364,29 @@ function network() {
     on("gif", () => saveMap("gif"));
     on("png", () => saveMap("png"));
   }
+  if (worn.length > 1)
+    on("renewAll", () =>
+      pay(renewAll, () => {
+        for (const [l] of worn) renew(l, s.month);
+        notify("Renewed " + worn.length + " lines · " + money(renewAll));
+        sound.play("built");
+      }),
+    );
   s.lines.forEach((l, i) => {
     $("fare" + i).onchange = () => {
       if (readFare("fare" + i, l)) refresh();
     };
     on("show" + i, () => map.focus(l.points));
     on("edit" + i, () => editLine(l));
+    if (r.stats[i].condition < 1)
+      on("renew" + i, () => {
+        const cost = renewCost(l, r.stats[i], s.month);
+        pay(cost, () => {
+          renew(l, s.month);
+          notify(lineName(l) + " renewed · " + money(cost));
+          sound.play("built");
+        });
+      });
     on("close" + i, () => {
       if (confirm("Retire " + lineName(l) + " permanently? No refund.")) {
         if (d.editing === l.id) resetRoute();
@@ -2581,11 +2666,17 @@ function designer(lot) {
           rent: q.rent,
           homes: q.homes,
           opens: s.month + q.time,
+          months: q.time,
           spent: q.cost,
           phase: "building",
         });
         if (sandbox && s.instant) {
-          Object.assign(lot, { opens: s.month, phase: "open", refit: s.month });
+          Object.assign(lot, {
+            opens: s.month,
+            phase: "open",
+            refit: s.month,
+            built: s.month,
+          });
           notify(lot.name + " opened");
           sound.play("built");
         } else notify("Construction started. Press play to advance time.");
@@ -2607,7 +2698,11 @@ const earns = (results, v, u = uplift(v.p, s.lines, s.month)) =>
 function portfolio() {
   const results = now(),
     worn = s.sites.filter(
-      (v) => v.phase === "open" && !v.spaces && condition(v, s.month) < 1,
+      (v) =>
+        v.phase === "open" &&
+        !v.spaces &&
+        !expired(v, s.month) &&
+        condition(v, s.month) < 1,
     ),
     refitAll = worn.reduce((a, v) => a + refitCost(v, s.month), 0);
   $("panel").innerHTML =
@@ -2637,7 +2732,7 @@ function portfolio() {
     (worn.length
       ? button("refitAll", "Refit " + worn.length + " · " + money(refitAll))
       : "") +
-    '<p class="note">Each stop\'s area takes a set number of new homes and jobs, more as riders use it. Build past that and leases and rents fall. Buildings wear out after 15 years. Managers set rents, renew leases and refit below 80%.</p>' +
+    '<p class="note">Each stop\'s area takes a set number of new homes and jobs, more as riders use it. Build past that and leases and rents fall. Buildings wear out after 15 years and last 50, then need rebuilding. Managers set rents, renew leases, refit below 80% and rebuild old buildings.</p>' +
     (s.sites.length
       ? ""
       : "<p>Build your first development to start collecting rent.</p>");
@@ -2670,6 +2765,7 @@ function portfolio() {
       ),
       premium = uplift(v.p, s.lines, s.month),
       c = condition(v, s.month),
+      old = expired(v, s.month),
       fix = refitCost(v, s.month);
     appendPanel(
       "<hr><h3>" +
@@ -2715,9 +2811,14 @@ function portfolio() {
                       "%</span>",
                   )
                 : "") +
-              (c < 1
-                ? row("Condition", num(c * 100) + "%") +
-                  button("refit" + i, "Refit · " + money(fix))
+              (c < 1 || old
+                ? row(
+                    "Condition",
+                    '<span class="' + (old ? "neg" : "") + '">' + num(c * 100) + "%</span>",
+                  ) +
+                  (old
+                    ? button("rebuild" + i, "Rebuild · " + money(rebuildCost(v)))
+                    : button("refit" + i, "Refit · " + money(fix)))
                 : "") +
               row("Renew in", num(v.term ?? 12) + " months") +
               (s.manager
@@ -2757,7 +2858,22 @@ function portfolio() {
       panel();
     });
     if (v.phase !== "open") return;
-    if (c < 1 && !p)
+    if (old && !p)
+      on("rebuild" + i, () => {
+        if (
+          confirm(
+            "Rebuild this " +
+              title.toLowerCase() +
+              " for " +
+              money(rebuildCost(v)) +
+              "? No rent for " +
+              (v.months || 24) +
+              " months.",
+          )
+        )
+          pay(rebuildCost(v), () => rebuild(v, s.month));
+      });
+    else if (c < 1 && !p)
       on("refit" + i, () =>
         pay(fix, () => {
           v.refit = s.month;

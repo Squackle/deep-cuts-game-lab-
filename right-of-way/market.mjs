@@ -2,7 +2,8 @@
 // number of new homes and jobs: a base amount, a share of the people already
 // living and working around the stop, and more for every rider using it.
 // Build past that and leases and rents fall. Buildings also pay upkeep and
-// property tax, wear out after 15 years and can be refitted. Pure, no DOM.
+// property tax, wear out after 15 years and can be refitted. After 50 years a
+// refit no longer holds them up: rents fall until they are rebuilt. Pure.
 // Money in millions USD a month.
 
 export const market = {
@@ -18,6 +19,10 @@ export const market = {
   wear: 0.015, // condition lost a year after that
   worn: 0.55, // lowest condition
   refit: 0.3, // a full refit costs this share of the original build
+  life: 50, // years a building lasts, refits and all
+  fade: 0.04, // past that, its best condition falls this much a year
+  last: 0.4, // ...down to this
+  rebuild: 0.9, // knocking down and rebuilding costs this share of the build
 };
 
 // Share of an area's demand already built: below 50% rents are firm, past
@@ -39,17 +44,41 @@ export function cycle(month = 0) {
   );
 }
 
+// Month the building opened (or reopened after a rebuild).
+const born = (site, month) => site.built ?? site.opens ?? month;
+// Years past the building's life (negative while it has life left).
+export const pastLife = (site, month = 0) =>
+  (month - born(site, month)) / 12 - market.life;
+export const expired = (site, month = 0) => pastLife(site, month) >= 0;
+
 // 1 while new, then down 1.5% a year after 15 years, to 55%. A refit resets it.
+// Past its life a building's best falls 4% a year, to 40%, refit or not.
 export function condition(site, month = 0) {
   const from = site.refit ?? site.opens ?? month,
-    years = (month - from) / 12 - market.wearAfter;
-  return years <= 0 ? 1 : Math.max(market.worn, 1 - market.wear * years);
+    years = (month - from) / 12 - market.wearAfter,
+    past = pastLife(site, month),
+    c = years <= 0 ? 1 : Math.max(market.worn, 1 - market.wear * years);
+  return past > 0
+    ? Math.min(c, Math.max(market.last, 1 - market.fade * past))
+    : c;
 }
+// No refit once a building is past its life: only a rebuild helps then.
 export function refitCost(site, month = 0) {
   const c = condition(site, month);
-  return c >= 1
+  return c >= 1 || expired(site, month)
     ? 0
     : ((site.spent || 0) * market.refit * (1 - c)) / (1 - market.worn);
+}
+export const rebuildCost = (site) => (site.spent || 0) * market.rebuild;
+// Start a rebuild: no rent while it is built again, then a new building.
+export function rebuild(site, month = 0) {
+  site.phase = "building";
+  site.opens = month + (site.months || 24);
+  delete site.built;
+  delete site.refit;
+  site.worn = site.old = false;
+  site.occupancy = 0.75;
+  site.term = 12;
 }
 
 // What a site earns this month. m: its area from the forecast ({used}).
