@@ -779,6 +779,33 @@ a {
   margin: 2px 0 0;
   color: #b06a00;
 }
+/* Late goals: a star each, no grant. */
+.late {
+  margin: 8px 0 4px;
+  font-size: 12px;
+}
+.late div {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 3px 0;
+  color: #3c5156;
+}
+.late b {
+  color: #f17a51;
+}
+.late .got {
+  color: #0d7a57;
+}
+.late .got b {
+  color: #0d7a57;
+}
+.late em {
+  margin-left: auto;
+  font-style: normal;
+  color: #63777b;
+  white-space: nowrap;
+}
 .goalbar i.held {
   background: #ffb547;
 }
