@@ -2744,3 +2744,11 @@ body.viewing #saves-go {
     height: 17px;
   }
 }
+.pair.steps:has(#follow) {
+  grid-template-columns: 1fr 1fr auto auto;
+}
+.pair.steps #follow {
+  padding: 6px 10px;
+  display: grid;
+  place-items: center;
+}
