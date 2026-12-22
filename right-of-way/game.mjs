@@ -354,7 +354,9 @@ let speed = 0,
   results,
   data,
   map,
-  collapsed = false;
+  collapsed = false,
+  shapes = [],
+  tabNames = [];
 const canvas = $("map");
 // The route being drawn is saved with the game, so a reload keeps it.
 if (
@@ -836,6 +838,26 @@ function challenge() {
     (g.over ? "" : " within " + left + " months for " + money(g.reward)) +
     ". A new one starts next month.";
 }
+// The Build…Money panel folds into one button at the bottom left (style.css
+// animates it). Folded, map taps only look; the button shows the open tab.
+function deck() {
+  const b = $("deck");
+  document.body.classList.toggle("folded", collapsed);
+  b.setAttribute("aria-expanded", !collapsed);
+  b.title = collapsed ? "Open " + tabNames[ui.tab] : "Hide panel";
+  b.setAttribute("aria-label", b.title);
+  b.innerHTML = icon(collapsed ? shapes[ui.tab] : "M6 9l6 6 6-6");
+  remembered();
+}
+// A folded panel stays folded next visit, once the first steps are done.
+let folded = null;
+function remembered() {
+  if (folded === collapsed || !s.coached) return;
+  folded = collapsed;
+  try {
+    localStorage.setItem("right-of-way.panel", collapsed ? "folded" : "open");
+  } catch {}
+}
 // First visit: three short steps on the map, highlighting the button to press.
 function coachUpdate() {
   if (!$("coach")) return;
@@ -865,6 +887,13 @@ function coachUpdate() {
     if (el && !el.classList.contains("active")) el.classList.add("glow");
   } else if (target !== "sp1") $("tab0").classList.add("glow");
   if (target === "sp1") $("sp1")?.classList.add("glow");
+  // Folded, the glow moves to the button that opens the panel.
+  if (collapsed && document.querySelector("#tabs .glow")) {
+    document
+      .querySelectorAll("#tabs .glow")
+      .forEach((el) => el.classList.remove("glow"));
+    $("deck").classList.add("glow");
+  }
 }
 function month() {
   s.month++;
@@ -3215,15 +3244,11 @@ function panel() {
   ui.cursor = null;
   timing?.update();
   for (let i = 0; i < 6; i++)
-    $("tab" + i).classList.toggle("active", ui.tab === i && !collapsed);
-  $("tabs").parentNode.classList.toggle(
-    "wide",
-    (ui.tab === 4 || ui.tab === 5) && !collapsed,
-  );
-  if (collapsed) {
-    $("panel").innerHTML = "";
-    return coachUpdate();
-  }
+    $("tab" + i).classList.toggle("active", ui.tab === i);
+  $("tabs").parentNode.classList.toggle("wide", ui.tab === 4 || ui.tab === 5);
+  deck();
+  // Folded: the panel slides away with its content, so the map is clear.
+  if (collapsed) return coachUpdate();
   const pos = $("panel").scrollTop,
     outer = $("tabs").parentNode.scrollTop;
   [build, network, expand, land, moneyTab.render, stationsTab.render][ui.tab]();
@@ -3562,7 +3587,7 @@ function setup() {
     "beforeend",
     '<div id="gain" class="gain" hidden></div><div id="depth" class="gain depth" hidden></div>',
   );
-  const shapes = [
+  shapes = [
     "M4 8a3 3 0 1 0 0-6 3 3 0 1 0 0 6M4 8v6q0 5 5 5h6M16 19a3 3 0 1 0 6 0 3 3 0 1 0-6 0",
     "M3 6h18M3 12h18M3 18h18M7 3v6M16 9v6M10 15v6",
     "M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 17h7m-3.5-3.5v7",
@@ -3570,7 +3595,7 @@ function setup() {
     "M12 3a9 9 0 1 0 0 18 9 9 0 1 0 0-18M15 9.5c-.5-1-1.6-1.5-3-1.5-1.7 0-3 .8-3 2s1.3 1.8 3 2 3 .8 3 2-1.3 2-3 2c-1.4 0-2.5-.5-3-1.5M12 6v2m0 8v2",
     "M6 3h12a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM4 11h16M8 21l2-4M16 21l-2-4M8 14h.01M16 14h.01",
   ];
-  const tabNames = ["Build", "Lines", "Expand", "Develop", "Money", "Stations"];
+  tabNames = ["Build", "Lines", "Expand", "Develop", "Money", "Stations"];
   // Stations sits after Lines; tab numbers stay as they were.
   $("tabs").innerHTML = [0, 1, 5, 2, 3, 4]
     .map((i) =>
@@ -3602,6 +3627,18 @@ function setup() {
       $("tabs").parentNode.scrollTop = 0;
     }),
   );
+  on("deck", () => {
+    collapsed = !collapsed;
+    panel();
+  });
+  if (s.coached && localStorage.getItem("right-of-way.panel") === "folded") {
+    collapsed = folded = true;
+    // Start folded without playing the fold.
+    document.body.classList.add("folded", "still");
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => document.body.classList.remove("still")),
+    );
+  }
   $("pens").innerHTML = icon("M3 21l3-1 13-13-2-2L4 18zM15 5l2 2");
   $("markers").innerHTML =
     inks

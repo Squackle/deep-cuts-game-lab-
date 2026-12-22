@@ -1,5 +1,6 @@
 // Right of Way browser checks for the map toolbox, in headless Chromium against
-// a local static server: one button holds the pencil, zoom, home and
+// a local static server: the Build…Money panel folds into a bottom-left button,
+// and one button holds the pencil, zoom, home and
 // travel-time tools; it opens and closes smoothly, nothing overlaps, the tools
 // still work, and a tap on the map folds it away. PC (mouse) and phone (touch).
 //   ROW_URL=http://127.0.0.1:4183/right-of-way/ node --test scripts/right-of-way-toolbox-browser.mjs
@@ -146,6 +147,78 @@ for (const [name, opts] of [
     await settled(page);
     assert.equal(await kit.getAttribute("aria-expanded"), "false");
     assert.ok(await page.locator("#plus").isHidden());
+
+    assert.deepEqual(errors, []);
+    await page.close();
+  });
+
+// The Build…Money panel folds into one button at the bottom left.
+for (const [name, opts] of [
+  ["PC", {}],
+  ["phone", phone],
+])
+  test(name + ": the panel folds into a bottom-left button and back", async () => {
+    const { page, errors } = await open(opts);
+    const press = (sel) => (opts.hasTouch ? page.tap(sel) : page.click(sel));
+    const deck = page.locator("#deck");
+    const aside = page.locator("aside");
+    const still = () =>
+      page.waitForFunction(
+        () => !document.querySelector("aside").getAnimations().some((a) => a.playState === "running"),
+      );
+    assert.ok(await aside.isVisible());
+    assert.equal(await deck.getAttribute("aria-expanded"), "true");
+    // The button sits at the bottom left, clear of the panel.
+    const map = await box(page, "#map");
+    const b = await box(page, "#deck");
+    const a = await box(page, "aside");
+    assert.ok(b.x < map.x + 30 && b.y + b.height > map.y + map.height - 40, "bottom left");
+    assert.ok(!overlap(a, b), "panel clear of its button");
+    const kitOpen = await box(page, "#kit");
+
+    // Fold: it animates away, and the whole map is free.
+    await page.locator("#coachSkip").click();
+    await press("#deck");
+    assert.ok(
+      (await page.evaluate(() => document.querySelector("aside").getAnimations().length)) > 0,
+      "folding animates",
+    );
+    await still();
+    assert.ok(await aside.isHidden());
+    assert.equal(await deck.getAttribute("aria-expanded"), "false");
+    assert.equal(await deck.getAttribute("title"), "Open Build");
+    if (name === "phone") {
+      // The toolbox drops to the corner once the panel is gone.
+      await page.waitForFunction(
+        (y) => document.querySelector("#kit").getBoundingClientRect().y > y + 100,
+        kitOpen.y,
+      );
+      const k = await box(page, "#kit");
+      assert.ok(Math.abs(k.y + k.height - (b.y + b.height)) < 4, "toolbox level with the panel button");
+    }
+    await shot(page, name + "-panel-folded");
+
+    // Open again on the same tab, with its content.
+    await press("#deck");
+    await still();
+    assert.ok(await aside.isVisible());
+    assert.match(await page.locator("#tab0").getAttribute("class"), /active/);
+    await page.locator("#panel h2").first().waitFor();
+    // A second tap on the open tab folds it too.
+    await press("#tab0");
+    await still();
+    assert.ok(await aside.isHidden());
+
+    // It stays folded next visit.
+    await page.reload();
+    await page.waitForFunction(() => document.querySelector("#notice")?.hidden, null, {
+      timeout: 180000,
+    });
+    await still();
+    assert.ok(await aside.isHidden(), "stays folded after a reload");
+    await press("#deck");
+    await still();
+    assert.ok(await aside.isVisible());
 
     assert.deepEqual(errors, []);
     await page.close();
