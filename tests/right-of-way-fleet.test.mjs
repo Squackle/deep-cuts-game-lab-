@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { census, forecast, modes, quote } from "../right-of-way/engine.mjs";
-import { adjust, capacity, every, hourly, plan, range, seats, standard, vehicles } from "../right-of-way/fleet.mjs";
+import { adjust, capacity, estimate, every, hold, hourly, plan, range, seats, standard, tightest, vehicles } from "../right-of-way/fleet.mjs";
 import { nameAll } from "../right-of-way/stations.mjs";
 
 const load = (name) => readFileSync(new URL("../right-of-way/" + name, import.meta.url));
@@ -83,10 +83,68 @@ test("a month of scaling changes only lines that gain", () => {
   const changed = adjust(s, r);
   for (const c of changed) {
     assert.ok(Number.isFinite(c.line.every));
-    assert.notEqual(c.added, 0);
+    assert.ok(Number.isInteger(c.added));
   }
   const again = forecast(s, data);
   assert.equal(again.stats.length, grid.length);
+});
+
+test("intercity riders don't follow waits, so a high speed line with room adds no trains", () => {
+  const l = { mode: 4, method: "surface", fare: 25, points: [[0, 0], [-36700, 62700], [-72200, 93500]] };
+  const t = quote(l, owned),
+    half = Math.round(t.limit / 2),
+    long = { ...t, demand: half, rides: half, intercity: half, revenue: (half * 22 * 25) / 1e6 };
+  assert.ok(plan(l, long) >= standard[4], "no more trains: " + plan(l, long));
+  assert.ok(Math.abs(estimate(l, long, range[4][0]).riders - half) < 1);
+  // The same riders on short trips do follow waits.
+  const local = { ...long, intercity: 0 };
+  assert.ok(estimate(l, local, range[4][0]).riders > half * 2);
+});
+
+test("a fleet runs as often as its round trip allows", () => {
+  const l = bus(grid[0].points, 2);
+  const t = quote(l, owned);
+  // Eight buses on a 115 minute round trip can run every 14.5 minutes.
+  const m = tightest(t.cycle, t.fleet, 0);
+  assert.ok(m < 15 && vehicles(t.cycle, m) === t.fleet);
+  // Whatever fleet the scaler picks, it runs it as often as it can.
+  for (const k of [0.3, 1.02, 2]) {
+    const want = { ...t, demand: t.limit * k, rides: Math.min(t.limit, t.limit * k), revenue: (Math.min(t.limit, t.limit * k) * 22 * 2) / 1e6 },
+      p = plan(l, want);
+    if (p !== 15) assert.equal(p, tightest(t.cycle, vehicles(t.cycle, p), 0), k + ": " + p);
+  }
+});
+
+test("added vehicles come off again when the line earns less a month later", () => {
+  const l = bus(grid[0].points, 2);
+  const t = quote(l, owned),
+    full = { ...t, demand: t.limit * 2, rides: t.limit, revenue: (t.limit * 22 * 2) / 1e6 },
+    s = { month: 5, lines: [l] };
+  const [first] = adjust(s, { stats: [full] });
+  assert.ok(first.added > 0 && l.trial, "full line gets more vehicles on trial");
+  const more = every(l);
+  // A month on, the extra vehicles run but carry nobody new.
+  const t2 = quote(l, owned),
+    flat = { ...t2, demand: t.limit, rides: t.limit, revenue: (t.limit * 22 * 2) / 1e6 };
+  s.month = 6;
+  const [back] = adjust(s, { stats: [flat] });
+  assert.equal(every(l), 15, "back to the old service");
+  assert.equal(back.added, -first.added);
+  assert.equal(l.hold, 6 + hold);
+  // While held, even a full line adds none; afterwards it may again.
+  s.month = 7;
+  for (const c of adjust(s, { stats: [full] })) assert.ok(c.added <= 0, "none added while held");
+  assert.ok(vehicles(t.cycle, every(l)) <= t.fleet);
+  s.month = 6 + hold;
+  adjust(s, { stats: [full] });
+  assert.equal(l.hold, undefined);
+  assert.ok(vehicles(t.cycle, every(l)) > t.fleet && every(l) === more);
+  // Vehicles that pay stay.
+  const t3 = quote(l, owned),
+    paid = { ...t3, demand: t3.limit, rides: t3.limit, revenue: (t3.limit * 22 * 2) / 1e6 };
+  s.month += 1;
+  adjust(s, { stats: [paid] });
+  assert.ok(every(l) <= more && !l.hold);
 });
 
 test("station numbers: on and off add up to the line rides, changes at shared stops", () => {

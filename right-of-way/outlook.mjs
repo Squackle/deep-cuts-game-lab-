@@ -89,7 +89,7 @@ function mature(t, grown) {
 
 // Forecast with the planned line (the last one) at the service the scaler
 // would settle at. Its estimate of how riders follow waits is rough over big
-// changes (long trips barely care), so the line is forecast again at that
+// changes, so the line is forecast again at that
 // service and kept there only if it really earns more than the standard one.
 export function forecast(state, data) {
   const first = base(state, data),
