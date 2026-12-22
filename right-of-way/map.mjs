@@ -1,4 +1,5 @@
 import { inside, service, tile } from "./engine.mjs";
+import { corridors, owns, priceOf } from "./corridors.mjs";
 import { track } from "./lines.mjs";
 import { curve, slow } from "./curves.mjs";
 import { fieldLabels, runways } from "./airports.mjs";
@@ -850,6 +851,21 @@ export function createMap(canvas, geo, data, s, ui) {
     }
     return e;
   }
+  // Each corridor's pieces as paths, made once.
+  const corridorPath = new WeakMap();
+  function corridorPaths(c) {
+    let out = corridorPath.get(c);
+    if (!out) {
+      out = c.lines.map((line) => {
+        const path = new Path2D();
+        path.moveTo(line[0], line[1]);
+        for (let k = 2; k < line.length; k += 2) path.lineTo(line[k], line[k + 1]);
+        return path;
+      });
+      corridorPath.set(c, out);
+    }
+    return out;
+  }
   // Everything that changes only with construction or the open tab, for the area
   // l..r, t..b in world metres.
   function scene(l, t, r, b, tiled) {
@@ -884,7 +900,28 @@ export function createMap(canvas, geo, data, s, ui) {
           g.strokeRect(a * 4000 + 1 / z, v * 4000 + 1 / z, 4000 - 2 / z, 4000 - 2 / z);
         }
       }
+    // Old rail corridors: in Expand all of them, dashed until bought and
+    // orange when picked; elsewhere only the ones you own.
+    const railPicks = ui.tab === 2 ? ui.lines : null;
+    for (const c of corridors) {
+      const mine = owns(c),
+        picked = railPicks?.has(c.id) && !mine;
+      if ((!mine && !railPicks) || c.box[2] < l - pad || c.box[0] > r + pad || c.box[3] < t - pad || c.box[1] > b + pad)
+        continue;
+      g.strokeStyle = picked ? "#e07b00" : mine ? "#8a5428" : "rgba(146,92,44,.85)";
+      g.lineWidth = (picked ? 6 : mine ? 4 : 3.5) / z;
+      g.setLineDash(mine || picked ? [] : [10 / z, 6 / z]);
+      g.lineCap = "butt";
+      for (const path of corridorPaths(c)) g.stroke(path);
+      g.setLineDash([]);
+      g.lineCap = "round";
+    }
     g.restore();
+    // Price on each picked corridor, at its middle.
+    if (railPicks)
+      for (const c of corridors)
+        if (railPicks.has(c.id) && !owns(c) && near(c.mid, l, t, r, b, pad))
+          text("$" + priceOf(c) + "M", c.mid, 13, "#8a4a00");
     // Price on each picked tile once tiles are big enough to read it.
     if (picks?.size && 4000 * z > 56)
       for (const key of picks) {
@@ -1061,6 +1098,8 @@ export function createMap(canvas, geo, data, s, ui) {
       ui.tab,
       ui.grid,
       ui.tab === 2 && ui.shown ? [...ui.shown()].join(";") : "",
+      ui.tab === 2 ? [...ui.lines].join(";") : "",
+      (s.rails || []).join(";"),
       ui.erasing,
       s.owned.length,
       s.stations.length,

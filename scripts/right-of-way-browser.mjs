@@ -984,39 +984,68 @@ test("real rail lines show from Layers, and rail bends on them follow the track"
   await page.close();
 });
 
-test("old rail corridors show with real rail and make track along them cheaper", async () => {
-  // A regional draft on the MoKan corridor from east Austin toward Pflugerville.
-  // Every rails.json vertex of the corridor between the two stations.
-  const mokan = [
-    [7496, 333], [7610, 288], [7746, 174], [7816, 79], [7869, -44],
-    [8406, -1552], [8430, -1667], [8447, -1769], [8426, -2022], [8390, -2293],
-    [8395, -2442], [8559, -3521], [8594, -3666], [8661, -3771], [8878, -4052],
-    [8950, -4190], [9387, -5187],
+test("old rail corridors are bought whole in Expand, then track on them is cheaper and carries freight", async () => {
+  // A regional draft along the old line through Round Rock: every rails.json
+  // vertex between the two stations.
+  const rr = [
+    [9231, -28026], [9200, -28349], [9205, -28447], [9242, -28617],
+    [9569, -29473], [9679, -29777],
   ];
   const draft = {
     mode: 3,
     method: "surface",
     kinds: ["surface"],
     fare: 4,
-    points: [mokan[0], mokan.at(-1)],
-    legs: [mokan],
+    points: [rr[0], rr.at(-1)],
+    legs: [rr],
     via: [],
   };
   const { page, errors } = await open(save([], { cash: 9000, draft }));
-  await page.click("#layers");
-  await page.check("#rails");
-  await page.click("#layers");
+  // Not yours yet: the row points to Expand.
   const old = page.locator("#panel .row", { hasText: "Old rail" });
   await old.waitFor();
-  const text = await old.innerText();
+  let text = await old.innerText();
   const km = Number(text.match(/([\d.]+) km/)[1]);
-  assert.ok(km > 5 && km < 7, text);
-  assert.match(text, /−\$/);
+  assert.ok(km > 1.5 && km < 2.2, text);
+  assert.match(text, /Expand/);
+  // Expand: tap the brown dashed line to pick the whole corridor.
+  await page.click("#tab2");
   await page.selectOption("#city", "Round Rock");
-  await page.waitForTimeout(800);
-  await shot(page, "old-rail-corridor");
-  assert.deepEqual(errors, []);
+  await page.waitForTimeout(600);
+  const view = (p) => [p[0] - 6200, p[1] + 26700];
+  await page.mouse.click(...(await spot(page, view([9205, -28447]))));
+  const pick = page.locator("#basket .row", { hasText: "Round Rock" });
+  await pick.waitFor();
+  assert.match(await pick.innerText(), /km · \$\d+/);
+  await shot(page, "old-rail-picked");
+  await page.click("#buy");
+  let s = await saved(page);
+  assert.equal(s.rails.length, 1);
+  assert.ok(s.cash < 9000);
+  // Yours now: no rights, cheaper track, and freight pays to use it.
+  await page.click("#tab0");
+  await page.locator("#panel .row", { hasText: "Old rail" }).filter({ hasText: "−$" }).waitFor();
+  text = await page.locator("#panel .row", { hasText: "Freight" }).innerText();
+  assert.match(text, /\+\$/);
+  await shot(page, "old-rail-owned");
   await page.close();
+  // A line on it: the Lines tab shows the freight fee and its hour, and
+  // freight can be turned off.
+  const line = { ...draft, id: 1, color: "#ed5027", opened: -12, cost: 200 };
+  delete line.via;
+  const next = await open(save([line], { cash: 9000, rails: s.rails }));
+  await next.page.click("#tab1");
+  const row = next.page.locator("#panel .row", { hasText: "Freight" });
+  await row.waitFor();
+  assert.match(await row.innerText(), /last train/);
+  assert.equal(await next.page.locator(".rush .bars i.night").count(), 1);
+  await shot(next.page, "old-rail-freight");
+  await row.locator("button").click();
+  s = await saved(next.page);
+  assert.equal(s.lines[0].nofreight, true);
+  await next.page.locator("#panel .row", { hasText: "Freight" }).filter({ hasText: "Off" }).waitFor();
+  assert.deepEqual([...errors, ...next.errors], []);
+  await next.page.close();
 });
 
 test("one rail line mixes ground level and tunnel, pays for a portal, and shows depth on hover", async () => {
