@@ -1213,3 +1213,31 @@ test("phone: tapping track in Lines shows its depth for a moment", async () => {
   assert.deepEqual(errors, []);
   await page.close();
 });
+
+test("each mode draws its own vehicle, on the surface and underground", async () => {
+  // Five east-west lines, one per mode, 300 m apart through Downtown; then the
+  // three rail modes again in deep tunnel.
+  const row = (y, mode, method) => {
+    const points = [-3000, -1500, 0, 1500, 3000].map((x) => [x, y]);
+    return mode < 2
+      ? bus(points.map(stop), { mode, fare: 2 })
+      : { points, legs: points.slice(1).map((p, k) => [points[k], p]), mode, fare: 3, method };
+  };
+  const views = [
+    ["vehicle-models", [0, 1, 2, 3, 4].map((m, i) => row(-900 + i * 450, m, "surface"))],
+    ["vehicle-models-underground", [2, 3, 4].map((m, i) => row(-450 + i * 450, m, "deep"))],
+  ];
+  for (const [name, lines] of views) {
+    const { page, errors } = await open(save(lines, { cash: 90000, stations: [] }));
+    const mid = await spot(page, [0, 0]);
+    await page.mouse.move(...mid);
+    for (let i = 0; i < 3; i++) {
+      await page.mouse.wheel(0, -100);
+      await page.waitForTimeout(150);
+    }
+    await page.waitForTimeout(2500);
+    await shot(page, name);
+    assert.deepEqual(errors, []);
+    await page.close();
+  }
+});
