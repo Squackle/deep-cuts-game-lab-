@@ -278,8 +278,9 @@ const saves =
         when: readyOn,
         money: sandbox ? null : cash,
       });
+let restored = null;
 try {
-  await saves?.boot();
+  restored = await saves?.boot();
 } catch {}
 let s = sandbox ? sandboxState() : dailyMode ? dailyState(day) : initial,
   fresh = true;

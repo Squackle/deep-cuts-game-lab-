@@ -8,10 +8,10 @@
 //   blobs   right-of-way.save.<mode>.<id>   (id "s1".."s3" or "b<time>")
 //   before  right-of-way.before.<mode>      plain JSON taken just before a risky
 //           edit, written at once so a crash in the edit cannot lose it
-//   booting right-of-way.booting            the mode while a tab shows the game;
-//           cleared when it hides, so a crash leaves it behind
+//   right-of-way.boot  the live save's key while the game is open, cleared on
+//           pagehide (game.mjs), so a crash leaves it behind
 export const indexKey = "right-of-way.saves.1",
-  bootKey = "right-of-way.booting",
+  bootKey = "right-of-way.boot",
   slotCount = 3,
   backupCount = 6;
 export const blobKey = (mode, id) => "right-of-way.save." + mode + "." + id;
@@ -183,18 +183,9 @@ export async function fold(store, mode) {
   return e;
 }
 
-// Crash check: marked while the game is on screen, cleared when it hides.
-export const markOpen = (store, mode) => {
-  try {
-    store.setItem(bootKey, mode);
-  } catch {}
-};
-export const markClosed = (store) => {
-  try {
-    store.removeItem(bootKey);
-  } catch {}
-};
-export const crashed = (store, mode) => store.getItem(bootKey) === mode;
+// Crash check: game.mjs marks the live save's key on load and clears it on
+// pagehide, so a mark still there at the next open means the visit crashed.
+export const crashed = (store, key) => store.getItem(bootKey) === key;
 
 // "2 min ago", "3 h ago", "Dec 20".
 export function ago(at, now = Date.now()) {

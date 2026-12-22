@@ -1,7 +1,7 @@
 // The saves panel: three slots (save, load, delete) and the rolling automatic
-// backups (load). Also the crash check: when the last visit ended with the
-// game on screen and never hidden (a tab crash), the panel opens before the
-// save is read, so a broken game can be rolled back before it loads.
+// backups (load). Also the crash check: when the last visit left its boot
+// mark behind (a tab crash), the panel opens before the save is read, so a
+// broken game can be rolled back before it loads.
 // Everything stays in this browser (see saves.mjs).
 import {
   ago,
@@ -11,8 +11,6 @@ import {
   fold,
   guard as keepBefore,
   list,
-  markClosed,
-  markOpen,
   read,
   remove,
   saveSlot,
@@ -156,19 +154,15 @@ export function createSaves({ store, mode, key, notify, when, money, confirm = g
       await fold(store, mode);
     } catch {}
     const l = list(store, mode);
-    if (crashed(store, mode) && (l.backups.length || l.slots.some(Boolean))) {
-      build();
-      recovering = true;
-      render();
-      dialog.showModal();
-      await new Promise((r) => dialog.addEventListener("close", r, { once: true }));
-      recovering = null;
-    }
-    markOpen(store, mode);
-    addEventListener("pagehide", () => markClosed(store));
-    document.addEventListener("visibilitychange", () =>
-      document.hidden ? markClosed(store) : markOpen(store, mode),
-    );
+    if (!crashed(store, key) || !(l.backups.length || l.slots.some(Boolean))) return null;
+    build();
+    recovering = true;
+    render();
+    dialog.showModal();
+    await new Promise((r) => dialog.addEventListener("close", r, { once: true }));
+    const done = recovering === "loaded" ? "loaded" : "kept";
+    recovering = null;
+    return done;
   }
   // Once the game runs: the panel's button and timed backups.
   function start(opts) {

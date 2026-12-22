@@ -111,7 +111,7 @@ test("computer: after a crash the backups come up before the save is read", asyn
   const seed = Object.fromEntries(fake);
   seed[CAREER] = city(50);
   // The last visit never hid the page: it crashed.
-  seed[bootKey] = "city";
+  seed[bootKey] = CAREER;
   const { page, errors } = await open(seed, {}, false);
   await page.waitForSelector("#saves[open] .saves-lead");
   assert.equal(await page.locator("#rides").textContent(), "—", "game not started yet");
@@ -120,7 +120,7 @@ test("computer: after a crash the backups come up before the save is read", asyn
   await ready(page);
   const live = JSON.parse(await stored(page, CAREER));
   assert.ok(live.month >= 12 && live.month < 50, "rolled back: month " + live.month);
-  assert.equal(await stored(page, bootKey), "city", "marked open again");
+  assert.equal(await stored(page, bootKey), CAREER, "marked open again");
   assert.deepEqual(errors, []);
   await page.close();
 });
@@ -128,7 +128,7 @@ test("computer: after a crash the backups come up before the save is read", asyn
 test("computer: keep going after a crash, and a pre-edit copy is folded in", async () => {
   const seed = {
     [CAREER]: city(9),
-    [bootKey]: "city",
+    [bootKey]: CAREER,
     "right-of-way.before.city": city(8),
   };
   const { page, errors } = await open(seed, {}, false);

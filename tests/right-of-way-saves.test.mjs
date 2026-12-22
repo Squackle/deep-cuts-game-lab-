@@ -7,6 +7,7 @@ import {
   backup,
   backupCount,
   beforeKey,
+  bootKey,
   blobKey,
   crashed,
   fit,
@@ -14,8 +15,6 @@ import {
   guard,
   indexKey,
   list,
-  markClosed,
-  markOpen,
   pack,
   read,
   remove,
@@ -140,14 +139,12 @@ test("a pre-edit copy survives a crash and becomes a backup", async () => {
   assert.equal(guard(full, "city", game(3)), false);
 });
 
-test("crash mark is set while open and cleared on hide", () => {
+test("a boot mark left behind for this save means the last visit crashed", () => {
   const st = store();
-  assert.equal(crashed(st, "city"), false);
-  markOpen(st, "city");
-  assert.equal(crashed(st, "city"), true);
-  assert.equal(crashed(st, "sandbox"), false);
-  markClosed(st);
-  assert.equal(crashed(st, "city"), false);
+  assert.equal(crashed(st, careerKey), false);
+  st.setItem(bootKey, careerKey);
+  assert.equal(crashed(st, careerKey), true);
+  assert.equal(crashed(st, "right-of-way.sandbox.1"), false);
 });
 
 test("a damaged index reads as empty", () => {
