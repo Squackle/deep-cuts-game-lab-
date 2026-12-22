@@ -24,6 +24,7 @@ import {
   tile,
   distance,
   inside,
+  corridor,
   adoption,
 } from "./engine.mjs";
 import { forecast as forecastPlan, outlook, years } from "./outlook.mjs";
@@ -310,7 +311,6 @@ async function start() {
     " counties).";
   roads = streets(graph);
   db = ui.db = footprints(buildings);
-  more(buildings);
   for (const site of s.sites)
     if (site.legacy) {
       if (site.phase !== "owned")
@@ -320,6 +320,7 @@ async function start() {
     }
   s.cleared = [...cleared];
   map = createMap(canvas, { ...base, ...streetMap }, data, s, ui);
+  later(buildings);
   $("notice").hidden = true;
   sync = movement(map, s, ui);
   try {
@@ -334,6 +335,21 @@ async function start() {
   }
   setup();
   refresh();
+}
+// Outer footprints download once the view reaches past the first corridor, or
+// after 20 seconds, so they never compete with the first load or first pans.
+function later(core) {
+  const since = performance.now();
+  (function look() {
+    const [l, t] = map.world([0, 0]),
+      [r, b] = map.world([canvas.clientWidth, canvas.clientHeight]);
+    if (
+      performance.now() - since > 20000 ||
+      ![[l, t], [r, t], [l, b], [r, b]].every(corridor)
+    )
+      more(core);
+    else setTimeout(look, 1000);
+  })();
 }
 // Footprints beyond the first corridor come in extra files after the game
 // starts. They follow buildings.bin, so every old footprint id stays the same.
