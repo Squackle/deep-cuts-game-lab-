@@ -23,5 +23,5 @@ test("symbols render as inline SVG in the text colour", () => {
   const svg = symbolSvg("chip", 14);
   assert.match(svg, /^<svg class="sym" aria-hidden="true" width="14" height="14"/);
   assert.match(svg, /stroke="currentColor"/);
-  assert.match(svg, new RegExp('d="' + symbols.chip.d.replace(/[.]/g, "\\.") + '"'));
+  assert.ok(svg.includes('d="' + symbols.chip.d + '"'));
 });
