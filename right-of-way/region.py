@@ -222,65 +222,68 @@ def valuation():
     rates = {k: float(v) for k, v in re.findall(r'"(-?\d+,-?\d+)":\s*([\d.]+)', Path('rates.mjs').read_text())}
     assert len(rates) >= 408, len(rates)
     url = 'https://services2.arcgis.com/iDGPUUUgFO4fjN9P/arcgis/rest/services/Texas_Land_Parcels/FeatureServer/0/query'
-    # The county field has no index, so ask the spatial index instead: up to 60
-    # parcels touching each new 2 km cell.
-    lon = lambda x: x / 96500 - 97.743
-    lat = lambda y: 30.267 - y / 110900
-    l, t, r, b = AREA.bounds
-    # The service is slow, so sampling stops after a time budget and saves what it
-    # has; cells already asked are listed in rates-tried.json and skipped next run.
-    tried_file = Path('rates-tried.json')
-    tried = set(json.loads(tried_file.read_text())) if tried_file.exists() else set()
-    import time, os
-    deadline = time.time() + 60 * float(os.environ.get('VALUATION_MINUTES', '40'))
-    jobs = []
-    for i in range(int(l // 2000), int(r // 2000) + 1):
-        for j in range(int(t // 2000), int(b // 2000) + 1):
-            x, y = i * 2000 + 1000, j * 2000 + 1000
-            if f'{i},{j}' not in rates and f'{i},{j}' not in tried and keep(x, y) and not old_playable(x, y):
-                jobs.append((i, j))
-    print('parcel cells to sample', len(jobs), 'already tried', len(tried), flush=True)
-    def read(cell):
-        i, j = cell
-        q = dict(f='json', where='1=1', geometryType='esriGeometryEnvelope', inSR='4326', outSR='4326',
-                 spatialRel='esriSpatialRelIntersects', returnGeometry='false', returnCentroid='true', resultRecordCount='60',
-                 geometry=f'{lon(i * 2000)},{lat(j * 2000 + 2000)},{lon(i * 2000 + 2000)},{lat(j * 2000)}',
-                 outFields='LAND_VALUE,GIS_AREA,GIS_AREA_UNIT,TAX_YEAR')
+    # Map-area and county searches time out on this layer, but reads by record id
+    # are quick and ids come in county blocks. Probe every 5,000th id to find the
+    # metro counties' blocks, then read a spread of ids inside them.
+    import time
+    def ids_read(ids, fields):
+        q = dict(f='json', objectIds=','.join(map(str, ids)), returnGeometry='false', returnCentroid='true', outSR='4326', outFields=fields)
         req = urllib.request.Request(url, data=urllib.parse.urlencode(q).encode(), headers={'Content-Type': 'application/x-www-form-urlencoded'})
-        for attempt in range(2):
+        for attempt in range(4):
             try:
-                return cell, json.load(urllib.request.urlopen(req, timeout=30)).get('features', [])
+                return json.load(urllib.request.urlopen(req, timeout=90)).get('features', [])
             except Exception as e:
-                err = e
-        return cell, None
+                time.sleep(5)
+        return None
+    names = {c.upper() for c in COUNTIES.values()}
+    probe = list(range(11, 25_000_000, 5000))
+    blocks = defaultdict(list)
+    with ThreadPoolExecutor(8) as pool:
+        for feats in pool.map(lambda b: ids_read(b, 'OBJECTID,COUNTY'), [probe[i:i + 1000] for i in range(0, len(probe), 1000)]):
+            for f in feats or []:
+                v = f['attributes']
+                c = str(v.get('COUNTY') or '').strip().upper().replace(' COUNTY', '')
+                if c in names: blocks[c].append(v['OBJECTID'] // 5000)
+    print('parcel id blocks', {k: len(v) for k, v in blocks.items()}, flush=True)
+    jobs = []
+    for c, bs in blocks.items():
+        span = sorted({b + d for b in bs for d in (-1, 0)})
+        step = max(1, len(span) * 5000 // 50000)
+        ids = [i for b in span for i in range(b * 5000 + 11, b * 5000 + 5011, step)]
+        jobs += [ids[i:i + 1000] for i in range(0, len(ids), 1000)]
+    print('parcel reads', sum(map(len, jobs)), flush=True)
     cells = defaultdict(list); years = Counter(); failed = 0
-    results = []
     with ThreadPoolExecutor(16) as pool:
-        for start in range(0, len(jobs), 320):
-            if time.time() > deadline:
-                print('parcel time budget spent; left', len(jobs) - start, flush=True)
-                break
-            results += pool.map(read, jobs[start:start + 320])
-            print('parcel cells done', len(results), flush=True)
-    for n, ((i, j), feats) in enumerate(results):
+        for feats in pool.map(lambda b: ids_read(b, 'COUNTY,LAND_VALUE,GIS_AREA,GIS_AREA_UNIT,TAX_YEAR'), jobs):
             if feats is None: failed += 1; continue
-            tried.add(f'{i},{j}')
             for parcel in feats:
                 v = parcel['attributes']
                 year = str(v.get('TAX_YEAR'))
                 years[year] += 1
-                if v['GIS_AREA_UNIT'] != 'Acres' or year not in ('2024', '2025'): continue
+                if v.get('GIS_AREA_UNIT') != 'Acres' or year not in ('2024', '2025'): continue
                 try: price = float(v['LAND_VALUE']) / float(v['GIS_AREA']) / 43560
                 except (TypeError, ValueError, ZeroDivisionError): continue
                 if not .1 < price < 500: continue
                 c = parcel.get('centroid')
                 if not c: continue
                 x, y = xy(c['x'], c['y'])
-                if x // 2000 == i and y // 2000 == j: cells[f'{i},{j}'].append(price)
-    print('parcel cells failed', failed, flush=True)
-    tried_file.write_text(json.dumps(sorted(tried)))
+                # New area only: corridor prices in saved games stay as they were.
+                if keep(x, y) and not old_playable(x, y): cells[f'{x//2000},{y//2000}'].append(price)
+    print('parcel batches failed', failed, flush=True)
     from statistics import median
     added = {k: round(median(v), 2) for k, v in cells.items() if len(v) >= 5 and k not in rates}
+    # Thin rural cells: use the 4 km square's median when it has five records.
+    wide = defaultdict(list)
+    for k, v in cells.items():
+        i, j = map(int, k.split(','))
+        wide[i // 2, j // 2] += v
+    for (a, b), v in wide.items():
+        if len(v) < 5: continue
+        for i in (2 * a, 2 * a + 1):
+            for j in (2 * b, 2 * b + 1):
+                k = f'{i},{j}'
+                if k not in rates and k not in added and keep(i * 2000 + 1000, j * 2000 + 1000) and not old_playable(i * 2000 + 1000, j * 2000 + 1000):
+                    added[k] = round(median(v), 2)
     print('tax years', years, 'new rate cells', len(added), flush=True)
     if added:
         text = Path('rates.mjs').read_text().rstrip()
