@@ -56,6 +56,11 @@ const save = (lines, more = {}) =>
     ...more,
   });
 
+// Map tools sit behind the toolbox button; open it before tapping one.
+const tool = async (page, id) => {
+  if (!(await page.locator("#toolbox.open").count())) await page.click("#kit");
+  await page.click("#" + id);
+};
 let browser;
 test.before(async () => (browser = await chromium.launch()));
 test.after(() => browser?.close());
@@ -200,7 +205,7 @@ test("an open line can be extended and shortened", async () => {
   await page.click("#tab1");
   await page.click("#edit0");
   await page.locator("#panel h2", { hasText: "Edit Bus 1" }).waitFor();
-  await page.click("#center");
+  await tool(page, "center");
   assert.equal(
     await page.locator("#mode0").count(),
     0,
@@ -229,7 +234,7 @@ test("an open line can be extended and shortened", async () => {
   assert.equal(s.lines[0].id, 1);
   // Remove the middle stop again: at once, no refund.
   await page.click("#edit0");
-  await page.click("#center");
+  await tool(page, "center");
   await page.mouse.click(...(await at(page, downtown)));
   await page.locator("#open", { hasText: "Save changes" }).click();
   s = await saved(page);
@@ -279,7 +284,7 @@ test("building plays soft sounds, and the sound button mutes and is remembered",
   assert.equal(await sound.getAttribute("aria-pressed"), "true");
   await page.click("#tab1");
   await page.click("#edit0");
-  await page.click("#center");
+  await tool(page, "center");
   await page.mouse.click(...(await at(page, ut)));
   await page.locator("#open", { hasText: "Build changes" }).waitFor();
   const placed = await tones();
@@ -347,7 +352,7 @@ test("editing a bent rail line keeps its bends", async () => {
   await page.click("#tab1");
   await page.click("#edit0");
   await page.locator("#panel h2", { hasText: "Edit" }).waitFor();
-  await page.click("#center");
+  await tool(page, "center");
   await page.mouse.click(...(await at(page, downtown)));
   await page.locator("#open", { hasText: "Build changes" }).waitFor();
   let s = await saved(page);

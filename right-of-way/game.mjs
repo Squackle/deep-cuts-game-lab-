@@ -3273,7 +3273,27 @@ function marker(i) {
   for (let j = 0; j <= 5; j++) $("pen" + j).classList.toggle("active", j === i);
   canvas.style.cursor = i >= 0 ? "crosshair" : "grab";
   if (i >= 0) ui.ink = $("ink").checked = true;
+  kitBusy();
   map.render();
+}
+// One toolbox button holds the pencil, zoom, home and travel-time tools. It
+// opens with a CSS transition (transform/opacity only, style.css).
+function toolbox(open) {
+  $("toolbox").classList.toggle("open", open);
+  $("kit").setAttribute("aria-expanded", open);
+  $("kit").title = open ? "Close map tools" : "Map tools";
+  $("kit").setAttribute("aria-label", $("kit").title);
+  if (!open) pens(false);
+  kitBusy();
+}
+function pens(open) {
+  $("markers").classList.toggle("open", open);
+  $("pens").classList.toggle("active", open);
+  if (!open && ui.marker >= 0) marker(-1);
+}
+// A dot on the closed toolbox says a tool is still on.
+function kitBusy() {
+  $("kit").classList.toggle("busy", ui.marker >= 0 || !!(ui.timing || ui.reach));
 }
 function draw(p) {
   const a = map.world(p);
@@ -3492,6 +3512,9 @@ function pointers() {
       map.render();
     } else if (!moved && e.type === "pointerup" && e.button === 0) {
       // A tap reads the heatmap cell too, since touch has no hover.
+      // A tap on the map folds the toolbox away, and still counts.
+      if (ui.marker < 0 && $("toolbox").classList.contains("open"))
+        toolbox(false);
       if (ui.heat) inspect(point(e));
       click(map.world(point(e)));
     }
@@ -3579,8 +3602,8 @@ function setup() {
       $("tabs").parentNode.scrollTop = 0;
     }),
   );
+  $("pens").innerHTML = icon("M3 21l3-1 13-13-2-2L4 18zM15 5l2 2");
   $("markers").innerHTML =
-    button("pens", icon("M3 21l3-1 13-13-2-2L4 18zM15 5l2 2")) +
     inks
       .map((col, i) => button("pen" + i, '<i style="--c:' + col + '"></i>'))
       .join("") +
@@ -3594,12 +3617,13 @@ function setup() {
   });
   $("pens").title = "Sketch on the map";
   $("pens").setAttribute("aria-label", $("pens").title);
-  // Phones show only this pencil until it is tapped (style.css).
-  on("pens", () => {
-    const open = $("markers").classList.toggle("open");
-    $("pens").classList.toggle("active", open);
-    if (!open) marker(-1);
-  });
+  // The pencil opens the colours beside the toolbox.
+  on("pens", () => pens(!$("markers").classList.contains("open")));
+  $("kit").innerHTML = icon(
+    "M3 9h18v10H3zM8 9V6a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v3M3 13h7M14 13h7M10 12h4v3h-4z",
+  );
+  on("kit", () => toolbox(!$("toolbox").classList.contains("open")));
+  toolbox(false);
   $("undo").title = "Undo drawing";
   on("undo", () => {
     if (history.length) {
@@ -3630,8 +3654,17 @@ function setup() {
         .filter((v) => v.phase === "open" && v.jobs)
         .map(({ phase, p, jobs, occupancy }) => ({ phase, p, jobs, occupancy })),
     }),
-    render: () => map.render(),
+    render: () => {
+      kitBusy();
+      map.render();
+    },
   });
+  // Picking the travel-time spot needs the map clear.
+  const clockTap = $("clock").onclick;
+  $("clock").onclick = (e) => {
+    clockTap(e);
+    if (ui.timing) toolbox(false);
+  };
   on("plus", () => map.zoom(1.5));
   on("minus", () => map.zoom(1 / 1.5));
   on("center", () => {
