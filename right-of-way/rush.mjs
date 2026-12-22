@@ -42,6 +42,11 @@ export const breakdowns = {
   worn: 3,
   late: 0.04,
 };
+// Freight on a line's own old corridor (corridors.mjs) runs at night and
+// takes the last hours of the service day. Riders who would have come home
+// then don't ride out in the morning either, so a lost hour's riders count
+// twice.
+export const night = { hours: 1, lost: 2 };
 // One day on the map passes in this many seconds of the moving clock.
 export const visual = 48;
 
@@ -49,20 +54,30 @@ const clamp = (n, lo, hi) => Math.min(hi, Math.max(lo, n));
 
 // Each hour's share of the line's riders. An off-peak discount moves some
 // rush riders to quieter hours (fares.mjs).
-export function shares(l) {
+// cut: hours at the end of the day with no trains (freight's).
+export function shares(l, cut = 0) {
   const r = relief(l);
-  if (r === 1) return profile;
-  const busy = peak / r,
-    calm = (1 - busy) / (1 - peak);
-  return profile.map((v, h) => (rush[h] ? v / r : v * calm));
+  let sh = profile;
+  if (r !== 1) {
+    const busy = peak / r,
+      calm = (1 - busy) / (1 - peak);
+    sh = profile.map((v, h) => (rush[h] ? v / r : v * calm));
+  }
+  if (!cut) return sh;
+  const end = sh.length - cut,
+    gone = sh.slice(end).reduce((a, v) => a + v, 0),
+    keep = Math.max(0, 1 - gone * (night.lost - 1));
+  return sh.map((v, h) => (h >= end ? 0 : v * keep));
 }
+// Hours a line runs: the service day less any freight hours.
+export const served = (cut = 0) => day.hours - cut;
 // Riders a line can take each hour each way: seats per vehicle (engine.mjs
 // modes) × departures an hour.
 export const room = (seats, minutes) => (seats * 60) / minutes;
 // Riders a day at which the busiest hour is just full: what the Lines and
 // Stations tabs call 100% full.
-export function full(l, seats, minutes) {
-  const sh = shares(l);
+export function full(l, seats, minutes, cut = 0) {
+  const sh = shares(l, cut);
   let top = 0;
   sh.forEach((v, h) => (top = Math.max(top, v * (rush[h] ? tide : 0.5))));
   return Math.round(room(seats, minutes) / (stretch * top));
@@ -71,8 +86,8 @@ export function full(l, seats, minutes) {
 // A day on line l at `minutes` between departures when `want` riders a day
 // would come with room for all. Returns riders carried, how full the busy way
 // is each hour (1 = full), the busiest hour and the average minutes late.
-export function crowd(l, seats, minutes, want) {
-  const sh = shares(l),
+export function crowd(l, seats, minutes, want, cut = 0) {
+  const sh = shares(l, cut),
     cap = room(seats, minutes);
   if (cap) {
     let peakFill = 0;

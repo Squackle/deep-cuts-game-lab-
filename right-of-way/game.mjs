@@ -32,7 +32,17 @@ import { forecast as forecastPlan, outlook, years } from "./outlook.mjs";
 import { createMap } from "./map.mjs";
 import { curve, moved } from "./curves.mjs";
 import { railGraph, nearest, follow } from "./rails.mjs";
-import { setOld } from "./corridors.mjs";
+import {
+  byId,
+  corridors,
+  freight,
+  nearCorridor,
+  owns,
+  priceOf,
+  reuse as corridorReuse,
+  setBought,
+  setOld,
+} from "./corridors.mjs";
 import { compare, reach as jobsWithin } from "./reach.mjs";
 import { createTiming } from "./timing.mjs";
 import { blocked, runwayAt, why } from "./airports.mjs";
@@ -184,6 +194,11 @@ const shareIcon =
   "M18 8a3 3 0 1 0 0-6 3 3 0 0 0 0 6M6 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6M18 22a3 3 0 1 0 0-6 3 3 0 0 0 0 6M8.6 13.5l6.8 4M15.4 6.5l-6.8 4";
 // Picture (framed hills), for saving the map.
 const pictureIcon = "M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M15 9h.01";
+// Railway track (two rails and ties), for old rail corridors.
+const railIcon = "M8 3v18M16 3v18M6 6h12M6 10h12M6 14h12M6 18h12";
+const corridorRate = corridorReuse.price;
+const esc = (t) =>
+  String(t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 // Waste bin, for deleting stations.
 const bin = "M4 7h16M10 11v6M14 11v6M5 7l1 13h12l1-13M9 7V4h6v3";
 // Map pin (locate), clock (build time) and crane (construction).
@@ -283,6 +298,8 @@ const ui = {
   tab: 0,
   // Expand: districts picked for checkout, and the rectangle being dragged.
   picks: new Set(),
+  // Expand: old rail corridors picked for checkout, by id.
+  lines: new Set(),
   box: null,
   lasso: false,
   draft: {
@@ -402,6 +419,7 @@ async function start() {
   );
   railData = rails;
   setOld(rails);
+  own();
   data = census(zones, od);
   $("source").innerHTML =
     '<a href="https://lehd.ces.census.gov/data/">US Census LODES 8</a> · Texas 2022 JT01 primary jobs. ' +
@@ -436,6 +454,7 @@ async function start() {
       graph: graph.slice(0),
       old: rails?.old || null,
     });
+    own();
   } catch {
     sim = null;
   }
@@ -655,6 +674,25 @@ function tick(rides, goal, gate = null) {
 }
 // How full a line runs through the day: a bar per hour from 5:00, amber
 // from 90% full, then the busiest hour, lateness and breakdowns (rush.mjs).
+// Freight on a line's own old corridor track: the fee it earns and the hour
+// it gives up, with a switch. Shown while the line runs on a corridor you own.
+function freightRow(l, t, i) {
+  if (!(t.freight || (l.nofreight && t.old >= freight.least && freight.modes.includes(l.mode))))
+    return "";
+  const last = clockText((serviceDay.start + serviceDay.hours - (t.night || 1)) * 60),
+    end = clockText((serviceDay.start + serviceDay.hours) * 60);
+  return row(
+    '<span title="Freight trains run on your track along the old corridor at night. They pay a fee per km and take the last hour, so riders who travel late drive instead.">' +
+      icon(railIcon) +
+      " Freight</span>",
+    '<span class="freight">' +
+      (l.nofreight
+        ? "Off · trains till " + end
+        : "+" + money(t.freight * freight.fee) + "/mo · last train " + last) +
+      button("freight" + i, l.nofreight ? "Allow" : "Stop") +
+      "</span>",
+  );
+}
 function rushRows(t) {
   const fill = t.rush || [],
     top = t.top ?? 0,
@@ -663,7 +701,7 @@ function rushRows(t) {
     .map(
       (f, h) =>
         '<i class="' +
-        (f >= 0.9 ? "hot" : rushHours[h] ? "peak" : "") +
+        (h >= fill.length - (t.night || 0) ? "night" : f >= 0.9 ? "hot" : rushHours[h] ? "peak" : "") +
         '" style="height:' +
         Math.max(8, Math.min(100, f * 100)) +
         '%"></i>',
@@ -1148,6 +1186,28 @@ const crossesSite = (path, kind = d.method) =>
   s.sites.some(
     (l) => l.ring && path.some((v, i) => i && band(path[i - 1], v, l.ring)),
   );
+// Old rail corridors you own (s.rails, ids from corridors.mjs): every one in
+// the sandbox and shared views. The worker keeps its own copy.
+let oldNet = null;
+function own() {
+  const ids = sandbox ? "all" : s.rails || [];
+  setBought(ids);
+  sim?.postMessage({ kind: "bought", ids });
+}
+// The corridor graph, for track that follows a corridor between stations.
+function corridorNet() {
+  if (!oldNet && railData?.old) oldNet = railGraph({ old: railData.old });
+  return oldNet;
+}
+// Two stops on the same corridor you own: rail between them follows it.
+function corridorTail(from, pos) {
+  if (d.mode < 2 || d.via.length) return [];
+  const a = nearCorridor(from, 40, true),
+    b = a && nearCorridor(pos, 40, true);
+  if (!b || a.c !== b.c || !corridorNet()) return [];
+  const path = follow(oldNet, from, pos, 40);
+  return path ? path.map((p) => p.map(Math.round)) : [];
+}
 // Real rail lines, loaded the first time they are shown.
 let railNet = null,
   railLoading = false,
@@ -1578,7 +1638,16 @@ function selectStation(p) {
     if (!last || !routed())
       return attach(
         last
-          ? drawn(last, [...d.via, ...railTail(d.via.at(-1) || last, pos)], pos)
+          ? drawn(
+              last,
+              [
+                ...d.via,
+                ...(railTail(d.via.at(-1) || last, pos).length
+                  ? railTail(d.via.at(-1) || last, pos)
+                  : corridorTail(last, pos)),
+              ],
+              pos,
+            )
           : null,
       );
     // Long road routes are found in the worker, one stretch between
@@ -1937,13 +2006,32 @@ function build() {
     (q.curves >= 0.05
       ? row("Curves", "+" + q.curves.toFixed(1) + " min")
       : "") +
-    // Track on an old rail corridor: no rights, cheaper and quicker at surface.
+    // Track on an old rail corridor you own: no rights or districts, cheaper
+    // and quicker at surface. On one you don't own yet: a nudge to Expand.
     (q.old >= 0.05
       ? row(
-          '<span title="Old rail corridor: no rights to buy, surface track 30% cheaper and quicker to build">Old rail · ' +
+          '<span title="Your old rail corridor: no rights or districts to buy, surface track 30% cheaper and quicker to build">Old rail · ' +
             q.old.toFixed(1) +
             " km</span>",
           "−" + money(q.saved),
+        )
+      : "") +
+    (q.spare >= 0.05
+      ? row(
+          '<span title="Buy this old rail corridor in Expand: no rights or districts, surface track 30% cheaper">Old rail · ' +
+            q.spare.toFixed(1) +
+            " km</span>",
+          "Expand",
+        )
+      : "") +
+    (q.freight
+      ? row(
+          '<span title="Freight trains use your surface track on the corridor at night: a fee per km, and no trains after ' +
+            clockText((serviceDay.start + serviceDay.hours - q.night) * 60) +
+            '">Freight · ' +
+            q.freight.toFixed(1) +
+            " km</span>",
+          "+" + money(q.freight * freight.fee) + "/mo",
         )
       : "") +
     (ready
@@ -2491,6 +2579,7 @@ function network() {
               "/mo</span>",
           ) +
           rushRows(t) +
+          freightRow(l, t, i) +
           row(
             "Fares cover",
             num((t.recovery || 0) * 100) +
@@ -2561,6 +2650,12 @@ function network() {
           sound.play("built");
         });
       });
+    if ($("freight" + i))
+      on("freight" + i, () => {
+        if (l.nofreight) delete l.nofreight;
+        else l.nofreight = true;
+        refresh();
+      });
     on("close" + i, () => {
       if (confirm("Retire " + lineName(l) + " permanently? No refund.")) {
         if (d.editing === l.id) resetRoute();
@@ -2609,8 +2704,14 @@ function shownPicks() {
 ui.shown = shownPicks;
 ui.price = (k) => district(k).cost;
 const selectIcon = "M4 4h4M4 4v4M20 4h-4M20 4v4M4 20h4M4 20v-4M20 20h-4M20 20v-4M9 12h6M12 9v6";
+// Old rail corridors picked in Expand that you don't own yet.
+const railPicks = () =>
+  [...ui.lines].map(byId).filter((c) => c && !owns(c));
+ui.railPicks = railPicks;
 function expand() {
-  const picks = [...shownPicks()];
+  const picks = [...shownPicks()],
+    rails = railPicks(),
+    mine = corridors.filter(owns).length;
   let cost = 0,
     h = 0,
     w = 0;
@@ -2620,59 +2721,91 @@ function expand() {
     h += v.h;
     w += v.w;
   }
+  const railCost = rails.reduce((a, c) => a + priceOf(c), 0),
+    count = picks.length + rails.length;
   $("panel").innerHTML =
     "<h2>Expand territory</h2>" +
     row("Owned districts", s.owned.length) +
+    (corridors.length
+      ? row(
+          '<span title="Abandoned rail lines you can buy whole">' + icon(railIcon) + " Old rail</span>",
+          mine + " / " + corridors.length,
+        )
+      : "") +
     '<div class="pair">' +
     button(
       "lasso",
       icon(selectIcon) + "<span>Drag to pick</span>",
       ui.lasso ? "active" : "",
     ) +
-    button("unpick", "Clear", "", !picks.length) +
+    button("unpick", "Clear", "", !count) +
     "</div>" +
     '<div class="hint">' +
     (ui.lasso
       ? "Drag across 4 × 4 km tiles to pick them. Drag from a picked tile to drop. Two fingers move the map."
       : "Tap tiles to pick or drop them. Turn on Drag to pick, or Shift-drag, for many at once.") +
     "</div>" +
-    (picks.length
+    (count
       ? '<div id="basket">' +
-        row("Tiles", picks.length) +
-        row("Resident workers", num(h)) +
-        row("Jobs", num(w)) +
+        (picks.length
+          ? row("Tiles", picks.length) +
+            row("Resident workers", num(h)) +
+            row("Jobs", num(w))
+          : "") +
+        rails
+          .map((c) =>
+            row(
+              '<span class="corridor">' + icon(railIcon) + " " + esc(c.name) + "</span>",
+              c.km.toFixed(0) + " km · " + money(priceOf(c)),
+            ),
+          )
+          .join("") +
         button(
           "buy",
-          "Buy " + picks.length + " · " + money(cost),
+          "Buy " + count + " · " + money(cost + railCost),
           "primary",
         ) +
         "</div>"
       : "") +
-    '<div class="hint">Price: 1.5% of 2024 appraised land value, or $1M per 1,000 residents and jobs if more. Regional and high-speed lines can cross locked tiles with corridor rights; unlock both station areas.</div>';
+    '<div class="hint">Price: 1.5% of 2024 appraised land value, or $1M per 1,000 residents and jobs if more. Regional and high-speed lines can cross locked tiles with corridor rights; unlock both station areas.' +
+    (corridors.length
+      ? " Tap brown dashed old rail to buy a whole corridor at $" +
+        corridorRate +
+        "M/km: rail on it needs no rights or districts, and freight pays to use it at night."
+      : "") +
+    "</div>";
   on("lasso", () => {
     ui.lasso = !ui.lasso;
     panel();
   });
   on("unpick", () => {
     ui.picks.clear();
+    ui.lines.clear();
     panel();
     map.render();
   });
-  if (picks.length) on("buy", () => checkout(picks, cost));
+  if (count) on("buy", () => checkout(picks, cost, rails));
 }
-function checkout(picks, cost) {
-  if (!picks.length) return;
-  const short = shortfall(cost);
+function checkout(picks, cost, rails = []) {
+  if (!picks.length && !rails.length) return;
+  const total = cost + rails.reduce((a, c) => a + priceOf(c), 0);
+  const short = shortfall(total);
   if (short) return notify(short);
-  s.cash -= cost;
+  s.cash -= total;
   s.owned.push(...picks);
+  if (rails.length) {
+    s.rails = [...(s.rails || []), ...rails.map((c) => c.id)];
+    own();
+  }
   ui.picks.clear();
+  ui.lines.clear();
   sound.play("built");
-  notify(
-    (picks.length === 1 ? "District" : picks.length + " districts") +
-      " unlocked · " +
-      money(cost),
-  );
+  const parts = [];
+  if (picks.length)
+    parts.push(picks.length === 1 ? "District" : picks.length + " districts");
+  if (rails.length)
+    parts.push(rails.length === 1 ? rails[0].name : rails.length + " corridors");
+  notify(parts.join(" + ") + " bought · " + money(total));
   refresh();
 }
 const plan = { use: 3, stories: 5, coverage: 55, share: 70 };
@@ -3293,15 +3426,24 @@ function click(p) {
   if (ui.tab === 3 && runwayAt(p))
     return notify(runwayAt(p)[0] + " runway · choose a site beside it.");
   if (ui.tab === 2) {
-    if (s.owned.includes(k)) return notify("Already yours");
-    ui.picks.has(k) ? ui.picks.delete(k) : ui.picks.add(k);
+    // A tap on old rail picks the whole corridor.
+    const old = nearCorridor(p, onScreen(14));
+    if (old) {
+      if (owns(old.c)) return notify(old.c.name + " · yours");
+      ui.lines.has(old.c.id) ? ui.lines.delete(old.c.id) : ui.lines.add(old.c.id);
+    } else if (s.owned.includes(k)) return notify("Already yours");
+    else ui.picks.has(k) ? ui.picks.delete(k) : ui.picks.add(k);
   } else if (ui.tab === 5) {
     stationsTab.pick((q) => distance(map.screen(q), map.screen(p)), reach * 1.5);
     return;
   } else if (ui.tab === 1 || ui.tab === 4) return void depthTap(p);
-  else if (!free && !s.owned.includes(k))
-    return notify("Locked tile · use Expand to purchase it");
-  else if (ui.tab === 0) selectStation(p);
+  else if (!free && !s.owned.includes(k)) {
+    // Rail may reach locked land along a corridor you own: the stop sits on it.
+    const old = ui.tab === 0 && d.mode >= 2 && nearCorridor(p, Math.max(60, onScreen(16)), true);
+    if (!old) return notify("Locked tile · use Expand to purchase it");
+    const found = s.stations.find((a) => distance(map.screen(a.p), map.screen(p)) < reach);
+    selectStation(found ? p : old.p);
+  } else if (ui.tab === 0) selectStation(p);
   else {
     ui.portfolio = false;
     pickLot(p);

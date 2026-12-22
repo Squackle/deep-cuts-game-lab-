@@ -4,7 +4,7 @@ import { census, forecast } from "./engine.mjs";
 import { streets } from "./streets.mjs";
 import { forecast as planned } from "./outlook.mjs";
 import { compare } from "./reach.mjs";
-import { setOld } from "./corridors.mjs";
+import { setBought, setOld } from "./corridors.mjs";
 let data, roads;
 self.onmessage = ({ data: m }) => {
   if (m.kind === "load") {
@@ -13,6 +13,7 @@ self.onmessage = ({ data: m }) => {
     setOld(m.old ? { old: m.old } : null);
     return;
   }
+  if (m.kind === "bought") return setBought(m.ids);
   if (m.kind === "route")
     return self.postMessage({
       id: m.id,

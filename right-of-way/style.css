@@ -142,6 +142,26 @@ header small {
 .rush .bars i.hot {
   background: #e9a23b;
 }
+/* The hour freight trains take on a line's own old corridor. */
+.rush .bars i.night {
+  background: #8a5428;
+  height: 100% !important;
+  opacity: 0.55;
+}
+.freight {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.freight button {
+  padding: 2px 8px;
+  min-height: 0;
+  font-size: 12px;
+}
+.corridor svg {
+  vertical-align: -5px;
+  color: #8a5428;
+}
 .clock {
   gap: 14px;
   border-left: 1px solid #ffffff30;

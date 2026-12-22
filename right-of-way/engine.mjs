@@ -5,12 +5,12 @@ import { ramp } from "./goals.mjs";
 import { cycleOf, every, vehicles } from "./fleet.mjs";
 import { airports, air, daily } from "./airports.mjs";
 import { prices } from "./fares.mjs";
-import { breaks, crowd, full } from "./rush.mjs";
+import { breaks, crowd, full, night } from "./rush.mjs";
 import { changes, kindAt } from "./depth.mjs";
 import { region } from "./region.mjs";
 import { curve, slowdown } from "./curves.mjs";
 import { lineWear } from "./renewal.mjs";
-import { onOld, reuse } from "./corridors.mjs";
+import { corridorAt, freight, freightFee, owns, reuse } from "./corridors.mjs";
 // Distances in metres, capital in millions USD, time in minutes.
 export const modes = [
   // name, km/h including stops, $M/km, $M/stop, minutes between departures, $/vehicle hour, capacity
@@ -87,7 +87,10 @@ export function quote(line, owned) {
     track = 0,
     old = 0,
     saved = 0,
-    locked = 0;
+    locked = 0,
+    // km on old corridors you don't own yet, and freight km by corridor id.
+    spare = 0,
+    carried = {};
   // A rail line may change construction from leg to leg; a station is built
   // for the deepest (dearest) track it serves.
   const rateOf = (k) => perKm + (mode < 2 ? 0 : (guideway[k] ?? 0));
@@ -104,9 +107,11 @@ export function quote(line, owned) {
     }
     const kind = kindAt(line, i - 1),
       rate = rateOf(kind),
-      // Rail along an old corridor needs no rights; at surface level the
-      // graded bed is there too, so the base track costs less.
-      cut = kind === "surface" ? perKm * reuse.surface : 0;
+      // Rail along an old corridor you own needs no rights or districts; at
+      // surface level the graded bed is there too, so the base track costs
+      // less, and light rail or regional track carries freight at night.
+      cut = kind === "surface" ? perKm * reuse.surface : 0,
+      haul = kind === "surface" && freight.modes.includes(mode) && !line.nofreight;
     for (let j = 1; j < leg.length; j++) {
       const a = leg[j - 1],
         b = leg[j],
@@ -117,13 +122,20 @@ export function quote(line, owned) {
       for (let k = 0; k < n; k++) {
         const x = a[0] + ((b[0] - a[0]) * (k + 0.5)) / n,
           y = a[1] + ((b[1] - a[1]) * (k + 0.5)) / n;
-        const free = mine.has(tile([x, y]));
-        if (!free) locked += length / n;
-        if (mode >= 2 && onOld(x, y)) {
+        const free = mine.has(tile([x, y])),
+          c = mode >= 2 ? corridorAt(x, y) : null;
+        if (c && owns(c)) {
           old += length / n;
           track -= (length / n) * cut;
           saved += (length / n) * (cut + (free ? 0 : 2));
-        } else if (!free) rights += length / n;
+          if (haul) carried[c.id] = (carried[c.id] || 0) + length / n;
+          continue;
+        }
+        if (c) spare += length / n;
+        if (!free) {
+          locked += length / n;
+          rights += length / n;
+        }
       }
     }
     times.push((km * 60) / cruise + i * dwell + lost);
@@ -146,7 +158,10 @@ export function quote(line, owned) {
   const cycle = cycleOf(times),
     fleet = vehicles(cycle, interval),
     minutes = every(line),
-    running = vehicles(cycle, minutes);
+    running = vehicles(cycle, minutes),
+    hauled = Object.values(carried).reduce((a, v) => a + v, 0),
+    // Freight takes the last hour: no trains then (rush.mjs night).
+    late = hauled >= freight.least ? night.hours : 0;
   return {
     km,
     rate,
@@ -155,9 +170,14 @@ export function quote(line, owned) {
     rights,
     // km over districts not yet unlocked, old corridors included.
     locked,
-    // km on old rail corridors and $M those saved (corridors.mjs).
+    // km on old rail corridors you own and $M those saved, km on ones you
+    // don't, and freight km by corridor (corridors.mjs).
     old,
     saved,
+    spare,
+    carried: late ? carried : {},
+    freight: late ? hauled : 0,
+    night: late,
     portals,
     levels,
     cost:
@@ -166,10 +186,10 @@ export function quote(line, owned) {
       portals +
       rights * 2 +
       fleet * [0.65, 1, 5, 9, 32][mode],
-    expense: (running * hour * 16 * 30) / 1e6,
+    expense: (running * hour * (16 - late) * 30) / 1e6,
     // Riders a day that fill the busiest rush hour (rush.mjs). An off-peak
     // discount spreads riders out, so more fit.
-    limit: full(line, capacity, minutes),
+    limit: full(line, capacity, minutes, late),
     cycle,
     every: minutes,
     fleet: running,
@@ -709,13 +729,13 @@ export function forecast(state, data) {
     const raw = s.rides,
       l = lines[i],
       seats = modes[l.mode][6],
-      day = crowd(l, seats, s.every, raw),
+      day = crowd(l, seats, s.every, raw, s.night),
       fault = breaks(l.mode, s.fleet, s.condition ?? 1, day.top),
       capped = Math.round(day.rides);
     // Riders who would come if there were room: the fleet scaler reads this.
     s.demand = Math.round(raw);
     s.rides = capped;
-    s.potential = Math.round(crowd(l, seats, s.every, s.potential).rides);
+    s.potential = Math.round(crowd(l, seats, s.every, s.potential, s.night).rides);
     s.rush = day.fill;
     s.top = Math.round(day.top * 100) / 100;
     s.late = Math.round((day.late + fault.late) * 100) / 100;
@@ -808,7 +828,9 @@ export function forecast(state, data) {
   const fee = manager ? rent * 0.06 : 0,
     parkingNet = [...lots.values()].reduce((sum, v) => sum + v.net, 0);
   const { ride: grant, build } = grants(lines, stats),
-    owed = interest(state);
+    owed = interest(state),
+    // Freight trains on your old corridors pay a fee per km (corridors.mjs).
+    hauls = freightFee(stats);
   return {
     stats,
     rides,
@@ -833,7 +855,9 @@ export function forecast(state, data) {
     fee,
     lots,
     parkingNet,
+    freight: hauls,
     net:
+      hauls +
       grant +
       build +
       farebox +

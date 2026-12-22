@@ -83,6 +83,7 @@ export function breakdown(r) {
     ["grant", "Ride grants", r.grant || 0],
     ["build", "Build grants", r.build || 0],
     ["rent", "Rent", r.rent || 0],
+    ["freight", "Freight", r.freight || 0],
     ["park", "Parking", Math.max(0, park)],
   ].filter((x) => x[2] > 0);
   const costs = [
@@ -117,6 +118,7 @@ export function snapshot(state, r, month = (state.month || 1) - 1) {
     g: round(r.grant || 0),
     b: round(r.build || 0),
     rent: round(r.rent || 0),
+    fr: round(r.freight || 0),
     fee: round(r.fee || 0),
     tax: round(r.tax || 0),
     up: round(r.upkeep || 0),
@@ -142,7 +144,8 @@ export function record(state, r) {
     state.ledger.splice(0, state.ledger.length - keep);
   return e;
 }
-export const incomeOf = (e) => e.f + e.g + e.b + e.rent + Math.max(0, e.park);
+export const incomeOf = (e) =>
+  e.f + e.g + e.b + e.rent + (e.fr || 0) + Math.max(0, e.park);
 export const costsOf = (e) =>
   e.ops + e.i + e.fee + (e.tax || 0) + (e.up || 0) + Math.max(0, -e.park);
 

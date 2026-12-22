@@ -101,7 +101,7 @@ test("old rail corridors include the MoKan line from east Austin to Georgetown",
     length([a.p, ...path, b.p]) / Math.hypot(b.p[0] - a.p[0], b.p[1] - a.p[1]);
   assert.ok(ratio < 1.2, String(ratio));
   setOld(data);
-  assert.ok(oldAlong([a.p, ...path, b.p]) > 20000);
+  assert.ok(oldAlong([a.p, ...path, b.p], false) > 20000);
   setOld(null);
   // Old corridors never sit on top of running track.
   const live = railGraph({ freight: data.freight, passenger: data.passenger });

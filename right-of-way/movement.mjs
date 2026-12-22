@@ -4,7 +4,7 @@ import { curve, glide } from "./curves.mjs";
 import { progress } from "./works.mjs";
 import { sprites, flat } from "./sprites.mjs";
 import { below, kindAt } from "./depth.mjs";
-import { behind, busyness, hourOf, stall } from "./rush.mjs";
+import { behind, busyness, day as serviceDay, hourOf, stall, visual } from "./rush.mjs";
 import { laneAt, ribbons, SPACING } from "./ribbons.mjs";
 // Precompute paths and entrances once. Each train repeats a round trip on a visual clock.
 function path(points) {
@@ -240,11 +240,32 @@ export function movement(map, s, ui) {
       // How full each hour runs, and breakdowns a month (rush.mjs).
       r.rush = results.stats[r.i].rush;
       r.breakdowns = results.stats[r.i].breakdowns;
+      // Hours at the end of the day the line gives to freight (corridors.mjs).
+      r.night = results.stats[r.i].night || 0;
       r.stops.forEach((a) => (a.lots = []));
       for (const [lot, v] of results.lots)
         if (v.line === r.i && v.cars) r.stops[v.stop].lots.push(lot.p);
     }
     dirty = true;
+  }
+  // A grey goods train of eight cars, through the line once in freight's hour.
+  function goods(r, ox, oy, z, w, h) {
+    const hours = serviceDay.hours,
+      f = Math.min(0.999, Math.max(0, ((((clock / visual) % 1) + 1) % 1) * hours - (hours - r.night)) / r.night),
+      n = r.legs.length;
+    for (let car = 0; car < 8; car++) {
+      const at = f * n - car * 0.035;
+      if (at < 0) break;
+      const k = Math.min(n - 1, Math.floor(at)),
+        [px, py, angle] = r.legs[k](at - k);
+      const x = ox + px * z,
+        y = oy + py * z;
+      if (x < -30 || y < -30 || x > w + 30 || y > h + 30) continue;
+      const cos = Math.cos(angle),
+        sin = Math.sin(angle);
+      fly.turned(x, y, cos, sin, -7, -4, 14, 9, "#2c2f33");
+      fly.turned(x, y, cos, sin, -6, -3, 12, 7, car ? "#8a5428" : "#5c6168");
+    }
   }
   // Vehicles, riders and walkers for one camera, on fly.
   function moving(w, h, ox, oy, z) {
@@ -257,6 +278,12 @@ export function movement(map, s, ui) {
     for (const r of routes) {
       const n = r.legs.length,
         cycle = n * 14;
+      // Freight's hour on the line's own old corridor: one long goods train
+      // runs end to end instead of the passenger service.
+      if (r.night && hour >= serviceDay.hours - r.night) {
+        goods(r, ox, oy, z, w, h);
+        continue;
+      }
       // As many vehicles as the line runs, up to 10 on screen.
       const vehicles = Math.max(1, Math.min(10, r.fleet || Math.ceil(n / 4)));
       // The odd breakdown: one vehicle stops a moment, then catches up.
