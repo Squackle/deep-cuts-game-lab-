@@ -373,13 +373,13 @@ input[type="number"] {
   padding: 0;
   color: #153846;
   transition:
-    background 0.2s,
-    color 0.2s;
+    background 0.35s,
+    color 0.35s;
 }
 #kit svg {
   width: 24px;
   height: 24px;
-  transition: transform 0.25s cubic-bezier(0.3, 1.4, 0.5, 1);
+  transition: transform 0.45s cubic-bezier(0.25, 1.3, 0.4, 1);
 }
 #toolbox.open #kit {
   background: #153846;
@@ -412,9 +412,10 @@ input[type="number"] {
   transform: translateY(26px) scale(0.6);
   transform-origin: 50% 100%;
   transition:
-    transform 0.2s cubic-bezier(0.4, 0, 1, 1),
-    opacity 0.16s,
-    visibility 0s 0.2s;
+    transform 0.34s cubic-bezier(0.5, 0, 0.75, 0),
+    opacity 0.28s 0.06s,
+    visibility 0s 0.34s;
+  will-change: transform, opacity;
 }
 #toolbox.open #tray {
   opacity: 1;
@@ -422,8 +423,8 @@ input[type="number"] {
   pointer-events: auto;
   transform: none;
   transition:
-    transform 0.32s cubic-bezier(0.2, 1.25, 0.4, 1),
-    opacity 0.18s;
+    transform 0.55s cubic-bezier(0.22, 1.15, 0.36, 1),
+    opacity 0.3s;
 }
 #tray button {
   display: flex;
@@ -433,16 +434,16 @@ input[type="number"] {
   opacity: 0;
   transform: translateY(calc(var(--i) * 6px + 6px));
   transition:
-    transform 0.15s,
-    opacity 0.1s,
+    transform 0.26s ease-in,
+    opacity 0.2s,
     background 0.15s;
 }
 #toolbox.open #tray button {
   opacity: 1;
   transform: none;
   transition:
-    transform 0.3s cubic-bezier(0.2, 1.3, 0.4, 1) calc(var(--i) * 35ms),
-    opacity 0.2s calc(var(--i) * 35ms),
+    transform 0.5s cubic-bezier(0.22, 1.2, 0.36, 1) calc(var(--i) * 60ms + 40ms),
+    opacity 0.32s calc(var(--i) * 60ms + 40ms),
     background 0.15s;
 }
 #tray button svg {
@@ -462,9 +463,10 @@ input[type="number"] {
   transform: translateX(18px) scale(0.85);
   transform-origin: 100% 50%;
   transition:
-    transform 0.18s,
-    opacity 0.14s,
-    visibility 0s 0.18s;
+    transform 0.3s ease-in,
+    opacity 0.24s,
+    visibility 0s 0.3s;
+  will-change: transform, opacity;
 }
 #markers.open {
   opacity: 1;
@@ -472,8 +474,8 @@ input[type="number"] {
   pointer-events: auto;
   transform: none;
   transition:
-    transform 0.28s cubic-bezier(0.2, 1.25, 0.4, 1),
-    opacity 0.18s;
+    transform 0.48s cubic-bezier(0.22, 1.15, 0.36, 1),
+    opacity 0.3s;
 }
 @media (prefers-reduced-motion: reduce) {
   #toolbox *,
