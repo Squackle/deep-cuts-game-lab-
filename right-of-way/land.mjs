@@ -97,6 +97,12 @@ export function validSite(p, s, water) {
         return "The site contains water.";
   if (s.sites.some((v) => (v.ring ? overlaps(v.ring, p) : contains(p, v.p))))
     return "Another project already owns this area.";
+  if (
+    (s.growth?.campuses || []).some((c) =>
+      c.ring ? overlaps(c.ring, p) || overlaps(p, c.ring) : contains(p, c.p),
+    )
+  )
+    return "An employer's campus stands here.";
   if (s.stations.some((v) => contains(p, v.p)))
     return "Keep the station outside your project.";
   for (const line of s.lines)

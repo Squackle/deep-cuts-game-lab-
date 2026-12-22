@@ -371,3 +371,73 @@ test("an employer looking for a site buys a cleared lot near a strong station", 
   assert.deepEqual(errors, []);
   await page.close();
 });
+
+// A campus covers the whole lot it was built on (not a small square at its
+// middle), and a new lot can't be dropped over it.
+test("a campus fills the lot it was built on and keeps that land", async () => {
+  const ring = [
+    [20, -380],
+    [180, -380],
+    [180, -220],
+    [20, -220],
+  ];
+  const c = [100, -300];
+  const seeded = JSON.parse(save);
+  seeded.month = 40;
+  seeded.growth = {
+    people: 5.4e6,
+    jobs: 2.65e6,
+    won: [[-10, -300, 900, 120, 80000]],
+    homes: 0,
+    units: 155000,
+    share: 0.02,
+    pace: 0.92,
+    year: 3,
+    next: 9,
+    search: null,
+    campuses: [{ p: c, ring, jobs: 3000, kind: "Tech campus", opens: 30 }],
+    wins: 1,
+  };
+  const { page, errors } = await open({}, JSON.stringify(seeded));
+  const span = async () => {
+    const [a, b] = [await at(page, ring[0]), await at(page, ring[2])];
+    return Math.hypot(b[0] - a[0], b[1] - a[1]);
+  };
+  for (let i = 0; i < 30 && (await span()) < 260; i++) {
+    await page.mouse.move(...(await at(page, c)));
+    await page.mouse.wheel(0, -120);
+    await page.waitForTimeout(120);
+  }
+  await page.waitForTimeout(1200);
+  assert.ok((await span()) >= 260, "zoomed in on the campus: " + (await span()));
+  // Brightness at points a share of the way from the middle to each corner.
+  const light = async (k) => {
+    const pts = [];
+    for (const q of ring) pts.push(await at(page, [c[0] + (q[0] - c[0]) * k, c[1] + (q[1] - c[1]) * k]));
+    return page.evaluate((pts) => {
+      const m = document.getElementById("map"),
+        r = m.getBoundingClientRect(),
+        f = m.width / r.width,
+        g = m.getContext("2d");
+      return (
+        pts.reduce((a, [x, y]) => {
+          const d = g.getImageData((x - r.left) * f, (y - r.top) * f, 1, 1).data;
+          return a + (d[0] + d[1] + d[2]) / 3;
+        }, 0) / pts.length
+      );
+    }, pts);
+  };
+  const inside = await light(0.6),
+    outside = await light(1.7);
+  await shot(page, "campus-fills-lot");
+  assert.ok(inside < outside - 60, "the lot is dark with the campus: " + inside + " vs " + outside);
+  // Tapping the campus starts a lot that can't go there.
+  await page.mouse.click(...(await at(page, [c[0] + 40, c[1] + 40])));
+  await settle(page);
+  const s = await lot(page);
+  assert.equal(s.drawing, true);
+  assert.match(s.issue, /campus/);
+  assert.ok(await page.locator("#review").isDisabled());
+  assert.deepEqual(errors, []);
+  await page.close();
+});

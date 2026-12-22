@@ -396,6 +396,36 @@ export function offer(state, lot, acres) {
   return paid;
 }
 
+// Open campuses as job sites, in the shape reach.mjs takes for developments.
+export const openCampuses = (state) =>
+  (state.growth?.campuses || [])
+    .filter((c) => c.opens <= (state.month || 0))
+    .map(({ p, jobs }) => ({ phase: "open", p, jobs, occupancy: 1 }));
+
+// Jobs at open campuses by census zone (the nearest 500 m cell), for the jobs
+// heat map and its counts. zones: [x, y] cell centres. Returns zone -> jobs.
+export function campusZones(zones, state) {
+  const out = new Map();
+  for (const c of openCampuses(state)) {
+    let best = -1,
+      d = Infinity;
+    zones.forEach(([x, y], i) => {
+      const e = (x - c.p[0]) ** 2 + (y - c.p[1]) ** 2;
+      if (e < d) ((d = e), (best = i));
+    });
+    if (best >= 0) out.set(best, (out.get(best) || 0) + c.jobs);
+  }
+  return out;
+}
+// Census jobs per zone plus the open campuses' jobs.
+export function jobsWithCampuses(data, state) {
+  const add = campusZones(data.zones, state);
+  if (!add.size) return data.work;
+  const out = Array.from(data.work);
+  for (const [i, n] of add) out[i] += n;
+  return out;
+}
+
 // Room near p from campuses won (for the area row).
 export const campusesNear = (g, p) =>
   (g?.campuses || []).filter((c) => Math.hypot(c.p[0] - p[0], c.p[1] - p[1]) < market.reach);
