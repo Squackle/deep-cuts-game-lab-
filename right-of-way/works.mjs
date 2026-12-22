@@ -3,16 +3,40 @@
 // Pure state logic, so node tests can run it without a map or a page.
 import { distance } from "./engine.mjs";
 import { create } from "./lines.mjs";
+import { kindsOf, tidy } from "./depth.mjs";
 
 // Months to build: a base per service plus months per km of new track,
-// slower underground and in the air. Bus stops take a month.
+// slower underground and in the air. Bus stops take a month. method may be a
+// construction kind or, for a line that mixes them, a pace from pace().
 const base = [1, 2, 3, 4, 6],
   perKm = [0, 0.3, 0.6, 0.4, 0.2],
   slower = { surface: 1, road: 1, elevated: 1.25, cut: 1.4, deep: 1.7 };
 export function buildMonths(mode, method, km) {
   const m = (base[mode] ?? 2) + (perKm[mode] ?? 0.4) * Math.max(0, km || 0);
-  const k = mode < 2 ? 1 : (slower[method] ?? 1);
+  const k =
+    mode < 2
+      ? 1
+      : typeof method === "number"
+        ? method
+        : (slower[method] ?? 1);
   return Math.max(1, Math.min(24, Math.round(m * k)));
+}
+
+// How much slower than ground-level track a route's new legs build, weighted
+// by length. fresh(i): whether leg i is new; old legs are already built.
+export function pace(r, fresh = () => true) {
+  let km = 0,
+    t = 0;
+  const legs = legsOf(r);
+  kindsOf(r).forEach((k, i) => {
+    if (!fresh(i)) return;
+    const leg = legs[i] || [];
+    let l = 0;
+    for (let j = 1; j < leg.length; j++) l += distance(leg[j - 1], leg[j]);
+    km += l;
+    t += l * (slower[k] ?? 1);
+  });
+  return km ? t / km : slower[kindsOf(r).at(-1) || r.method] || 1;
 }
 
 const same = (a, b) => distance(a, b) < 1;
@@ -39,10 +63,10 @@ export function migrateWorks(s) {
 // km: new track to lay, which sets how long it takes.
 export function startWork(
   s,
-  { points, legs, mode, method, fare, line = null, cost = 0, km = 0 },
+  { points, legs, kinds, mode, method, fare, line = null, cost = 0, km = 0, slow },
 ) {
   migrateWorks(s);
-  const months = buildMonths(mode, method, km);
+  const months = buildMonths(mode, slow ?? method, km);
   const w = {
     id: s.nextWork++,
     line,
@@ -57,6 +81,12 @@ export function startWork(
     months,
     done: s.month + months,
   };
+  // A rail route that mixes construction keeps each leg's kind.
+  if (mode >= 2) {
+    const k = kindsOf({ points, mode, method, kinds });
+    if (k.some((v) => v !== k[0])) w.kinds = k;
+    else if (k.length) w.method = k[0];
+  }
   s.works.push(w);
   return w;
 }
@@ -96,13 +126,14 @@ const reversed = (r) => ({
     .slice()
     .reverse()
     .map((l) => l.slice().reverse()),
+  kinds: r.kinds.slice().reverse(),
 });
 
 // Line a and route b joined at a shared end station, in either direction.
 // Null when no end meets or a station would repeat.
 export function join(a, b) {
-  const A = { points: a.points, legs: legsOf(a) },
-    B = { points: b.points, legs: legsOf(b) };
+  const A = { points: a.points, legs: legsOf(a), kinds: kindsOf(a) },
+    B = { points: b.points, legs: legsOf(b), kinds: kindsOf(b) };
   let first, second;
   if (same(A.points.at(-1), B.points[0])) [first, second] = [A, B];
   else if (same(A.points.at(-1), B.points.at(-1)))
@@ -113,21 +144,22 @@ export function join(a, b) {
   const points = [...first.points, ...second.points.slice(1)];
   if (points.some((p, i) => points.some((q, j) => j < i && same(p, q))))
     return null;
-  return { points, legs: [...first.legs, ...second.legs] };
+  return {
+    points,
+    legs: [...first.legs, ...second.legs],
+    kinds: [...first.kinds, ...second.kinds],
+  };
 }
 
 // Where a finished work can go: the line it was built for, or a new line and
-// any open line of the same service and construction it extends.
+// any open line of the same service it extends. Rail lines may mix
+// construction, so a tunnel can extend a line built at ground level.
 export function targets(s, w) {
   if (w.line != null && s.lines.some((l) => l.id === w.line))
     return [w.line];
   const out = [null];
   for (const l of s.lines)
-    if (
-      l.mode === w.mode &&
-      (w.mode < 2 || l.method === w.method) &&
-      join(l, w)
-    )
+    if (l.mode === w.mode && join(l, w))
       out.push(l.id);
   return out;
 }
@@ -148,6 +180,8 @@ export function assign(s, w, target) {
       cost: w.cost,
       opened: s.month,
     });
+    if (w.kinds) l.kinds = w.kinds.slice();
+    tidy(l);
     s.lines.push(l);
   } else {
     l = s.lines.find((v) => v.id === target);
@@ -157,6 +191,10 @@ export function assign(s, w, target) {
       legs: next.legs,
       cost: (l.cost || 0) + w.cost,
     });
+    if (l.mode >= 2) {
+      l.kinds = kindsOf(next === w ? { ...w, mode: l.mode } : next);
+      tidy(l);
+    }
   }
   s.works.splice(k, 1);
   return l;
