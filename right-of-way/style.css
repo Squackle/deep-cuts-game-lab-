@@ -2172,6 +2172,10 @@ body.daily #daily-go {
   .stat small {
     white-space: nowrap;
   }
+  .stat b {
+    font-size: 14px;
+    letter-spacing: -0.3px;
+  }
   /* With a mode badge under it, the name stays on one line. */
   body.daily .logo > div,
   body.sandbox .logo > div {
