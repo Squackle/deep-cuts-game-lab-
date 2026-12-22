@@ -4,6 +4,7 @@ import { areas, cycle, rentRoll, siteMarkets } from "./market.mjs";
 import { ramp } from "./goals.mjs";
 import { cycleOf, every, vehicles } from "./fleet.mjs";
 import { airports, air, daily } from "./airports.mjs";
+import { prices, relief } from "./fares.mjs";
 import { changes, kindAt } from "./depth.mjs";
 import { region } from "./region.mjs";
 import { curve, slowdown } from "./curves.mjs";
@@ -150,7 +151,8 @@ export function quote(line, owned) {
       rights * 2 +
       fleet * [0.65, 1, 5, 9, 32][mode],
     expense: (running * hour * 16 * 30) / 1e6,
-    limit: Math.round(((capacity * 16 * 120) / minutes) * 0.55),
+    // An off-peak discount spreads riders out, so more fit a day (fares.mjs).
+    limit: Math.round(((capacity * 16 * 120) / minutes) * 0.55 * relief(line)),
     cycle,
     every: minutes,
     fleet: running,
@@ -227,8 +229,11 @@ function nearest(zones, p) {
 
 // Riders route over the whole network: walk to a stop, wait, ride, change
 // lines where stations sit close together, and walk from the last stop.
-// Generalized minutes include fares (3 minutes per dollar). Pure and DOM-free.
-export function routes(lines, stats) {
+// Generalized minutes include fares (3 minutes per dollar): the boarding fare,
+// what distance or zone fares add for each stretch ridden, and on a change the
+// difference to a dearer boarding fare. Off-peak discounts count at the
+// average price riders pay (fares.mjs). Pure and DOM-free.
+export function routes(lines, stats, price = prices(lines)) {
   const base = [];
   let n = 0;
   lines.forEach((l) => {
@@ -248,9 +253,11 @@ export function routes(lines, stats) {
       stop[u] = k;
       [X[u], Y[u]] = l.points[k];
       if (k) {
-        const t = times[k] - times[k - 1];
-        adj[u].push(u - 1, t, t);
-        adj[u - 1].push(u, t, t);
+        const t = times[k] - times[k - 1],
+          L = price[i].ladder,
+          c = t + Math.abs(L[k] - L[k - 1]) * 3;
+        adj[u].push(u - 1, c, t);
+        adj[u - 1].push(u, c, t);
       }
     }
   });
@@ -264,8 +271,8 @@ export function routes(lines, stats) {
       const d2 = (X[v] - x) ** 2 + (Y[v] - y) ** 2;
       if (d2 > r2) continue;
       const walk = Math.sqrt(d2) / change.pace + change.penalty,
-        fu = lines[line[u]].fare,
-        fv = lines[line[v]].fare;
+        fu = price[line[u]].base,
+        fv = price[line[v]].base;
       adj[u].push(v, walk + wait[line[v]] + Math.max(0, fv - fu) * 3, 0);
       adj[v].push(u, walk + wait[line[u]] + Math.max(0, fu - fv) * 3, 0);
     }
@@ -369,7 +376,7 @@ export function routes(lines, stats) {
     out.push(off, s);
     return out.reverse();
   }
-  return { n, base, line, stop, X, Y, time, ride, path, legs, wait };
+  return { n, base, line, stop, X, Y, time, ride, path, legs, wait, price };
 }
 
 // Each zone's 4 km district, for traffic.
@@ -439,15 +446,21 @@ export function forecast(state, data) {
     transfers: 0,
     potential: 0,
     discount: 0,
+    extra: 0,
   }));
-  const net = routes(lines, stats);
+  const price = prices(lines),
+    net = routes(lines, stats, price),
+    // Distance or zone fares on any line: work out what each stretch added.
+    staged = price.some((v) => !v.flat),
+    stretch = [];
   // access[zone] = flat [node, minutes to stand on the platform, ...]
   const access = new Array(zones.length),
     served = [],
     seen = new Float64Array(zones.length).fill(Infinity),
     stopOf = new Int32Array(zones.length);
-  lines.forEach(({ points, mode, fare }, i) => {
-    const touched = [];
+  lines.forEach(({ points, mode }, i) => {
+    const touched = [],
+      fare = price[i].base;
     points.forEach((p, k) =>
       near(zones, p, radius[mode], (id, d) => {
         if (seen[id] === Infinity) touched.push(id);
@@ -620,9 +633,16 @@ export function forecast(state, data) {
     for (const v of flying) up += v.into[key];
     up = (up / flow[key]) * r;
     let paid = 0;
-    for (const i of p) {
-      const st = stats[i],
-        fare = lines[i].fare;
+    if (staged) net.legs(Math.floor(key / N), key % N, stretch);
+    for (let q = 0; q < p.length; q++) {
+      const i = p[q],
+        st = stats[i],
+        fare = price[i].base;
+      if (staged && !price[i].flat) {
+        const L = price[i].ladder;
+        st.extra +=
+          r * Math.abs(L[net.stop[stretch[2 * q + 1]]] - L[net.stop[stretch[2 * q]]]);
+      }
       st.market += pool[key];
       st.rides += r;
       st.potential += flow[key];
@@ -632,7 +652,7 @@ export function forecast(state, data) {
       paid = Math.max(paid, fare);
     }
   }
-  intercity(lines, stats, data, ages);
+  intercity(lines, stats, data, ages, price);
   if (cut) for (const t of stats) t.expense *= rules.cutCost;
   const lots = parking(sites, lines, stats);
   let rides = 0,
@@ -690,8 +710,12 @@ export function forecast(state, data) {
     rides += ((s.park || 0) + (s.intercity || 0)) * kept[i];
     const raw = s.rides / (kept[i] || 1);
     s.revenue =
-      (s.rides * 22 * (lines[i].fare - (raw ? s.discount / raw : 0))) / 1e6;
+      (s.rides *
+        22 *
+        (price[i].base + (raw ? (s.extra - s.discount) / raw : 0))) /
+      1e6;
     delete s.discount;
+    delete s.extra;
     farebox += s.revenue;
     ops += s.expense;
   });

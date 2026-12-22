@@ -172,7 +172,8 @@ test("links that are out of shape or over a cap are refused", () => {
   assert.throws(bad((o) => (o.L[0][7] = [caps.far + 1, 0, 5, 5])), /far/);
   assert.throws(bad((o) => (o.L[0][7] = [0, 0])), /stops/);
   assert.throws(bad((o) => (o.L[0][8] = [o.L[0][8][0]])), /legs/);
-  assert.throws(bad((o) => o.L[0].push(1, 1)), /line/);
+  assert.throws(bad((o) => o.L[0].push(1, 1, 1)), /line/);
+  assert.throws(bad((o) => o.L[0].push(null, 1)), /fare type/);
   assert.throws(bad((o) => (o.L = Array(caps.lines + 1).fill(o.L[0]))), /lines/);
   assert.throws(
     bad((o) => {

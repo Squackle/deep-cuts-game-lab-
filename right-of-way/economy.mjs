@@ -169,7 +169,9 @@ function mass(data, p, r) {
 // Minutes between departures, as in engine.mjs modes.
 export const headways = [15, 10, 10, 30, 60];
 export const travel = { gravity: 0.005, minKm: 40, rampKm: 20, scale: 18 };
-export function intercity(lines, stats, data, scale = []) {
+// price (optional, from fares.mjs prices()): per line { base, ladder }, so a
+// distance or zone fare charges long trips more. Without it, line.fare.
+export function intercity(lines, stats, data, scale = [], price = null) {
   const best = new Map();
   lines.forEach((l, i) => {
     const pts = l.points;
@@ -189,18 +191,21 @@ export function intercity(lines, stats, data, scale = []) {
             mass(data, pts[b], r) *
             Math.min(1, (km - travel.minKm) / travel.rampKm)) /
           (km * km);
-        const t =
-          access + wait + Math.abs(times[b] - times[a]) + l.fare * 1.2,
+        const P = price?.[i],
+          add = P ? Math.abs(P.ladder[b] - P.ladder[a]) : 0,
+          t =
+          access + wait + Math.abs(times[b] - times[a]) + ((P ? P.base : l.fare) + add) * 1.2,
           car = (km * 60) / 95 + 20,
           rides =
             (trips * (scale[i] ?? 1)) / (1 + Math.exp((t - car) / travel.scale));
         const cell = (p) => Math.floor(p[0] / 10000) + ":" + Math.floor(p[1] / 10000),
           key = [cell(pts[a]), cell(pts[b])].sort().join("|");
-        if (!(best.get(key)?.rides >= rides)) best.set(key, { i, rides });
+        if (!(best.get(key)?.rides >= rides)) best.set(key, { i, rides, add });
       }
   });
-  for (const { i, rides } of best.values()) {
+  for (const { i, rides, add } of best.values()) {
     stats[i].rides += rides;
+    if (add) stats[i].extra = (stats[i].extra || 0) + rides * add;
     stats[i].intercity = (stats[i].intercity || 0) + rides;
   }
 }

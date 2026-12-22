@@ -5,6 +5,7 @@
 // Everything a link carries is checked and capped before use: only numbers in
 // range and known names come through, never text from the link.
 import { fares, clampFare } from "./finance.mjs";
+import { kinds as fareKinds, kindOf, maxRate, offOf, offPeak, rateOf } from "./fares.mjs";
 import { range, standard } from "./fleet.mjs";
 import { palette, track } from "./lines.mjs";
 import { distance } from "./engine.mjs";
@@ -92,6 +93,14 @@ export function stats(s, results) {
 }
 
 // The compact object a link carries.
+// [type, rate in cents, off-peak %] for a distance, zone or discounted fare.
+function ticket(l) {
+  const k = kindOf(l),
+    off = offOf(l);
+  if (k === "flat" && !off) return null;
+  return [fareKinds.indexOf(k), Math.round(rateOf(l) * 100), Math.round(off * 100)];
+}
+
 export function pack(s, results) {
   const st = stats(s, results);
   return {
@@ -119,7 +128,11 @@ export function pack(s, results) {
         // Mixed construction: one alignment per leg.
         ...(Array.isArray(l.kinds) && l.mode >= 2
           ? [l.kinds.map((k) => Math.max(0, methods.indexOf(k)))]
-          : []),
+          : ticket(l)
+            ? [null]
+            : []),
+        // Distance or zone fare and off-peak discount, when not plain flat.
+        ...(ticket(l) ? [ticket(l)] : []),
       ];
     }),
     S: flat(
@@ -137,9 +150,9 @@ export function unpack(o) {
     month = Math.round(num(o.m, 0, 12000));
   let stops = 0;
   const lines = o.L.map((a, i) => {
-    if (!Array.isArray(a) || (a.length !== 9 && a.length !== 10))
+    if (!Array.isArray(a) || a.length < 9 || a.length > 11)
       throw new Error("line");
-    const [mode, method, fare, every, col, opened, cost, pts, legs, kinds] = a;
+    const [mode, method, fare, every, col, opened, cost, pts, legs, kinds, tk] = a;
     if (!Number.isInteger(mode) || mode < 0 || mode > 4) throw new Error("mode");
     const points = unflat(pts, budget);
     if (points.length < 2) throw new Error("stops");
@@ -173,7 +186,21 @@ export function unpack(o) {
     };
     if (Number.isFinite(every) && every > 0)
       l.every = num(every / 2, range[mode][0], range[mode][1], standard[mode]);
-    if (kinds !== undefined && mode >= 2) {
+    if (tk !== undefined) {
+      if (
+        !Array.isArray(tk) ||
+        tk.length !== 3 ||
+        !(Number.isInteger(tk[0]) && fareKinds[tk[0]]) ||
+        !Number.isInteger(tk[1]) ||
+        !Number.isInteger(tk[2])
+      )
+        throw new Error("fare type");
+      l.fareKind = fareKinds[tk[0]];
+      if (l.fareKind === "km") l.perKm = Math.min(maxRate, Math.max(0, tk[1] / 100));
+      if (l.fareKind === "zone") l.perZone = Math.min(maxRate, Math.max(0, tk[1] / 100));
+      l.offPeak = offPeak.steps.includes(tk[2] / 100) ? tk[2] / 100 : 0;
+    }
+    if (kinds !== undefined && kinds !== null && mode >= 2) {
       if (
         !Array.isArray(kinds) ||
         kinds.length !== points.length - 1 ||
