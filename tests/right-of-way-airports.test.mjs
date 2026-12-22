@@ -54,7 +54,8 @@ test("every runway is in the study area at about its published length", () => {
     3734, 2743, 2592, 2591, 1682, 1524, 1258, 1836, 1929, 1707, 1589, 1982,
     1635, 3520, 2545, 2546,
     // Wider metro airfields (published lengths, feet x 0.3048).
-    1249, 1525, 1219, 1161, 1198, 1220, 1219, 1041, 1526, 914, 914, 1524, 1646, 1052, 1690, 1829, 983, 1036, 1219,
+    1249, 1525, 1219, 1161, 1198, 1220, 1219, 1041, 1526, 914, 914, 1524, 1646,
+    1052, 1690, 1829, 983, 1036, 1219,
   ];
   assert.equal(runways.length, lengths.length);
   runways.forEach((r, i) => {
@@ -199,4 +200,53 @@ test("every airfield with a runway has a map label; only AUS and SAT show trips"
       assert.match(label[0], /k\/day$/);
     else assert.doesNotMatch(label[0], /day/);
   }
+});
+
+// Logan: air passengers get picked up where the jobs heat map shades the
+// airport's workers, so one station there catches both.
+test("each terminal is the airport's own jobs cell, labelled just above it", () => {
+  const zones = JSON.parse(load("zones.json"));
+  const labels = fieldLabels();
+  for (const a of airports) {
+    const i = zones.findIndex(
+      (z) => z[0] === a.terminal[0] && z[1] === a.terminal[1],
+    );
+    assert.ok(i >= 0, a.code + " terminal is a census cell centre");
+    assert.ok(
+      data.work[i] >= 1000,
+      a.code + " terminal cell is shaded for jobs",
+    );
+    assert.ok(
+      Math.hypot(a.terminal[0] - a.p[0], a.terminal[1] - a.p[1]) < 1500,
+      a.code + " terminal near the airport",
+    );
+    assert.ok(!runwayAt(a.terminal, 30), a.code + " terminal off the runways");
+    const [, x, y] = labels.find(([n]) => n.startsWith("✈ " + a.code + " "));
+    assert.equal(x, a.terminal[0]);
+    assert.ok(y < a.terminal[1] - 250 && y > a.terminal[1] - 500);
+  }
+});
+
+test("one station on the jobs cell picks up air passengers at AUS and SAT", () => {
+  const end = (p) => ({ ...toAUS, points: [...toAUS.points.slice(0, 5), p] });
+  const [aus, sat] = airports;
+  const toSAT = {
+    mode: 0,
+    fare: 2,
+    method: "surface",
+    points: [[-72200, 93500], [-71500, 88000], [-70500, 84000], sat.terminal],
+  };
+  const on = forecast(
+    { lines: [end(aus.terminal)], sites: [], owned, month: 24 },
+    data,
+  );
+  const s = forecast({ lines: [toSAT], sites: [], owned, month: 24 }, data);
+  assert.ok(on.airports[0].riders > 1500, "AUS " + on.airports[0].riders);
+  assert.ok(s.airports[1].riders > 100, "SAT " + s.airports[1].riders);
+  // The old pickup cell at AUS, 500 m north, now loses to the jobs cell.
+  const off = forecast(
+    { lines: [end([7250, 8250])], sites: [], owned, month: 24 },
+    data,
+  );
+  assert.ok(on.airports[0].riders > off.airports[0].riders);
 });

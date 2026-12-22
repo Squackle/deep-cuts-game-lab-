@@ -9,12 +9,16 @@
 // who never leave the terminal are not taken out.
 // Runways: FAA runway end coordinates and widths as published on AirNav
 // (FAA information, 2026). See sources.txt.
-// p is the FAA airport reference point.
+// p is the FAA airport reference point. terminal is where air passengers are
+// picked up and dropped off: the centre of the airport's own census jobs cell
+// (the 500 m square the jobs heat map shades), so one station next to it
+// serves both the travellers and the people who work there.
 export const airports = [
   {
     code: "AUS",
     name: "Austin-Bergstrom",
     p: [7051, 8045],
+    terminal: [7250, 7750],
     enplaned: 10651727,
     year: 2025,
   },
@@ -22,6 +26,7 @@ export const airports = [
     code: "SAT",
     name: "San Antonio International",
     p: [-70054, 81327],
+    terminal: [-70250, 82750],
     enplaned: 5237816,
     year: 2025,
   },
@@ -59,8 +64,9 @@ export const fields = {
   "23R": "Devine Municipal",
   PEZ: "Pleasanton Municipal",
 };
-// One map label per airfield, just above its runways: passenger airports
-// show their trips a day, the rest their name. The fourth item is the short
+// One map label per airfield: passenger airports show their trips a day just
+// above the terminal, where riders get on and off; the rest show their name
+// just above their runways. The fourth item is the short
 // label for zoomed-out views, where airfields sit close together.
 export function fieldLabels() {
   return Object.entries(fields).map(([code, name]) => {
@@ -73,8 +79,8 @@ export function fieldLabels() {
         code +
         " " +
         (port ? Math.round(daily(port) / 1000) + "k/day" : name),
-      (Math.min(...xs) + Math.max(...xs)) / 2,
-      Math.min(...ys) - 180,
+      port ? port.terminal[0] : (Math.min(...xs) + Math.max(...xs)) / 2,
+      port ? port.terminal[1] - 330 : Math.min(...ys) - 180,
       "✈ " + code,
     ];
   });

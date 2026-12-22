@@ -423,14 +423,15 @@ function district(zones) {
   return d;
 }
 
-// Each airport's terminal zone and the share of its passengers from every
-// zone: people who live or work there, fading over air.reach metres. Shares
+// Each airport's terminal zone (its own jobs cell, see airports.mjs) and the
+// share of its passengers from every zone: people who live or work there,
+// fading over air.reach metres. Shares
 // below air.min of the busiest zone's are dropped to keep forecasts quick.
 const catchments = new WeakMap();
 function catchment(data, zones) {
   let c = catchments.get(data);
   if (c) return c;
-  c = airports.map(({ p }) => {
+  c = airports.map(({ terminal: p }) => {
     const weight = new Float32Array(zones.length);
     let total = 0,
       top = 0;

@@ -164,7 +164,7 @@ export function nearAirport(s) {
   let best = null,
     bestD = near.airport;
   for (const a of airports) {
-    const d = gap(s, a.p);
+    const d = gap(s, a.terminal);
     if (d < bestD) {
       best = a;
       bestD = d;

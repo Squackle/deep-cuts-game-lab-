@@ -184,7 +184,7 @@ export const challenges = [
     id: "air",
     fits: (s, r) => !!r.airports && !!nearAirport(s),
     setup: (s, r) => {
-      const { code, p } = nearAirport(s),
+      const { code, terminal: p } = nearAirport(s),
         now = airRiders(r, code);
       return {
         code,
