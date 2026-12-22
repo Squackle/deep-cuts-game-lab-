@@ -1,0 +1,52 @@
+name: Right of Way map data
+# Rebuilds the wider metro map data from public sources (Census LODES and TIGER,
+# Microsoft footprints, TxGIO parcels, OurAirports) and commits it to the branch.
+# Runs when right-of-way/region.py changes on a claude/ or game/ branch, or by hand.
+on:
+  push:
+    branches: ['claude/**', 'game/right-of-way-**']
+    paths:
+      - 'right-of-way/region.py'
+      - '.github/workflows/right-of-way-data.yml'
+  workflow_dispatch:
+    inputs:
+      steps:
+        description: 'Steps (space separated): towns airfields demand geography roads footprints valuation'
+        required: false
+        default: ''
+permissions:
+  contents: write
+concurrency:
+  group: right-of-way-data-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.ref }}
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Install
+        run: python -m pip install "pyshp>=3.0.13,<3.2" "shapely>=2.0,<3"
+      - name: Build data
+        working-directory: right-of-way
+        env:
+          STEPS: ${{ github.event.inputs.steps }}
+        # A push can pick steps with a "steps: ..." line in its commit message.
+        run: |
+          [ -n "$STEPS" ] || STEPS=$(git log -1 --format=%B | sed -n 's/^steps: //p')
+          PYTHONDONTWRITEBYTECODE=1 python -u region.py $STEPS
+      - name: Sizes
+        run: ls -la right-of-way
+      - name: Commit
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
+          git add right-of-way
+          if git diff --cached --quiet; then echo "No changes"; exit 0; fi
+          git commit -m "Right of Way: rebuild metro map data (region.py)"
+          for i in 1 2 3; do git pull --rebase origin "${GITHUB_REF_NAME}" && git push && exit 0; sleep 10; done; exit 1
