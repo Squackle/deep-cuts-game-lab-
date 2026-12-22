@@ -124,6 +124,9 @@ for (const [name, opts] of [
     const before = count(await chip.locator("b").first().innerText());
     assert.ok(before > 1000, "jobs within reach: " + before);
     assert.match(await chip.innerText(), /30 min/);
+    // Residents sit beside jobs.
+    const homes = count(await chip.locator(".rk").nth(1).locator("b").first().innerText());
+    assert.ok(homes > 1000, "residents within reach: " + homes);
     await shot(page, name + "-travel-now");
 
     // Drawing a deep light rail line from the spot to UT shows the gain.
@@ -132,17 +135,19 @@ for (const [name, opts] of [
     await page.click("#deep");
     await tap(south);
     await tap(ut);
-    await chip.locator("em").waitFor();
-    const [a, b] = (await chip.locator("b").allInnerTexts()).map(count);
+    await chip.locator("em").first().waitFor();
+    const [a, b, c, d] = (await chip.locator("b").allInnerTexts()).map(count);
     assert.equal(a, before);
     assert.ok(b > a, "with the line: " + b + " vs " + a);
-    assert.match(await chip.locator("em").innerText(), /^\+/);
+    assert.match(await chip.locator("em").first().innerText(), /^\+/);
+    assert.equal(c, homes);
+    assert.ok(d > c, "residents with the line: " + d + " vs " + c);
     await shot(page, name + "-travel-with-line");
 
     // Minutes step through 15, 30, 45, 60.
     await page.click("#reachMinutes");
     await chip.getByText("45 min").waitFor();
-    await chip.locator("em").waitFor();
+    await chip.locator("em").first().waitFor();
     const wider = count(await chip.locator("b").first().innerText());
     assert.ok(wider > before, "45 minutes reach further: " + wider);
 

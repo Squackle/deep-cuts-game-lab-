@@ -5,6 +5,7 @@ import { fieldLabels, runways } from "./airports.mjs";
 import { sharpness } from "./sharp.mjs";
 import { below, changes, kindAt } from "./depth.mjs";
 import { region } from "./region.mjs";
+import { field as heatField, palettes, shade as shadeHeat } from "./heat.mjs";
 export const colors = [
   "#ed5027",
   "#2365cf",
@@ -344,26 +345,27 @@ export function createMap(canvas, geo, data, s, ui) {
     home: heat("home"),
     work: heat("work"),
   };
+  // Census layers in five log steps with rounded edges (heat.mjs): each tile
+  // is shaded at half size and scaled up smoothly, which softens the edges.
+  const heats = {};
+  let shadeBuf = null;
   function heat(kind) {
     return (g, zz, l, t, r, b) => {
-      const values = data[kind];
-      g.fillStyle = kind === "home" ? "#087d85" : "#c54a18";
-      data.zones.forEach(([a, v], i) => {
-        if (
-          a < l - 250 ||
-          a > r + 250 ||
-          v < t - 250 ||
-          v > b + 250 ||
-          !values[i]
-        )
-          return;
-        g.globalAlpha = Math.min(
-          0.85,
-          Math.sqrt(values[i] / (kind === "home" ? 1100 : 2600)),
-        );
-        g.fillRect(a - 250, v - 250, 500, 500);
-      });
-      g.globalAlpha = 1;
+      const f = (heats[kind] ||= heatField(data.zones, data[kind], region.bounds));
+      const T = g.canvas.width,
+        S = T / 2;
+      shadeBuf ||= document.createElement("canvas");
+      if (shadeBuf.width !== S) shadeBuf.width = shadeBuf.height = S;
+      const q = shadeBuf.getContext("2d"),
+        img = q.createImageData(S, S);
+      if (!shadeHeat(f, palettes[kind], l, t, r, b, S, S, img.data)) return;
+      q.putImageData(img, 0, 0);
+      g.save();
+      g.setTransform(1, 0, 0, 1, 0, 0);
+      g.imageSmoothingEnabled = true;
+      g.imageSmoothingQuality = "high";
+      g.drawImage(shadeBuf, 0, 0, T, T);
+      g.restore();
     };
   }
   const pool = [];
@@ -1137,7 +1139,15 @@ export function createMap(canvas, geo, data, s, ui) {
       [right, bottom] = world([w, h]);
     demolitions();
     blit("base");
-    if (ui.heat) blit(ui.heat);
+    if (ui.heat) {
+      // The map fades back so the heat map reads on its own.
+      c.save();
+      c.setTransform(1, 0, 0, 1, 0, 0);
+      c.fillStyle = "rgba(247, 246, 241, 0.62)";
+      c.fillRect(0, 0, c.canvas.width, c.canvas.height);
+      c.restore();
+      blit(ui.heat);
+    }
     if (ui.rails && layers.freight) blit("rails");
     if (ui.actual) blit("transit", ui.opacity);
     reached();

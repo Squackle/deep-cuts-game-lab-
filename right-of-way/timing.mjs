@@ -4,6 +4,8 @@
 // simulation worker (reach.mjs); this file only keeps the chip and the request.
 export const clockIcon = "M12 3a9 9 0 1 0 0 18 9 9 0 1 0 0-18M12 7v5l3 2";
 const steps = [15, 30, 45, 60];
+export const jobsIcon = "M3 8h18v11H3zM9 8V5h6v3";
+export const homesIcon = "M3 11l9-7 9 7M5 9.5V20h14V9.5M10 20v-5h4v5";
 // 840, 8.4k, 152k, 1.2M
 export const compact = (n) =>
   n >= 1e6
@@ -94,32 +96,39 @@ export function createTiming({ ui, $, icon, request, lines, plan, opts, render }
         off;
       return;
     }
-    const { now, plan } = r.result,
-      gained = plan ? plan.jobs - now.jobs : 0;
+    const { now, plan } = r.result;
+    // One group per count: icon, now, and with the line being drawn.
+    const group = (path, key, word) => {
+      const a = now[key],
+        b = plan?.[key],
+        gained = plan ? b - a : 0;
+      return (
+        '<span class="rk" title="' +
+        word +
+        '">' +
+        icon(path) +
+        (plan ? '<b class="a">' : "<b>") +
+        compact(a) +
+        "</b>" +
+        (plan
+          ? ' → <b class="p">' + compact(b) + "</b>" + (gained ? "<em>+" + compact(gained) + "</em>" : "")
+          : "") +
+        "</span>"
+      );
+    };
     chip.title =
-      "Jobs you can reach in " +
+      "Jobs and residents you can reach in " +
       r.minutes +
       " minutes walking and riding your lines" +
-      (plan ? ", now and with the line you're drawing" : "") +
-      ". Homes of " +
-      compact(now.people) +
-      (plan ? " → " + compact(plan.people) : "") +
-      " workers in the area.";
+      (plan ? ", now (blue) and with the line you're drawing (orange)" : "") +
+      ".";
     chip.innerHTML =
       '<button id="reachMinutes" title="Change minutes">' +
       icon(clockIcon) +
       r.minutes +
       " min</button>" +
-      '<i class="sw a"></i><b>' +
-      compact(now.jobs) +
-      "</b>" +
-      (plan
-        ? ' → <i class="sw b"></i><b>' +
-          compact(plan.jobs) +
-          "</b>" +
-          (gained ? "<em>+" + compact(gained) + "</em>" : "")
-        : "") +
-      "<span>jobs</span>" +
+      group(jobsIcon, "jobs", "Jobs") +
+      group(homesIcon, "people", "Residents (workers living there)") +
       off;
   }
   show();

@@ -2029,18 +2029,29 @@ nav button.badge::after {
   font-size: 18px;
   line-height: 1;
 }
-#reach .sw {
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
+#reach .rk {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: inherit;
+  white-space: nowrap;
 }
-#reach .sw.a {
-  background: #2367e0;
+#reach .rk + .rk {
+  margin-left: 4px;
 }
-#reach .sw.b {
-  background: #f08a24;
+#reach .rk svg {
+  width: 15px;
+  height: 15px;
+  color: #63777b;
+}
+#reach b.a {
+  color: #2367e0;
+}
+#reach b.p {
+  color: #c86d12;
 }
 #reach em {
+  margin-left: 3px;
   font-style: normal;
   font-weight: 700;
   color: #b85a00;
@@ -2056,6 +2067,23 @@ nav button.badge::after {
     max-width: calc(100% - 96px);
     font-size: 12px;
     padding-left: 8px;
+  }
+  /* Jobs over residents, between the minutes and the close button. */
+  #reach:not([hidden]):has(.rk) {
+    display: grid;
+    grid-template-columns: auto auto auto;
+    column-gap: 6px;
+  }
+  #reach:has(.rk) #reachMinutes,
+  #reach:has(.rk) #reachOff {
+    grid-row: span 2;
+  }
+  #reach:has(.rk) #reachOff {
+    grid-column: 3;
+    grid-row: 1 / span 2;
+  }
+  #reach .rk + .rk {
+    margin-left: 0;
   }
   #reach > svg {
     display: none;
