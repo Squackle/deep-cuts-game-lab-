@@ -986,12 +986,12 @@ test("real rail lines show from Layers, and rail bends on them follow the track"
 
 test("old rail corridors show with real rail and make track along them cheaper", async () => {
   // A regional draft on the MoKan corridor from east Austin toward Pflugerville.
+  // Every rails.json vertex of the corridor between the two stations.
   const mokan = [
-    [7496, 333],
-    [8406, -1552],
-    [8390, -2293],
-    [8594, -3666],
-    [9387, -5187],
+    [7496, 333], [7610, 288], [7746, 174], [7816, 79], [7869, -44],
+    [8406, -1552], [8430, -1667], [8447, -1769], [8426, -2022], [8390, -2293],
+    [8395, -2442], [8559, -3521], [8594, -3666], [8661, -3771], [8878, -4052],
+    [8950, -4190], [9387, -5187],
   ];
   const draft = {
     mode: 3,
