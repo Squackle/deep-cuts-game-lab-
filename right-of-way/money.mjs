@@ -29,6 +29,7 @@ import {
   stepRate,
   zoneSpan,
 } from "./fares.mjs";
+import { fareFields, optimize } from "./fareopt.mjs";
 
 const person =
   "M16 20v-1a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v1M10 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8M20 20v-1a4 4 0 0 0-3-3.9M15 3.1a4 4 0 0 1 0 7.8";
@@ -39,6 +40,7 @@ const kindIcons = {
   km: ["km", "By distance: boarding fare plus a rate per km"],
   zone: ["◎", "By zone: boarding fare plus a rate per 6 km ring crossed"],
 };
+const undoIcon = "M9 14L4 9l5-5M4 9h11a5 5 0 0 1 0 10h-3";
 const moon = "M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z";
 const pct = (v) => (v ? "−" + Math.round(v * 100) + "%" : "0%");
 const rateText = (l) =>
@@ -319,6 +321,75 @@ export function createMoney(ctx) {
     );
   }
 
+  const snap = (s) => ({
+    sites: s.sites,
+    owned: s.owned,
+    manager: s.manager,
+    month: s.month,
+    traffic: s.traffic,
+    cash: s.cash,
+    debt: s.debt,
+    cut: s.cut,
+  });
+  // Every line's fare, rate and off-peak discount set for the most money a
+  // month, counting how riders and transfers between lines respond.
+  function bestLabel() {
+    const b = ui.fareBest;
+    return b?.pct !== undefined
+      ? icon(trend) + "<span>" + Math.round(b.pct * 100) + "%</span>"
+      : icon(trend) + "<span>Max profit</span>";
+  }
+  function runBest() {
+    const s = ctx.s(),
+      key = fareKey(s),
+      base = snap(s),
+      run = (ui.fareBest = { pct: 0 });
+    ui.fareTest = null;
+    const evaluate = (nets) =>
+      Promise.all(
+        nets.map(
+          (lines, k) =>
+            new Promise((ok) =>
+              ctx.preview(
+                { ...base, lines },
+                // Build grants repay a set share whatever the fare: left out.
+                (r) => ok(r.net - (r.build || 0)),
+                true,
+                "best" + k,
+              ),
+            ),
+        ),
+      );
+    optimize(s.lines, evaluate, {
+      stop: () => ui.fareBest !== run || ctx.s() !== s || fareKey(s) !== key,
+      step: (d, t) => {
+        run.pct = d / t;
+        const b = document.getElementById("fallBest");
+        if (b) b.innerHTML = bestLabel();
+      },
+    }).then((out) => {
+      if (ui.fareBest !== run) return;
+      ui.fareBest = null;
+      if (!out) return ctx.panel();
+      if (!out.changes.length) {
+        ctx.notify("Fares already earn the most");
+        return ctx.panel();
+      }
+      const undo = s.lines.map((l) => [l, fareFields(l)]);
+      for (const c of out.changes) s.lines[c.i][c.key] = c.to;
+      ui.fareBest = { undo, gain: out.to - out.from, key: fareKey(s) };
+      ctx.refresh();
+    });
+    ctx.panel();
+  }
+  function undoBest() {
+    const s = ctx.s(),
+      was = new Map(ui.fareBest.undo);
+    for (const l of s.lines) if (was.has(l)) Object.assign(l, was.get(l));
+    ui.fareBest = null;
+    ctx.refresh();
+  }
+
   function render() {
     const s = ctx.s(),
       r = ctx.now(),
@@ -330,6 +401,7 @@ export function createMoney(ctx) {
       year = totals(ledger, 12),
       v = ui.money;
     if (ui.fareTest && ui.fareTest.key !== fareKey(s)) ui.fareTest = null;
+    if (ui.fareBest?.key && ui.fareBest.key !== fareKey(s)) ui.fareBest = null;
     const scale = Math.max(flowAll.totalIn, flowAll.totalOut, 1e-6);
     if (s.sandbox && v.view === "cash") v.view = "net";
     const svg = chart(ledger, { view: v.view, span: v.span });
@@ -440,8 +512,21 @@ export function createMoney(ctx) {
       "<hr>" +
       (s.lines.length
         ? '<div class="allfares"><h3>Lines</h3>' +
+          (ui.fareBest?.undo
+            ? '<b class="gain ' +
+              (ui.fareBest.gain >= 0 ? "pos" : "neg") +
+              '" title="Change in money per month">' +
+              signed(ui.fareBest.gain) +
+              "/mo</b>" +
+              button("fallUndo", icon(undoIcon), "undo")
+            : "") +
           button("fallDown", "All −10%") +
           button("fallUp", "All +10%") +
+          button(
+            "fallBest",
+            bestLabel(),
+            "best" + (ui.fareBest?.pct !== undefined ? " active" : ""),
+          ) +
           "</div>" +
           '<div class="accts"><div class="acct head"><span>Line</span><span>Fare</span><span>Rides</span><span>Fares</span><span>Costs</span><span>Cover</span><span>Grants</span><span class="wide">Paid / cost</span><span class="wide">2 y</span><span>Profit</span><span></span></div>' +
           s.lines.map((l, i) => account(l, acc[i], i, ledger)).join("") +
@@ -466,6 +551,18 @@ export function createMoney(ctx) {
     if (!s.lines.length) return;
     on("fallDown", () => (scaleFares(s.lines, 0.9), ctx.refresh()));
     on("fallUp", () => (scaleFares(s.lines, 1.1), ctx.refresh()));
+    $("fallBest").title =
+      ui.fareBest?.pct !== undefined
+        ? "Stop"
+        : "Set every line's fare, rate and off-peak discount for the most money a month";
+    on("fallBest", () => {
+      if (ui.fareBest?.pct !== undefined) ((ui.fareBest = null), ctx.panel());
+      else runBest();
+    });
+    if ($("fallUndo")) {
+      $("fallUndo").title = "Undo: put the fares back";
+      on("fallUndo", undoBest);
+    }
     s.lines.forEach((l, i) => {
       on("fd" + i, () => setFare(l, stepFare(l, -1)));
       on("fu" + i, () => setFare(l, stepFare(l, 1)));

@@ -6,6 +6,7 @@ on:
       - 'scripts/right-of-way-economy-*.mjs'
       - 'scripts/right-of-way-fares-browser.mjs'
       - 'tests/right-of-way-fares.test.mjs'
+      - 'tests/right-of-way-fareopt.test.mjs'
       - 'tests/right-of-way-economy.test.mjs'
       - 'tests/right-of-way-market.test.mjs'
       - 'tests/right-of-way-renewal.test.mjs'
@@ -31,7 +32,7 @@ jobs:
           node-version: '24'
       - name: Money rules and scripted seasons
         run: |
-          node --test tests/right-of-way-economy.test.mjs tests/right-of-way-market.test.mjs tests/right-of-way-renewal.test.mjs tests/right-of-way-fares.test.mjs tests/right-of-way-rush.test.mjs
+          node --test tests/right-of-way-economy.test.mjs tests/right-of-way-market.test.mjs tests/right-of-way-renewal.test.mjs tests/right-of-way-fares.test.mjs tests/right-of-way-fareopt.test.mjs tests/right-of-way-rush.test.mjs
           node scripts/right-of-way-economy-sim.mjs
       - name: Install pinned isolated browser driver
         run: |

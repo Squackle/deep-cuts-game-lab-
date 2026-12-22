@@ -1395,6 +1395,7 @@ details.rules summary {
 }
 .allfares {
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
   align-items: center;
 }
@@ -1404,6 +1405,23 @@ details.rules summary {
 .allfares button {
   padding: 5px 9px;
   font-size: 12px;
+}
+.allfares button.best,
+.allfares button.undo {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.allfares button svg {
+  width: 15px;
+  height: 15px;
+}
+.allfares button.best span {
+  min-width: 3ch;
+}
+.allfares .gain {
+  font-size: 12px;
+  white-space: nowrap;
 }
 .accts {
   margin-top: 8px;
