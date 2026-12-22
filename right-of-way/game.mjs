@@ -811,16 +811,18 @@ function month() {
   const cut = s.cut,
     booked = now();
   // Vehicles follow last month's riders; running costs follow the vehicles.
-  const fleet = adjust(s, booked);
-  if (fleet.length) {
+  const fleet = adjust(s, booked),
+    // Lines that only ran their vehicles more often add none: no notice.
+    moved = fleet.filter((f) => f.added);
+  if (moved.length) {
     const sign = (n) => (n > 0 ? "+" : "−") + Math.abs(n),
-      up = fleet.filter((f) => f.added > 0),
-      down = fleet.filter((f) => f.added < 0),
+      up = moved.filter((f) => f.added > 0),
+      down = moved.filter((f) => f.added < 0),
       sum = (list) => list.reduce((a, f) => a + f.added, 0);
     notify(
       "Vehicles · " +
-        (fleet.length <= 2
-          ? fleet.map((f) => lineName(f.line) + " " + sign(f.added)).join(", ")
+        (moved.length <= 2
+          ? moved.map((f) => lineName(f.line) + " " + sign(f.added)).join(", ")
           : [
               up.length && sign(sum(up)) + " on " + up.length + " lines",
               down.length && sign(sum(down)) + " on " + down.length + " lines",

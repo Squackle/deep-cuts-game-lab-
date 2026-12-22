@@ -95,5 +95,9 @@ function play(label, plan, { auto, months = 240, loans = false, cash = 850 }) {
 }
 
 for (const auto of [false, true]) play("Four corridors, borrowing", corridors, { auto, loans: true });
+// The corridors with cash to build them all at once, so the Austin–San Antonio
+// high speed line runs from the start: mostly intercity riders, who plan
+// around a timetable and don't follow waits.
+for (const auto of [false, true]) play("Four corridors with high speed", corridors, { auto, cash: 12000 });
 for (const auto of [false, true])
   play("15-line central grid", grid, { auto, months: 120, cash: 2500 });
