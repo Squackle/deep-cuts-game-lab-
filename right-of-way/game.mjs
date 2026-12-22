@@ -32,7 +32,7 @@ import { forecast as forecastPlan, outlook, years } from "./outlook.mjs";
 import { createMap } from "./map.mjs";
 import { curve, moved } from "./curves.mjs";
 import { railGraph, nearest, follow } from "./rails.mjs";
-import { compare } from "./reach.mjs";
+import { compare, reach as jobsWithin } from "./reach.mjs";
 import { createTiming } from "./timing.mjs";
 import { blocked, runwayAt, why } from "./airports.mjs";
 import { below, kindAt, kindsOf, levels, names, summary, tidy } from "./depth.mjs";
@@ -41,11 +41,15 @@ import {
   coach,
   coachStep,
   describe,
+  jobMinutes,
   milestones,
   nextMilestone,
+  progress as goalProgress,
   ramp,
   rampMonths,
+  reachFrom,
   short,
+  where as goalPlace,
 } from "./goals.mjs";
 import { makeUpdateWatcher } from "./updates.mjs";
 import { createSound } from "./sound.mjs";
@@ -633,6 +637,18 @@ function refresh() {
 function goals() {
   // The sandbox has no milestones, grants or challenges.
   if (sandbox) return;
+  // Jobs within reach of a named place, for the jobs goal (only when a goal
+  // may use it this month).
+  const from = s.lines.length ? reachFrom(s) : null;
+  if (from)
+    results.jobsReach = {
+      ...from,
+      jobs: jobsWithin(s.lines, data, from.p, {
+        minutes: jobMinutes,
+        owned: s.owned,
+        sites: s.sites,
+      }).jobs,
+    };
   for (const e of checkGoals(s, results)) {
     if (e.type === "milestone") {
       notify("★ " + num(e.rides) + " weekday rides · grant +" + cash(e.reward));
@@ -662,7 +678,17 @@ function challenge() {
       ? "<b>✓</b>"
       : g.over
         ? "<em>✗</em>"
-        : "<em>" + left + " mo</em><b>+" + cash(g.reward) + "</b>");
+        : (goalProgress(s, results, g) &&
+            "<em>" + goalProgress(s, results, g) + "</em>") +
+          "<em>" +
+          left +
+          " mo</em><b>+" +
+          cash(g.reward) +
+          "</b>");
+  // Place goals: a tap shows the place on the map.
+  const spot = goalPlace(g);
+  el.style.cursor = spot ? "pointer" : "";
+  el.onclick = spot ? () => map.focus([spot]) : null;
   el.title =
     (g.over === "won" ? "Done. " : g.over ? "Missed. " : "") +
     "Challenge: " +

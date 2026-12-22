@@ -151,8 +151,14 @@ for (const [name, options] of Object.entries(sizes))
       .filter({ hasText: /\d|–/ })
       .waitFor({ timeout: 20000 });
     assert.match(await page.locator("#pred").innerText(), /^[\d,]+$/);
-    assert.match(await page.locator("#profit").innerText(), /^[+−]\$[\d.,]+[kM]$/);
-    assert.match(await page.locator("#payback").innerText(), /^(\d[\d.]* (y|mo)|100\+ y)$/);
+    assert.match(
+      await page.locator("#profit").innerText(),
+      /^[+−]\$[\d.,]+[kM]$/,
+    );
+    assert.match(
+      await page.locator("#payback").innerText(),
+      /^(\d[\d.]* (y|mo)|100\+ y)$/,
+    );
     assert.match(await page.locator("#split").innerText(), /vehicles/);
     const row = await page.locator(".outlook").boundingBox(),
       side = await page.locator("aside").boundingBox();
@@ -213,6 +219,62 @@ for (const [name, options] of Object.entries(sizes))
     assert.equal(saved.coached, true);
     assert.ok(saved.lines[0].opened >= 1, "opens once built");
     assert.ok(saved.goal);
+    // First challenge shows its progress next to the months left.
+    assert.match(await goal.innerText(), /\d\/1\.5k/);
+
+    // Place goals: a real place, how far off it is, and a tap shows it.
+    await page.addInitScript(() => {
+      const seed = sessionStorage.getItem("seed");
+      if (seed) {
+        localStorage.setItem("right-of-way.tx.1", seed);
+        sessionStorage.removeItem("seed");
+      }
+    });
+    const placed = async (g, text, prog) => {
+      await page.evaluate((v) => {
+        const s = JSON.parse(localStorage.getItem("right-of-way.tx.1"));
+        s.goal = {
+          ...v,
+          start: s.month,
+          due: s.month + 12,
+          reward: 20,
+          base: { owned: s.owned.length, lines: s.lines.length, sites: 0 },
+        };
+        // The page saves on the way out, so the seeded save is written by the
+        // init script below once the next page starts.
+        sessionStorage.setItem("seed", JSON.stringify(s));
+      }, g);
+      await page.reload();
+      await page.waitForFunction(
+        () => document.getElementById("rides").textContent !== "—",
+        null,
+        { timeout: 30000 },
+      );
+      if (await page.locator("dialog[open]").count())
+        await page.locator("#close").click();
+      await goal.filter({ hasText: text }).waitFor({ timeout: 10000 });
+      await goal.filter({ hasText: prog }).waitFor({ timeout: 10000 });
+      assert.equal(await goal.evaluate((el) => el.style.cursor), "pointer");
+      await goal.click();
+    };
+    await placed(
+      { n: 1, id: "town", place: { name: "Mueller", p: [3950, -3450] } },
+      "Reach Mueller",
+      /\d(\.\d)? km/,
+    );
+    await shot("6-place-goal");
+    // Jobs in 30 minutes are counted in the page from the line just built.
+    await placed(
+      {
+        n: 7,
+        id: "jobs",
+        place: { name: "Downtown", p: [-10, -300] },
+        target: 5e6,
+      },
+      "jobs in 30 min",
+      /\d+(\.\d)?k\/5M/,
+    );
+    await shot("7-jobs-goal");
     assert.deepEqual(errors, []);
     await context.close();
   });
