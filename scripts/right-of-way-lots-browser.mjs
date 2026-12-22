@@ -1,0 +1,310 @@
+// Right of Way browser check for lots in Develop: a tap drops a square lot by
+// the nearest street, then corners drag, + dots and edges add corners, the
+// middle moves it, long-press-and-lift or right-click removes a corner, and a zoom
+// bubble follows a finger, on a computer and a phone, in headless Chromium
+// against a local static server.
+// Screenshots go to ROW_SHOTS when set (ROW_SHOTS_LOG=1 also prints them).
+//   ROW_URL=http://127.0.0.1:4192/right-of-way/ node --test scripts/right-of-way-lots-browser.mjs
+// PLAYWRIGHT_MODULE points at playwright-core's index.mjs; CHROME_PATH may
+// point at a local Chromium.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { mkdirSync } from "node:fs";
+const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || "playwright-core");
+const url = process.env.ROW_URL || "http://127.0.0.1:4192/right-of-way/";
+const KEY = "right-of-way.tx.1";
+
+const owned = ["-1,-1", "0,-1", "-1,0", "0,0"];
+const stops = [
+  [200, -2400],
+  [-10, -300],
+  [-200, 1500],
+];
+const save = JSON.stringify({
+  cash: 2000,
+  owned,
+  lines: [
+    {
+      id: 1,
+      color: "#008268",
+      points: stops,
+      legs: stops.slice(1).map((p, k) => [stops[k], p]),
+      mode: 2,
+      fare: 1.5,
+      method: "surface",
+      opened: -40,
+    },
+  ],
+  nextLine: 2,
+  sites: [],
+  drawings: [],
+  month: 1,
+  bonus: false,
+  coached: true,
+  seen: true,
+  stations: stops.map((p) => ({ p })),
+});
+
+let browser;
+test.before(
+  async () =>
+    (browser = await chromium.launch({
+      executablePath: process.env.CHROME_PATH || undefined,
+      args: process.env.CHROME_PATH
+        ? ["--no-sandbox", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"]
+        : [],
+    })),
+);
+test.after(() => browser?.close());
+
+async function open(opts = {}) {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, ...opts });
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  page.on("dialog", (d) => d.accept());
+  await page.addInitScript(
+    ([key, s]) => {
+      if (!sessionStorage.getItem("seeded")) {
+        localStorage.setItem(key, s);
+        localStorage.setItem(key + ".coach", "done");
+        sessionStorage.setItem("seeded", "1");
+      }
+    },
+    [KEY, save],
+  );
+  await page.goto(url);
+  await page.waitForFunction(() => /\d/.test(document.querySelector("#rides")?.textContent || ""), null, {
+    timeout: 180000,
+  });
+  await page.evaluate(() => document.querySelectorAll("dialog[open]").forEach((d) => d.close()));
+  await page.click("#tab3");
+  await page.waitForTimeout(500);
+  return { page, errors };
+}
+const shot = async (page, name) => {
+  if (!process.env.ROW_SHOTS) return;
+  mkdirSync(process.env.ROW_SHOTS, { recursive: true });
+  await page.screenshot({ path: process.env.ROW_SHOTS + "/" + name + ".png" });
+  if (process.env.ROW_SHOTS_LOG) {
+    const jpg = await page.screenshot({ type: "jpeg", quality: 60 });
+    console.log("SHOT " + name + " " + jpg.toString("base64"));
+  }
+};
+const lot = (page) => page.evaluate(() => window.__rightOfWayLot.state());
+const at = (page, p) => page.evaluate((p) => window.__rightOfWayLot.at(p), p);
+const mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+const acres = (t) => Number(t.match(/([\d.]+) ac/)[1]);
+const settle = (page) => page.waitForTimeout(450);
+// After a drop the map glides in until the lot is big enough to shape.
+const zoomed = (page) =>
+  page.waitForFunction(
+    () => {
+      const r = window.__rightOfWayLot.state().ring;
+      return r.length && Math.hypot(r[1][0] - r[0][0], r[1][1] - r[0][1]) > 100;
+    },
+    null,
+    { timeout: 60000 },
+  );
+async function drag(page, from, to, steps = 12) {
+  await page.mouse.move(...from);
+  await page.mouse.down();
+  for (let i = 1; i <= steps; i++)
+    await page.mouse.move(from[0] + ((to[0] - from[0]) * i) / steps, from[1] + ((to[1] - from[1]) * i) / steps);
+  await page.mouse.up();
+  await settle(page);
+}
+// Real touch input through the DevTools protocol (Playwright only taps).
+async function touch(page) {
+  const cdp = await page.context().newCDPSession(page);
+  const send = (type, p) =>
+    cdp.send("Input.dispatchTouchEvent", {
+      type,
+      touchPoints: p ? [{ x: p[0], y: p[1], radiusX: 6, radiusY: 6, id: 1 }] : [],
+    });
+  return {
+    async drag(from, to, steps = 12, check) {
+      await send("touchStart", from);
+      for (let i = 1; i <= steps; i++) {
+        await send("touchMove", [
+          from[0] + ((to[0] - from[0]) * i) / steps,
+          from[1] + ((to[1] - from[1]) * i) / steps,
+        ]);
+        await page.waitForTimeout(16);
+      }
+      if (check) await check();
+      await send("touchEnd");
+      await settle(page);
+    },
+    async hold(p, ms = 800) {
+      await send("touchStart", p);
+      await page.waitForTimeout(ms);
+      await send("touchEnd");
+      await settle(page);
+    },
+    async tap(p) {
+      await send("touchStart", p);
+      await page.waitForTimeout(40);
+      await send("touchEnd");
+      await settle(page);
+    },
+  };
+}
+
+test("computer: a click drops a square lot by the street, then corners, edges and the middle reshape it", async () => {
+  const { page, errors } = await open();
+  assert.match(await page.locator("#panel").innerText(), /Tap land near a station to drop a lot/);
+  // Zoomed out: the lot is tiny, so the map comes in until it can be shaped.
+  await page.mouse.click(...(await at(page, [150, -700])));
+  await zoomed(page);
+  await settle(page);
+  let s = await lot(page);
+  assert.equal(s.drawing, true);
+  assert.equal(s.ring.length, 4);
+  const side = Math.hypot(s.ring[1][0] - s.ring[0][0], s.ring[1][1] - s.ring[0][1]);
+  assert.ok(side > 100 && side < 160, "zoomed in to shape it: " + side);
+  const w = s.world,
+    edge = Math.hypot(w[1][0] - w[0][0], w[1][1] - w[0][1]);
+  assert.ok(Math.abs(edge - 50) < 1.5, "a 50 m square: " + edge);
+  assert.match(s.text, /^0\.6\d ac · \$[\d.]+[KMB]? · \d+%$/);
+  assert.equal(s.issue, "");
+  const live = await page.locator("#lotLive").innerText();
+  assert.match(live, /Acres\s*0\.6\d/);
+  assert.match(live, /Station area/);
+  assert.ok(await page.locator("#review").isEnabled());
+  // The lot's front is parallel to a street: not square to the map unless
+  // the street is.
+  await shot(page, "lot-dropped-pc");
+
+  // Drag a corner outward: bigger lot, new numbers.
+  const before = acres(s.text),
+    centre = s.ring.reduce((a, p) => [a[0] + p[0] / 4, a[1] + p[1] / 4], [0, 0]),
+    out = [s.ring[0][0] - centre[0], s.ring[0][1] - centre[1]].map((v) => v * 0.6);
+  await drag(page, s.ring[0], [s.ring[0][0] + out[0], s.ring[0][1] + out[1]]);
+  s = await lot(page);
+  assert.ok(acres(s.text) > before, "a corner drag grows it");
+  assert.equal(s.back, 1, "the drag sits in Undo");
+
+  // Click a + dot: a corner at that edge's middle.
+  await page.mouse.click(...mid(s.ring[1], s.ring[2]));
+  await settle(page);
+  s = await lot(page);
+  assert.equal(s.ring.length, 5);
+  // Click elsewhere on an edge (a computer may): a corner where it lands.
+  const e = s.ring[3],
+    f = s.ring[4];
+  await page.mouse.click(e[0] + (f[0] - e[0]) * 0.25, e[1] + (f[1] - e[1]) * 0.25);
+  await settle(page);
+  s = await lot(page);
+  assert.equal(s.ring.length, 6);
+  // Drag a + dot: a new corner follows the pointer.
+  const dot = mid(s.ring[0], s.ring[1]);
+  await drag(page, dot, [dot[0], dot[1] - 30]);
+  s = await lot(page);
+  assert.equal(s.ring.length, 7);
+
+  // Drag the middle: every corner moves together.
+  const w0 = s.world;
+  const middle = s.ring.reduce((a, p) => [a[0] + p[0] / s.ring.length, a[1] + p[1] / s.ring.length], [0, 0]);
+  await drag(page, middle, [middle[0] + 40, middle[1] + 25]);
+  s = await lot(page);
+  const dx = s.world.map((p, i) => p[0] - w0[i][0]);
+  assert.ok(dx.every((v) => Math.abs(v - dx[0]) <= 1) && dx[0] > 10, "the whole lot moved");
+
+  // Right-click a corner: gone. Undo brings it back.
+  await page.mouse.click(...s.ring[2], { button: "right" });
+  await settle(page);
+  assert.equal((await lot(page)).ring.length, 6);
+  await page.click("#back");
+  await settle(page);
+  assert.equal((await lot(page)).ring.length, 7);
+  await shot(page, "lot-shaped-pc");
+
+  // Review, then buy as before.
+  await page.click("#review");
+  await settle(page);
+  assert.equal((await lot(page)).site, "listed");
+  await page.click("#buy");
+  await settle(page);
+  assert.match(await page.locator("#panel").innerText(), /Prepare land|Demolish/);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test("computer: a lot far from a station turns red and Review waits", async () => {
+  const { page, errors } = await open();
+  // Owned land, but 3 km from the nearest station.
+  await page.mouse.click(...(await at(page, [-3000, -2000])));
+  await zoomed(page);
+  await settle(page);
+  let s = await lot(page);
+  assert.match(s.issue, /900 m of a station/);
+  await shot(page, "lot-too-far-pc");
+  s = await lot(page);
+  assert.ok(s.issue, "an issue shows while shaping");
+  assert.ok(await page.locator("#review").isDisabled());
+  assert.ok((await page.locator("#lotLive").innerText()).length > 10);
+  await page.click("#draw");
+  await settle(page);
+  assert.equal((await lot(page)).drawing, false, "Cancel drops the lot");
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test("phone: tap drops a lot; a finger drags corners with a zoom bubble, taps + and long-presses", async () => {
+  const { page, errors } = await open({
+    viewport: { width: 390, height: 844 },
+    isMobile: true,
+    hasTouch: true,
+    deviceScaleFactor: 2,
+  });
+  const fingers = await touch(page);
+  const target = await at(page, [150, -700]);
+  assert.ok(target[1] > 60 && target[1] < 500, "the drop spot is above the panel: " + target);
+  await fingers.tap(target);
+  await zoomed(page);
+  await settle(page);
+  let s = await lot(page);
+  assert.equal(s.ring.length, 4);
+  const side = Math.hypot(s.ring[1][0] - s.ring[0][0], s.ring[1][1] - s.ring[0][1]);
+  assert.ok(side > 100, "big enough for fingers: " + side);
+  // Corner handles are finger-sized: a press 14 px off still takes the corner.
+  const c0 = s.ring[0],
+    start = [c0[0] + 10, c0[1] + 10],
+    to = [start[0] - 40, start[1] - 30];
+  let bubble = null;
+  await fingers.drag(start, to, 12, async () => {
+    bubble = await page.evaluate(() => {
+      const l = document.querySelector("#loupe");
+      if (!l || l.hidden) return null;
+      const r = l.getBoundingClientRect();
+      return [r.left, r.top, r.width];
+    });
+    await shot(page, "lot-bubble-phone");
+  });
+  assert.ok(bubble, "the zoom bubble shows while a finger drags a corner: " + JSON.stringify(await lot(page)));
+  assert.ok(bubble[1] + bubble[2] < to[1] + 10, "it sits above the finger");
+  assert.equal(await page.evaluate(() => document.querySelector("#loupe").hidden), true, "and hides after");
+  s = await lot(page);
+  assert.ok(
+    Math.abs(s.ring[0][0] - (c0[0] - 40)) < 4 && Math.abs(s.ring[0][1] - (c0[1] - 30)) < 4,
+    "the corner kept its offset from the finger: " + JSON.stringify([c0, s.ring[0]]),
+  );
+  // Tap a + dot: five corners.
+  await fingers.tap(mid(s.ring[1], s.ring[2]));
+  s = await lot(page);
+  assert.equal(s.ring.length, 5);
+  // Long-press a corner, then lift: four again.
+  await fingers.hold(s.ring[2]);
+  s = await lot(page);
+  assert.equal(s.ring.length, 4);
+  // A finger on the middle moves the lot, not the map.
+  const w0 = s.world,
+    m = s.ring.reduce((a, p) => [a[0] + p[0] / 4, a[1] + p[1] / 4], [0, 0]);
+  await fingers.drag(m, [m[0] + 30, m[1] + 20]);
+  s = await lot(page);
+  assert.ok(s.world[0][0] - w0[0][0] > 10, "the lot moved");
+  assert.match(await page.locator("#lotLive").innerText(), /Acres/);
+  await shot(page, "lot-shaped-phone");
+  assert.deepEqual(errors, []);
+  await page.close();
+});
