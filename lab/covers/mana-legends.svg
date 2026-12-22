@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 540" role="img" aria-label="A commander raises a glowing banner on a hill as two one-star creatures merge into a three-star champion">
+<defs>
+<linearGradient id="sky" x2="0" y2="1"><stop stop-color="#3a1630"/><stop offset=".55" stop-color="#c0473f"/><stop offset="1" stop-color="#ffcf6e"/></linearGradient>
+<linearGradient id="gold" x2=".6" y2="1"><stop stop-color="#ffefb8"/><stop offset=".5" stop-color="#e2b052"/><stop offset="1" stop-color="#93622a"/></linearGradient>
+<radialGradient id="merge"><stop stop-color="#fff8dc"/><stop offset=".4" stop-color="#ffd773" stop-opacity=".8"/><stop offset="1" stop-color="#ff9a3c" stop-opacity="0"/></radialGradient>
+<path id="st" d="M0-9l2.6 6 6.4.5-4.9 4.2 1.5 6.3L0 4.6-5.6 8l1.5-6.3L-9-2.5l6.4-.5z"/>
+<g id="unit"><ellipse cy="4" rx="34" ry="9" fill="#2a0f1e" opacity=".5"/><path fill="#2a0f1e" d="M-26 0c-4-34 6-60 26-66 20 6 30 32 26 66z"/><path fill="#4a1c2e" d="M-12 0c-2-24 2-42 12-48 10 6 14 24 12 48z"/><circle cx="-7" cy="-44" r="3" fill="#ffd773"/><circle cx="7" cy="-44" r="3" fill="#ffd773"/></g>
+</defs>
+<path fill="url(#sky)" d="M0 0h960v540H0z"/>
+<circle cx="640" cy="230" r="150" fill="#ffe3a0"/>
+<path fill="#d06a4c" d="M0 330l100-60 70 30 110-80 80 60 90-40 110 60 90-70 100 50 80-40 130 60V540H0z"/>
+<path fill="#8c3340" d="M0 390l140-40 100 20 130-40 120 30 110-30 120 40 100-20 140 30V540H0z"/>
+<path fill="#5a1d32" d="M420 540c40-120 120-190 220-190s170 70 200 190z"/>
+<g transform="translate(650 356) scale(1.3)">
+<path fill="#2a0f1e" d="M-30 0l8-70c-8-20 0-40 22-44 22 4 30 24 22 44l8 70z"/>
+<path fill="#4a1c2e" d="M-20-72c-30 20-50 50-56 72h40z"/><path fill="#2a0f1e" d="M22-70l40 70H32z"/>
+<path fill="#2a0f1e" d="M30-60l60-150h8L42-56z"/>
+<path fill="url(#gold)" d="M96-214l70 14-14 22 14 22-70-8z"/>
+<circle cx="96" cy="-218" r="12" fill="#fff4cf"/>
+<path fill="url(#gold)" d="M-14-110l-4-18 10 8 8-12 8 12 10-8-4 18z"/>
+</g>
+<circle cx="314" cy="424" r="110" fill="url(#merge)"/>
+<use href="#unit" transform="translate(214 474) scale(.85)"/>
+<use href="#unit" transform="translate(414 474) scale(.85)"/>
+<g transform="translate(314 454) scale(1.35)"><use href="#unit"/><path fill="#2a0f1e" d="M-20-50l-14-22 22 12zM20-50l14-22-22 12z"/></g>
+<g fill="#ffe08a"><use href="#st" transform="translate(214 392)"/><use href="#st" transform="translate(414 392)"/></g>
+<g fill="url(#gold)"><use href="#st" transform="translate(290 334) scale(1.5)"/><use href="#st" transform="translate(314 326) scale(1.7)"/><use href="#st" transform="translate(338 334) scale(1.5)"/></g>
+<path fill="none" stroke="#ffe08a" stroke-width="4" stroke-linecap="round" stroke-dasharray="2 12" d="M242 424q30-20 44-10M386 424q-30-20-44-10"/>
+<path fill="#240a18" d="M0 540v-53l222 53zm630 0l330-87v87z"/>
+</svg>
