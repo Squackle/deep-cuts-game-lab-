@@ -1,8 +1,8 @@
-import { inside, service, tile } from "./engine.mjs";
+import { inside, radius as reachOf, service, tile } from "./engine.mjs";
 import { corridors, owns, priceOf } from "./corridors.mjs";
 import { track } from "./lines.mjs";
 import { curve, slow } from "./curves.mjs";
-import { fieldLabels, runways } from "./airports.mjs";
+import { airports, fieldLabels, runways, servesAirport } from "./airports.mjs";
 import { sharpness } from "./sharp.mjs";
 import { below, changes, kindAt } from "./depth.mjs";
 import { region } from "./region.mjs";
@@ -159,6 +159,47 @@ export function createMap(canvas, geo, data, s, ui) {
       g.stroke();
     }
   }
+  // A small airplane badge up and right of a station dot r px across: the
+  // station reaches an airport terminal, so air riders board there.
+  function plane(p, r) {
+    const [u, w] = sp(p),
+      bx = u + r * 0.7 + 4,
+      by = w - r * 0.7 - 4;
+    g.save();
+    g.beginPath();
+    g.arc(bx, by, 6.5, 0, Math.PI * 2);
+    g.fillStyle = "#1f6fb2";
+    g.fill();
+    g.lineWidth = 1.5;
+    g.strokeStyle = "white";
+    g.stroke();
+    g.translate(bx, by);
+    g.rotate(Math.PI / 4);
+    g.fillStyle = "white";
+    g.beginPath();
+    g.moveTo(0, -4.6);
+    g.quadraticCurveTo(0.9, -4.2, 0.8, -1.6);
+    g.lineTo(4.4, 0.8);
+    g.lineTo(4.4, 1.7);
+    g.lineTo(0.8, 0.7);
+    g.lineTo(0.6, 3);
+    g.lineTo(1.8, 4);
+    g.lineTo(1.8, 4.6);
+    g.lineTo(0, 4.1);
+    g.lineTo(-1.8, 4.6);
+    g.lineTo(-1.8, 4);
+    g.lineTo(-0.6, 3);
+    g.lineTo(-0.8, 0.7);
+    g.lineTo(-4.4, 1.7);
+    g.lineTo(-4.4, 0.8);
+    g.lineTo(-0.8, -1.6);
+    g.quadraticCurveTo(-0.9, -4.2, 0, -4.6);
+    g.fill();
+    g.restore();
+  }
+  // Does any of these lines (bundle stop entries) reach an airport from p?
+  const flies = (p, serving) =>
+    serving.some((e) => servesAirport(p, reachOf[s.lines[e.i].mode]));
   function path(points, color, width) {
     g.beginPath();
     for (const p of points) g.lineTo(...sp(p));
@@ -804,6 +845,8 @@ export function createMap(canvas, geo, data, s, ui) {
         g.strokeStyle = line.color || colors[e.i % colors.length];
         g.stroke();
       });
+      // Build draws its own station dots and badges on top.
+      if (ui.tab !== 0 && flies(v.p, serving)) plane(v.p, radius);
     }
   }
   // Rail bends on the route being drawn: a handle to drag on each, and the
@@ -1137,6 +1180,15 @@ export function createMap(canvas, geo, data, s, ui) {
         g.textAlign = "center";
         g.fillStyle = plan && !selected ? "#173f50" : "white";
         g.fillText(i + 1, a, u + 3);
+        // Badge: a line already stopping here reaches an airport, or a line
+        // of the chosen service would once it stops here.
+        const on = bundle.stops.get(v.p[0] + "," + v.p[1]);
+        if (
+          !ui.erasing &&
+          (servesAirport(v.p, reachOf[ui.draft.mode]) ||
+            (on && flies(v.p, on.lines.filter((e) => !skip.has(e.i)))))
+        )
+          plane(v.p, 8);
       }
     for (const site of s.sites) {
       if (
@@ -1217,7 +1269,7 @@ export function createMap(canvas, geo, data, s, ui) {
     if (ui.tab === 3)
       for (const a of ui.areas || [])
         parts.push(Math.round(((a.built + a.pipeline) / a.room) * 100));
-    if (ui.tab === 0) parts.push(ui.draft.points.join(";"));
+    if (ui.tab === 0) parts.push(ui.draft.points.join(";"), ui.draft.mode);
     parts.push(ui.draft.editing || 0);
     return parts.join("|");
   }
@@ -1376,6 +1428,11 @@ export function createMap(canvas, geo, data, s, ui) {
           "#00877b16",
           "#00877b66",
         );
+    // Planning stations: light green where a stop of the chosen service
+    // reaches an airport terminal, so air riders board there.
+    if (ui.tab === 0 && ui.placing && !ui.erasing)
+      for (const a of airports)
+        dot(a.terminal, reachOf[draft.mode] * z, "#5cc46b33", "#2f9a4499", 2);
     if (ui.tab === 0 && ui.shift) switching(left, top, right, bottom);
     // The leg being drawn: through any tunnel bends to the hovered station
     // or the pointer.

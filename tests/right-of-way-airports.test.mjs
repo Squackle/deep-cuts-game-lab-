@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { forecast, census, inside } from "../right-of-way/engine.mjs";
+import { forecast, census, inside, radius } from "../right-of-way/engine.mjs";
 import {
   airports,
   blocked,
@@ -10,6 +10,7 @@ import {
   fieldLabels,
   runwayAt,
   runways,
+  servesAirport,
   underground,
   why,
 } from "../right-of-way/airports.mjs";
@@ -249,4 +250,31 @@ test("one station on the jobs cell picks up air passengers at AUS and SAT", () =
     data,
   );
   assert.ok(on.airports[0].riders > off.airports[0].riders);
+});
+
+// Logan: an airplane badge marks a station that serves an airport, and the
+// planner shades where one must go. Both use servesAirport, so it must agree
+// with the forecast: a stop just inside the reach carries air riders, one just
+// outside carries none, for every service.
+test("the airplane badge rule matches who carries air riders", () => {
+  const [aus] = airports;
+  for (const mode of [0, 2, 3]) {
+    const r = radius[mode];
+    for (const [off, serves] of [
+      [r - 60, true],
+      [r + 60, false],
+    ]) {
+      const p = [aus.terminal[0], aus.terminal[1] - off];
+      assert.equal(!!servesAirport(p, r), serves, mode + " " + off);
+      const line = {
+        ...toAUS,
+        mode,
+        method: mode >= 2 ? "deep" : "surface",
+        points: [...toAUS.points.slice(0, 4), p],
+      };
+      const f = forecast({ lines: [line], sites: [], owned, month: 24 }, data);
+      const riders = f.airports.find((a) => a.code === "AUS").riders;
+      assert.equal(riders > 0, serves, mode + " " + off + " " + riders);
+    }
+  }
 });
