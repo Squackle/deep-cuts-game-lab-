@@ -2996,14 +2996,18 @@ function lotLive(paint = true) {
     p = centre(ring),
     cost = (v.land * uplift(p, s.lines, s.month) + v.improvements) * 1.1,
     a = areaAt(p),
-    full = a ? (a.built + a.pipeline) / Math.max(1, a.room) : null;
+    full = a ? (a.built + a.pipeline) / Math.max(1, a.room) : null,
+    [bx, by, br, bb] = bounds(ring),
+    mid = [(bx + br) / 2, (by + bb) / 2],
+    fits = meets(mid, lots.acres(ring));
   ui.review = v;
   ui.lotIssue = lotFault(ring);
   ui.lotText =
     lots.acres(ring).toFixed(2) +
     " ac · " +
     money(cost) +
-    (full == null ? "" : " · " + num(full * 100) + "%");
+    (full == null ? "" : " · " + num(full * 100) + "%") +
+    (fits ? " · ▦✓" : "");
   ui.lotCost = cost;
   const live = $("lotLive");
   if (live) {
@@ -3011,6 +3015,7 @@ function lotLive(paint = true) {
       row("Acres", lots.acres(ring).toFixed(2)) +
       row("Site", money(cost + v.clear)) +
       (a ? row("Station area", fillBar(a.built + a.pipeline, a.room)) : "") +
+      campusRow(mid, lots.acres(ring)) +
       (ui.lotIssue ? '<p class="note neg" id="lotIssue"></p>' : "");
     if (ui.lotIssue) $("lotIssue").textContent = ui.lotIssue;
     $("review").disabled = !!ui.lotIssue;
@@ -3263,6 +3268,9 @@ function portfolio() {
         (i + 1) +
         " · " +
         title +
+        (s.growth?.search && undeveloped(v)
+          ? " " + checkBox(meets(v.p, area(v.ring) / 4046.86), "▦ " + s.growth.search.kind)
+          : "") +
         "</h3>" +
         button("loc" + i, "Locate") +
         (worth ? button("sell" + i, "Sell · " + money(worth)) : "") +
@@ -3494,7 +3502,12 @@ function regionRows() {
         .filter(Boolean);
     const like = pulls.kinds[f.kind];
     out +=
-      '<div class="campus" id="campus"><div><b>▦ ' +
+      '<div class="campus" id="campus">' +
+      checkBox(
+        campusLots().length > 0,
+        campusLots().length ? "Your land meets what it wants" : "None of your land meets what it wants yet",
+      ) +
+      "<div><b>▦ " +
       esc(f.kind) +
       "</b> " +
       (like
@@ -3526,10 +3539,60 @@ function regionRows() {
 function campusSpots() {
   const f = s.growth?.search;
   if (!f) return [];
-  const lots = s.sites.filter(
-    (v) => v.phase === "ready" && v.ring && fitFor(s.growth, v) && area(v.ring) / 4046.86 >= f.acres,
+  return [...campusLots(), ...f.fits.map((v) => [v[0], v[1]])];
+}
+// Land meets the employer's conditions when it sits by a fitting station and
+// is big enough. Preparing or clearing it isn't counted: every lot needs that.
+function meets(p, acres) {
+  const f = s.growth?.search;
+  return !!(f && p && fitFor(s.growth, { p }) && acres >= f.acres);
+}
+const undeveloped = (v) => v.ring && ["owned", "ready"].includes(v.phase);
+// Your bought, unbuilt lots that meet the conditions.
+function campusLots() {
+  return s.growth?.search
+    ? s.sites.filter((v) => undeveloped(v) && meets(v.p, area(v.ring) / 4046.86))
+    : [];
+}
+// A box that fills with a green check once the conditions are met.
+function checkBox(ok, why) {
+  return (
+    '<span class="meet' +
+    (ok ? " ok" : "") +
+    '" role="img" aria-label="' +
+    esc(why) +
+    '" title="' +
+    esc(why) +
+    '">' +
+    (ok ? "✓" : "") +
+    "</span>"
   );
-  return [...lots, ...f.fits.map((v) => [v[0], v[1]])];
+}
+// The employer's conditions for one lot: the box, then the station score and
+// the acres it wants, each in red while this lot falls short.
+function campusRow(p, acres) {
+  const f = s.growth?.search;
+  if (!f || !p) return "";
+  const like = pulls.kinds[f.kind],
+    fit = !!fitFor(s.growth, { p }),
+    big = acres >= f.acres,
+    ok = fit && big;
+  return (
+    '<p class="note need">' +
+    checkBox(ok, ok ? "Meets what " + f.kind + " wants" : "Doesn't meet what " + f.kind + " wants yet") +
+    " ▦ " +
+    esc(f.kind) +
+    ' · <span class="' +
+    (fit ? "" : "neg") +
+    '">★' +
+    f.need +
+    (like ? " " + like.icon + " " + esc(like.say) : "") +
+    '</span> · <span class="' +
+    (big ? "" : "neg") +
+    '">' +
+    f.acres +
+    " ac</span></p>"
+  );
 }
 // Each press of the pin moves the map to the next spot; a lot opens.
 function campusFind() {
@@ -3556,24 +3619,9 @@ function developBadge() {
 function offerRows(lot) {
   const f = s.growth?.search;
   if (!f || !lot.ring) return;
-  const acres = area(lot.ring) / 4046.86,
-    fit = fitFor(s.growth, lot);
-  if (!fit) {
-    const like = pulls.kinds[f.kind];
-    appendPanel(
-      '<p class="note">▦ ' +
-        esc(f.kind) +
-        " wants a station scoring ★" +
-        f.need +
-        (like ? " · " + like.icon + " " + esc(like.say) : "") +
-        "</p>",
-    );
-    return;
-  }
-  if (acres < f.acres) {
-    appendPanel('<p class="note">▦ ' + esc(f.kind) + " needs " + f.acres + " ac</p>");
-    return;
-  }
+  const acres = area(lot.ring) / 4046.86;
+  appendPanel(campusRow(lot.p, acres));
+  if (!meets(lot.p, acres)) return;
   appendPanel(button("offer", "▦ Offer to " + esc(f.kind) + " · +" + money(offerPrice(lot)), "primary"));
   on("offer", () => {
     const kind = f.kind,
@@ -3657,6 +3705,8 @@ function land() {
   if (ring)
     appendPanel(row("Site", (area(ring) / 4046.86).toFixed(2) + " acres"));
   if (phase !== "ready") appendPanel(stationArea(lot.p, lot));
+  if ((phase === "listed" || phase === "owned") && ring)
+    appendPanel(campusRow(lot.p, area(ring) / 4046.86));
   if (phase === "listed" || phase === "owned") {
     const v = impact(ring, false, db, cleared);
     ui.review = v;

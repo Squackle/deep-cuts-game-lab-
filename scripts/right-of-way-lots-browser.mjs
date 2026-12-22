@@ -320,7 +320,18 @@ test("an employer looking for a site buys a cleared lot near a strong station", 
     [40, -250],
   ];
   const seeded = JSON.parse(save);
-  seeded.sites = [{ p: [90, -300], ring, phase: "ready", cost: 20, clear: 1, land: 18, occupied: false }];
+  // A second lot, bought but not cleared, far from any fitting station and
+  // too small: its box stays empty.
+  const far = [
+    [6000, 6000],
+    [6040, 6000],
+    [6040, 6040],
+    [6000, 6040],
+  ];
+  seeded.sites = [
+    { p: [90, -300], ring, phase: "ready", cost: 20, clear: 1, land: 18, occupied: false },
+    { p: [6020, 6020], ring: far, phase: "owned", cost: 5, clear: 1, land: 4, occupied: false },
+  ];
   seeded.month = 13;
   seeded.growth = {
     people: 5.4e6,
@@ -350,11 +361,24 @@ test("an employer looking for a site buys a cleared lot near a strong station", 
       return b.classList.contains("badge") ? a.content + " " + a.backgroundColor : "";
     });
   assert.equal(await badge(), '"1" rgb(217, 48, 37)');
+  // A filled green check: some of your land meets what it wants.
+  assert.equal(await page.locator("#campus .meet.ok").count(), 1);
+  assert.equal(await page.locator("#campus .meet").innerText(), "✓");
   await shot(page, "employer-search");
+  // In the portfolio each unbuilt lot has its box: the far, small one empty.
+  await page.click("#portfolio");
+  await page.waitForSelector("#returnLand");
+  assert.equal(await page.locator("#panel h3 .meet").count(), 2);
+  assert.equal(await page.locator("#panel h3 .meet.ok").count(), 1);
+  await page.click("#returnLand");
+  await page.waitForSelector("#campusFind");
   // The pin goes to your cleared lot that fits first and opens it, then to the
   // fitting station areas.
   await page.click("#campusFind");
   await page.waitForSelector("#offer");
+  // The open lot's own box is checked, with nothing in red.
+  assert.equal(await page.locator("#panel .note.need .meet.ok").count(), 1);
+  assert.equal(await page.locator("#panel .note.need .neg").count(), 0);
   await page.click("#campusFind");
   await page.waitForTimeout(300);
   assert.ok(await page.locator("#offer").count(), "the lot stays open");
@@ -364,7 +388,7 @@ test("an employer looking for a site buys a cleared lot near a strong station", 
   await page.waitForFunction(() => !document.querySelector("#campus"));
   assert.equal(await badge(), "");
   const kept = await page.evaluate((k) => JSON.parse(localStorage.getItem(k)), KEY);
-  assert.equal(kept.sites.length, 0);
+  assert.equal(kept.sites.length, 1);
   assert.equal(kept.growth.campuses.length, 1);
   assert.equal(kept.growth.campuses[0].jobs, 3000);
   // The month's net lands on top of the $31.5M sale.
