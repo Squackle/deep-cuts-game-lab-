@@ -2,13 +2,15 @@
 // local static server: Share on the Lines tab copies a #net= link, opening it
 // shows the network and its stats without reading or writing either save,
 // Remix copies it into the sandbox, × goes back to the city, a broken link
-// opens the city with a note, and the card fits a phone. Screenshots go to
+// opens the city with a note, and the card fits a phone. Picture and GIF
+// download a PNG and a looping GIF; on a phone a GIF too slow for the share
+// sheet waits on its button for one more tap. Screenshots go to
 // ROW_SHOTS when set (ROW_SHOTS_LOG=1 also prints them).
 //   ROW_URL=http://127.0.0.1:4187/right-of-way/ node --test scripts/right-of-way-share-browser.mjs
 // PLAYWRIGHT_MODULE points at playwright-core's index.mjs.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
 import { encode, pack } from "../right-of-way/share.mjs";
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || "playwright-core");
 const url = process.env.ROW_URL || "http://127.0.0.1:4187/right-of-way/";
@@ -213,6 +215,66 @@ test("a broken link opens the city with a note", async () => {
   assert.match(await page.locator("#notice").innerText(), /couldn't be opened/);
   assert.equal(await page.evaluate(() => location.hash), "");
   assert.match(await page.locator("#cash").innerText(), /\$37\.50M/);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test("computer: Picture and GIF save the network as files", async () => {
+  const { page, errors } = await open();
+  await page.click("#tab1");
+  await page.waitForSelector("#png");
+  const before = await stored(page, CAREER);
+  const save = async (id) => {
+    const [file] = await Promise.all([page.waitForEvent("download", { timeout: 60000 }), page.click(id)]);
+    return { name: file.suggestedFilename(), bytes: readFileSync(await file.path()) };
+  };
+  const png = await save("#png");
+  assert.equal(png.name, "right-of-way.png");
+  assert.equal(png.bytes.subarray(1, 4).toString(), "PNG");
+  // 800 points wide at 2 pixels a point.
+  assert.equal(png.bytes.readUInt32BE(16), 1600);
+  assert.ok(png.bytes.length > 100000, "a full map, not a blank");
+  assert.match(await page.locator("#notice").innerText(), /Picture saved/);
+  const gifFile = await save("#gif");
+  assert.equal(gifFile.name, "right-of-way.gif");
+  assert.equal(gifFile.bytes.subarray(0, 6).toString(), "GIF89a");
+  assert.equal(gifFile.bytes.readUInt16LE(6), 640);
+  assert.ok(gifFile.bytes.includes("NETSCAPE2.0"), "loops");
+  let frames = 0;
+  for (let i = 0; i < gifFile.bytes.length - 3; i++)
+    if (gifFile.bytes[i] === 0x21 && gifFile.bytes[i + 1] === 0xf9 && gifFile.bytes[i + 2] === 4) frames++;
+  assert.equal(frames, 36);
+  assert.match(await page.locator("#notice").innerText(), /GIF saved/);
+  await shot(page, "saved-picture-and-gif");
+  // Saving changes nothing in the city, and the map still draws.
+  assert.equal(await stored(page, CAREER), before);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test("phone: a GIF too slow for the share sheet waits on its button", async () => {
+  const { page, errors } = await open("", { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  await page.evaluate(() => {
+    let calls = 0;
+    navigator.canShare = () => true;
+    navigator.share = async ({ files }) => {
+      if (++calls === 1) throw new DOMException("needs a tap", "NotAllowedError");
+      window.__sent = files[0].name + " " + files[0].type + " " + files[0].size;
+    };
+  });
+  await page.click("#tab1");
+  await page.click("#gif");
+  await page.waitForSelector("#gif.ready", { timeout: 60000 });
+  assert.match(await page.locator("#gif").innerText(), /Send/);
+  for (const id of ["#png", "#gif", "#share"]) {
+    const r = await page.locator(id).boundingBox();
+    assert.ok(r && r.x >= 0 && r.x + r.width <= 390, id + " on screen");
+  }
+  await shot(page, "gif-ready-phone");
+  await page.click("#gif");
+  await page.waitForFunction(() => window.__sent);
+  assert.match(await page.evaluate(() => window.__sent), /^right-of-way\.gif image\/gif \d{5,}$/);
+  await page.waitForSelector("#gif:not(.ready)");
   assert.deepEqual(errors, []);
   await page.close();
 });
