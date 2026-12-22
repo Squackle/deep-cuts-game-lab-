@@ -2,6 +2,7 @@
 // and prints cash, rides and monthly net. Run: node scripts/right-of-way-economy-sim.mjs
 import { readFileSync } from "node:fs";
 import { census, forecast, quote, tile } from "../right-of-way/engine.mjs";
+import { update as rushHour } from "../right-of-way/rush.mjs";
 import { borrow, coversFares, settle, uplift } from "../right-of-way/economy.mjs";
 import { condition, expired, rebuild, rebuildCost, refitCost } from "../right-of-way/market.mjs";
 import { lineCondition, renew, renewCost } from "../right-of-way/renewal.mjs";
@@ -126,7 +127,7 @@ function play(label, { old = false, pricing = "set", loans = false, homes = 0, m
       s.cash += 500;
     }
     if (old) s.cash += oldNet(r);
-    else settle(s, r), renewLines(s, r);
+    else settle(s, r), rushHour(s, r), renewLines(s, r);
     const y = (s.month + 1) / 12;
     if ([1, 5, 10, 20].includes(y))
       marks[y] = `$${Math.round(s.cash)}M${s.debt ? ` (debt ${s.debt})` : ""} · ${r.rides.toLocaleString()} rides · ${(old ? oldNet(r) : r.net).toFixed(1)}/mo · ${s.lines.length} lines`;
@@ -223,7 +224,7 @@ function developer(label, months, years, smart = true) {
     });
     r = forecast(s, data);
     if (!s.bonus && r.rides >= 10000 && coversFares(r)) (s.bonus = true), (s.cash += 500);
-    settle(s, r);
+    settle(s, r), rushHour(s, r);
     renewLines(s, r);
     const y = (s.month + 1) / 12;
     if (years.includes(y))

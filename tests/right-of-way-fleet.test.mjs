@@ -41,8 +41,10 @@ test("lines from older saves run the standard fleet, costs and capacity", () => 
   assert.equal(q.every, 15);
   assert.equal(q.fleet, fleet);
   assert.equal(q.expense, (fleet * hour * 16 * 30) / 1e6);
-  assert.equal(q.limit, Math.round(((cap * 16 * 120) / interval) * 0.55));
-  assert.equal(q.limit, capacity(0, 15));
+  // Full now means the busiest rush hour is full (rush.mjs): within 1% of the
+  // old daily limit at standard service.
+  assert.ok(Math.abs(q.limit - Math.round(((cap * 16 * 120) / interval) * 0.55)) / q.limit < 0.01);
+  assert.ok(Math.abs(q.limit - capacity(0, 15)) / q.limit < 0.01);
 });
 
 test("more vehicles cost more to run, carry more and win riders; build cost stays", () => {
@@ -139,9 +141,11 @@ test("added vehicles come off again when the line earns less a month later", () 
   adjust(s, { stats: [full] });
   assert.equal(l.hold, undefined);
   assert.ok(vehicles(t.cycle, every(l)) > t.fleet && every(l) === more);
-  // Vehicles that pay stay.
+  // Vehicles that pay stay: the riders they were added for keep coming.
+  // (Past full at the rush, off-peak hours still have room, so judge them on
+  // the same demand, not on a line that is just full: rush.mjs.)
   const t3 = quote(l, owned),
-    paid = { ...t3, demand: t3.limit, rides: t3.limit, revenue: (t3.limit * 22 * 2) / 1e6 };
+    paid = { ...t3, demand: t.limit * 2, rides: t3.limit, revenue: (t3.limit * 22 * 2) / 1e6 };
   s.month += 1;
   adjust(s, { stats: [paid] });
   assert.ok(every(l) <= more && !l.hold);

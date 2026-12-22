@@ -4,6 +4,7 @@ import { curve, glide } from "./curves.mjs";
 import { progress } from "./works.mjs";
 import { sprites, flat } from "./sprites.mjs";
 import { below, kindAt } from "./depth.mjs";
+import { behind, busyness, hourOf, stall } from "./rush.mjs";
 // Precompute paths and entrances once. Each train repeats a round trip on a visual clock.
 function path(points) {
   const lengths = [0];
@@ -233,6 +234,9 @@ export function movement(map, s, ui) {
     for (const r of routes) {
       r.rides = results.stats[r.i].rides;
       r.fleet = results.stats[r.i].fleet;
+      // How full each hour runs, and breakdowns a month (rush.mjs).
+      r.rush = results.stats[r.i].rush;
+      r.breakdowns = results.stats[r.i].breakdowns;
       r.stops.forEach((a) => (a.lots = []));
       for (const [lot, v] of results.lots)
         if (v.line === r.i && v.cars) r.stops[v.stop].lots.push(lot.p);
@@ -244,13 +248,26 @@ export function movement(map, s, ui) {
     // Fewer riders when zoomed out, where each is a speck.
     const thin = z >= 0.45 ? 1 : Math.max(0.4, (z - 0.105) / 0.345);
     let remaining = budget;
+    // The time of day: more riders at the rush hours, fewer late and early.
+    const { h: hour, day } = hourOf(clock),
+      busy = busyness(hour);
     for (const r of routes) {
       const n = r.legs.length,
         cycle = n * 14;
       // As many vehicles as the line runs, up to 10 on screen.
       const vehicles = Math.max(1, Math.min(10, r.fleet || Math.ceil(n / 4)));
+      // The odd breakdown: one vehicle stops a moment, then catches up.
+      const stalls = [stall(r.i, day - 1, vehicles, r.breakdowns), stall(r.i, day, vehicles, r.breakdowns)],
+        packed = (r.rush?.[hour] || 0) >= 0.9;
       for (let j = 0; j < vehicles; j++) {
-        const phase = (clock + (j * cycle) / vehicles + r.i * 1.39) % cycle;
+        let lag = 0,
+          stopped = false;
+        for (const st of stalls)
+          if (st && st[0] === j) {
+            lag += behind(st, clock);
+            stopped ||= clock > st[1] && clock < st[1] + st[2];
+          }
+        const phase = (((clock - lag + (j * cycle) / vehicles + r.i * 1.39) % cycle) + cycle) % cycle;
         const step = Math.floor(phase / 7),
           forward = step < n,
           k = forward ? step : 2 * n - step - 1;
@@ -265,7 +282,7 @@ export function movement(map, s, ui) {
             const at = r.stops[forward ? k : k + 1].p,
               u = ox + at[0] * z,
               v = oy + at[1] * z;
-            const off = Math.ceil(Math.min(22, r.rides) * thin);
+            const off = Math.ceil(Math.min(22 * busy, r.rides) * thin);
             for (let i = 0; i < off; i++) {
               const f = Math.max(0, 1 - (time - 0.55 - i * 0.035) * 2);
               if (f)
@@ -280,7 +297,7 @@ export function movement(map, s, ui) {
           }
           const count = Math.min(
             remaining,
-            Math.ceil((r.rides / (vehicles * 5)) * thin),
+            Math.ceil((r.rides / (vehicles * 5)) * thin * busy),
             600,
           );
           for (let side = 0; side < 2; side++) {
@@ -340,15 +357,24 @@ export function movement(map, s, ui) {
           fly.turned(x, y, cos, sin, -size, -5, size * 2, 11, "#050c12");
           fly.turned(x, y, cos, sin, 1 - size, -4, size * 2 - 2, 8, "#1a262e");
           fly.turned(x, y, cos, sin, 1 - size, -4, size * 2 - 2, 2, color);
-          for (let wx = 3 - size; wx < size - 4; wx += 4)
+          for (let wx = 3 - size; wx < size - 4; wx += 4) {
             fly.turned(x, y, cos, sin, wx, -1, 2, 3, "#ffd66b");
-          continue;
+            if (packed) fly.turned(x, y, cos, sin, wx, 0, 2, 2, "#3a2c08");
+          }
+        } else {
+          fly.turned(x, y, cos, sin, -size, -5, size * 2, 11, "#102a39");
+          fly.turned(x, y, cos, sin, 1 - size, -4, size * 2 - 2, 8, "#fff");
+          fly.turned(x, y, cos, sin, 2 - size, -3, size * 2 - 7, 6, color);
+          fly.turned(x, y, cos, sin, size - 4, -3, 2, 6, "#153446");
+          if (r.rail) fly.turned(x, y, cos, sin, -1, -4, 2, 8, "#153446");
+          // Packed at this hour: riders standing shoulder to shoulder.
+          if (packed)
+            for (let wx = 4 - size; wx < size - 6; wx += 3)
+              fly.turned(x, y, cos, sin, wx, -1, 2, 2, "#142b37");
         }
-        fly.turned(x, y, cos, sin, -size, -5, size * 2, 11, "#102a39");
-        fly.turned(x, y, cos, sin, 1 - size, -4, size * 2 - 2, 8, "#fff");
-        fly.turned(x, y, cos, sin, 2 - size, -3, size * 2 - 7, 6, color);
-        fly.turned(x, y, cos, sin, size - 4, -3, 2, 6, "#153446");
-        if (r.rail) fly.turned(x, y, cos, sin, -1, -4, 2, 8, "#153446");
+        // Stopped by a breakdown: a soft amber light, blinking slowly.
+        if (stopped && Math.floor(clock * 1.5) % 2 === 0)
+          fly.turned(x, y, cos, sin, -2, -9, 4, 4, "#f2b233");
       }
     }
     if (z > 0.105) {

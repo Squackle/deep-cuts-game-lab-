@@ -4,7 +4,8 @@ import { areas, cycle, rentRoll, siteMarkets } from "./market.mjs";
 import { ramp } from "./goals.mjs";
 import { cycleOf, every, vehicles } from "./fleet.mjs";
 import { airports, air, daily } from "./airports.mjs";
-import { prices, relief } from "./fares.mjs";
+import { prices } from "./fares.mjs";
+import { breaks, crowd, full } from "./rush.mjs";
 import { changes, kindAt } from "./depth.mjs";
 import { region } from "./region.mjs";
 import { curve, slowdown } from "./curves.mjs";
@@ -152,8 +153,9 @@ export function quote(line, owned) {
       rights * 2 +
       fleet * [0.65, 1, 5, 9, 32][mode],
     expense: (running * hour * 16 * 30) / 1e6,
-    // An off-peak discount spreads riders out, so more fit a day (fares.mjs).
-    limit: Math.round(((capacity * 16 * 120) / minutes) * 0.55 * relief(line)),
+    // Riders a day that fill the busiest rush hour (rush.mjs). An off-peak
+    // discount spreads riders out, so more fit.
+    limit: full(line, capacity, minutes),
     cycle,
     every: minutes,
     fleet: running,
@@ -166,6 +168,20 @@ function aged(q, w) {
   if (w.condition < 1) {
     q.expense *= w.cost;
     q.times = q.times.map((t) => t * w.slow);
+  }
+  return q;
+}
+
+function delayed(q, l) {
+  const late = l.late || 0,
+    end = q.times.at(-1) || 0;
+  if (late > 0 && end > 0) {
+    q.times = q.times.map((t) => t * (1 + late / end));
+    const cycle = cycleOf(q.times),
+      fleet = vehicles(cycle, q.every);
+    q.expense *= fleet / (q.fleet || 1);
+    q.cycle = cycle;
+    q.fleet = fleet;
   }
   return q;
 }
@@ -450,8 +466,10 @@ export function forecast(state, data) {
       (l) => adoption(l, month) * (cut ? rules.cutRides : 1),
     );
   // Worn lines cost more to run and run slower until renewed (renewal.mjs).
+  // Lines that ran late last month (rush.mjs) keep part of it: slower trips
+  // and more vehicles to hold the timetable.
   const stats = lines.map((l) => ({
-    ...aged(quote(l, owned), lineWear(l, month, state.sandbox)),
+    ...delayed(aged(quote(l, owned), lineWear(l, month, state.sandbox)), l),
     rides: 0,
     market: 0,
     transfers: 0,
@@ -669,13 +687,26 @@ export function forecast(state, data) {
   let rides = 0,
     farebox = 0,
     ops = 0;
-  const kept = stats.map((s) => {
+  const kept = stats.map((s, i) => {
+    // Rush hour (rush.mjs): vehicles fill at the busiest hours, riders who
+    // can't board or find it too tight drive instead, and packed vehicles run
+    // late. Worn or overworked fleets break down more.
     const raw = s.rides,
-      capped = Math.min(s.limit, Math.round(raw));
+      l = lines[i],
+      seats = modes[l.mode][6],
+      day = crowd(l, seats, s.every, raw),
+      fault = breaks(l.mode, s.fleet, s.condition ?? 1, day.top),
+      capped = Math.round(day.rides);
     // Riders who would come if there were room: the fleet scaler reads this.
     s.demand = Math.round(raw);
     s.rides = capped;
-    s.potential = Math.min(s.limit, Math.round(s.potential));
+    s.potential = Math.round(crowd(l, seats, s.every, s.potential).rides);
+    s.rush = day.fill;
+    s.top = Math.round(day.top * 100) / 100;
+    s.late = Math.round((day.late + fault.late) * 100) / 100;
+    s.breakdowns = Math.round(fault.n * 100) / 100;
+    // Clearing and repairing breakdowns: counted with running costs in ops.
+    s.repairs = fault.cost;
     s.transfers = Math.round(s.transfers * (raw ? capped / raw : 0));
     if (s.air) s.air = Math.round(s.air * (raw ? capped / raw : 0));
     return raw ? capped / raw : 1;
@@ -728,7 +759,7 @@ export function forecast(state, data) {
     delete s.discount;
     delete s.extra;
     farebox += s.revenue;
-    ops += s.expense;
+    ops += s.expense + s.repairs;
   });
   rides = Math.round(rides);
   for (let z = 0; z < zones.length; z++) jobs[area.of[z]] += work[z];

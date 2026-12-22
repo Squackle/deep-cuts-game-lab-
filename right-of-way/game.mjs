@@ -91,6 +91,7 @@ import { fareOf, kindOf } from "./fares.mjs";
 import { createMoney } from "./money.mjs";
 import { createStations } from "./stations.mjs";
 import { adjust, standardFleet } from "./fleet.mjs";
+import { clockText, day as serviceDay, hourOf, rush as rushHours, update as rushHour } from "./rush.mjs";
 import {
   advanceWorks,
   assign,
@@ -638,6 +639,58 @@ function tick(rides, goal, gate = null) {
   };
   ticking = requestAnimationFrame(step);
 }
+// How full a line runs through the day: a bar per hour from 5:00, amber
+// from 90% full, then the busiest hour, lateness and breakdowns (rush.mjs).
+function rushRows(t) {
+  const fill = t.rush || [],
+    top = t.top ?? 0,
+    at = fill.indexOf(Math.max(...fill));
+  const bars = fill
+    .map(
+      (f, h) =>
+        '<i class="' +
+        (f >= 0.9 ? "hot" : rushHours[h] ? "peak" : "") +
+        '" style="height:' +
+        Math.max(8, Math.min(100, f * 100)) +
+        '%"></i>',
+    )
+    .join("");
+  return (
+    row(
+      icon(clock) + " Rush hour",
+      '<span class="rush" title="' +
+        (at >= 0 ? "Busiest at " + clockText((serviceDay.start + at) * 60) + ". " : "") +
+        'Riders who find it too tight or can\'t board drive instead.">' +
+        '<span class="bars">' +
+        bars +
+        '</span><span class="' +
+        (top >= 1 ? "neg" : "") +
+        '">' +
+        Math.round(top * 100) +
+        "%</span></span>",
+    ) +
+    (t.late >= 0.1
+      ? row(
+          "Late",
+          '<span class="neg" title="Packed vehicles take longer at stops. Trips stay slower next month and need more vehicles.">+' +
+            t.late.toFixed(1) +
+            " min</span>",
+        )
+      : "") +
+    (t.breakdowns >= 0.05
+      ? row(
+          "Breakdowns",
+          '<span title="Worn vehicles, and vehicles packed past full, break down more. Renewing a line brings it back down.">' +
+            (t.breakdowns >= 1
+              ? t.breakdowns.toFixed(1) + " a month"
+              : "1 every " + Math.round(1 / t.breakdowns) + " months") +
+            " · " +
+            money(t.repairs) +
+            "/mo</span>",
+        )
+      : "")
+  );
+}
 // Short pop on the element that just paid off.
 function pop(el) {
   if (!el) return;
@@ -821,6 +874,18 @@ function month() {
   const fleet = adjust(s, booked),
     // Lines that only ran their vehicles more often add none: no notice.
     moved = fleet.filter((f) => f.added);
+  // Packed lines carry some lateness into next month; quiet ones recover.
+  const lateWas = s.lines.map((l) => l.late || 0).join();
+  rushHour(s, booked);
+  const lateMoved = lateWas !== s.lines.map((l) => l.late || 0).join();
+  s.lines.forEach((l, i) => {
+    const t = booked.stats[i];
+    if (!t) return;
+    if (t.top >= 1 && !l.packed) {
+      l.packed = true;
+      notify(lineName(l) + " is packed at rush hour");
+    } else if (t.top < 0.85 && l.packed) delete l.packed;
+  });
   if (moved.length) {
     const sign = (n) => (n > 0 ? "+" : "−") + Math.abs(n),
       up = moved.filter((f) => f.added > 0),
@@ -844,6 +909,7 @@ function month() {
   // Lines still building up riders need a fresh forecast each month.
   let change =
     fleet.length > 0 ||
+    lateMoved ||
     cut !== s.cut ||
     s.lines.some((l) => s.month - l.opened <= rampMonths);
   goals();
@@ -2097,6 +2163,34 @@ function build() {
       });
     });
 }
+// The day clock beside the date: the map's time of day, amber at rush hour.
+let dialAt = null;
+function dial() {
+  const el = $("hour");
+  if (!el || !sync?.clock) return;
+  const { h, minutes } = hourOf(sync.clock()),
+    step = Math.floor(minutes / 10);
+  if (step === dialAt) return;
+  dialAt = step;
+  const hand = (turn, r) =>
+    "M12 12L" +
+    (12 + r * Math.sin(turn * 2 * Math.PI)).toFixed(1) +
+    " " +
+    (12 - r * Math.cos(turn * 2 * Math.PI)).toFixed(1);
+  const busy = rushHours[h],
+    text = clockText(minutes);
+  el.classList.toggle("rush", busy);
+  el.title = text + (busy ? " · rush hour" : "");
+  el.innerHTML =
+    icon(
+      "M12 3a9 9 0 1 0 0 18 9 9 0 1 0 0-18" +
+        hand((minutes % 720) / 720, 4.5) +
+        hand((minutes % 60) / 60, 6.5),
+    ) +
+    "<span>" +
+    text +
+    "</span>";
+}
 // Seconds into the current month, for smooth construction progress.
 let elapsed = 0,
   tickAt = 0;
@@ -2345,14 +2439,7 @@ function network() {
               money(t.expense) +
               "/mo</span>",
           ) +
-          row(
-            "Full",
-            '<span class="' +
-              (t.limit && t.demand / t.limit > 0.85 ? "neg" : "") +
-              '">' +
-              (t.limit ? Math.round((100 * (t.demand ?? t.rides)) / t.limit) : 0) +
-              "%</span>",
-          ) +
+          rushRows(t) +
           row(
             "Fares cover",
             num((t.recovery || 0) * 100) +
@@ -3683,6 +3770,8 @@ function setup() {
   play(0);
   // New players start with the guide open.
   if (fresh) document.querySelector("dialog").showModal();
+  setInterval(dial, 250);
+  dial();
   setInterval(() => {
     if (!speed) return;
     tickAt = performance.now();

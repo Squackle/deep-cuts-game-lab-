@@ -51,7 +51,8 @@ export function books(lines, stats) {
   return lines.map((l, i) => {
     const t = stats[i] || {},
       revenue = t.revenue || 0,
-      expense = t.expense || 0,
+      // Running costs plus clearing breakdowns (rush.mjs).
+      expense = (t.expense || 0) + (t.repairs || 0),
       grant = t.grant || 0,
       build = t.build || 0,
       trips = (t.rides || 0) * days;

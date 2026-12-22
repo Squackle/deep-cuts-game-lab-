@@ -143,7 +143,8 @@ test("computer: the Stations tab is a table, sorts, and opens a station from the
   await page.click("#tab1");
   const linesTab = await page.locator("#panel").innerText();
   assert.match(linesTab, /Vehicles\s*\d+[^\n]*· [\d.]+ min · \$[\d.]+[kM]\/mo/);
-  assert.match(linesTab, /Full\s*\d+%/);
+  // How full each line runs at its busiest rush hour (rush.mjs).
+  assert.match(linesTab, /Rush hour\s*\d+%/);
   assert.deepEqual(errors, []);
   await page.close();
 });

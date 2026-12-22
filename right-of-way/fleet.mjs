@@ -5,7 +5,7 @@
 // when riders are left behind or shorter waits would win more fares and grants
 // than they cost to run, fewer when vehicles run near empty. Pure: no DOM.
 import { rideGrant, rules } from "./economy.mjs";
-import { relief } from "./fares.mjs";
+import { crowd } from "./rush.mjs";
 
 // Standard minutes between departures (Bus, BRT, Light rail, Regional, High
 // speed), as in engine.mjs modes. Lines from older saves run at these.
@@ -64,11 +64,10 @@ export function estimate(l, t, minutes) {
     perVehicle = (hourly[mode] * 16 * 30) / 1e6,
     market = t.market ? Math.min(0.9, (t.potential ?? t.rides) / (1.6 * t.market)) : 0,
     slope = react / (1 - Math.max(0, market));
+  // Intercity riders don't follow waits. Rush hour decides how many fit
+  // (rush.mjs).
   const fixed = Math.min(want, t.intercity || 0),
-    riders = Math.min(
-      capacity(mode, minutes) * relief(l),
-      fixed + (want - fixed) * Math.exp((now - minutes) / slope),
-    ),
+    riders = crowd(l, seats[mode], minutes, fixed + (want - fixed) * Math.exp((now - minutes) / slope)).rides,
     trips = riders * days,
     fares = trips * paid,
     fleet = t.cycle ? vehicles(t.cycle, minutes) : 0,
