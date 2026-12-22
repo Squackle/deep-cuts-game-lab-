@@ -140,8 +140,12 @@ test("computer: shared track shows both colours side by side, stations ringed in
     await page.mouse.wheel(0, -400);
     await page.waitForTimeout(150);
   }
+  await page.mouse.move(1270, 790);
   await page.waitForTimeout(1500);
   await shot(page, "ribbons-pc-zoomed");
+  // The station ring itself, with vehicles hidden.
+  await page.evaluate(() => document.querySelectorAll("#map ~ canvas").forEach((c) => (c.style.visibility = "hidden")));
+  await shot(page, "ribbons-station");
   assert.deepEqual(errors, []);
   await page.close();
 });

@@ -219,6 +219,30 @@ test("a broken link opens the city with a note", async () => {
   await page.close();
 });
 
+// Frames in a GIF, walking its blocks (a byte scan can match image data).
+function gifFrames(b) {
+  let i = 13,
+    frames = 0;
+  if (b[10] & 0x80) i += 3 * 2 ** ((b[10] & 7) + 1);
+  const skip = () => {
+    while (b[i]) i += b[i] + 1;
+    i++;
+  };
+  while (i < b.length && b[i] !== 0x3b) {
+    if (b[i] === 0x21) {
+      if (b[i + 1] === 0xf9) frames++;
+      i += 2;
+      skip();
+    } else if (b[i] === 0x2c) {
+      const packed = b[i + 9];
+      i += 10;
+      if (packed & 0x80) i += 3 * 2 ** ((packed & 7) + 1);
+      i++;
+      skip();
+    } else throw new Error("bad GIF block at " + i);
+  }
+  return frames;
+}
 test("computer: Picture and GIF save the network as files", async () => {
   const { page, errors } = await open();
   await page.click("#tab1");
@@ -240,10 +264,7 @@ test("computer: Picture and GIF save the network as files", async () => {
   assert.equal(gifFile.bytes.subarray(0, 6).toString(), "GIF89a");
   assert.equal(gifFile.bytes.readUInt16LE(6), 640);
   assert.ok(gifFile.bytes.includes("NETSCAPE2.0"), "loops");
-  let frames = 0;
-  for (let i = 0; i < gifFile.bytes.length - 3; i++)
-    if (gifFile.bytes[i] === 0x21 && gifFile.bytes[i + 1] === 0xf9 && gifFile.bytes[i + 2] === 4) frames++;
-  assert.equal(frames, 36);
+  assert.equal(gifFrames(gifFile.bytes), 36);
   assert.match(await page.locator("#notice").innerText(), /GIF saved/);
   await shot(page, "saved-picture-and-gif");
   // Saving changes nothing in the city, and the map still draws.
