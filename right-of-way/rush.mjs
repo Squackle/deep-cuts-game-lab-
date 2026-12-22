@@ -23,10 +23,14 @@ export const tide = 0.65;
 // Share of a line's boardings still on board along its busiest stretch.
 export const stretch = 0.8;
 // From 70% full some riders find it too tight and drive; at full, 10% do.
-export const squeeze = { from: 0.7, lose: 0.1 };
+// A line packed past full every rush also loses riders all day, who don't
+// try it at all: 30% of them at twice full or more.
+export const squeeze = { from: 0.7, lose: 0.1, avoid: 0.3 };
 // From 85% full, boarding slows: up to 0.3 minutes more at each stop when
 // full, rising to twice that when riders are left on the platform. An
-// average rider passes half the line's stops.
+// average rider passes half the line's stops. Past full, riders also wait on
+// the platform for later vehicles: half a gap per vehicle that leaves them
+// behind, up to two. All of it counts as lateness.
 export const slow = { from: 0.85, perStop: 0.3, most: 2 };
 // Breakdowns a vehicle has a month when new (Bus, BRT, Light rail, Regional,
 // High speed), $M each to clear and repair, how much more often worn fleets
@@ -69,11 +73,17 @@ export function full(l, seats, minutes) {
 // is each hour (1 = full), the busiest hour and the average minutes late.
 export function crowd(l, seats, minutes, want) {
   const sh = shares(l),
-    cap = room(seats, minutes),
-    stops = Math.max(1, (l.points?.length || 2) - 1) / 2,
+    cap = room(seats, minutes);
+  if (cap) {
+    let peakFill = 0;
+    sh.forEach((v, h) => (peakFill = Math.max(peakFill, (want * v * (rush[h] ? tide : 0.5) * stretch) / cap)));
+    want *= 1 - squeeze.avoid * clamp(peakFill - 1, 0, 1);
+  }
+  const stops = Math.max(1, (l.points?.length || 2) - 1) / 2,
     fill = new Array(sh.length);
   let rides = 0,
     late = 0,
+    wait = 0,
     top = 0;
   for (let h = 0; h < sh.length; h++) {
     const n = want * sh[h],
@@ -83,7 +93,11 @@ export function crowd(l, seats, minutes, want) {
       const part = n * way,
         f = cap ? (part * stretch) / cap : 0,
         tight = squeeze.lose * clamp((Math.min(1, f) - squeeze.from) / (1 - squeeze.from), 0, 1);
-      carried += part * Math.min(1, f ? 1 / f : 1) * (1 - tight);
+      const on = part * Math.min(1, f ? 1 / f : 1) * (1 - tight);
+      // Past full, riders who do get on first watched one or more vehicles
+      // leave without them.
+      if (f > 1) wait += on * minutes * Math.min(slow.most, f - 1) * 0.5;
+      carried += on;
     }
     const f = cap ? (n * busy * stretch) / cap : 0;
     fill[h] = Math.round(f * 100) / 100;
@@ -91,7 +105,7 @@ export function crowd(l, seats, minutes, want) {
     late += carried * slow.perStop * stops * clamp((f - slow.from) / (1 - slow.from), 0, slow.most);
     rides += carried;
   }
-  return { rides, fill, top, late: rides ? late / rides : 0 };
+  return { rides, fill, top, late: rides ? (late + wait) / rides : 0 };
 }
 
 // Breakdowns a month for a fleet in this condition (1 = like new) and this
