@@ -3,6 +3,7 @@ import { track } from "./lines.mjs";
 import { curve, slow } from "./curves.mjs";
 import { fieldLabels, runways } from "./airports.mjs";
 import { sharpness } from "./sharp.mjs";
+import { below, changes, kindAt } from "./depth.mjs";
 import { region } from "./region.mjs";
 export const colors = [
   "#ed5027",
@@ -669,29 +670,74 @@ export function createMap(canvas, geo, data, s, ui) {
   function route(l, i, dashed, box) {
     if (!l.points.length) return;
     const col = l.color || colors[i % colors.length];
-    const runs = pieces(way(l), box);
-    const stroke = (color, width) => {
+    const legs =
+      l.legs?.length === l.points.length - 1
+        ? l.legs
+        : l.points.slice(1).map((p, j) => [l.points[j], p]);
+    // Stretches built the same way are drawn as one path; a line may mix
+    // ground level, viaduct and tunnel (depth.mjs).
+    const groups = [];
+    legs.forEach((leg, j) => {
+      const k = kindAt(l, j),
+        last = groups.at(-1);
+      // Rail legs are drawn along their curves (curves.mjs).
+      const shaped = curve(leg, l.mode);
+      if (last?.k === k) last.way.push(...shaped.slice(1));
+      else groups.push({ k, way: shaped.slice() });
+    });
+    if (!groups.length) groups.push({ k: kindAt(l, 0), way: l.points });
+    for (const v of groups) v.runs = pieces(v.way, box);
+    const stroke = (runs, color, width) => {
       for (const run of runs) {
         g.lineDashOffset = -run.offset;
         path(run.pts, color, width);
       }
     };
-    if (l.mode >= 2 && l.method === "surface")
-      stroke("#a84b2955", Math.max(10, 20 * z));
-    if (l.mode >= 2 && l.method === "elevated") {
-      g.save();
-      g.translate(0, 5);
-      stroke("#1b283740", 12);
-      g.restore();
-      stroke("#294246", 10);
+    for (const v of groups)
+      if (v.k === "surface") stroke(v.runs, "#a84b2955", Math.max(10, 20 * z));
+    for (const v of groups)
+      if (v.k === "elevated") {
+        g.save();
+        g.translate(0, 5);
+        stroke(v.runs, "#1b283740", 12);
+        g.restore();
+        stroke(v.runs, "#294246", 10);
+      }
+    for (const v of groups) stroke(v.runs, "#fff", 8);
+    for (const v of groups) {
+      if (dashed) g.setLineDash([9, 5]);
+      else if (below(v.k)) g.setLineDash(v.k === "cut" ? [14, 3] : [3, 4]);
+      stroke(v.runs, col, 5);
+      g.setLineDash([]);
     }
-    stroke("#fff", 8);
-    if (dashed) g.setLineDash([9, 5]);
-    else if (l.mode >= 2 && ["cut", "deep"].includes(l.method))
-      g.setLineDash(l.method === "cut" ? [14, 3] : [3, 4]);
-    stroke(col, 5);
-    g.setLineDash([]);
     g.lineDashOffset = 0;
+    // Tunnel portals: a dark dome just inside the tunnel, its round side
+    // pointing in, so entrances and exits read at any zoom.
+    for (const c of changes(l)) {
+      if (!c.portal) continue;
+      const p = l.points[c.at];
+      if (box && !near(p, box[0], box[1], box[2], box[3], 40 / z)) continue;
+      const leg = below(c.to) ? legs[c.at] : legs[c.at - 1],
+        q = below(c.to) ? leg?.[1] : leg?.at(-2);
+      if (!q) continue;
+      const [u, v] = sp(p),
+        [u2, v2] = sp(q),
+        len = Math.hypot(u2 - u, v2 - v) || 1,
+        at = Math.min(24, len / 2),
+        a = Math.atan2(v2 - v, u2 - u),
+        cx = u + ((u2 - u) / len) * at,
+        cy = v + ((v2 - v) / len) * at;
+      g.save();
+      g.beginPath();
+      g.arc(cx, cy, 10, a - Math.PI / 2, a + Math.PI / 2);
+      g.closePath();
+      g.fillStyle = "#1b2837";
+      g.fill();
+      g.lineWidth = 2;
+      g.strokeStyle = "#fff";
+      g.stroke();
+      g.restore();
+    }
     for (const p of l.points)
       if (!box || near(p, box[0], box[1], box[2], box[3], 0))
         dot(p, 5, "white", col, 3);
@@ -942,7 +988,14 @@ export function createMap(canvas, geo, data, s, ui) {
       s.stations.filter((v) => v.plan).length,
     ];
     for (const l of s.lines)
-      parts.push(id(l), id(l.legs), l.points.length, l.mode, l.method);
+      parts.push(
+        id(l),
+        id(l.legs),
+        l.points.length,
+        l.mode,
+        l.method,
+        l.kinds?.join(),
+      );
     for (const v of s.sites)
       parts.push(
         id(v),

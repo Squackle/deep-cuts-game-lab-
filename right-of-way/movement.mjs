@@ -3,6 +3,7 @@ import { distance, service } from "./engine.mjs";
 import { curve, glide } from "./curves.mjs";
 import { progress } from "./works.mjs";
 import { sprites } from "./sprites.mjs";
+import { below, kindAt } from "./depth.mjs";
 // Precompute paths and entrances once. Each train repeats a round trip on a visual clock.
 function path(points) {
   const lengths = [0];
@@ -194,6 +195,7 @@ export function movement(map, s, ui) {
   function sync(results) {
     const id = [
       s.lines.map((l) => (l.legs?.length ? l.legs.flat() : l.points).join()).join(";"),
+      s.lines.map((l) => l.method + (l.kinds || "")).join(),
       s.sites.map((v) => v.phase),
       ui.cleared.size,
     ].join("|");
@@ -216,7 +218,9 @@ export function movement(map, s, ui) {
           const leg = l.legs?.[k] || [l.points[k], p];
           return l.mode >= 2 ? glide(leg, service[l.mode][0]) : path(leg);
         });
-        return { i, stops, legs, rail: l.mode >= 2, color: l.color };
+        // Legs in a tunnel: trains there run dark with their windows lit.
+        const dark = legs.map((_, k) => below(kindAt(l, k)));
+        return { i, stops, legs, dark, rail: l.mode >= 2, color: l.color };
       });
     }
     // Riders walking between nearby stations to change lines; the busiest 60 paths.
@@ -367,10 +371,20 @@ export function movement(map, s, ui) {
         const turn = angle + (forward ? 0 : Math.PI),
           cos = Math.cos(turn),
           sin = Math.sin(turn),
-          size = r.rail ? 14 : 9;
+          size = r.rail ? 14 : 9,
+          color = r.color || colors[r.i % colors.length];
+        if (r.dark[k]) {
+          // Underground: a dark car, the line colour along its roof and a
+          // row of lit windows.
+          fly.turned(x, y, cos, sin, -size, -5, size * 2, 11, "#050c12");
+          fly.turned(x, y, cos, sin, 1 - size, -4, size * 2 - 2, 8, "#1a262e");
+          fly.turned(x, y, cos, sin, 1 - size, -4, size * 2 - 2, 2, color);
+          for (let wx = 3 - size; wx < size - 4; wx += 4)
+            fly.turned(x, y, cos, sin, wx, -1, 2, 3, "#ffd66b");
+          continue;
+        }
         fly.turned(x, y, cos, sin, -size, -5, size * 2, 11, "#102a39");
         fly.turned(x, y, cos, sin, 1 - size, -4, size * 2 - 2, 8, "#fff");
-        const color = r.color || colors[r.i % colors.length];
         fly.turned(x, y, cos, sin, 2 - size, -3, size * 2 - 7, 6, color);
         fly.turned(x, y, cos, sin, size - 4, -3, 2, 6, "#153446");
         if (r.rail) fly.turned(x, y, cos, sin, -1, -4, 2, 8, "#153446");
