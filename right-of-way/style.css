@@ -2172,9 +2172,12 @@ body.daily #daily-go {
   .stat small {
     white-space: nowrap;
   }
-  .stat b {
-    font-size: 14px;
-    letter-spacing: -0.3px;
+  /* Rides take the middle; net sits under the corner buttons. */
+  .stat:nth-child(4) {
+    grid-column: 3/5;
+  }
+  .stat:nth-child(5) {
+    grid-column: 5/6;
   }
   /* With a mode badge under it, the name stays on one line. */
   body.daily .logo > div,
