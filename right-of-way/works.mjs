@@ -4,6 +4,7 @@
 import { distance } from "./engine.mjs";
 import { create } from "./lines.mjs";
 import { kindsOf, tidy } from "./depth.mjs";
+import { oldAlong, reuse } from "./corridors.mjs";
 
 // Months to build: a base per service plus months per km of new track,
 // slower underground and in the air. Bus stops take a month. method may be a
@@ -24,6 +25,7 @@ export function buildMonths(mode, method, km) {
 
 // How much slower than ground-level track a route's new legs build, weighted
 // by length. fresh(i): whether leg i is new; old legs are already built.
+// Surface rail on an old rail corridor goes down faster (corridors.mjs).
 export function pace(r, fresh = () => true) {
   let km = 0,
     t = 0;
@@ -35,6 +37,7 @@ export function pace(r, fresh = () => true) {
     for (let j = 1; j < leg.length; j++) l += distance(leg[j - 1], leg[j]);
     km += l;
     t += l * (slower[k] ?? 1);
+    if (r.mode >= 2 && k === "surface") t -= oldAlong(leg) * reuse.faster;
   });
   return km ? t / km : slower[kindsOf(r).at(-1) || r.method] || 1;
 }

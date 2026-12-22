@@ -322,8 +322,21 @@ export function createMap(canvas, geo, data, s, ui) {
       }
     },
     // Real rail lines as railroad track (a rail with ties), grey so they
-    // never read as one of the player's lines.
+    // never read as one of the player's lines. Old corridors (abandoned,
+    // disused, razed) sit under them as a faded dashed brown line.
     rails(g, zz, l, t, r, b) {
+      const gone = (layers.old || []).filter(
+        (v) => v.r >= l - 50 && v.l <= r + 50 && v.t <= b + 50 && v.b >= t - 50,
+      );
+      if (gone.length) {
+        g.strokeStyle = "rgba(146,92,44,.72)";
+        g.lineWidth = 3 / zz;
+        g.lineCap = "butt";
+        g.setLineDash([10 / zz, 6 / zz]);
+        for (const v of gone) g.stroke(v.path);
+        g.setLineDash([]);
+        g.lineCap = "round";
+      }
       for (const [k, color, width] of [
         ["freight", "#6d727a", 1.6],
         ["passenger", "#3f444b", 2],
