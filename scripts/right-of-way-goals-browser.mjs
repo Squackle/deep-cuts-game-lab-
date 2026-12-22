@@ -202,7 +202,8 @@ for (const [name, options] of Object.entries(sizes))
     if (!(await page.locator("#tab1.active").count()))
       await page.locator("#tab1").click();
     await page.locator(".ladder .next").waitFor();
-    assert.equal(await page.locator(".ladder span").count(), 7);
+    // Seven grant steps, then stars at 150k, 250k and 400k.
+    assert.equal(await page.locator(".ladder span").count(), 10);
     await shot("4-lines");
 
     const pen = page.locator("#pen0");
