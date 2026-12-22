@@ -81,7 +81,7 @@ async function open(viewport) {
   );
   await page.click("#sp0");
   const shot = await page.screenshot({ clip: { x: 0, y: 0, width: 1280, height: 860 } });
-  console.log("SHOT rush-pc " + shot.toString("base64"));
+  if (process.env.SHOT_LOG) console.log("SHOT rush-pc " + shot.toString("base64"));
   if (process.env.SHOTS) (await import("node:fs")).writeFileSync(process.env.SHOTS + "/rush-pc.png", shot);
   assert.deepEqual(errors, []);
   await page.close();
