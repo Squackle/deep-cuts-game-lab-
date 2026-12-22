@@ -1,0 +1,41 @@
+name: Right of Way saves
+on:
+  pull_request:
+    paths:
+      - 'right-of-way/**'
+      - 'scripts/right-of-way-saves-browser.mjs'
+      - 'tests/right-of-way-saves.test.mjs'
+      - '.github/workflows/right-of-way-saves.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: right-of-way-saves-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  sandbox:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+      - name: Saves rules
+        run: node --test tests/right-of-way-saves.test.mjs
+      - name: Install pinned isolated browser driver
+        run: |
+          npm install --prefix "$RUNNER_TEMP/row-saves" --no-save --no-package-lock --ignore-scripts playwright-core@1.56.1
+          node "$RUNNER_TEMP/row-saves/node_modules/playwright-core/cli.js" install --with-deps chromium
+      - name: Slots, backups and crash check on PC and phone (headless Chromium)
+        run: |
+          python3 -m http.server 4191 --bind 127.0.0.1 > "$RUNNER_TEMP/http.log" 2>&1 &
+          curl --fail --silent --retry 5 --retry-connrefused http://127.0.0.1:4191/right-of-way/ > /dev/null
+          export PLAYWRIGHT_MODULE="$RUNNER_TEMP/row-saves/node_modules/playwright-core/index.mjs"
+          export ROW_URL=http://127.0.0.1:4191/right-of-way/
+          export ROW_SHOTS="$RUNNER_TEMP/row-shots"
+          export ROW_SHOTS_LOG=1
+          node --test --test-concurrency=1 scripts/right-of-way-saves-browser.mjs
