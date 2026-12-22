@@ -1,7 +1,8 @@
 // Property market for developments. Each station area can take a limited
 // number of new homes and jobs: a base amount, a share of the people already
-// living and working around the stop, more for every rider using it, and more
-// every year the stop has been open (busier stops grow faster). New homes and
+// living and working around the stop, more for every rider using it, and the
+// share of the region's yearly growth it has won (growth.mjs; saves from
+// before Dec 22 2026 grow by stop age until their first year ends). New homes and
 // jobs at one stop feed each other (offices bring people who want to live
 // nearby and homes bring workers), and shops are carried by the residents
 // around them. Build past that and leases and rents fall. Buildings also pay upkeep and
@@ -151,10 +152,23 @@ export function grown(since, month, riders = 0) {
   return years * (market.grow + market.growRiders * riders);
 }
 
+// Room won from regional growth near p: won is growth.mjs's list of
+// [x, y, total, last year's gain, jobs within 30 min], one per station area.
+export function wonAt(won, p) {
+  let total = 0,
+    gain = 0,
+    jobs = 0;
+  for (const w of won || [])
+    if (Math.hypot(w[0] - p[0], w[1] - p[1]) < market.merge)
+      (total += w[2] || 0), (gain += w[3] || 0), (jobs = Math.max(jobs, w[4] || 0));
+  return { total, gain, jobs };
+}
+
 // Station areas from the lines' stops, the existing residents and jobs in
 // each, and the riders using each stop. near(p, r, visit(zone, d)) walks
 // zones; people(zone) gives residents plus jobs; use[node] riders by stop node.
-// o.month is today (for growth).
+// o.month is today (for growth); o.won the regional growth won so far
+// (growth.mjs); o.split(zone) gives [residents, jobs] to keep them apart.
 export function areas(lines, use, near, people, o = {}) {
   const out = [],
     month = o.month ?? 0;
@@ -174,6 +188,8 @@ export function areas(lines, use, near, people, o = {}) {
           riders,
           since,
           people: 0,
+          home: 0,
+          work: 0,
           built: 0,
           pipeline: 0,
         });
@@ -186,9 +202,20 @@ export function areas(lines, use, near, people, o = {}) {
       if (!b || d < b[1]) best.set(z, [i, d]);
     }),
   );
-  for (const [z, [i]] of best) out[i].people += people(z);
+  for (const [z, [i]] of best) {
+    out[i].people += people(z);
+    if (o.split) {
+      const [h, w] = o.split(z);
+      (out[i].home += h), (out[i].work += w);
+    }
+  }
   for (const a of out) {
-    a.grown = grown(a.since, month, a.riders);
+    if (o.won) {
+      const w = wonAt(o.won, a.p);
+      a.grown = w.total;
+      a.gain = w.gain;
+      a.reach = w.jobs;
+    } else a.grown = grown(a.since, month, a.riders);
     a.room =
       market.base +
       market.local * a.people +
@@ -265,7 +292,9 @@ export function roomWith(m, add = {}) {
   );
 }
 
-// Station areas for the map: where each is and how full it is.
+// Station areas for the map and for regional growth (growth.mjs): where
+// each is, how full, its riders, the residents and jobs already there, what
+// is open there by kind, and the growth it has won.
 export function fullness(list) {
   return list.map((a) => ({
     p: a.p,
@@ -273,5 +302,13 @@ export function fullness(list) {
     built: Math.round(a.built),
     pipeline: Math.round(a.pipeline),
     fill: Math.round((a.fill || 0) * 100) / 100,
+    riders: Math.round(a.riders || 0),
+    home: Math.round(a.home || 0),
+    work: Math.round(a.work || 0),
+    homes: Math.round(a.homes || 0),
+    jobs: Math.round(a.jobs || 0),
+    won: Math.round(a.grown || 0),
+    gain: Math.round(a.gain || 0),
+    reach: Math.round(a.reach || 0),
   }));
 }

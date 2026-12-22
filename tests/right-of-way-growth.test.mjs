@@ -1,0 +1,177 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  access,
+  employers,
+  fitFor,
+  need,
+  offer,
+  pace,
+  regional,
+  start,
+  weight,
+  yearly,
+} from "../right-of-way/growth.mjs";
+import { areas, fullness, market, wonAt } from "../right-of-way/market.mjs";
+
+// A light rail line east from downtown, stops 1 km apart.
+const line = (n = 6, y = 0) => ({
+  mode: 2,
+  method: "surface",
+  fare: 2,
+  points: Array.from({ length: n }, (_, k) => [k * 1000, y]),
+  legs: Array.from({ length: n - 1 }, (_, k) => [
+    [k * 1000, y],
+    [(k + 1) * 1000, y],
+  ]),
+  opened: 0,
+});
+const area = (p, o = {}) => ({
+  p,
+  riders: 0,
+  built: 0,
+  home: 2000,
+  work: 2000,
+  homes: 0,
+  jobs: 0,
+  ...o,
+});
+const data = { home: [3e5, 3e5], work: [3e5, 3e5] };
+
+test("access: a line puts the jobs of the areas it reaches in 30 minutes within reach", () => {
+  const l = line();
+  const list = l.points.map((p) => area(p));
+  const alone = access([], list.slice(0, 1));
+  assert.equal(alone[0].jobs, 2000);
+  const r = access([l], list);
+  assert.ok(r[0].jobs > 2000 * 3, "several areas reached: " + r[0].jobs);
+  // A campus's jobs count in its area.
+  const c = access([l], list, [], [{ p: [0, 0], jobs: 5000 }]);
+  assert.equal(c[0].jobs - r[0].jobs, 5000);
+});
+
+test("weight: access, riders and what is built all raise a station's pull", () => {
+  const a = area([0, 0]);
+  const base = weight(a, 1e5);
+  assert.ok(Math.abs(base - 1) < 1e-9);
+  assert.ok(weight(a, 4e5) > base);
+  assert.ok(weight({ ...a, riders: 1000 }, 1e5) === 2 * base);
+  assert.ok(weight({ ...a, built: 4000 }, 1e5) > base);
+});
+
+test("pace: about 100k new residents a year to start, more with access and homes", () => {
+  const g = start({ sites: [] });
+  const slow = pace(g, 0, 0);
+  assert.ok(slow.add > 85e3 && slow.add < 115e3, "base " + slow.add);
+  assert.ok(Math.abs(slow.f - regional.tight) < 1e-9);
+  const fast = pace(g, regional.access, 1e5);
+  assert.ok(fast.add > slow.add * 1.3, "faster with access and homes");
+  assert.ok(fast.f <= (1 + regional.boost) * regional.roomy + 1e-9);
+});
+
+test("yearly: the region is bounded and stations share its growth by pull", () => {
+  const l = line();
+  const state = { month: 0, lines: [l], sites: [], owned: [] };
+  const list = l.points.map((p, i) => area(p, { riders: i === 0 ? 3000 : 100 }));
+  let units = 0;
+  for (let y = 1; y <= 300; y++) {
+    state.month = y * 12;
+    yearly(state, list, data);
+    units += state.growth.units;
+  }
+  const g = state.growth;
+  assert.ok(g.people < regional.cap * (1 + regional.lift * 0.6), "levels off: " + g.people);
+  const won = g.won.map((w) => w[2]);
+  // The busy stop wins the most; all stops together win less than the region.
+  assert.equal(Math.max(...won), won[0]);
+  assert.ok(won.reduce((a, b) => a + b, 0) < units);
+  assert.ok(g.share > 0 && g.share < 0.1);
+  // market.mjs adds an area's won room.
+  const at = wonAt(g.won, [0, 0]);
+  assert.equal(at.total, won[0]);
+});
+
+test("areas: won room replaces stop-age growth once the region has a growth record", () => {
+  const l = line(2);
+  const none = () => {};
+  const legacy = areas([l], new Float64Array([0, 0]), none, () => 0, { month: 240 });
+  assert.equal(legacy[0].grown, market.growYears * market.grow);
+  const won = [[0, 0, 5000, 300, 9000]];
+  const list = areas([l], new Float64Array([0, 0]), none, () => 0, { month: 240, won });
+  assert.equal(list[0].grown, 5000);
+  assert.equal(list[0].room, market.base + 5000);
+  const f = fullness(list)[0];
+  assert.equal(f.won, 5000);
+  assert.equal(f.gain, 300);
+  assert.equal(f.reach, 9000);
+  // Old saves start their record from the room they already had.
+  const g = start({ sites: [] }, fullness(legacy));
+  assert.equal(g.won[0][2], market.growYears * market.grow);
+});
+
+test("employers: a search opens, a fitting cleared lot wins it, or it goes elsewhere", () => {
+  const l = line();
+  const list = l.points.map((p) => area(p, { riders: 5000, home: 60000 }));
+  const state = { month: 0, lines: [l], sites: [], owned: [], cash: 0 };
+  let opened = null;
+  for (let y = 1; y <= 20 && !opened; y++) {
+    state.month = y * 12;
+    yearly(state, list, data);
+    opened = state.growth.search;
+  }
+  assert.ok(opened, "a search opens");
+  assert.ok(opened.jobs >= employers.jobs[0] && opened.jobs <= employers.jobs[1]);
+  assert.equal(opened.need, Math.round(need(opened.jobs) * 100) / 100);
+  assert.ok(opened.fits.length > 0, "busy stations fit");
+  const lot = { p: [0, 100], ring: [], cost: 10, clear: 2, phase: "ready" };
+  const far = { ...lot, p: [0, 5000] };
+  state.sites.push(lot, far);
+  assert.ok(fitFor(state.growth, lot));
+  assert.equal(fitFor(state.growth, far), null);
+  assert.equal(typeof offer(state, lot, opened.acres - 0.25), "string");
+  const paid = offer(state, lot, opened.acres);
+  assert.equal(paid, 18);
+  assert.equal(state.cash, 18);
+  assert.equal(state.sites.includes(lot), false);
+  assert.equal(state.growth.campuses.length, 1);
+  assert.equal(state.growth.search, null);
+  const room = wonAt(state.growth.won, [0, 0]).total;
+  assert.ok(room >= opened.jobs * regional.campusHomes);
+  // A search nobody wins closes at the next year end.
+  for (let y = 21; y <= 60 && !state.growth.search; y++) {
+    state.month = y * 12;
+    yearly(state, list, data);
+  }
+  assert.ok(state.growth.search);
+  state.month += 12;
+  const notes = yearly(state, list, data);
+  assert.ok(notes.some((n) => n.includes("went elsewhere")));
+  assert.equal(state.growth.search, null);
+});
+
+test("forecast: campuses bring riders once open", async () => {
+  const { forecast } = await import("../right-of-way/engine.mjs");
+  const zones = [
+    [0, 0],
+    [5000, 0],
+    [20000, 0],
+  ];
+  const d = {
+    zones,
+    home: [500, 500, 500],
+    work: [500, 500, 500],
+    links: [[1, 100], [0, 100], []],
+    total: 200,
+  };
+  const l = { ...line(6), opened: -120 };
+  const base = { lines: [l], sites: [], owned: ["0,0", "1,0"], month: 0 };
+  const without = forecast(base, d).rides;
+  const camp = { campuses: [{ p: [5000, 0], jobs: 3000, opens: 0 }] };
+  const withCampus = forecast({ ...base, growth: camp }, d).rides;
+  assert.ok(withCampus > without, without + " → " + withCampus);
+  const later = forecast(
+    { ...base, growth: { campuses: [{ ...camp.campuses[0], opens: 12 }] } },
+    d,
+  ).rides;
+  assert.equal(later, without);
+});

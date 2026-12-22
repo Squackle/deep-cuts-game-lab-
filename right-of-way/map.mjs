@@ -1158,6 +1158,23 @@ export function createMap(canvas, geo, data, s, ui) {
       g.fillStyle = "#fff";
       g.fillText(["⌂", "▥", "$", "M", "P"][site.plan.use] || "·", a, u + 4);
     }
+    // Employer campuses won with your land (growth.mjs): a dark square.
+    for (const c of s.growth?.campuses || []) {
+      if (!near(c.p, l, t, r, b, pad)) continue;
+      const [a, u] = sp(c.p),
+        k = 11;
+      g.fillStyle = c.opens > s.month ? "#995719" : "#2b2f3a";
+      g.strokeStyle = "white";
+      g.lineWidth = 2;
+      g.beginPath();
+      g.rect(a - k, u - k, 2 * k, 2 * k);
+      g.fill();
+      g.stroke();
+      g.textAlign = "center";
+      g.font = "bold 12px system-ui";
+      g.fillStyle = "#fff";
+      g.fillText("▦", a, u + 4);
+    }
   }
   // A short fingerprint of what scene() draws. Any change drops the cached tiles.
   const ids = new WeakMap();
@@ -1195,6 +1212,7 @@ export function createMap(canvas, geo, data, s, ui) {
         v.plan?.stories,
         v.plan?.coverage,
       );
+    for (const c of s.growth?.campuses || []) parts.push(c.p.join(), c.opens <= s.month);
     parts.push(ui.tab === 3 ? id(ui.site) : 0);
     if (ui.tab === 3)
       for (const a of ui.areas || [])

@@ -57,7 +57,7 @@ test.before(
 );
 test.after(() => browser?.close());
 
-async function open(opts = {}) {
+async function open(opts = {}, seed = save) {
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, ...opts });
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
@@ -70,7 +70,7 @@ async function open(opts = {}) {
         sessionStorage.setItem("seeded", "1");
       }
     },
-    [KEY, save],
+    [KEY, seed],
   );
   await page.goto(url);
   await page.waitForFunction(() => /\d/.test(document.querySelector("#rides")?.textContent || ""), null, {
@@ -305,6 +305,54 @@ test("phone: tap drops a lot; a finger drags corners with a zoom bubble, taps + 
   assert.ok(s.world[0][0] - w0[0][0] > 10, "the lot moved");
   assert.match(await page.locator("#lotLive").innerText(), /Acres/);
   await shot(page, "lot-shaped-phone");
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+// Regional growth (growth.mjs): the Develop tab shows the region's yearly
+// growth and an employer looking for a site, and a cleared lot by a fitting
+// station can be offered to it.
+test("an employer looking for a site buys a cleared lot near a strong station", async () => {
+  const ring = [
+    [40, -350],
+    [140, -350],
+    [140, -250],
+    [40, -250],
+  ];
+  const seeded = JSON.parse(save);
+  seeded.sites = [{ p: [90, -300], ring, phase: "ready", cost: 20, clear: 1, land: 18, occupied: false }];
+  seeded.month = 13;
+  seeded.growth = {
+    people: 5.4e6,
+    jobs: 2.65e6,
+    won: [[-10, -300, 900, 120, 80000]],
+    homes: 0,
+    units: 155000,
+    share: 0.02,
+    pace: 0.92,
+    year: 1,
+    next: 4,
+    search: { kind: "Tech campus", jobs: 3000, need: 1.75, acres: 1, from: 12, ends: 24, best: 2.2, fits: [[-10, -300, 2.2]] },
+    campuses: [],
+    wins: 0,
+  };
+  const { page, errors } = await open({}, JSON.stringify(seeded));
+  const panel = page.locator("#panel");
+  assert.match(await panel.innerText(), /Region \/ yr/);
+  assert.match(await page.locator("#campus").innerText(), /Tech campus\s*3,000 jobs · 11 mo/);
+  await page.mouse.click(...(await at(page, [90, -300])));
+  await page.waitForSelector("#offer");
+  assert.match(await page.locator("#offer").innerText(), /Offer to Tech campus · \+\$31\.5/);
+  await shot(page, "employer-offer");
+  await page.click("#offer");
+  await page.waitForFunction(() => !document.querySelector("#campus"));
+  const kept = await page.evaluate((k) => JSON.parse(localStorage.getItem(k)), KEY);
+  assert.equal(kept.sites.length, 0);
+  assert.equal(kept.growth.campuses.length, 1);
+  assert.equal(kept.growth.campuses[0].jobs, 3000);
+  // The month's net lands on top of the $31.5M sale.
+  assert.ok(kept.cash >= 2031.49, "paid for the land: " + kept.cash);
+  await shot(page, "employer-campus");
   assert.deepEqual(errors, []);
   await page.close();
 });
