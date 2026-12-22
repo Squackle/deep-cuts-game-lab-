@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { census, forecast as plain, quote } from "../right-of-way/engine.mjs";
 import { estimate, every, standard } from "../right-of-way/fleet.mjs";
 import { forecast, horizon, outlook, years } from "../right-of-way/outlook.mjs";
-import { rules } from "../right-of-way/economy.mjs";
+import { rideGrant } from "../right-of-way/economy.mjs";
 
 const load = (name) => readFileSync(new URL("../right-of-way/" + name, import.meta.url));
 const bytes = load("commutes.bin");
@@ -86,8 +86,7 @@ test("an edit counts only the change against the grown line", () => {
     line = { ...regional, every: t.every, cost: 1000 };
   // The same line, half grown, drawn again with nothing changed: no gain.
   const half = { ...t, rides: t.rides / 2, revenue: t.revenue / 2 };
-  const share = Math.min(1, half.revenue / (rules.recovery * half.expense));
-  half.grant = ((half.rides * 22) / 1e6) * rules.rideGrant * share;
+  half.grant = rideGrant(half.rides * 22, half.revenue);
   const o = outlook({ line, t, before: half, grown: 0.5, spend: 0 });
   assert.ok(Math.abs(o.profit) < 1e-6, String(o.profit));
   assert.equal(every(line), t.every);

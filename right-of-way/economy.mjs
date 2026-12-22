@@ -4,8 +4,10 @@
 // No imports: goals.mjs and engine.mjs both read these rules.
 
 export const rules = {
-  rideGrant: 15, // $ per weekday ride, paid on 22 days a month
-  recovery: 0.25, // full ride grant needs fares covering this share of running costs
+  rideGrant: 15, // most ride grant per weekday ride, paid on 22 days a month
+  fareMatch: 3, // ride grant per $1 of fares
+  rideBase: 4, // ride grant per ride once riders pay $1 on average (less below)
+  recovery: 0.25, // ride milestones from 10k need network fares covering this share of running costs
   buildShare: 0.6, // build grants repay up to 60% of what a line cost
   buildPerRide: 40, // ...at $40 per weekday ride delivered
   loanRate: 0.05 / 12,
@@ -31,19 +33,31 @@ export const rules = {
 };
 const days = 22;
 
-// Ride grant: a flat amount per ride, scaled down when fares cover less than a
-// quarter of running costs, so free fares earn nothing. Build grant: 60% of the
-// cost of a line comes back over time, paid per ride delivered.
+// Ride grant for a month, per ride: rideBase (in full once riders pay $1 on
+// average) plus fareMatch per $1 of fare, up to rideGrant. So $0 a ride at
+// free fares, $7 at $1, $10 at $2, $15 from about $3.70. Fares matter: a fare
+// rise that loses few riders earns more grant as well as more fares, while
+// the cap keeps dear lines (fast trains) at the same grant as before.
+// trips: rides in the month; fares in $M.
+export function rideGrant(trips, fares) {
+  if (!(trips > 0) || !(fares > 0)) return 0;
+  const paid = (fares * 1e6) / trips,
+    each = Math.min(rules.rideGrant, rules.rideBase * Math.min(1, paid) + rules.fareMatch * paid);
+  return (trips / 1e6) * each;
+}
+// Share of the most ride grant a line earns (1 = full grant).
+export const grantShare = (trips, fares) =>
+  trips ? rideGrant(trips, fares) / ((trips / 1e6) * rules.rideGrant) : 0;
+
+// Build grant: 60% of the cost of a line comes back over time, paid per ride
+// delivered.
 export function grants(lines, stats) {
   let ride = 0,
     build = 0;
   stats.forEach((t, i) => {
     const l = lines[i],
       monthly = (t.rides * days) / 1e6;
-    const share = t.expense
-      ? Math.min(1, t.revenue / (rules.recovery * t.expense))
-      : 0;
-    t.grant = monthly * rules.rideGrant * Math.max(0, share);
+    t.grant = rideGrant(t.rides * days, t.revenue);
     t.recovery = t.expense ? t.revenue / t.expense : 0;
     const left = Math.max(0, rules.buildShare * (l.cost || 0) - (l.granted || 0));
     t.build = Math.min(left, monthly * rules.buildPerRide);

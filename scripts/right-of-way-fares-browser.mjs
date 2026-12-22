@@ -67,6 +67,8 @@ await page.locator(".faretest svg circle.money").waitFor({ timeout: 30000 });
 const pick = await page.locator("#pickMoney").innerText();
 console.log("pick", pick);
 assert.match(pick, /\/km/);
+// The ride grant follows fares, so free distance fares are not the money pick.
+assert.ok(+pick.match(/\$(\d+\.\d\d)/)[1] > 0, "a rate above $0/km earns most");
 if (await page.locator("#pickMoney").isEnabled()) {
   const rate = +pick.match(/\$(\d+\.\d\d)/)[1];
   await page.locator("#pickMoney").click();

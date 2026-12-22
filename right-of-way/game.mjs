@@ -2190,13 +2190,9 @@ function network() {
           row(
             "Fares cover",
             num((t.recovery || 0) * 100) +
-              "% · " +
-              (t.recovery >= rules.recovery
-                ? "full"
-                : t.recovery > 0
-                  ? "partial"
-                  : "no") +
-              " grant",
+              "% · grant $" +
+              (t.rides ? (t.grant * 1e6) / (t.rides * 22) : 0).toFixed(2) +
+              "/ride",
           ) +
           (t.intercity ? row("Intercity trips", num(t.intercity)) : "") +
           (t.air ? row("✈ Air passengers", num(t.air)) : "") +
