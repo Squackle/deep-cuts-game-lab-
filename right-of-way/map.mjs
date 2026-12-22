@@ -329,10 +329,10 @@ export function createMap(canvas, geo, data, s, ui) {
         (v) => v.r >= l - 50 && v.l <= r + 50 && v.t <= b + 50 && v.b >= t - 50,
       );
       if (gone.length) {
-        g.strokeStyle = "rgba(150,112,70,.55)";
-        g.lineWidth = 2.4 / zz;
+        g.strokeStyle = "rgba(146,92,44,.72)";
+        g.lineWidth = 3 / zz;
         g.lineCap = "butt";
-        g.setLineDash([9 / zz, 6 / zz]);
+        g.setLineDash([10 / zz, 6 / zz]);
         for (const v of gone) g.stroke(v.path);
         g.setLineDash([]);
         g.lineCap = "round";
