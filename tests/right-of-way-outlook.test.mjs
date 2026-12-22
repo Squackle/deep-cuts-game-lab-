@@ -46,10 +46,17 @@ test("a plan is forecast at the service the vehicle scaler would run", () => {
     estimate({ ...regional, every: after.every }, after, after.every).net >
       estimate(regional, before, before.every).net,
   );
-  // Long trips barely care about waits, so more trains would not pay: the
-  // second forecast proves it and the plan stays at the standard service.
-  const hs = forecast(state([fast]), data).stats[0];
-  assert.equal(hs.every, standard[4]);
+  // Intercity riders don't follow the wait, so the high speed line's only
+  // gain is room on a full train: the second forecast keeps the pick only
+  // when it earns more than the standard service.
+  const std = plain(state([fast]), data).stats[0],
+    hs = forecast(state([fast]), data).stats[0];
+  assert.ok(std.demand > std.limit, "standard trains are full");
+  assert.ok(
+    estimate({ ...fast, every: hs.every }, hs, hs.every).net >=
+      estimate(fast, std, std.every).net,
+  );
+  assert.ok(hs.rides <= std.demand * 1.05, "riders stay close to those already waiting");
 });
 
 test("profit is fares and ride grant less running costs; payback counts build time", () => {
