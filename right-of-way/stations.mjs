@@ -4,6 +4,7 @@
 import { nearby, radius } from "./engine.mjs";
 import { uplift } from "./economy.mjs";
 import { landRate, sqft } from "./land.mjs";
+import { region } from "./region.mjs";
 
 // Names for stations: the nearest of these places.
 const names = [
@@ -31,6 +32,10 @@ const names = [
   ["New Braunfels", -36700, 62700],
   ["San Antonio", -72200, 93500],
 ];
+// Towns of the wider metro (2020 census) that the list above does not already cover.
+for (const [n, x, y] of region.towns)
+  if (!names.some(([m, a, b]) => m === n || Math.hypot(x - a, y - b) < 2500))
+    names.push([n, x, y]);
 export const keyOf = (p) => p[0] + "," + p[1];
 // Nearest place for each station; the closest station keeps the plain name,
 // the next ones get 2, 3, … by distance.
