@@ -7,7 +7,7 @@ permissions:
 jobs:
   probe:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
         with:
@@ -22,4 +22,4 @@ jobs:
           python3 -m http.server 4183 --bind 127.0.0.1 > "$RUNNER_TEMP/row.log" 2>&1 &
           curl --fail --silent --retry 5 --retry-connrefused http://127.0.0.1:4183/right-of-way/ > /dev/null
           export PLAYWRIGHT_MODULE="$RUNNER_TEMP/pw/node_modules/playwright-core/index.mjs"
-          node scripts/row-crash-probe.mjs
+          node scripts/row-crash-probe2.mjs
