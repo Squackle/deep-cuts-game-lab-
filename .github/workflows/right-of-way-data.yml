@@ -1,17 +1,18 @@
 name: Right of Way map data
 # Rebuilds the wider metro map data from public sources (Census LODES and TIGER,
 # Microsoft footprints, TxGIO parcels, OurAirports) and commits it to the branch.
-# Runs when right-of-way/region.py changes on a claude/ or game/ branch, or by hand.
+# Runs when right-of-way/region.py or rails.py changes on a claude/ or game/ branch, or by hand.
 on:
   push:
     branches: ['claude/**', 'game/right-of-way-**']
     paths:
       - 'right-of-way/region.py'
+      - 'right-of-way/rails.py'
       - '.github/workflows/right-of-way-data.yml'
   workflow_dispatch:
     inputs:
       steps:
-        description: 'Steps (space separated): towns airfields demand geography roads footprints valuation'
+        description: 'Steps (space separated): towns airfields demand geography roads footprints valuation rails'
         required: false
         default: ''
 permissions:
