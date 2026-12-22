@@ -41,7 +41,10 @@ import {
   coach,
   coachStep,
   describe,
+  held,
   jobMinutes,
+  lateGoals,
+  lateOpen,
   milestones,
   nextMilestone,
   progress as goalProgress,
@@ -68,8 +71,6 @@ import {
   track,
 } from "./lines.mjs";
 import {
-  coversFares,
-  fareGate,
   rules,
   saleValue,
   settle,
@@ -597,7 +598,7 @@ let shown = null,
 const lock = "M6 11h12v10H6zM8 11V8a4 4 0 0 1 8 0v3";
 // Fares as a share of running costs, when the next milestone needs 25%.
 function gated(goal, results) {
-  if (!goal || goal[0] < fareGate || coversFares(results)) return null;
+  if (!goal || !held(goal, results)) return null;
   return results.ops ? results.farebox / results.ops : 0;
 }
 function tick(rides, goal, gate = null) {
@@ -714,8 +715,7 @@ function status() {
     ? (results.rides < goal[0]
         ? num(goal[0] - results.rides) + " more weekday rides for a "
         : "Rides reached for the ") +
-      cash(goal[1]) +
-      " grant" +
+      (goal[1] ? cash(goal[1]) + " grant" : "★") +
       (gate != null
         ? " · it also needs fares covering " +
           Math.round(rules.recovery * 100) +
@@ -783,8 +783,15 @@ function goals() {
       }).jobs,
     };
   for (const e of checkGoals(s, results)) {
-    if (e.type === "milestone") {
-      notify("★ " + num(e.rides) + " weekday rides · grant +" + cash(e.reward));
+    if (e.type === "milestone" || e.type === "late") {
+      notify(
+        e.type === "late"
+          ? "★ " + e.text
+          : "★ " +
+              num(e.rides) +
+              " weekday rides" +
+              (e.reward ? " · grant +" + cash(e.reward) : ""),
+      );
       pop($("rides").parentNode);
       pop($("notice"));
       sound.play("goal");
@@ -2310,6 +2317,32 @@ function worksBadge() {
   $("tab1")?.classList.toggle("badge", n > 0);
   if ($("tab1")) $("tab1").dataset.count = n || "";
 }
+// Late goals: big projects for a star each, no money.
+function lateList(r) {
+  if (!lateOpen(s)) return "";
+  const got = s.late || [];
+  return (
+    '<div class="late" title="Late goals · a star each, no grant">' +
+    lateGoals
+      .map((v) => {
+        const done = got.includes(v.id),
+          p = !done && v.progress ? v.progress(s, r) : "";
+        return (
+          '<div class="' +
+          (done ? "got" : "") +
+          '"><b>' +
+          (done ? "★" : "☆") +
+          "</b><span>" +
+          v.text +
+          "</span>" +
+          (p ? "<em>" + p + "</em>" : "") +
+          "</div>"
+        );
+      })
+      .join("") +
+    "</div>"
+  );
+}
 function network() {
   const r = now(),
     // Lines past their years like new, and what renewing them all costs.
@@ -2346,8 +2379,8 @@ function network() {
           '"><b>' +
           short(n) +
           "</b>" +
-          cash(reward) +
-          (n >= fareGate && !(s.reached || []).includes(n) && !coversFares(r)
+          (reward ? cash(reward) : "★") +
+          (!(s.reached || []).includes(n) && held([n, reward], r)
             ? '<i class="gate">' +
               icon(lock) +
               Math.round(rules.recovery * 100) +
@@ -2357,6 +2390,7 @@ function network() {
       )
       .join("") +
     "</div>") +
+    lateList(r) +
     worksPanel() +
     (worn.length > 1
       ? button("renewAll", "Renew " + worn.length + " lines · " + money(renewAll))

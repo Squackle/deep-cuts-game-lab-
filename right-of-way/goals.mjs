@@ -2,6 +2,7 @@
 // rotating short challenges and the three-step first-visit coach.
 // Pure state logic, no DOM, so node tests and a forecast worker can share it.
 import { coversFares, fareGate } from "./economy.mjs";
+import { region } from "./region.mjs";
 import {
   crossed,
   gap,
@@ -21,7 +22,8 @@ export const ramp = (age) =>
 export const rampMonths = 30;
 
 // Weekday ride milestones and their one-time grants in $M. 10k keeps the
-// original $500M regional grant.
+// original $500M regional grant. Past 100k they earn a star and no grant:
+// late goals to spend on, not more income.
 export const milestones = [
   [1000, 15],
   [2500, 30],
@@ -30,7 +32,13 @@ export const milestones = [
   [25000, 120],
   [50000, 200],
   [100000, 300],
+  [150000, 0],
+  [250000, 0],
+  [400000, 0],
 ];
+// Only grants wait for fares to cover 25% of running costs.
+export const held = ([n, reward], r) =>
+  n >= fareGate && reward > 0 && !coversFares(r);
 export const short = (n) =>
   n >= 1e6
     ? +(n / 1e6).toFixed(n % 1e6 ? 1 : 0) + "M"
@@ -43,6 +51,67 @@ const airRiders = (r, code) =>
   (r.airports || []).find((a) => a.code === code)?.riders || 0;
 // The jobs goal counts jobs within this many minutes on foot and the network.
 export const jobMinutes = 30;
+
+// Late goals: big projects that earn a star, no money, so a rich network has
+// something worth spending on. They show from year 10 or 50k rides.
+const sa = [-72200, 93500];
+const railStop = (s, p, d) =>
+  s.lines.some(
+    (l) =>
+      l.mode >= 2 &&
+      l.points.some((q) => Math.hypot(q[0] - p[0], q[1] - p[1]) <= d),
+  );
+// Towns of 25,000 or more people in the 13 metro counties.
+export const bigTowns = region.towns
+  .filter((t) => t[3] >= 25000)
+  .map(([name, x, y]) => ({ name, p: [x, y] }));
+const townsServed = (s) =>
+  bigTowns.filter((t) => gap(s, t.p) <= near.served).length;
+const networkKm = (r) => (r.stats || []).reduce((a, t) => a + (t.km || 0), 0);
+export const lateGoals = [
+  {
+    id: "link",
+    text: "Rail from Austin to San Antonio",
+    done: (s) =>
+      s.lines.some(
+        (l) =>
+          l.mode >= 2 &&
+          [austin, sa].every((p) =>
+            l.points.some((q) => Math.hypot(q[0] - p[0], q[1] - p[1]) <= 3000),
+          ),
+      ),
+    where: () => sa,
+  },
+  {
+    id: "towns",
+    text: "A stop in every town of 25k+",
+    done: (s) => townsServed(s) >= bigTowns.length,
+    progress: (s) => townsServed(s) + "/" + bigTowns.length,
+  },
+  {
+    id: "fly",
+    text: "2k riders to ✈ AUS and 1k to ✈ SAT",
+    done: (s, r) => airRiders(r, "AUS") >= 2000 && airRiders(r, "SAT") >= 1000,
+    progress: (s, r) =>
+      short(airRiders(r, "AUS")) + " · " + short(airRiders(r, "SAT")),
+  },
+  {
+    id: "km",
+    text: "1,000 km of lines",
+    done: (s, r) => networkKm(r) >= 1000,
+    progress: (s, r) => Math.round(networkKm(r)) + "/1,000 km",
+  },
+  {
+    id: "rail",
+    text: "Rail within 1 km of Downtown, UT and the Domain",
+    done: (s) =>
+      [austin, [500, -2050], [2300, -14900]].every((p) => railStop(s, p, 1000)),
+  },
+];
+export const lateOpen = (s) =>
+  !s.sandbox &&
+  !s.daily &&
+  (s.month >= 120 || (s.reached || []).includes(50000));
 
 export function nextMilestone(s) {
   return milestones.find(([n]) => !(s.reached || []).includes(n)) || null;
@@ -205,16 +274,20 @@ export function checkGoals(s, r) {
   const events = [];
   s.reached ??= s.bonus ? [10000] : [];
   for (const [n, reward] of milestones)
-    if (
-      r.rides >= n &&
-      !s.reached.includes(n) &&
-      (n < fareGate || coversFares(r))
-    ) {
+    if (r.rides >= n && !s.reached.includes(n) && !held([n, reward], r)) {
       s.reached.push(n);
       s.cash += reward;
       if (n === 10000) s.bonus = true;
       events.push({ type: "milestone", rides: n, reward });
     }
+  if (lateOpen(s)) {
+    s.late ??= [];
+    for (const v of lateGoals)
+      if (!s.late.includes(v.id) && v.done(s, r)) {
+        s.late.push(v.id);
+        events.push({ type: "late", text: v.text });
+      }
+  }
   if (!s.lines.length && !s.goal) return events;
   const g = s.goal;
   if (g && !g.over) {
