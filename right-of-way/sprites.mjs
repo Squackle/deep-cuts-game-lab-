@@ -152,8 +152,10 @@ function webgl(canvas) {
     },
   };
 }
-function flat(canvas) {
-  const c = canvas.getContext("2d");
+// Also used on its own (with a context and its pixel ratio) to draw the same
+// things into a saved picture.
+export function flat(canvas, ratio = 1) {
+  const c = canvas.getContext ? canvas.getContext("2d") : canvas;
   let fill = "";
   const style = (color) => {
     if (color !== fill) c.fillStyle = fill = color;
@@ -175,9 +177,10 @@ function flat(canvas) {
     },
     turned(x, y, cos, sin, rx, ry, rw, rh, color) {
       style(color);
-      c.setTransform(cos, sin, -sin, cos, x, y);
+      const k = ratio;
+      c.setTransform(cos * k, sin * k, -sin * k, cos * k, x * k, y * k);
       c.fillRect(rx, ry, rw, rh);
-      c.setTransform(1, 0, 0, 1, 0, 0);
+      c.setTransform(k, 0, 0, k, 0, 0);
     },
     end() {},
   };
