@@ -117,8 +117,10 @@ await page.locator("#portfolio").click();
 const folio = await page.locator("#panel").innerText();
 console.log(folio.slice(0, 500));
 assert.match(folio, /Station premium\s*\+\d+%/);
-for (const text of ["Upkeep", "Property tax", "Rent market", "Area demand used"])
+for (const text of ["Upkeep", "Property tax", "Rent market", "Station area"])
   assert.ok(folio.includes(text), "portfolio shows " + text);
+assert.match(folio, /Station area\s*\d+%/);
+assert.ok(await page.locator("#panel .afill i").count(), "station area bar");
 assert.match(folio, /Sell · \$/);
 const cash = await page.locator("#cash").innerText();
 await page.locator("#sell0").click();
