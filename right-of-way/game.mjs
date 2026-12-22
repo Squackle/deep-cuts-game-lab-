@@ -149,6 +149,8 @@ import {
 import { createDaily } from "./daily-ui.mjs";
 import { fitFor, offer, offerPrice, yearly } from "./growth.mjs";
 import { clip, deliver, still } from "./picture.mjs";
+import { createSaves, disk } from "./saves-ui.mjs";
+import { fit as fitStore } from "./saves.mjs";
 const $ = (id) => document.getElementById(id);
 // #net=… opens someone's shared network in a copy that is never saved. It
 // runs like the sandbox, without reading or writing either save.
@@ -263,6 +265,22 @@ const initial = {
   month: 0,
   bonus: false,
 };
+// Slots and automatic backups for the city and the sandbox (saves-ui.mjs).
+// After a crash, the backups are offered here, before the save is read.
+const saves =
+  viewing || dailyMode
+    ? null
+    : createSaves({
+        store: localStorage,
+        mode: sandbox ? "sandbox" : "city",
+        key,
+        notify,
+        when: readyOn,
+        money: sandbox ? null : cash,
+      });
+try {
+  await saves?.boot();
+} catch {}
 let s = sandbox ? sandboxState() : dailyMode ? dailyState(day) : initial,
   fresh = true;
 if (viewing) {
@@ -319,7 +337,8 @@ let resetting = false;
 function save() {
   if (resetting || !key) return;
   try {
-    localStorage.setItem(key, JSON.stringify(s));
+    // Old backups make way when storage is full.
+    fitStore(localStorage, key, JSON.stringify(s));
   } catch {
     notify("Storage unavailable. Progress cannot be saved.");
   }
@@ -1362,6 +1381,7 @@ function eraseStation(v) {
     )
   )
     return;
+  saves?.guard();
   if (d.editing && using.some((l) => l.id === d.editing)) resetRoute();
   else if (at(d)) {
     Object.assign(d, withoutStation(d, v.p));
@@ -1453,7 +1473,7 @@ function editStop(pos) {
         kinds: [...d.kinds, d.method],
       }
     : k >= 0
-      ? removeStop(d, k, leg, d.mode >= 2)
+      ? (saves?.guard(), removeStop(d, k, leg, d.mode >= 2))
       : addStop(d, pos, insertion(d.points, pos), leg, d.mode >= 2);
   if (typeof next === "string") return notify(next);
   if (grounded({ ...d, ...next }).some((t) => crossesSite(t, "surface")))
@@ -1595,6 +1615,7 @@ function editLine(l) {
     !confirm("Drop the route you are drawing?")
   )
     return;
+  saves?.guard();
   const copy = (v) => structuredClone(v);
   resetRoute();
   Object.assign(d, {
@@ -2706,6 +2727,7 @@ function network() {
       });
     on("close" + i, () => {
       if (confirm("Retire " + lineName(l) + " permanently? No refund.")) {
+        saves?.guard();
         if (d.editing === l.id) resetRoute();
         s.lines.splice(i, 1);
         refresh();
@@ -4432,6 +4454,18 @@ function setup() {
     ? "Back to my city"
     : "Daily map · same start for everyone";
   on("daily-go", toDaily);
+  // Saves: three slots and the automatic backups (saves-ui.mjs).
+  if (saves) {
+    $("saves-go").innerHTML = icon(disk);
+    on("saves-go", () => saves.open());
+    saves.start({
+      getJson: () => JSON.stringify(s),
+      onLoad: () => {
+        resetting = true;
+        location.reload();
+      },
+    });
+  } else $("saves-go").hidden = true;
   $("day-go").textContent = dailyMode ? "Back to my city" : "Daily map";
   on("day-go", toDaily);
   if (dailyMode) {

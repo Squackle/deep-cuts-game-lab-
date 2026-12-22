@@ -708,6 +708,7 @@ a {
     gap: 4px;
   }
   #help,
+  #saves-go,
   #sound,
   #sandbox,
   #daily-go {
@@ -2547,6 +2548,7 @@ body.daily #daily-go {
     gap: 1px;
   }
   #help,
+  #saves-go,
   #sound,
   #sandbox,
   #daily-go {
@@ -2600,4 +2602,87 @@ body.daily #coach {
 }
 #offer {
   margin-bottom: 12px;
+}
+
+/* Saves: three slots and the automatic backups, in a small panel. */
+body.daily #saves-go,
+body.viewing #saves-go {
+  display: none;
+}
+#saves {
+  position: fixed;
+  width: min(400px, 94vw);
+  padding: 18px;
+}
+.saves-x {
+  float: right;
+  border: none;
+  font-size: 20px;
+  padding: 0 6px;
+  background: transparent;
+}
+.saves-lead {
+  margin: 0 30px 12px 0;
+  font-weight: 650;
+}
+.saves-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  clear: both;
+}
+.save-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 0;
+  border-bottom: 1px solid #eceae2;
+}
+.save-row .meta {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+}
+.save-row .meta small {
+  display: block;
+  color: #66787f;
+  font-size: 11px;
+}
+.save-row .meta.empty {
+  color: #8a9a9f;
+}
+.save-row button {
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+}
+.slot-n {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: #132d38;
+  color: white;
+  font-style: normal;
+  font-weight: 800;
+  font-size: 13px;
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+.slot-n.auto {
+  background: #eaf2ef;
+  color: #047575;
+}
+.slot-n.auto svg {
+  width: 15px;
+  height: 15px;
+}
+.saves-sub {
+  margin: 14px 0 2px;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.6px;
+  color: #66787f;
 }
