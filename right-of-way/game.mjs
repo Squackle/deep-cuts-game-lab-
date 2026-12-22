@@ -301,6 +301,11 @@ let recovering = false,
 if (key)
   try {
     recovering = localStorage.getItem(bootMark) === key;
+    // Saves from before this mark existed: an open edit of a line is set
+    // aside once, since one could crash every visit (Dec 2026).
+    if (!localStorage.getItem(bootMark + ".v1") && s.draft?.editing != null)
+      recovering = true;
+    localStorage.setItem(bootMark + ".v1", "1");
     localStorage.setItem(bootMark, key);
   } catch {}
 if (recovering && s.draft?.points?.length) {
@@ -4702,8 +4707,9 @@ function watchUpdates() {
     checkForUpdate: () => updates.check({ force: true }),
   };
 }
+addEventListener("pagehide", save);
+// Leaving the page normally clears the boot mark; a crash leaves it.
 addEventListener("pagehide", () => {
-  save();
   try {
     if (localStorage.getItem(bootMark) === key) localStorage.removeItem(bootMark);
   } catch {}

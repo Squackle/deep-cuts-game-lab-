@@ -175,6 +175,55 @@ test("a half-built route survives a reload", async () => {
   await page.close();
 });
 
+test("after a crash, the next visit sets aside the open line edit and keeps the city", async () => {
+  const line = { ...bus([south, downtown, ut]), id: 1 };
+  const draft = {
+    points: [south, ut],
+    legs: [leg(south, ut)],
+    kinds: ["road", "road"],
+    via: [],
+    mode: 0,
+    fare: 1.25,
+    method: "road",
+    editing: 1,
+  };
+  const { page, errors } = await open(save([line], { draft }), {
+    // The last visit never left the page: its boot mark is still there.
+    init: () => {
+      if (!sessionStorage.getItem("marked")) {
+        localStorage.setItem("right-of-way.boot", "right-of-way.tx.1");
+        localStorage.setItem("right-of-way.boot.v1", "1");
+        sessionStorage.setItem("marked", "1");
+      }
+    },
+  });
+  let s = await saved(page);
+  assert.equal(s.lines.length, 1);
+  assert.equal(s.lines[0].points.length, 3, "the line runs as it was");
+  assert.ok(!s.draft?.points?.length, "the edit is set aside");
+  assert.ok(
+    await page.evaluate((k) => JSON.parse(localStorage.getItem(k + ".setaside")).editing, KEY),
+  );
+  // A normal reload leaves the page first, so it is not taken for a crash.
+  await page.evaluate(() => localStorage.removeItem("right-of-way.tx.1.setaside"));
+  await page.reload();
+  await ready(page);
+  assert.equal(
+    await page.evaluate(() => localStorage.getItem("right-of-way.tx.1.setaside")),
+    null,
+  );
+  assert.equal((await saved(page)).lines[0].points.length, 3);
+  // A save from before the mark existed, with a line edit open, is mended once.
+  const old = await open(save([line], { draft }));
+  s = await saved(old.page);
+  assert.ok(!s.draft?.points?.length);
+  assert.equal(s.lines[0].points.length, 3);
+  assert.deepEqual(errors, []);
+  assert.deepEqual(old.errors, []);
+  await page.close();
+  await old.page.close();
+});
+
 test("lines keep their number and colour when another retires; colours don't repeat", async () => {
   const lines = Array.from({ length: 8 }, () => bus([south, downtown]));
   const { page, errors } = await open(save(lines));
