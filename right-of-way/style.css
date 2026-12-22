@@ -1914,6 +1914,37 @@ h2 .share svg {
   width: 15px;
   height: 15px;
 }
+h2 .tools {
+  display: flex;
+  justify-content: flex-end;
+  gap: 4px;
+  margin-top: 6px;
+}
+h2 .tools .share {
+  float: none;
+}
+h2 .save {
+  padding: 5px 8px;
+  font-weight: 800;
+}
+@media (max-width: 760px) {
+  h2 .tools {
+    float: right;
+    margin: 0;
+  }
+  h2 .save .wide {
+    display: none;
+  }
+}
+h2 .save.ready {
+  background: #ff693d;
+  border-color: #ff693d;
+  color: white;
+}
+h2 .save.busy {
+  opacity: 0.5;
+  pointer-events: none;
+}
 body.viewing header {
   background: #123f4f;
 }

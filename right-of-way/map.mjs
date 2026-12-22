@@ -56,7 +56,8 @@ const [west, north, east, south] = region.bounds;
 // Airfields are labelled at every zoom, since their runways always show.
 const fields = fieldLabels();
 export function createMap(canvas, geo, data, s, ui) {
-  const c = canvas.getContext("2d");
+  // The screen canvas; snapshot() points it at another one for a moment.
+  let c = canvas.getContext("2d");
   let w,
     h,
     cx,
@@ -216,6 +217,8 @@ export function createMap(canvas, geo, data, s, ui) {
     prewarming = false;
   const level = (zz) => Math.ceil(Math.log2(zz) - 0.25);
   const span = (L) => TILE / (2 ** L * d);
+  // Tiles are drawn for one pixel ratio, so the ratio is part of their key.
+  const tkey = (name, L, i, j) => name + "|" + L + "|" + i + "|" + j + "|" + d;
   function block(bx, by) {
     // Building outlines per 1 km block, kept with least-recently-used eviction.
     const k = bx * 4096 + by;
@@ -379,7 +382,7 @@ export function createMap(canvas, geo, data, s, ui) {
     painters[name](g, zz, l, t, l + size, t + size);
     const tile = { canvas, used: frame, L, l, t, r: l + size, b: t + size };
     drawn++;
-    tiles.set(name + "|" + L + "|" + i + "|" + j, tile);
+    tiles.set(tkey(name, L, i, j), tile);
     return tile;
   }
   function evict() {
@@ -397,7 +400,7 @@ export function createMap(canvas, geo, data, s, ui) {
     }
   }
   function get(name, L, i, j, render) {
-    const k = name + "|" + L + "|" + i + "|" + j;
+    const k = tkey(name, L, i, j);
     let tile = tiles.get(k);
     if (!tile && render) {
       const begin = performance.now();
@@ -487,7 +490,7 @@ export function createMap(canvas, geo, data, s, ui) {
               near = inside([(i + a / 4) * size, (j + b / 4) * size]);
           if (!near) continue;
           get("base", L, i, j, true);
-          if (L < -6) keep.add("base|" + L + "|" + i + "|" + j);
+          if (L < -6) keep.add(tkey("base", L, i, j));
         }
     }
     prewarming = false;
@@ -536,7 +539,7 @@ export function createMap(canvas, geo, data, s, ui) {
           j <= Math.floor(bottom / size) + ring;
           j++
         ) {
-          if (tiles.has("base|" + L + "|" + i + "|" + j)) continue;
+          if (tiles.has(tkey("base", L, i, j))) continue;
           if (performance.now() - begin > 8) return schedule();
           draw("base", L, i, j).used = frame;
         }
@@ -1216,6 +1219,52 @@ export function createMap(canvas, geo, data, s, ui) {
   prewarm();
   go(0);
   new ResizeObserver(resize).observe(canvas);
+  // The network framed in a picture: map, lines and stations drawn on another
+  // 2D context of W x H points at 2 pixels a point, with none of the editing
+  // marks. Every tile is drawn in full. Returns the camera used, for whatever
+  // is drawn on top (vehicles).
+  function snapshot(target, W, H, box) {
+    const camera = [c, w, h, d, cx, cy, x, y, z, g, ox, oy],
+      view = [ui.tab, ui.grid, ui.erasing];
+    try {
+      c = g = target;
+      w = W;
+      h = H;
+      d = 2;
+      cx = W / 2;
+      cy = H / 2;
+      x = (box[0] + box[2]) / 2;
+      y = (box[1] + box[3]) / 2;
+      z = Math.min(
+        0.6,
+        W / Math.max(1, box[2] - box[0]),
+        H / Math.max(1, box[3] - box[1]),
+      );
+      ui.tab = 1;
+      ui.grid = false;
+      ui.erasing = false;
+      prewarming = true;
+      frame++;
+      c.setTransform(d, 0, 0, d, 0, 0);
+      c.fillStyle = "#e7e5dc";
+      c.fillRect(0, 0, W, H);
+      blit("base");
+      if (ui.rails && layers.freight) blit("rails");
+      ox = cx - x * z;
+      oy = cy - y * z;
+      c.lineCap = "round";
+      c.lineJoin = "round";
+      const [left, top] = world([0, 0]),
+        [right, bottom] = world([W, H]);
+      scene(left, top, right, bottom);
+      return { ox, oy, z };
+    } finally {
+      prewarming = false;
+      [c, w, h, d, cx, cy, x, y, z, g, ox, oy] = camera;
+      [ui.tab, ui.grid, ui.erasing] = view;
+      render();
+    }
+  }
   function focus(points) {
     x = points[0][0];
     y = points[0][1];
@@ -1262,6 +1311,7 @@ export function createMap(canvas, geo, data, s, ui) {
     screen,
     render,
     focus,
+    snapshot,
     water,
     // Real rail lines arrive after start, the first time they are shown.
     rails(data) {

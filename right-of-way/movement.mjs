@@ -2,7 +2,7 @@ import { colors } from "./map.mjs";
 import { distance, service } from "./engine.mjs";
 import { curve, glide } from "./curves.mjs";
 import { progress } from "./works.mjs";
-import { sprites } from "./sprites.mjs";
+import { sprites, flat } from "./sprites.mjs";
 import { below, kindAt } from "./depth.mjs";
 // Precompute paths and entrances once. Each train repeats a round trip on a visual clock.
 function path(points) {
@@ -56,9 +56,9 @@ export function movement(map, s, ui) {
   const canvas = document.createElement("canvas");
   canvas.style.cssText = "position:absolute;inset:0;pointer-events:none";
   document.querySelector("#map").after(canvas);
-  const c = canvas.getContext("2d");
+  let c = canvas.getContext("2d");
   // Vehicles and riders go on their own layer above, drawn by the graphics card.
-  const fly = sprites(canvas);
+  let fly = sprites(canvas);
   let routes = [],
     walks = [],
     clock = 0,
@@ -239,49 +239,8 @@ export function movement(map, s, ui) {
     }
     dirty = true;
   }
-  let oldX, oldY, oldZ;
-  function frame(t) {
-    requestAnimationFrame(frame);
-    if (document.hidden) return;
-    const [ox, oy] = map.screen([0, 0]),
-      z = map.screen([1, 0])[0] - ox;
-    // Follow the camera every frame while it moves; animate at about 30 FPS otherwise.
-    const still = ox === oldX && oy === oldY && z === oldZ;
-    if (still && t - last < 32) return;
-    const base = document.querySelector("#map");
-    const w = base.clientWidth,
-      h = base.clientHeight;
-    if (canvas.width !== w || canvas.height !== h) {
-      canvas.width = w;
-      canvas.height = h;
-      dirty = true;
-    }
-    const sig = workSig();
-    if (sig !== worksSeen) {
-      worksSeen = sig;
-      works = (s.works || []).filter((v) => v.legs?.length).map(survey);
-      dirty = true;
-    }
-    // Nothing to draw and nothing left on screen: skip the frame.
-    const empty = !works.length && !routes.length && !walks.length;
-    if (
-      (!ui.speed && !dirty && ox === oldX && oy === oldY && z === oldZ) ||
-      (empty && !worksShown && !flyShown)
-    ) {
-      last = t;
-      return;
-    }
-    dirty = false;
-    oldX = ox;
-    oldY = oy;
-    oldZ = z;
-    clock += (Math.min(80, t - last) * (ui.speed || 0)) / 1000;
-    last = t;
-    const begin = performance.now();
-    if (works.length || worksShown) c.clearRect(0, 0, w, h);
-    drawWorks(w, h, ox, oy, z, t);
-    worksShown = works.length > 0;
-    fly.begin(w, h);
+  // Vehicles, riders and walkers for one camera, on fly.
+  function moving(w, h, ox, oy, z) {
     // Fewer riders when zoomed out, where each is a speck.
     const thin = z >= 0.45 ? 1 : Math.max(0.4, (z - 0.105) / 0.345);
     let remaining = budget;
@@ -303,7 +262,9 @@ export function movement(map, s, ui) {
         if (z > 0.105 && r.rides && remaining) {
           // One batch alights at this stop while another walks toward the next departure.
           if (time < 2) {
-            const [u, v] = map.screen(r.stops[forward ? k : k + 1].p);
+            const at = r.stops[forward ? k : k + 1].p,
+              u = ox + at[0] * z,
+              v = oy + at[1] * z;
             const off = Math.ceil(Math.min(22, r.rides) * thin);
             for (let i = 0; i < off; i++) {
               const f = Math.max(0, 1 - (time - 0.55 - i * 0.035) * 2);
@@ -423,6 +384,51 @@ export function movement(map, s, ui) {
         }
       }
     }
+  }
+  let oldX, oldY, oldZ;
+  function frame(t) {
+    requestAnimationFrame(frame);
+    if (document.hidden) return;
+    const [ox, oy] = map.screen([0, 0]),
+      z = map.screen([1, 0])[0] - ox;
+    // Follow the camera every frame while it moves; animate at about 30 FPS otherwise.
+    const still = ox === oldX && oy === oldY && z === oldZ;
+    if (still && t - last < 32) return;
+    const base = document.querySelector("#map");
+    const w = base.clientWidth,
+      h = base.clientHeight;
+    if (canvas.width !== w || canvas.height !== h) {
+      canvas.width = w;
+      canvas.height = h;
+      dirty = true;
+    }
+    const sig = workSig();
+    if (sig !== worksSeen) {
+      worksSeen = sig;
+      works = (s.works || []).filter((v) => v.legs?.length).map(survey);
+      dirty = true;
+    }
+    // Nothing to draw and nothing left on screen: skip the frame.
+    const empty = !works.length && !routes.length && !walks.length;
+    if (
+      (!ui.speed && !dirty && ox === oldX && oy === oldY && z === oldZ) ||
+      (empty && !worksShown && !flyShown)
+    ) {
+      last = t;
+      return;
+    }
+    dirty = false;
+    oldX = ox;
+    oldY = oy;
+    oldZ = z;
+    clock += (Math.min(80, t - last) * (ui.speed || 0)) / 1000;
+    last = t;
+    const begin = performance.now();
+    if (works.length || worksShown) c.clearRect(0, 0, w, h);
+    drawWorks(w, h, ox, oy, z, t);
+    worksShown = works.length > 0;
+    fly.begin(w, h);
+    moving(w, h, ox, oy, z);
     fly.end();
     flyShown = !empty;
     if (performance.now() - begin > 10)
@@ -430,5 +436,22 @@ export function movement(map, s, ui) {
     else budget = Math.min(3000, budget + 10);
   }
   requestAnimationFrame(frame);
+  // Construction, vehicles and riders drawn on another 2D context (scaled by
+  // `ratio`) for a camera from map.snapshot, at `time` seconds of the moving
+  // clock. Leaves the screen layers alone.
+  sync.snapshot = (target, w, h, ratio, { ox, oy, z }, time, t = 0) => {
+    const keep = [c, fly, clock, budget];
+    try {
+      c = target;
+      fly = flat(target, ratio);
+      clock = time;
+      budget = 3000;
+      drawWorks(w, h, ox, oy, z, t);
+      moving(w, h, ox, oy, z);
+    } finally {
+      [c, fly, clock, budget] = keep;
+    }
+  };
+  sync.clock = () => clock;
   return sync;
 }
