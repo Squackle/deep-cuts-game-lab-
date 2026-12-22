@@ -70,7 +70,8 @@ export function movement(map, s, ui) {
     version = "",
     dirty = true,
     worksShown = false,
-    flyShown = false;
+    flyShown = false,
+    wasHidden = false;
   const cache = new Map();
   // Construction under way and finished track waiting for a line.
   let works = [],
@@ -449,8 +450,15 @@ export function movement(map, s, ui) {
       works = (s.works || []).filter((v) => v.legs?.length).map(survey);
       dirty = true;
     }
+    // Vehicles and riders hidden from the Layers panel: one clear, then rest.
+    const hidden = ui.showVehicles === false;
+    if (hidden !== wasHidden) {
+      wasHidden = hidden;
+      dirty = true;
+    }
     // Nothing to draw and nothing left on screen: skip the frame.
-    const empty = !works.length && !routes.length && !walks.length;
+    const empty =
+      !works.length && (hidden || (!routes.length && !walks.length));
     if (
       (!ui.speed && !dirty && ox === oldX && oy === oldY && z === oldZ) ||
       (empty && !worksShown && !flyShown)
@@ -469,7 +477,7 @@ export function movement(map, s, ui) {
     drawWorks(w, h, ox, oy, z, t);
     worksShown = works.length > 0;
     fly.begin(w, h);
-    moving(w, h, ox, oy, z);
+    if (!hidden) moving(w, h, ox, oy, z);
     fly.end();
     flyShown = !empty;
     if (performance.now() - begin > 10)

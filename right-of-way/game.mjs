@@ -356,6 +356,11 @@ const ui = {
   cleared,
   grid: true,
   ink: true,
+  // Map layers the player can hide. Drawing only: the simulation runs the same.
+  showLines: true,
+  showStations: true,
+  showVehicles: true,
+  showSites: true,
   opacity: 0.3,
   heat: "",
   actual: false,
@@ -4313,7 +4318,18 @@ function setup() {
   on("layers", () => ($("legend").hidden = !$("legend").hidden));
   $("rails").checked = ui.rails;
   showRails();
-  for (const name of ["grid", "ink", "actual", "opacity", "heat", "rails"])
+  for (const name of [
+    "grid",
+    "ink",
+    "actual",
+    "opacity",
+    "heat",
+    "rails",
+    "showLines",
+    "showStations",
+    "showVehicles",
+    "showSites",
+  ])
     $(name).oninput = (e) => {
       ui[name] =
         name === "opacity"
