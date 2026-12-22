@@ -228,6 +228,12 @@ body.folded aside {
     opacity 0.3s 0.06s,
     visibility 0s 0.36s;
 }
+body.still aside,
+body.still #deck,
+body.still #toolbox,
+body.still #scale {
+  transition: none !important;
+}
 #deck {
   position: absolute;
   left: 20px;

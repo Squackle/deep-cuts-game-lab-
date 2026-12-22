@@ -3631,8 +3631,14 @@ function setup() {
     collapsed = !collapsed;
     panel();
   });
-  if (s.coached && localStorage.getItem("right-of-way.panel") === "folded")
+  if (s.coached && localStorage.getItem("right-of-way.panel") === "folded") {
     collapsed = folded = true;
+    // Start folded without playing the fold.
+    document.body.classList.add("folded", "still");
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => document.body.classList.remove("still")),
+    );
+  }
   $("pens").innerHTML = icon("M3 21l3-1 13-13-2-2L4 18zM15 5l2 2");
   $("markers").innerHTML =
     inks

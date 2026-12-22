@@ -214,6 +214,7 @@ for (const [name, opts] of [
     await page.waitForFunction(() => document.querySelector("#notice")?.hidden, null, {
       timeout: 180000,
     });
+    await still();
     assert.ok(await aside.isHidden(), "stays folded after a reload");
     await press("#deck");
     await still();
