@@ -264,6 +264,71 @@ test("the heatmap readout works by tap on a phone", async () => {
   await page.close();
 });
 
+test("heat maps fade the map and paint every step, quiet to busy", async () => {
+  const { page, errors } = await open(save([]));
+  // Share of map pixels in a colour family, and mean brightness.
+  const read = () =>
+    page.evaluate(() => {
+      const c = document.querySelector("#map"),
+        img = c.getContext("2d").getImageData(0, 0, c.width, c.height).data;
+      let teal = 0,
+        rust = 0,
+        light = 0;
+      const n = img.length / 4;
+      for (let i = 0; i < img.length; i += 4) {
+        const [r, g, b] = [img[i], img[i + 1], img[i + 2]];
+        if (g > r + 25 && b > r + 15) teal++;
+        if (r > b + 60 && r > g + 25) rust++;
+        light += (r + g + b) / 3;
+      }
+      return { teal: teal / n, rust: rust / n, light: light / n };
+    });
+  await page.waitForTimeout(600);
+  const plain = await read();
+  await page.click("#layers");
+  await page.selectOption("#heat", "home");
+  await page.click("#layers");
+  await page.waitForTimeout(1200);
+  const homes = await read();
+  console.log("heat homes", JSON.stringify(homes), "plain", JSON.stringify(plain));
+  assert.ok(homes.teal > plain.teal + 0.2, "homes shade much of Austin: " + homes.teal);
+  await shot(page, "heat-homes");
+  await page.click("#layers");
+  await page.selectOption("#heat", "work");
+  await page.click("#layers");
+  await page.waitForTimeout(1200);
+  const jobs = await read();
+  assert.ok(jobs.rust > plain.rust + 0.05, "workplaces shade Austin: " + jobs.rust);
+  await shot(page, "heat-jobs");
+  // Panning stays smooth with the layer on.
+  const fps = await page.evaluate(
+    () =>
+      new Promise((done) => {
+        let n = 0;
+        const c = document.getElementById("map"),
+          end = performance.now() + 1500;
+        const step = () => {
+          c.dispatchEvent(new WheelEvent("wheel", { deltaY: n % 2 ? 2 : -2, clientX: 700, clientY: 400 }));
+          n++;
+          if (performance.now() < end) requestAnimationFrame(step);
+          else done(n / 1.5);
+        };
+        requestAnimationFrame(step);
+      }),
+  );
+  console.log("heat map frames per second while zooming: " + Math.round(fps));
+  assert.ok(fps > 20, "fps " + fps);
+  // Off again: the map comes back to full strength.
+  await page.click("#layers");
+  await page.selectOption("#heat", "");
+  await page.click("#layers");
+  await page.waitForTimeout(400);
+  const back = await read();
+  assert.ok(Math.abs(back.light - plain.light) < 4, "map back to normal: " + back.light);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
 test("building plays soft sounds, and the sound button mutes and is remembered", async () => {
   const { page, errors } = await open(
     save([bus([south, downtown])], { cash: 900 }),
