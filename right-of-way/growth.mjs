@@ -16,10 +16,10 @@ export const regional = {
   // Both metros' 13 counties, 2025 (Census estimates, rounded).
   people: 5.3e6,
   jobs: 2.6e6,
-  cap: 11e6, // where the region levels off (logistic)
-  rate: 0.04, // about 100k new residents a year at the start
+  cap: 9e6, // where the region levels off (logistic; ~2060 projections)
+  rate: 0.05, // about 100k new residents a year at the start
   jobsPer: 0.55, // new jobs per new resident
-  rest: 2500, // pull of everywhere that isn't a station area, in weights
+  rest: 8000, // pull of everywhere that isn't a station area, in weights
   scale: 1e5, // jobs within 30 minutes that make a station's access 1
   riders: 1000, // weekday riders that double a station's pull
   built: 2000, // homes + jobs built there that start to snowball
