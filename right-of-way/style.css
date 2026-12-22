@@ -2687,8 +2687,11 @@ body.viewing #saves-go {
   display: block;
   color: #66787f;
   font-size: 11px;
+  text-transform: none;
+  letter-spacing: 0;
+  font-weight: 500;
 }
-.save-row .meta.empty {
+.save-row .meta.none {
   color: #8a9a9f;
 }
 .save-row button {

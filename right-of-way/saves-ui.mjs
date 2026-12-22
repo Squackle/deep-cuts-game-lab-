@@ -48,7 +48,7 @@ export function createSaves({ store, mode, key, notify, when, money, confirm = g
         "<small>" +
         [ago(e.at), why[e.why]].filter(Boolean).join(" · ") +
         "</small></span>"
-      : '<span class="meta empty">Empty</span>';
+      : '<span class="meta none">Empty</span>';
     const b = (act, d, title, off) =>
       '<button data-act="' +
       act +
@@ -81,7 +81,10 @@ export function createSaves({ store, mode, key, notify, when, money, confirm = g
         ? '<p class="saves-lead">Right of Way closed unexpectedly last time. Load a backup, or keep going.</p>'
         : "") +
       '<ul class="saves-list">' +
-      l.slots.map((e, i) => row(e, i + 1)).join("") +
+      // After a crash only the filled slots are worth showing.
+      l.slots
+        .map((e, i) => (e || !recovering ? row(e, i + 1) : ""))
+        .join("") +
       "</ul>" +
       (l.backups.length
         ? '<h4 class="saves-sub">Auto backups</h4><ul class="saves-list">' +

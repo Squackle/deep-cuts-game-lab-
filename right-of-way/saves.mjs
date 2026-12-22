@@ -141,7 +141,7 @@ export function saveSlot(store, mode, n, json) {
 export async function backup(store, mode, json, why = "auto", at = Date.now()) {
   const last = list(store, mode).backups[0];
   if (last && last.sum === sum(json)) return null;
-  const e = await put(store, mode, "b" + at, json, { why, ...describe(JSON.parse(json)) });
+  const e = await put(store, mode, "b" + at, json, { why, at, ...describe(JSON.parse(json)) });
   return e;
 }
 export async function read(store, mode, id) {
