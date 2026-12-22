@@ -5,7 +5,8 @@
 // (deep, elevated, surface), bus waypoints, editing a bent line, and planning,
 // building and assigning new stations and track (PC and phone), and picking
 // districts by tap and drag for one checkout (PC and phone), and runways that
-// only tunnels may cross, and real rail lines that rail bends follow.
+// only tunnels may cross, airplane badges on stations that serve an airport and
+// the planner's green airport zone, and real rail lines that rail bends follow.
 // Screenshots go
 // to ROW_SHOTS when set.
 //   ROW_URL=http://127.0.0.1:4183/right-of-way/ node --test scripts/right-of-way-browser.mjs
@@ -931,6 +932,85 @@ test("runways are black and only tunnels go under them", async () => {
   await shot(page, "airfields-san-antonio");
   await page.selectOption("#city", "Whole map");
   await shot(page, "airfields-corridor");
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+// Logan: an airplane badge shows on a station that serves an airport, also
+// while planning, and the station planner shades light green where one must go.
+test("stations that serve an airport get a plane badge; the planner shades the zone", async () => {
+  // AUS terminal is [7250, 7750]. One planned station 500 m north (inside a
+  // bus stop's 800 m reach), one 2,250 m north (inside high speed's 3 km only).
+  const near = [7250, 7250],
+    far = [7250, 5500],
+    zone = [7250, 8250];
+  const { page, errors } = await open(
+    save([], { cash: 9000, stations: [{ p: near, plan: true }, { p: far, plan: true }] }),
+  );
+  const z = await page.evaluate(() => {
+    const c = document.getElementById("map").getBoundingClientRect();
+    return Math.min((c.width - 340) / 8800, c.height / 8500);
+  });
+  const step = [Math.round((7200 * z) / 3), Math.round((6600 * z) / 3)];
+  for (let k = 0; k < 3; k++) {
+    await page.mouse.move(1000, 640);
+    await page.mouse.down();
+    await page.mouse.move(1000 - step[0], 640 - step[1]);
+    await page.mouse.up();
+  }
+  const moved = [(3 * step[0]) / z, (3 * step[1]) / z];
+  const where = (p) => spot(page, [p[0] - moved[0], p[1] - moved[1]]);
+  // Blue badge pixels up and right of a station dot.
+  const badge = async (p) => {
+    const [x, y] = await where(p);
+    return page.evaluate(
+      ([x, y]) => {
+        const c = document.getElementById("map"),
+          r = c.getBoundingClientRect(),
+          k = c.width / r.width,
+          img = c
+            .getContext("2d")
+            .getImageData((x - r.left + 3) * k, (y - r.top - 17) * k, 14 * k, 14 * k).data;
+        let n = 0;
+        for (let i = 0; i < img.length; i += 4)
+          if (img[i + 2] > 140 && img[i + 2] - img[i] > 80) n++;
+        return n;
+      },
+      [x, y],
+    );
+  };
+  // How green the map is at a point: green minus red.
+  const green = async (p) => {
+    const [x, y] = await where(p);
+    return page.evaluate(
+      ([x, y]) => {
+        const c = document.getElementById("map"),
+          r = c.getBoundingClientRect(),
+          k = c.width / r.width,
+          d = c.getContext("2d").getImageData((x - r.left) * k, (y - r.top) * k, 1, 1).data;
+        return d[1] - d[0];
+      },
+      [x, y],
+    );
+  };
+  const settle = () => page.waitForTimeout(600);
+  await page.click("#connect");
+  await page.click("#mode0");
+  await settle();
+  const plain = await green(zone);
+  assert.ok((await badge(near)) > 20, "near station has a badge");
+  assert.ok((await badge(far)) < 5, "far station has none for a bus");
+  await page.click("#place");
+  await settle();
+  assert.ok((await green(zone)) > plain + 8, "planner shades the airport zone");
+  await shot(page, "airport-planner-bus");
+  await page.click("#mode4");
+  await settle();
+  assert.ok((await badge(far)) > 20, "high speed reaches from the far station");
+  await shot(page, "airport-planner-high-speed");
+  await page.click("#connect");
+  await settle();
+  assert.ok((await green(zone)) < plain + 4, "zone only while planning");
   assert.deepEqual(errors, []);
   await page.close();
 });
