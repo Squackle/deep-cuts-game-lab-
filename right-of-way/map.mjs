@@ -9,6 +9,7 @@ import { region } from "./region.mjs";
 import { offset, ribbons, ringRadius } from "./ribbons.mjs";
 import { mids } from "./lot.mjs";
 import { field as heatField, palettes, shade as shadeHeat } from "./heat.mjs";
+import { jobsWithCampuses } from "./growth.mjs";
 export const colors = [
   "#ed5027",
   "#2365cf",
