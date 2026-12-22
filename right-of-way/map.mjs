@@ -1181,10 +1181,19 @@ export function createMap(canvas, geo, data, s, ui) {
   }
   // More building footprints arrived (the outer metro files load after the
   // game starts): redraw detailed tiles, keep the coarse prewarmed ones.
+  // Only tiles reaching beyond the first corridor can gain buildings.
   function buildings() {
-    blocks.clear();
-    for (const k of [...tiles.keys()])
-      if (k.startsWith("base|") && !keep.has(k)) tiles.delete(k);
+    const old = (l, t, r, b) =>
+      corridor([l, t]) && corridor([r, t]) && corridor([l, b]) && corridor([r, b]);
+    for (const k of [...blocks.keys()]) {
+      const bx = Math.round(k / 4096),
+        by = k - bx * 4096;
+      if (!old(bx * 1000, by * 1000, bx * 1000 + 1000, by * 1000 + 1000))
+        blocks.delete(k);
+    }
+    for (const [k, v] of [...tiles])
+      if (k.startsWith("base|") && !keep.has(k) && !old(v.l, v.t, v.r, v.b))
+        tiles.delete(k);
     render();
   }
   return {
