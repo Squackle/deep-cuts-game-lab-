@@ -80,30 +80,36 @@
       </div>
       <section id="legend" hidden>
         <h3>Map layers</h3>
-        <label><input type="checkbox" id="actual" /> Real transit</label>
-        <small>CapMetro & VIA</small>
-        <input
-          type="range"
-          min="5"
-          max="90"
-          value="30"
-          id="opacity"
-          aria-label="Real transit opacity"
-        />
+        <small>Real transit</small>
+        <div class="dial">
+          <input type="checkbox" id="actual" aria-label="Real transit" />
+          <input
+            type="range"
+            min="5"
+            max="90"
+            value="30"
+            id="opacity"
+            title="CapMetro & VIA"
+            aria-label="Real transit opacity"
+          />
+        </div>
         <label><input type="checkbox" id="rails" /> Real rail</label>
-        <small
-          >Rail bends on it follow the track ·
-          <a
-            href="https://www.openstreetmap.org/copyright"
-            target="_blank"
-            rel="noopener"
-            >© OpenStreetMap</a
-          ></small
-        >
-        <label
-          ><input type="checkbox" id="grid" checked /> Tile boundaries</label
-        >
-        <label><input type="checkbox" id="ink" checked /> Drawings</label>
+        <span class="aside">Rail bends on it follow the track</span>
+        <hr />
+        <div class="shows">
+          <label><input type="checkbox" id="showLines" checked /> Lines</label>
+          <label
+            ><input type="checkbox" id="showStations" checked /> Stations</label
+          >
+          <label
+            ><input type="checkbox" id="showVehicles" checked /> Vehicles</label
+          >
+          <label
+            ><input type="checkbox" id="showSites" checked /> Developments</label
+          >
+          <label><input type="checkbox" id="grid" checked /> Tile boundaries</label>
+          <label><input type="checkbox" id="ink" checked /> Drawings</label>
+        </div>
         <hr />
         <small>Census · primary jobs</small>
         <select id="heat" aria-label="Demand layer">
@@ -136,6 +142,13 @@
       </div>
       <div id="inspect" hidden></div>
       <div id="scale"></div>
+      <a
+        id="credit"
+        href="https://www.openstreetmap.org/copyright"
+        target="_blank"
+        rel="noopener"
+        >© OpenStreetMap</a
+      >
       <div id="update" role="status" hidden>
         <span>New version</span><button id="reload">Reload</button
         ><button id="later" aria-label="Not now">×</button>

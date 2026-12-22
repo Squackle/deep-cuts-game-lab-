@@ -251,7 +251,8 @@ body.folded aside {
 body.still aside,
 body.still #deck,
 body.still #toolbox,
-body.still #scale {
+body.still #scale,
+body.still #credit {
   transition: none !important;
 }
 #deck {
@@ -426,6 +427,35 @@ input[type="number"] {
 #legend label {
   display: block;
   margin: 7px 0;
+}
+/* Real transit: its switch and how strongly it shows, on one row. */
+#legend .dial {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 4px 0 6px;
+}
+#legend .dial input[type="range"] {
+  flex: 1;
+  min-width: 0;
+}
+#legend .aside {
+  display: block;
+  margin: -5px 0 4px 22px;
+  font-size: 11px;
+  color: #6c7f84;
+}
+#legend .shows label {
+  margin: 5px 0;
+}
+#credit {
+  position: absolute;
+  right: 88px;
+  bottom: 1px;
+  font-size: 9px;
+  color: #4d6268;
+  text-decoration: none;
+  text-shadow: 0 0 3px white;
 }
 /* Map tools: one toolbox button; the tools rise out of it. Transform and
    opacity only, so opening never repaints the map. */
@@ -810,6 +840,16 @@ a {
   }
   body.folded #scale {
     bottom: 14px;
+    left: 62px;
+  }
+  #credit {
+    right: auto;
+    left: 10px;
+    bottom: calc(38% + 58px);
+    transition: bottom 0.5s cubic-bezier(0.22, 1.1, 0.36, 1);
+  }
+  body.folded #credit {
+    bottom: 1px;
     left: 62px;
   }
   #legend {

@@ -6,7 +6,8 @@
 // building and assigning new stations and track (PC and phone), and picking
 // districts by tap and drag for one checkout (PC and phone), and runways that
 // only tunnels may cross, airplane badges on stations that serve an airport and
-// the planner's green airport zone, and real rail lines that rail bends follow.
+// the planner's green airport zone, real rail lines that rail bends follow,
+// and the Layers toggles that hide lines, stations, vehicles and developments.
 // Screenshots go
 // to ROW_SHOTS when set.
 //   ROW_URL=http://127.0.0.1:4183/right-of-way/ node --test scripts/right-of-way-browser.mjs
@@ -1237,6 +1238,47 @@ test("each mode draws its own vehicle, on the surface and underground", async ()
     }
     await page.waitForTimeout(2500);
     await shot(page, name);
+    assert.deepEqual(errors, []);
+    await page.close();
+  }
+});
+
+test("Layers hides lines, stations, vehicles and developments without touching the game", async () => {
+  const line = bus([south, downtown, ut]);
+  for (const phone of [false, true]) {
+    const { page, errors } = await open(
+      save([line], { cash: 9000 }),
+      phone
+        ? { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }
+        : {},
+    );
+    await page.click("#layers");
+    await page.waitForTimeout(300);
+    await shot(page, phone ? "layers-phone" : "layers-pc");
+    // Real transit's switch and its strength share one row.
+    const [check, range] = await Promise.all(
+      ["#actual", "#opacity"].map((s) => page.locator(s).boundingBox()),
+    );
+    assert.ok(Math.abs(check.y + check.height / 2 - (range.y + range.height / 2)) < 6);
+    assert.ok(range.x > check.x);
+    assert.equal(await page.locator("#legend a").count(), 0, "credit sits on the map");
+    assert.ok(await page.locator("#credit").isVisible());
+    if (!phone) {
+      const before = await page.locator("#map").screenshot();
+      await page.uncheck("#showLines");
+      await page.uncheck("#showStations");
+      await page.waitForTimeout(300);
+      const after = await page.locator("#map").screenshot();
+      assert.notDeepEqual(before, after, "lines and stations leave the map");
+      await page.uncheck("#showVehicles");
+      await page.uncheck("#showSites");
+      await page.click("#layers");
+      await page.waitForTimeout(500);
+      await shot(page, "layers-hidden");
+      const s = await saved(page);
+      assert.equal(s.lines.length, 1, "the line still runs");
+      assert.equal(s.stations.length, 3);
+    }
     assert.deepEqual(errors, []);
     await page.close();
   }

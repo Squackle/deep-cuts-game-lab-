@@ -1084,7 +1084,7 @@ export function createMap(canvas, geo, data, s, ui) {
     for (const [name, a, v] of places)
       if ((z <= 0.034 || name !== "Austin") && near([a, v], l, t, r, b, pad))
         text(name.toUpperCase(), [a, v], z < 0.006 ? 10 : 14, "#173b49");
-    for (const site of s.sites) {
+    for (const site of ui.showSites === false ? [] : s.sites) {
       if (!near(site.p, l, t, r, b, pad + 600)) continue;
       const open = site.phase === "open",
         building = site.phase === "building",
@@ -1149,10 +1149,13 @@ export function createMap(canvas, geo, data, s, ui) {
       )
         shown.push(i);
     });
-    for (const i of shown) route(s.lines[i], i, false, box, bundle.lines[i], "under");
-    for (const i of shown) route(s.lines[i], i, false, box, bundle.lines[i], "over");
-    stops(bundle, skip, l, t, r, b);
-    if (ui.tab === 0)
+    if (ui.showLines !== false) {
+      for (const i of shown) route(s.lines[i], i, false, box, bundle.lines[i], "under");
+      for (const i of shown) route(s.lines[i], i, false, box, bundle.lines[i], "over");
+    }
+    const stations = ui.showStations !== false;
+    if (stations) stops(bundle, skip, l, t, r, b);
+    if (ui.tab === 0 && stations)
       for (const [i, v] of s.stations.entries()) {
         if (!near(v.p, l, t, r, b, pad)) continue;
         const selected = ui.draft.points.some(
@@ -1190,6 +1193,7 @@ export function createMap(canvas, geo, data, s, ui) {
         )
           plane(v.p, 8);
       }
+    if (ui.showSites === false) return;
     for (const site of s.sites) {
       if (
         !["building", "open"].includes(site.phase) ||
@@ -1237,6 +1241,9 @@ export function createMap(canvas, geo, data, s, ui) {
       z,
       ui.tab,
       ui.grid,
+      ui.showLines,
+      ui.showStations,
+      ui.showSites,
       ui.tab === 2 && ui.shown ? [...ui.shown()].join(";") : "",
       ui.tab === 2 ? [...ui.lines].join(";") : "",
       (s.rails || []).join(";"),
@@ -1489,7 +1496,7 @@ export function createMap(canvas, geo, data, s, ui) {
   // is drawn on top (vehicles).
   function snapshot(target, W, H, box) {
     const camera = [c, w, h, d, cx, cy, x, y, z, g, ox, oy],
-      view = [ui.tab, ui.grid, ui.erasing];
+      view = [ui.tab, ui.grid, ui.erasing, ui.showLines, ui.showStations, ui.showSites];
     try {
       c = g = target;
       w = W;
@@ -1507,6 +1514,8 @@ export function createMap(canvas, geo, data, s, ui) {
       ui.tab = 1;
       ui.grid = false;
       ui.erasing = false;
+      // A picture shows the whole network, whatever the map layers hide.
+      ui.showLines = ui.showStations = ui.showSites = true;
       prewarming = true;
       frame++;
       c.setTransform(d, 0, 0, d, 0, 0);
@@ -1525,7 +1534,7 @@ export function createMap(canvas, geo, data, s, ui) {
     } finally {
       prewarming = false;
       [c, w, h, d, cx, cy, x, y, z, g, ox, oy] = camera;
-      [ui.tab, ui.grid, ui.erasing] = view;
+      [ui.tab, ui.grid, ui.erasing, ui.showLines, ui.showStations, ui.showSites] = view;
       render();
     }
   }
