@@ -315,6 +315,11 @@ nav button.active {
 svg {
   flex-shrink: 0;
 }
+/* A development's or campus's symbol inline with its name (symbols.mjs). */
+svg.sym {
+  display: inline-block;
+  vertical-align: -0.18em;
+}
 section {
   padding: 20px;
 }
