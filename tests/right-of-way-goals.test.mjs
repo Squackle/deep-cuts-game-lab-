@@ -9,6 +9,7 @@ import {
   describe,
   challengeOf,
   short,
+  speedBonus,
 } from "../right-of-way/goals.mjs";
 const owned = ["-1,-1", "0,-1", "-1,0", "0,0"];
 const points = [
@@ -51,7 +52,7 @@ test("milestones pay once and old $500M grants carry over", () => {
   assert.equal(short(100000), "100k");
 });
 
-test("challenges start with the first line, pay, expire and skip ones already met", () => {
+test("challenges start with the first line, pay without a deadline and skip ones already met", () => {
   const s = state();
   const r = { rides: 0, farebox: 0, ops: 1 };
   assert.equal(
@@ -66,7 +67,9 @@ test("challenges start with the first line, pay, expire and skip ones already me
   assert.match(describe(s.goal), /1,500 rides/);
   checkGoals(s, { ...r, rides: 1600 });
   assert.equal(s.goal.over, "won");
-  assert.equal(s.cash, 15 + 20);
+  // Done the month it was issued: the full speed bonus, half the reward again.
+  assert.equal(s.cash, 15 + 20 + 10);
+  assert.equal(s.goal.bonus, 10);
   // Stays shown until the month turns, then the next one is issued.
   checkGoals(s, { ...r, rides: 1600 });
   assert.equal(s.goal.n, 0);
@@ -77,10 +80,54 @@ test("challenges start with the first line, pay, expire and skip ones already me
   // Next in rotation: reach the nearest place no stop serves yet.
   assert.equal(challengeOf(s.goal).id, "town");
   assert.equal(s.goal.place.name, "Bouldin Creek");
-  s.month = 14;
+  // No deadline: a year and more on, the goal is still open, and finishing
+  // it still pays the reward, with no speed bonus left.
+  const town = s.goal;
+  assert.equal(town.due, undefined);
+  assert.equal(speedBonus(town, 7), 5);
+  s.month = 40;
   const e = checkGoals(s, { ...r, rides: 1600 });
-  assert.equal(e[0].type, "missed");
-  assert.equal(s.goal.over, "missed");
+  assert.equal(e.length, 0);
+  assert.equal(s.goal, town);
+  assert.equal(s.goal.over, undefined);
+  assert.equal(speedBonus(town, 40), 0);
+  const before = s.cash;
+  s.lines.push({ points: [points[2], town.place.p], mode: 0, opened: 40 });
+  const won = checkGoals(s, { ...r, rides: 1600 }).find(
+    (v) => v.type === "won",
+  );
+  assert.equal(won.bonus, 0);
+  assert.equal(s.cash, before + town.reward);
+});
+
+test("speed bonus shrinks monthly and old saves carry over", () => {
+  const g = { start: 10, reward: 20 };
+  assert.deepEqual(
+    [10, 11, 13, 16, 21, 22, 99].map((m) => speedBonus(g, m)),
+    [10, 9, 8, 5, 1, 0, 0],
+  );
+  // Saves from before the bonus: no start month, no bonus.
+  assert.equal(speedBonus({ reward: 20 }, 3), 0);
+  // An old running goal past its due month stays open.
+  const s = state();
+  s.lines.push({ points: [points[0], points[1]], mode: 0, opened: 0 });
+  s.month = 30;
+  s.goal = { n: 0, id: "grow", start: 0, due: 12, reward: 20, target: 9e9 };
+  checkGoals(s, { rides: 10, farebox: 0, ops: 1 });
+  assert.equal(s.goal.over, undefined);
+  // An old missed goal is replaced next month.
+  s.goal = {
+    n: 0,
+    id: "grow",
+    over: "missed",
+    closed: 29,
+    due: 12,
+    reward: 20,
+  };
+  const e = checkGoals(s, { rides: 10, farebox: 0, ops: 1 });
+  assert.equal(e.at(-1).type, "new");
+  assert.equal(s.goal.n, 1);
+  assert.equal(s.goal.start, 30);
 });
 
 test("coach walks plan, connect, build and play, then putting it on a line", () => {
