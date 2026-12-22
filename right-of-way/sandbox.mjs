@@ -3,6 +3,7 @@
 // open, money never runs out, and milestones, grants and challenges are off.
 // Pure helpers, so node tests can run them without a page.
 import { inside } from "./engine.mjs";
+import { region } from "./region.mjs";
 
 export const careerKey = "right-of-way.tx.1";
 export const sandboxKey = "right-of-way.sandbox.1";
@@ -28,8 +29,9 @@ let every;
 export function allDistricts() {
   if (every) return every;
   every = [];
-  for (let y = -8; y < 29; y++)
-    for (let x = -30; x < 8; x++)
+  const [l, t, r, b] = region.bounds.map((v) => Math.floor(v / 4000));
+  for (let y = Math.min(t, -8); y <= Math.max(b, 28); y++)
+    for (let x = Math.min(l, -30); x <= Math.max(r, 7); x++)
       if (inside([x * 4000 + 2000, y * 4000 + 2000])) every.push(x + "," + y);
   return every;
 }

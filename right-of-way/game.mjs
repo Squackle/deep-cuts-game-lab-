@@ -11,6 +11,7 @@ import {
   hasRate,
   impact,
   overlaps,
+  grounded,
   project,
   uses,
   validSite,
@@ -24,6 +25,7 @@ import {
   tile,
   distance,
   inside,
+  corridor,
   adoption,
 } from "./engine.mjs";
 import { forecast as forecastPlan, outlook, years } from "./outlook.mjs";
@@ -33,6 +35,7 @@ import { railGraph, nearest, follow } from "./rails.mjs";
 import { compare, reach as jobsWithin } from "./reach.mjs";
 import { createTiming } from "./timing.mjs";
 import { blocked, runwayAt, why } from "./airports.mjs";
+import { below, kindAt, kindsOf, levels, names, summary, tidy } from "./depth.mjs";
 import {
   checkGoals,
   coach,
@@ -50,6 +53,7 @@ import {
 } from "./goals.mjs";
 import { makeUpdateWatcher } from "./updates.mjs";
 import { createSound } from "./sound.mjs";
+import { region } from "./region.mjs";
 import {
   addStop,
   editCost,
@@ -81,6 +85,7 @@ import {
   assign,
   buildMonths,
   migrateWorks,
+  pace,
   planned,
   progress,
   startWork,
@@ -206,7 +211,15 @@ const ui = {
   picks: new Set(),
   box: null,
   lasso: false,
-  draft: { points: [], legs: [], via: [], mode: 0, fare: fares[0], method: "cut" },
+  draft: {
+    points: [],
+    legs: [],
+    kinds: [],
+    via: [],
+    mode: 0,
+    fare: fares[0],
+    method: "cut",
+  },
   placing: true,
   erasing: false,
   cursor: null,
@@ -279,18 +292,22 @@ if (
   ui.placing = false;
 }
 if (!Array.isArray(d.via)) d.via = [];
+// Each leg of the draft keeps how it is built; older saves built them all one way.
+if (!Array.isArray(d.kinds) || d.kinds.length !== d.legs.length)
+  d.kinds = d.legs.map((_, i) => d.kinds?.[i] || d.method);
 s.draft = d;
 async function file(path) {
   const res = await fetch(path);
   if (!res.ok) throw Error(path);
-  if (path === "buildings.bin")
-    return new Response(
-      res.body.pipeThrough(new DecompressionStream("gzip")),
-    ).arrayBuffer();
-  if (path === "streets.bin") return res.arrayBuffer();
-  return path.endsWith(".bin")
-    ? new Uint16Array(await res.arrayBuffer())
-    : res.json();
+  if (!path.endsWith(".bin")) return res.json();
+  // Footprints and the .z.bin copies of commutes and streets are gzipped.
+  const bytes =
+    path.startsWith("buildings") || path.endsWith(".z.bin")
+      ? await new Response(
+          res.body.pipeThrough(new DecompressionStream("gzip")),
+        ).arrayBuffer()
+      : await res.arrayBuffer();
+  return path.startsWith("commutes") ? new Uint16Array(bytes) : bytes;
 }
 async function start() {
   const [base, streetMap, zones, od, graph, buildings] = await Promise.all(
@@ -298,8 +315,8 @@ async function start() {
       "base.json",
       "road.json",
       "zones.json",
-      "commutes.bin",
-      "streets.bin",
+      "commutes.z.bin",
+      "streets.z.bin",
       "buildings.bin",
     ].map(file),
   );
@@ -307,7 +324,9 @@ async function start() {
   $("source").innerHTML =
     '<a href="https://lehd.ces.census.gov/data/">US Census LODES 8</a> · Texas 2022 JT01 primary jobs. ' +
     num(data.total) +
-    " home–work links aggregated to 500 m cells between Round Rock and San Antonio.";
+    " home–work links aggregated to 500 m cells across the Austin and San Antonio metro areas (" +
+    region.counties.length +
+    " counties).";
   roads = streets(graph);
   db = ui.db = footprints(buildings);
   for (const site of s.sites)
@@ -319,6 +338,7 @@ async function start() {
     }
   s.cleared = [...cleared];
   map = createMap(canvas, { ...base, ...streetMap }, data, s, ui);
+  later(buildings);
   $("notice").hidden = true;
   sync = movement(map, s, ui);
   try {
@@ -333,6 +353,40 @@ async function start() {
   }
   setup();
   refresh();
+}
+// Outer footprints download once the view reaches past the first corridor, or
+// after 20 seconds, so they never compete with the first load or first pans.
+function later(core) {
+  const since = performance.now();
+  (function look() {
+    const [l, t] = map.world([0, 0]),
+      [r, b] = map.world([canvas.clientWidth, canvas.clientHeight]);
+    if (
+      performance.now() - since > 20000 ||
+      ![[l, t], [r, t], [l, b], [r, b]].every(corridor)
+    )
+      more(core);
+    else setTimeout(look, 1000);
+  })();
+}
+// Footprints beyond the first corridor come in extra files after the game
+// starts. They follow buildings.bin, so every old footprint id stays the same.
+async function more(core) {
+  try {
+    const parts = await Promise.all(region.buildings.map(file));
+    const all = new Uint8Array(
+      parts.reduce((n, b) => n + b.byteLength, core.byteLength),
+    );
+    let at = 0;
+    for (const b of [core, ...parts]) {
+      all.set(new Uint8Array(b), at);
+      at += b.byteLength;
+    }
+    db = ui.db = footprints(all.buffer);
+    map?.buildings();
+  } catch {
+    // The map works without them; outer buildings are just not drawn.
+  }
 }
 // Forecasts in the background worker. Each request has an id, and only the newest
 // request may replace results or fill a preview, so slow answers never overwrite
@@ -806,10 +860,15 @@ function readFare(id, l) {
   return true;
 }
 const methods = {
-  surface: "Ground level",
-  cut: "Cut & cover",
-  deep: "Deep tunnel",
-  elevated: "Elevated",
+  surface: names.surface,
+  cut: names.cut,
+  deep: names.deep,
+  elevated: names.elevated,
+};
+// Track level as shown: "−28 m", "+8 m", "0 m".
+const level = (k) => {
+  const v = levels[k] ?? 0;
+  return (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(v) + " m";
 };
 // Buses and BRT follow mapped roads. Rail stations go anywhere on land and
 // their track runs between them, whatever the construction.
@@ -827,10 +886,10 @@ const tunnelling = () =>
   !ui.erasing &&
   (!d.editing || d.mode >= 2) &&
   d.points.length > 0;
-// Surface track can't run through a project.
-const crossesSite = (path) =>
+// Surface track can't run through a project. kind: how the path is built.
+const crossesSite = (path, kind = d.method) =>
   d.mode >= 2 &&
-  d.method === "surface" &&
+  kind === "surface" &&
   s.sites.some(
     (l) => l.ring && path.some((v, i) => i && band(path[i - 1], v, l.ring)),
   );
@@ -944,7 +1003,7 @@ function eraseStation(v) {
     Object.assign(d, withoutStation(d, v.p));
     d.via = [];
   }
-  for (const l of using) Object.assign(l, withoutStation(l, v.p));
+  for (const l of using) tidy(Object.assign(l, withoutStation(l, v.p)));
   for (let i = s.lines.length - 1; i >= 0; i--)
     if (s.lines[i].points.length < 2) s.lines.splice(i, 1);
   s.stations.splice(s.stations.indexOf(v), 1);
@@ -957,6 +1016,7 @@ function resetRoute() {
   drafts++;
   d.points = [];
   d.legs = [];
+  d.kinds = [];
   d.via = [];
   delete d.editing;
   delete d.color;
@@ -966,6 +1026,21 @@ function resetRoute() {
 // Station dots are small; fingers need a wider catch radius than a mouse.
 const reach = matchMedia("(pointer: coarse)").matches ? 34 : 18;
 const lineName = (l) => modes[l.mode][0] + " " + (l.id | 0);
+// How a rail line is built, most track first, and its tunnel portals.
+function alignment(l) {
+  const legs = l.legs?.length === l.points.length - 1 ? l.legs : null;
+  const km = (i) =>
+    legs
+      ? legs[i].reduce((a, v, j) => (j ? a + distance(legs[i][j - 1], v) : 0), 0)
+      : distance(l.points[i], l.points[i + 1]);
+  const portals = quote(l, s.owned).levels.filter((v) => v.portal).length;
+  return row(
+    "Alignment",
+    summary(l, km)
+      .map((k) => names[k])
+      .join(" · ") + (portals ? " · " + portals + " portal" + (portals > 1 ? "s" : "") : ""),
+  );
+}
 // A line's colour for markup; saves are user-editable, so only colour syntax passes.
 const ink = (l) =>
   /^(#[0-9a-f]{6}|hsl\(\d{1,3} \d{1,3}% \d{1,3}%\))$/.test(l.color)
@@ -1006,23 +1081,30 @@ function editStop(pos) {
   if (bent && distance(last, pos) < 150)
     return notify("Stations must be at least 150 m apart.");
   const next = bent
-    ? { points: [...d.points, pos], legs: [...d.legs, drawn(last, d.via, pos)] }
+    ? {
+        points: [...d.points, pos],
+        legs: [...d.legs, drawn(last, d.via, pos)],
+        kinds: [...d.kinds, d.method],
+      }
     : k >= 0
       ? removeStop(d, k, leg, d.mode >= 2)
       : addStop(d, pos, insertion(d.points, pos), leg, d.mode >= 2);
   if (typeof next === "string") return notify(next);
-  if (crossesSite(track({ ...next, mode: d.mode })))
+  if (grounded({ ...d, ...next }).some((t) => crossesSite(t, "surface")))
     return notify("Track conflicts with a project. Choose another alignment.");
   // Only new track is checked; older saves may already cross a runway.
-  const strip = blocked(
-    next.legs.filter((v) => !d.legs.includes(v)).map((v) => curve(v, d.mode)),
-    d.mode,
-    d.method,
-  );
-  if (strip) return notify(why(strip, d.mode));
+  for (const [i, v] of next.legs.entries()) {
+    if (d.legs.includes(v)) continue;
+    const strip = blocked(
+      [curve(v, d.mode)],
+      d.mode,
+      kindAt({ ...d, ...next }, i),
+    );
+    if (strip) return notify(why(strip, d.mode));
+  }
   if (d.mode < 3 && quote({ ...d, ...next }, s.owned).rights)
     return notify("Unlock the districts between stations first.");
-  ui.edits.push({ points: d.points, legs: d.legs });
+  ui.edits.push({ points: d.points, legs: d.legs, kinds: d.kinds });
   Object.assign(d, next);
   d.via = [];
   sound.play("place");
@@ -1095,13 +1177,17 @@ function moveBend(hold, p) {
   }
   map.render();
 }
-// Why the route as it now stands can't be built, or "".
-function shapeFault(legs) {
-  const ways = legs.map((v) => curve(v, d.mode));
-  if (ways.some(crossesSite))
-    return "Track conflicts with a project. Bend around it.";
-  const strip = blocked(ways, d.mode, d.method);
-  if (strip) return why(strip, d.mode);
+// Why the route as it now stands can't be built, or "". changed: the
+// numbers of the legs that moved.
+function shapeFault(changed) {
+  // Each stretch is checked as it is built: ground, viaduct or tunnel.
+  for (const j of changed) {
+    const way = curve(d.legs[j], d.mode);
+    if (crossesSite(way, kindAt(d, j)))
+      return "Track conflicts with a project. Bend around it.";
+    const strip = blocked([way], d.mode, kindAt(d, j));
+    if (strip) return why(strip, d.mode);
+  }
   if (d.mode < 3 && quote(d, s.owned).rights)
     return "Unlock the districts on the way first.";
   return "";
@@ -1117,13 +1203,16 @@ function shaped(hold, before, dragged) {
     }
   }
   const changed =
-    hold.via != null ? [] : d.legs.filter((v, j) => v !== before.legs[j]);
+    hold.via != null
+      ? []
+      : d.legs.flatMap((v, j) => (v !== before.legs[j] ? [j] : []));
   const fault = changed.length ? shapeFault(changed) : "";
   if (fault) {
     Object.assign(d, before);
     notify(fault);
   } else {
-    if (hold.via == null) ui.edits.push({ points: before.points, legs: before.legs });
+    if (hold.via == null)
+      ui.edits.push({ points: before.points, legs: before.legs, kinds: d.kinds });
     sound.play("place");
     save();
   }
@@ -1149,8 +1238,10 @@ function editLine(l) {
         ? l.legs
         : l.points.slice(1).map((p, j) => [l.points[j], p]),
     ),
+    kinds: kindsOf(l),
     mode: l.mode,
-    method: l.method,
+    // New stretches start as the line's last one is built.
+    method: l.mode >= 2 ? kindAt(l, l.points.length - 2) : l.method,
     fare: l.fare,
     editing: l.id,
     color: l.color,
@@ -1187,7 +1278,8 @@ function selectStation(p) {
     if (!found)
       return tunnelling()
         ? bend(p)
-        : notify("Select a station dot, or choose Place to add one.");
+        : depthTap(p) ||
+            notify("Select a station dot, or choose Place to add one.");
     if (d.editing) return editStop(found.p);
     const pos = found.p,
       last = d.points.at(-1);
@@ -1210,11 +1302,13 @@ function selectStation(p) {
         const strip = blocked([curve(leg, d.mode)], d.mode, d.method);
         if (strip) return notify(why(strip, d.mode));
         d.legs.push(leg);
+        d.kinds.push(d.method);
       }
       d.points.push(pos);
       if (d.mode < 3 && quote(d, s.owned).rights) {
         d.points.pop();
         d.legs.pop();
+        d.kinds.pop();
         return notify("Unlock the districts between stations first.");
       }
       d.via = [];
@@ -1287,6 +1381,7 @@ function forecastDraft(extra, done, slot) {
       [
         line.mode,
         line.method,
+        line.kinds?.join(),
         line.fare,
         s.lines.length,
         s.month,
@@ -1445,8 +1540,10 @@ function build() {
     ready = d.points.length >= 2;
   ui.hovered = null;
   $("gain").hidden = true;
-  const surface = ready && d.mode >= 2 && d.method === "surface";
-  const path = track(d);
+  // Only ground-level stretches buy out a 20 m right of way.
+  const runs = ready ? grounded(d) : [];
+  const surface = runs.length > 0;
+  const path = runs.flatMap((r, i) => (i ? [null, ...r] : r));
   const strip = surface ? path.join(";") + "|" + cleared.size : "";
   // The buyout review only changes when the route or clearances change.
   if (strip !== reviewed) {
@@ -1471,9 +1568,14 @@ function build() {
   const newKm = line ? Math.max(0, q.km - before.km, shifted) : q.km;
   // In the sandbox, Instant build skips construction time.
   const instant = sandbox && s.instant;
-  const months = adds && !instant ? buildMonths(d.mode, d.method, newKm) : 0;
+  // Tunnels and viaducts take longer; only new legs count.
+  const built = new Set(
+    (line?.legs || []).map((v, i) => JSON.stringify(v) + kindAt(line, i)),
+  );
+  const slow = pace(d, (i) => !built.has(JSON.stringify(d.legs[i]) + kindAt(d, i)));
+  const months = adds && !instant ? buildMonths(d.mode, slow, newKm) : 0;
   const plan = ready
-    ? [d.points.flat().join(), d.mode, d.method, sum.toFixed(3)].join("|")
+    ? [d.points.flat().join(), d.mode, d.kinds.join(), sum.toFixed(3)].join("|")
     : "";
   if (ui.confirm !== plan) ui.confirm = "";
   const confirming = ready && adds && !instant && ui.confirm === plan;
@@ -1516,7 +1618,7 @@ function build() {
     (line
       ? row(
           "Service",
-          modes[d.mode][0] + (d.mode >= 2 ? " · " + methods[d.method] : ""),
+          modes[d.mode][0],
         )
       : '<div class="modes">' +
         modes
@@ -1525,10 +1627,16 @@ function build() {
           )
           .join("") +
         "</div>") +
-    (d.mode >= 2 && !line
-      ? '<small>Track construction</small><div class="pair methods">' +
+    (d.mode >= 2
+      ? '<small>Next stretch</small><div class="pair methods">' +
         Object.entries(methods)
-          .map(([k, v]) => button(k, v, d.method === k ? "active" : ""))
+          .map(([k, v]) =>
+            button(
+              k,
+              v + " <small>" + level(k) + "</small>",
+              d.method === k ? "active" : "",
+            ),
+          )
           .join("") +
         "</div>"
       : "") +
@@ -1545,6 +1653,14 @@ function build() {
       : "") +
     row("Guideway / km", money(q.rate)) +
     row("Platform / stop", money(q.station)) +
+    (q.levels.length
+      ? row(
+          '<span title="Tunnel portals and ramps where the track changes level">Portals · ' +
+            q.levels.length +
+            "</span>",
+          money(q.portals),
+        )
+      : "") +
     (ui.placing || ui.erasing
       ? row(
           "Stations",
@@ -1624,7 +1740,10 @@ function build() {
     '<p class="note">' +
     (line
       ? "New track and stops are paid when you confirm, built over a few months, then added to the line in Lines. Removed track is not refunded."
-      : "Plan stations and track for free. Confirm to pay and start building; once it is built, put it on a line in Lines. Changing service or construction resets the route but keeps stations.") +
+      : "Plan stations and track for free. Confirm to pay and start building; once it is built, put it on a line in Lines. Changing service resets the route but keeps stations.") +
+    (d.mode >= 2
+      ? " Construction can change at any station; going into a tunnel needs a portal."
+      : "") +
     "</p>";
   const estimate = (r, plan) => {
     shift(r);
@@ -1694,12 +1813,14 @@ function build() {
         update();
       }),
     );
-  if (d.mode >= 2 && !line)
+  // Construction applies to the next stretch drawn; the route stays.
+  if (d.mode >= 2)
     for (const k of Object.keys(methods))
       on(k, () => {
         if (k !== d.method) {
-          resetRoute();
           d.method = k;
+          ui.confirm = "";
+          save();
           update();
         }
       });
@@ -1724,6 +1845,7 @@ function build() {
       else {
         d.points.pop();
         d.legs.pop();
+        d.kinds.pop();
       }
       save();
       update();
@@ -1743,7 +1865,7 @@ function build() {
   if (ready)
     on("open", () => {
       if (!readFare("ticket", d)) return;
-      if (review && crossesSite(track(d)))
+      if (review && grounded(d).some((t) => crossesSite(t, "surface")))
         return notify("Track now crosses a development. Change the alignment.");
       if (
         review &&
@@ -1777,20 +1899,24 @@ function build() {
           Object.assign(line, {
             points: d.points,
             legs: d.legs,
+            kinds: d.kinds.slice(),
             cost: (line.cost || 0) + sum,
           });
+          tidy(line);
           notify(lineName(line) + " updated");
           sound.play("update");
         } else {
           const w = startWork(s, {
             points: d.points,
             legs: d.legs,
+            kinds: d.kinds,
             mode: d.mode,
             method: d.method,
             fare: d.fare,
             line: line ? line.id : null,
             cost: sum,
             km: newKm,
+            slow,
           });
           if (instant) {
             // Sandbox: built at once and put on its line straight away.
@@ -1987,7 +2113,7 @@ function network() {
           " · " +
           t.km.toFixed(1) +
           " km</h3>" +
-          (l.mode >= 2 ? row("Alignment", methods[l.method] || "Legacy") : "") +
+          (l.mode >= 2 ? alignment(l) : "") +
           fare(l, "fare" + i) +
           row("Potential commuters", num(t.market)) +
           row(
@@ -2772,7 +2898,7 @@ function click(p) {
   } else if (ui.tab === 5) {
     stationsTab.pick((q) => distance(map.screen(q), map.screen(p)), reach * 1.5);
     return;
-  } else if (ui.tab === 1 || ui.tab === 4) return;
+  } else if (ui.tab === 1 || ui.tab === 4) return void depthTap(p);
   else if (!free && !s.owned.includes(k))
     return notify("Locked tile · use Expand to purchase it");
   else if (ui.tab === 0) selectStation(p);
@@ -2817,6 +2943,72 @@ function draw(p) {
       path.push(a);
   }
   map.render();
+}
+// Track depth: hover a line on a PC, tap it on a phone.
+const toLeg = (p, a, b) => {
+  const x = b[0] - a[0],
+    y = b[1] - a[1],
+    t = Math.max(
+      0,
+      Math.min(1, ((p[0] - a[0]) * x + (p[1] - a[1]) * y) / (x * x + y * y || 1)),
+    );
+  return Math.hypot(p[0] - a[0] - t * x, p[1] - a[1] - t * y);
+};
+// The line and leg under a screen point, within px pixels.
+function trackAt(sp, px) {
+  const w = map.world(sp);
+  let gap = onScreen(px),
+    best = null;
+  for (const l of s.lines) {
+    if (l.id && l.id === d.editing) continue;
+    const legs =
+      l.legs?.length === l.points.length - 1
+        ? l.legs
+        : l.points.slice(1).map((q, i) => [l.points[i], q]);
+    legs.forEach((leg, i) => {
+      for (let j = 1; j < leg.length; j++) {
+        const g = toLeg(w, leg[j - 1], leg[j]);
+        if (g < gap) ((gap = g), (best = { l, i }));
+      }
+    });
+  }
+  return best;
+}
+let depthTimer = 0;
+// Shows the depth of the track at a screen point beside the pointer.
+function depthAt(sp, x, y, px) {
+  const tag = $("depth"),
+    hit = trackAt(sp, px);
+  clearTimeout(depthTimer);
+  if (!hit) return !(tag.hidden = true);
+  const k = kindAt(hit.l, hit.i);
+  tag.innerHTML =
+    '<span style="color:' +
+    ink(hit.l) +
+    '">●</span> ' +
+    lineName(hit.l) +
+    " · " +
+    names[k] +
+    " <b>" +
+    level(k) +
+    "</b>";
+  tag.classList.toggle("under", below(k));
+  tag.style.left = x + 16 + "px";
+  tag.style.top = y - 12 + "px";
+  tag.hidden = false;
+  return true;
+}
+// A tap on track that does nothing else shows its depth for a moment.
+function depthTap(p) {
+  const sp = map.screen(p),
+    shown = depthAt(
+      sp,
+      sp[0],
+      sp[1] + canvas.getBoundingClientRect().top,
+      Math.max(10, reach * 0.6),
+    );
+  if (shown) depthTimer = setTimeout(() => ($("depth").hidden = true), 2500);
+  return shown;
 }
 // Worker and job counts for the 500 m cell under a screen point.
 function inspect(at) {
@@ -2883,15 +3075,19 @@ function pointers() {
   };
   canvas.onpointermove = (e) => {
     if (!touches.has(e.pointerId)) {
-      if (
+      const drafting =
         ui.tab === 0 &&
         !ui.placing &&
         !ui.erasing &&
         !d.editing &&
-        d.points.length &&
-        e.pointerType === "mouse"
-      )
-        hover(e, point(e));
+        d.points.length;
+      if (drafting && e.pointerType === "mouse") hover(e, point(e));
+      // Hovering track shows how deep it runs.
+      // A tapped depth stays up on touch until its timer hides it.
+      if (e.pointerType === "mouse")
+        if (!drafting && !tunnelling() && ui.marker < 0)
+          depthAt(point(e), e.clientX, e.clientY, 8);
+        else $("depth").hidden = true;
       if (ui.heat) inspect(point(e));
       return;
     }
@@ -2954,7 +3150,8 @@ function pointers() {
     painting = picking = false;
     moved = true;
   };
-  canvas.onpointerleave = () => {
+  canvas.onpointerleave = (e) => {
+    if (e.pointerType === "mouse") $("depth").hidden = true;
     if (!ui.cursor) return;
     ui.cursor = null;
     map.render();
@@ -2971,7 +3168,7 @@ const car =
 function setup() {
   document.body.insertAdjacentHTML(
     "beforeend",
-    '<div id="gain" class="gain" hidden></div>',
+    '<div id="gain" class="gain" hidden></div><div id="depth" class="gain depth" hidden></div>',
   );
   const shapes = [
     "M4 8a3 3 0 1 0 0-6 3 3 0 1 0 0 6M4 8v6q0 5 5 5h6M16 19a3 3 0 1 0 6 0 3 3 0 1 0-6 0",
