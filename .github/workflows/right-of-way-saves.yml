@@ -1,7 +1,5 @@
 name: Right of Way saves
 on:
-  push:
-    branches: ['claude/project-thread-dsjzvo']
   pull_request:
     paths:
       - 'right-of-way/**'

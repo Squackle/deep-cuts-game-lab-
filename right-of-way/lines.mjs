@@ -2,6 +2,7 @@
 // without a map or a page.
 import { distance } from "./engine.mjs";
 import { curve } from "./curves.mjs";
+import { unspike } from "./repair.mjs";
 
 // Routes may carry kinds: how each leg is built (depth.mjs). Edits keep them
 // in step with the legs; a new end leg takes the route's chosen method.
@@ -130,8 +131,10 @@ export function removeStop({ points, legs, kinds }, k, leg, keep = false) {
   else {
     if (distance(next[k - 1], next[k]) < 150)
       return "Stops must be at least 150 m apart.";
+    // Where the track ran into the station and straight back out, the joined
+    // leg skips that spur instead of keeping it as a bend.
     const joined = keep
-      ? legs[k - 1].concat(legs[k].slice(1))
+      ? unspike(legs[k - 1].concat(legs[k].slice(1)))
       : leg(next[k - 1], next[k]);
     if (!joined) return "No connected path between the neighbouring stops.";
     paths.splice(k - 1, 2, joined);
@@ -160,7 +163,7 @@ export function withoutStation({ points, legs, kinds }, p) {
   else if (k === points.length - 1)
     (out.splice(k - 1, 1), built?.splice(k - 1, 1));
   else {
-    out.splice(k - 1, 2, paths[k - 1].concat(paths[k].slice(1)));
+    out.splice(k - 1, 2, unspike(paths[k - 1].concat(paths[k].slice(1))));
     built?.splice(k - 1, 2, longer(kinds, paths, k));
   }
   const r = { points: next, legs: next.length > 1 ? out : [] };

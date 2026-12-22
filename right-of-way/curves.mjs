@@ -38,16 +38,19 @@ export function fillets(leg) {
       dot = Math.max(-1, Math.min(1, u1[0] * u2[0] + u1[1] * u2[1])),
       turn = Math.PI - Math.acos(dot);
     if (turn < 0.004) continue;
+    // The arc's ends sit `reach` from the bend, never past the room there:
+    // a bend that doubles back (turn near 180°) gets a tiny radius, not
+    // ends thrown far off down the track (Dec 2026 crash).
     const half = Math.tan(turn / 2),
       t = Math.min(room(k - 1, k === 1), room(k, k === n - 1)),
       r = Math.max(
-        1,
+        Math.min(1, t / half),
         Math.min(t / half, comfort.hug / (1 / Math.cos(turn / 2) - 1)),
       ),
-      reach = r * half,
+      reach = Math.min(r * half, t),
       s = [u1[0] + u2[0], u1[1] + u2[1]],
       sl = Math.hypot(s[0], s[1]) || 1,
-      off = r / Math.cos(turn / 2);
+      off = Math.hypot(r, reach);
     out.push({
       k,
       p: b,

@@ -151,6 +151,7 @@ import { fitFor, offer, offerPrice, yearly } from "./growth.mjs";
 import { clip, deliver, still } from "./picture.mjs";
 import { createSaves, disk } from "./saves-ui.mjs";
 import { fit as fitStore } from "./saves.mjs";
+import { repairSave } from "./repair.mjs";
 const $ = (id) => document.getElementById(id);
 // #net=… opens someone's shared network in a copy that is never saved. It
 // runs like the sandbox, without reading or writing either save.
@@ -310,6 +311,31 @@ if (dailyMode) {
 }
 // The sandbox skips the guide; it has its own paragraph there.
 if (sandbox) (prepare(s), (fresh = false));
+// A visit that ended without leaving the page (the tab crashed or ran out of
+// memory) leaves this mark behind. The next visit then sets aside the route
+// that was open for editing, which is the likeliest cause, and starts paused.
+const bootMark = "right-of-way.boot";
+let recovering = false,
+  setAside = false;
+if (key)
+  try {
+    recovering = localStorage.getItem(bootMark) === key;
+    // Saves from before this mark existed: an open edit of a line is set
+    // aside once, since one could crash every visit (Dec 2026).
+    if (!localStorage.getItem(bootMark + ".v1") && s.draft?.editing != null)
+      recovering = true;
+    localStorage.setItem(bootMark + ".v1", "1");
+    localStorage.setItem(bootMark, key);
+  } catch {}
+if (recovering && s.draft?.points?.length) {
+  try {
+    localStorage.setItem(key + ".setaside", JSON.stringify(s.draft));
+  } catch {}
+  delete s.draft;
+  setAside = true;
+}
+// Routes out of step with themselves are mended before anything draws them.
+const mended = repairSave(s);
 migrate(s);
 migrateFares(s);
 migrateWorks(s);
@@ -4718,6 +4744,15 @@ function watchUpdates() {
     location.reload();
   });
   on("later", () => (box.hidden = true));
+  // A backup picked in the saves panel after the crash (saves-ui.mjs).
+  if (recovering && restored === "loaded")
+    notify("Backup loaded" + (setAside ? "; the route it had open is set aside." : "."));
+  else if (recovering)
+    notify(
+      "Right of Way closed unexpectedly last time. Your city is kept" +
+        (setAside ? "; the route you had open is set aside." : "."),
+    );
+  else if (mended) notify("Some track in your save was out of step and has been mended.");
   updates.check({ force: true });
   setInterval(() => updates.check(), 5 * 60 * 1000);
   addEventListener("focus", () => updates.check());
@@ -4727,6 +4762,12 @@ function watchUpdates() {
   };
 }
 addEventListener("pagehide", save);
+// Leaving the page normally clears the boot mark; a crash leaves it.
+addEventListener("pagehide", () => {
+  try {
+    if (localStorage.getItem(bootMark) === key) localStorage.removeItem(bootMark);
+  } catch {}
+});
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) save();
   else if (window.__rightOfWay) window.__rightOfWay.checkForUpdate();

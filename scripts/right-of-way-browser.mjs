@@ -176,6 +176,79 @@ test("a half-built route survives a reload", async () => {
   await page.close();
 });
 
+test("after a crash, the next visit sets aside the open line edit and keeps the city", async () => {
+  const line = { ...bus([south, downtown, ut]), id: 1 };
+  const draft = {
+    points: [south, ut],
+    legs: [leg(south, ut)],
+    kinds: ["road", "road"],
+    via: [],
+    mode: 0,
+    fare: 1.25,
+    method: "road",
+    editing: 1,
+  };
+  const { page, errors } = await open(save([line], { draft }), {
+    // The last visit never left the page: its boot mark is still there.
+    init: () => {
+      if (!sessionStorage.getItem("marked")) {
+        localStorage.setItem("right-of-way.boot", "right-of-way.tx.1");
+        localStorage.setItem("right-of-way.boot.v1", "1");
+        sessionStorage.setItem("marked", "1");
+      }
+    },
+  });
+  let s = await saved(page);
+  assert.equal(s.lines.length, 1);
+  assert.equal(s.lines[0].points.length, 3, "the line runs as it was");
+  assert.ok(!s.draft?.points?.length, "the edit is set aside");
+  assert.ok(
+    await page.evaluate((k) => JSON.parse(localStorage.getItem(k + ".setaside")).editing, KEY),
+  );
+  // A normal reload leaves the page first, so it is not taken for a crash.
+  await page.evaluate(() => localStorage.removeItem("right-of-way.tx.1.setaside"));
+  await page.reload();
+  await ready(page);
+  assert.equal(
+    await page.evaluate(() => localStorage.getItem("right-of-way.tx.1.setaside")),
+    null,
+  );
+  assert.equal((await saved(page)).lines[0].points.length, 3);
+  // A save from before the mark existed, with a line edit open, is mended once.
+  const old = await open(save([line], { draft }));
+  s = await saved(old.page);
+  assert.ok(!s.draft?.points?.length);
+  assert.equal(s.lines[0].points.length, 3);
+  assert.deepEqual(errors, []);
+  assert.deepEqual(old.errors, []);
+  await page.close();
+  await old.page.close();
+});
+
+test("the city that ran out of memory after a stop came off a line opens again", async () => {
+  // Logan's save from Dec 22 2026 (tests/fixtures): Light rail 15 kept a 2 m
+  // spur where a stop was removed, and every visit ran out of memory.
+  const fixture = readFileSync(
+    new URL("../tests/fixtures/right-of-way-crash-save.json", import.meta.url),
+    "utf8",
+  );
+  const { page, errors } = await open(fixture);
+  const s = await saved(page);
+  const was = JSON.parse(fixture);
+  assert.equal(s.lines.length, was.lines.length, "every line kept");
+  assert.equal(s.stations.length, was.stations.length, "every station kept");
+  assert.equal(s.sites.length, was.sites.length);
+  assert.equal(s.month, was.month);
+  const l = s.lines.find((v) => v.id === 15);
+  assert.deepEqual(l.points, was.lines.find((v) => v.id === 15).points);
+  assert.ok(!JSON.stringify(l.legs).includes("[9348,-3638]"), "the spur is gone");
+  await page.waitForTimeout(3000);
+  await page.click("#tab1");
+  await shot(page, "crashed-city-opens");
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
 test("lines keep their number and colour when another retires; colours don't repeat", async () => {
   const lines = Array.from({ length: 8 }, () => bus([south, downtown]));
   const { page, errors } = await open(save(lines));
