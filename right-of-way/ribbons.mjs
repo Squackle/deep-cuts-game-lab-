@@ -227,4 +227,4 @@ export function laneAt(t, k, d) {
 }
 
 // Ring radius (px) for a station whose ribbons spread `spread` lanes out.
-export const ringRadius = (spread) => Math.max(5, spread * SPACING + 4);
+export const ringRadius = (spread) => (spread ? spread * SPACING + 6 : 5);

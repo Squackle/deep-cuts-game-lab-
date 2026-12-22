@@ -786,7 +786,7 @@ export function createMap(canvas, geo, data, s, ui) {
       g.arc(u, w, radius, 0, Math.PI * 2);
       g.fillStyle = "white";
       g.fill();
-      g.lineWidth = 3;
+      g.lineWidth = v.spread ? 4 : 3;
       // The first line's arc is centred on its left, the next round from it.
       const start = v.angle + Math.PI - Math.PI / n;
       serving.forEach((e, k) => {
