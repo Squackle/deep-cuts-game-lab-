@@ -340,12 +340,27 @@ test("an employer looking for a site buys a cleared lot near a strong station", 
   const panel = page.locator("#panel");
   assert.match(await panel.innerText(), /Region \/ yr/);
   assert.match(await page.locator("#campus").innerText(), /Tech campus\s*3,000 jobs · 11 mo/);
-  await page.mouse.click(...(await at(page, [90, -300])));
+  // A red count on Develop while they look.
+  const badge = () =>
+    page.evaluate(() => {
+      const b = document.querySelector("#tab3"),
+        a = getComputedStyle(b, "::after");
+      return b.classList.contains("badge") ? a.content + " " + a.backgroundColor : "";
+    });
+  assert.equal(await badge(), '"1" rgb(217, 48, 37)');
+  await shot(page, "employer-search");
+  // The pin goes to your cleared lot that fits first and opens it, then to the
+  // fitting station areas.
+  await page.click("#campusFind");
   await page.waitForSelector("#offer");
+  await page.click("#campusFind");
+  await page.waitForTimeout(300);
+  assert.ok(await page.locator("#offer").count(), "the lot stays open");
   assert.match(await page.locator("#offer").innerText(), /Offer to Tech campus · \+\$31\.5/);
   await shot(page, "employer-offer");
   await page.click("#offer");
   await page.waitForFunction(() => !document.querySelector("#campus"));
+  assert.equal(await badge(), "");
   const kept = await page.evaluate((k) => JSON.parse(localStorage.getItem(k)), KEY);
   assert.equal(kept.sites.length, 0);
   assert.equal(kept.growth.campuses.length, 1);

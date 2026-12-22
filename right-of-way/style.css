@@ -2066,10 +2066,35 @@ nav button.badge::after {
   color: #fff;
   font-size: 13px;
 }
+.campus {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.campus > div {
+  flex: 1;
+}
 .campus small {
   display: block;
   margin-top: 2px;
+  color: inherit;
   opacity: 0.8;
+}
+.campus .find {
+  padding: 6px;
+  border: 0;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
+}
+.campus .find svg {
+  display: block;
+  width: 18px;
+  height: 18px;
+}
+nav button.badge.alert::after {
+  background: #d93025;
+  color: #fff;
 }
 /* Travel time from a spot (timing.mjs) */
 #reach {

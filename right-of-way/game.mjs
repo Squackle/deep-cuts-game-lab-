@@ -1027,7 +1027,11 @@ function month() {
   // Each new year the region grows and station areas win their share of it
   // (growth.mjs); big employers start or stop looking for a site.
   const newYear = s.month % 12 === 0;
-  if (newYear) for (const note of yearly(s, booked.areas || [], data)) notify(note);
+  if (newYear) {
+    for (const note of yearly(s, booked.areas || [], data)) notify(note);
+    ui.campusAt = -1;
+    developBadge();
+  }
   // Lines still building up riders need a fresh forecast each month.
   let change =
     newYear ||
@@ -3432,7 +3436,7 @@ function regionRows() {
         .map((v) => named.get(keyOf([v[0], v[1]])) || "")
         .filter(Boolean);
     out +=
-      '<div class="campus" id="campus"><b>▦ ' +
+      '<div class="campus" id="campus"><div><b>▦ ' +
       esc(f.kind) +
       "</b> " +
       num(f.jobs) +
@@ -3444,9 +3448,42 @@ function regionRows() {
         : "Needs ★" + f.need + " · best ★" + f.best) +
       " · " +
       f.acres +
-      " ac cleared land</small></div>";
+      " ac cleared land</small></div>" +
+      (campusSpots().length ? button("campusFind", icon(pin), "find") : "") +
+      "</div>";
   }
   return out;
+}
+// Where the employer could go: your cleared lots that already qualify, then
+// the fitting station areas, best first.
+function campusSpots() {
+  const f = s.growth?.search;
+  if (!f) return [];
+  const lots = s.sites.filter(
+    (v) => v.phase === "ready" && v.ring && fitFor(s.growth, v) && area(v.ring) / 4046.86 >= f.acres,
+  );
+  return [...lots, ...f.fits.map((v) => [v[0], v[1]])];
+}
+// Each press of the pin moves the map to the next spot; a lot opens.
+function campusFind() {
+  const spots = campusSpots();
+  if (!spots.length) return;
+  const v = spots[(ui.campusAt = ((ui.campusAt ?? -1) + 1) % spots.length)];
+  if (Array.isArray(v)) map.focus([v]);
+  else {
+    ui.portfolio = false;
+    ui.drawing = false;
+    ui.site = v;
+    map.focus([v.p]);
+    panel();
+  }
+}
+// A red count on Develop while an employer is looking for land.
+function developBadge() {
+  const n = s.growth?.search ? 1 : 0;
+  $("tab3")?.classList.toggle("badge", n > 0);
+  $("tab3")?.classList.toggle("alert", n > 0);
+  if ($("tab3")) $("tab3").dataset.count = n || "";
 }
 // Offering a cleared lot to the employer that is looking.
 function offerRows(lot) {
@@ -3494,6 +3531,10 @@ function land() {
     ui.portfolio = true;
     panel();
   });
+  if ($("campusFind")) {
+    on("campusFind", campusFind);
+    $("campusFind").title = $("campusFind").ariaLabel = "Locate";
+  }
   if ($("glance"))
     on("glance", () => {
       ui.portfolio = true;
@@ -3626,6 +3667,7 @@ function panel() {
   timing?.update();
   for (let i = 0; i < 6; i++)
     $("tab" + i).classList.toggle("active", ui.tab === i);
+  developBadge();
   $("tabs").parentNode.classList.toggle("wide", ui.tab === 4 || ui.tab === 5);
   deck();
   // Folded: the panel slides away with its content, so the map is clear.
