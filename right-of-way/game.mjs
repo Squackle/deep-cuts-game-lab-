@@ -2931,7 +2931,7 @@ function portfolio() {
     (worn.length
       ? button("refitAll", "Refit " + worn.length + " · " + money(refitAll))
       : "") +
-    '<p class="note">Each stop\'s area takes a set number of new homes and jobs, more as riders use it and more each year it is open. Homes and offices at the same stop add room for each other, and people living nearby keep shops busy. Build past that and leases and rents fall. Buildings wear out after 15 years and last 50, then need rebuilding. Managers set rents, renew leases, refit below 80% and rebuild old buildings.</p>' +
+    '<p class="note">Each stop\'s area takes a set number of new homes and jobs, more as riders use it and more each year it is open. Homes and offices at the same stop add room for each other, and new homes keep shops busy. Build past that and leases and rents fall. Buildings wear out after 15 years and last 50, then need rebuilding. Managers set rents, renew leases, refit below 80% and rebuild old buildings.</p>' +
     (s.sites.length
       ? ""
       : "<p>Build your first development to start collecting rent.</p>");
