@@ -17,8 +17,9 @@ const N = {
 };
 const ticks = [N.C5, N.D5, N.E5, N.G5, N.A5];
 
-// Each sound: notes as [frequency, start (s), length (s), loudness 0–1],
-// plus the shortest gap before the same sound may play again.
+// Each sound: notes as [frequency, start (s), length (s), loudness 0–1,
+// optional frequency it lifts to], plus the shortest gap before the same
+// sound may play again.
 export const recipes = {
   // Placing a station or adding a stop: a short, soft wooden tap.
   place: { gap: 0.09, tone: "tap" },
@@ -55,6 +56,15 @@ export const recipes = {
       [N.G5, 0, 1.6, 0.6],
       [N.E5, 0.18, 1.8, 0.5],
       [N.C6, 0.4, 2.2, 0.45],
+    ],
+  },
+  // An employer starts looking for land: a soft "hmm?", a low note and a
+  // higher one that lifts a little at the end, like a calm question.
+  ask: {
+    gap: 2,
+    notes: [
+      [N.D5, 0, 1.1, 0.5],
+      [N.G5, 0.22, 1.7, 0.45, N.A5],
     ],
   },
   // A ride milestone, grant or finished challenge: a slow rising arpeggio.
@@ -135,7 +145,7 @@ export function createSound({
     return ctx;
   }
 
-  function bell(at, f, length, level) {
+  function bell(at, f, length, level, to) {
     const g = ctx.createGain();
     g.gain.setValueAtTime(0, at);
     g.gain.linearRampToValueAtTime(level, at + 0.025);
@@ -149,6 +159,11 @@ export function createSound({
       const o = ctx.createOscillator();
       o.type = type;
       o.frequency.value = f * mult;
+      // A question's lift: hold the note, then glide up near its start.
+      if (to) {
+        o.frequency.setValueAtTime(f * mult, at + 0.12);
+        o.frequency.exponentialRampToValueAtTime(to * mult, at + 0.42);
+      }
       let src = o;
       if (amount < 1) {
         const a = ctx.createGain();
@@ -187,7 +202,7 @@ export function createSound({
     if (!wake()) return false;
     const at = ctx.currentTime + 0.03;
     if (r.tone === "tap") tap(at);
-    else for (const [f, t, l, v] of r.notes) bell(at + t, f, l, v);
+    else for (const [f, t, l, v, to] of r.notes) bell(at + t, f, l, v, to);
     return true;
   }
 

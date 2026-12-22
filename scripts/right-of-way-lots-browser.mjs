@@ -339,7 +339,9 @@ test("an employer looking for a site buys a cleared lot near a strong station", 
   const { page, errors } = await open({}, JSON.stringify(seeded));
   const panel = page.locator("#panel");
   assert.match(await panel.innerText(), /Region \/ yr/);
-  assert.match(await page.locator("#campus").innerText(), /Tech campus\s*3,000 jobs · 11 mo/);
+  assert.match(await page.locator("#campus").innerText(), /Tech campus\s*⇄ busy stations · 3,000 jobs · 11 mo/);
+  // Its pull shows as a short line with the full reason on hover.
+  assert.equal(await page.locator("#campus .like").getAttribute("title"), "Wants stations with lots of riders");
   // A red count on Develop while they look.
   const badge = () =>
     page.evaluate(() => {
