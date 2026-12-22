@@ -2,6 +2,7 @@ import { colors } from "./map.mjs";
 import { distance, service } from "./engine.mjs";
 import { curve, glide } from "./curves.mjs";
 import { progress } from "./works.mjs";
+import { sprites } from "./sprites.mjs";
 import { below, kindAt } from "./depth.mjs";
 // Precompute paths and entrances once. Each train repeats a round trip on a visual clock.
 function path(points) {
@@ -56,13 +57,17 @@ export function movement(map, s, ui) {
   canvas.style.cssText = "position:absolute;inset:0;pointer-events:none";
   document.querySelector("#map").after(canvas);
   const c = canvas.getContext("2d");
+  // Vehicles and riders go on their own layer above, drawn by the graphics card.
+  const fly = sprites(canvas);
   let routes = [],
     walks = [],
     clock = 0,
     last = 0,
     budget = 3000,
     version = "",
-    dirty = true;
+    dirty = true,
+    worksShown = false,
+    flyShown = false;
   const cache = new Map();
   // Construction under way and finished track waiting for a line.
   let works = [],
@@ -257,7 +262,12 @@ export function movement(map, s, ui) {
       works = (s.works || []).filter((v) => v.legs?.length).map(survey);
       dirty = true;
     }
-    if (!ui.speed && !dirty && ox === oldX && oy === oldY && z === oldZ) {
+    // Nothing to draw and nothing left on screen: skip the frame.
+    const empty = !works.length && !routes.length && !walks.length;
+    if (
+      (!ui.speed && !dirty && ox === oldX && oy === oldY && z === oldZ) ||
+      (empty && !worksShown && !flyShown)
+    ) {
       last = t;
       return;
     }
@@ -268,8 +278,12 @@ export function movement(map, s, ui) {
     clock += (Math.min(80, t - last) * (ui.speed || 0)) / 1000;
     last = t;
     const begin = performance.now();
-    c.clearRect(0, 0, w, h);
+    if (works.length || worksShown) c.clearRect(0, 0, w, h);
     drawWorks(w, h, ox, oy, z, t);
+    worksShown = works.length > 0;
+    fly.begin(w, h);
+    // Fewer riders when zoomed out, where each is a speck.
+    const thin = z >= 0.45 ? 1 : Math.max(0.4, (z - 0.105) / 0.345);
     let remaining = budget;
     for (const r of routes) {
       const n = r.legs.length,
@@ -290,21 +304,22 @@ export function movement(map, s, ui) {
           // One batch alights at this stop while another walks toward the next departure.
           if (time < 2) {
             const [u, v] = map.screen(r.stops[forward ? k : k + 1].p);
-            c.fillStyle = "#142b37";
-            for (let i = 0; i < Math.min(22, r.rides); i++) {
+            const off = Math.ceil(Math.min(22, r.rides) * thin);
+            for (let i = 0; i < off; i++) {
               const f = Math.max(0, 1 - (time - 0.55 - i * 0.035) * 2);
               if (f)
-                c.fillRect(
+                fly.rect(
                   u + Math.cos(i * 2.4) * 13 * f,
                   v + Math.sin(i * 2.4) * 13 * f,
                   2,
                   3,
+                  "#142b37",
                 );
             }
           }
           const count = Math.min(
             remaining,
-            Math.ceil(r.rides / (vehicles * 5)),
+            Math.ceil((r.rides / (vehicles * 5)) * thin),
             600,
           );
           for (let side = 0; side < 2; side++) {
@@ -341,46 +356,41 @@ export function movement(map, s, ui) {
               const sx = a + dx * f + jitter,
                 sy = b + dy * f + ((seed % 17) - 8) * 0.6;
               if (sx < 0 || sy < 0 || sx > w || sy > h) continue;
-              c.fillStyle = "#142b37";
-              c.fillRect(sx | 0, sy | 0, z > 0.45 ? 3 : 2, z > 0.45 ? 5 : 3);
+              fly.rect(
+                sx | 0,
+                sy | 0,
+                z > 0.45 ? 3 : 2,
+                z > 0.45 ? 5 : 3,
+                "#142b37",
+              );
               remaining--;
             }
           }
         }
         if (x < -30 || y < -30 || x > w + 30 || y > h + 30) continue;
-        c.save();
-        c.translate(x, y);
-        c.rotate(angle + (forward ? 0 : Math.PI));
-        const size = r.rail ? 14 : 9;
+        const turn = angle + (forward ? 0 : Math.PI),
+          cos = Math.cos(turn),
+          sin = Math.sin(turn),
+          size = r.rail ? 14 : 9,
+          color = r.color || colors[r.i % colors.length];
         if (r.dark[k]) {
           // Underground: a dark car, the line colour along its roof and a
           // row of lit windows.
-          c.fillStyle = "#050c12";
-          c.fillRect(-size, -5, size * 2, 11);
-          c.fillStyle = "#1a262e";
-          c.fillRect(1 - size, -4, size * 2 - 2, 8);
-          c.fillStyle = r.color || colors[r.i % colors.length];
-          c.fillRect(1 - size, -4, size * 2 - 2, 2);
-          c.fillStyle = "#ffd66b";
+          fly.turned(x, y, cos, sin, -size, -5, size * 2, 11, "#050c12");
+          fly.turned(x, y, cos, sin, 1 - size, -4, size * 2 - 2, 8, "#1a262e");
+          fly.turned(x, y, cos, sin, 1 - size, -4, size * 2 - 2, 2, color);
           for (let wx = 3 - size; wx < size - 4; wx += 4)
-            c.fillRect(wx, -1, 2, 3);
-          c.restore();
+            fly.turned(x, y, cos, sin, wx, -1, 2, 3, "#ffd66b");
           continue;
         }
-        c.fillStyle = "#102a39";
-        c.fillRect(-size, -5, size * 2, 11);
-        c.fillStyle = "#fff";
-        c.fillRect(1 - size, -4, size * 2 - 2, 8);
-        c.fillStyle = r.color || colors[r.i % colors.length];
-        c.fillRect(2 - size, -3, size * 2 - 7, 6);
-        c.fillStyle = "#153446";
-        c.fillRect(size - 4, -3, 2, 6);
-        if (r.rail) c.fillRect(-1, -4, 2, 8);
-        c.restore();
+        fly.turned(x, y, cos, sin, -size, -5, size * 2, 11, "#102a39");
+        fly.turned(x, y, cos, sin, 1 - size, -4, size * 2 - 2, 8, "#fff");
+        fly.turned(x, y, cos, sin, 2 - size, -3, size * 2 - 7, 6, color);
+        fly.turned(x, y, cos, sin, size - 4, -3, 2, 6, "#153446");
+        if (r.rail) fly.turned(x, y, cos, sin, -1, -4, 2, 8, "#153446");
       }
     }
     if (z > 0.105) {
-      c.fillStyle = "#142b37";
       const big = z > 0.45;
       for (const k of walks) {
         if (!remaining) break;
@@ -397,7 +407,7 @@ export function movement(map, s, ui) {
         )
           continue;
         // A steady stream, about one walker for every 8 riders, at walking pace.
-        const count = Math.min(20, Math.ceil(k.n / 8)),
+        const count = Math.ceil(Math.min(20, Math.ceil(k.n / 8)) * thin),
           span = 1 + k.long / 120,
           len = Math.hypot(dx, dy) || 1,
           nx = -dy / len,
@@ -408,11 +418,13 @@ export function movement(map, s, ui) {
           const sx = a + dx * f + nx * side * 1.6,
             sy = b + dy * f + ny * side * 1.6;
           if (sx < 0 || sy < 0 || sx > w || sy > h) continue;
-          c.fillRect(sx | 0, sy | 0, big ? 3 : 2, big ? 5 : 3);
+          fly.rect(sx | 0, sy | 0, big ? 3 : 2, big ? 5 : 3, "#142b37");
           remaining--;
         }
       }
     }
+    fly.end();
+    flyShown = !empty;
     if (performance.now() - begin > 10)
       budget = Math.max(200, (budget * 0.75) | 0);
     else budget = Math.min(3000, budget + 10);

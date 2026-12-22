@@ -2,6 +2,7 @@ import { inside, service, tile } from "./engine.mjs";
 import { track } from "./lines.mjs";
 import { curve, slow } from "./curves.mjs";
 import { fieldLabels, runways } from "./airports.mjs";
+import { sharpness } from "./sharp.mjs";
 import { below, changes, kindAt } from "./depth.mjs";
 import { region } from "./region.mjs";
 export const colors = [
@@ -65,12 +66,14 @@ export function createMap(canvas, geo, data, s, ui) {
     y = 0,
     d = 1,
     dirty = false;
+  // Slow phones draw fewer pixels per screen point (sharp.mjs).
+  const sharp = sharpness(() => resize());
   const screen = ([a, b]) => [cx + (a - x) * z, cy + (b - y) * z];
   const world = ([a, b]) => [x + (a - cx) / z, y + (b - cy) / z];
   function resize() {
     w = canvas.clientWidth;
     h = canvas.clientHeight;
-    const ratio = Math.min(2, devicePixelRatio);
+    const ratio = sharp.ratio;
     if (ratio !== d) tiles.clear();
     d = ratio;
     canvas.width = w * d;
@@ -106,6 +109,7 @@ export function createMap(canvas, geo, data, s, ui) {
   }
   function render() {
     moved = performance.now();
+    sharp.busy();
     if (!dirty) {
       dirty = true;
       requestAnimationFrame(paint);
