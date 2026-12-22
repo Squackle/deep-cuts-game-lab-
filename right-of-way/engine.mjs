@@ -792,7 +792,7 @@ export function forecast(state, data) {
       use,
       (p, r, visit) => near(zones, p, r, visit),
       (z) => home[z] + work[z],
-      { homes: (z) => home[z], month },
+      { month },
     ),
     markets = siteMarkets(sites, stopAreas);
   let rent = 0,

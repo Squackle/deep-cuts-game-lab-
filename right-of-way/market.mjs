@@ -13,13 +13,13 @@ export const market = {
   reach: 900, // m: a stop's area is the land closer to it than to other stops
   merge: 150, // m: stops this close count as one station
   base: 1000, // homes + jobs any station area takes
-  local: 0.2, // ...plus this share of residents and jobs already there
-  riders: 2, // ...plus this many per weekday rider boarding or leaving there
-  grow: 100, // ...plus this many a year since the stop opened
-  growRiders: 0.15, // ...and this many a year per weekday rider there
-  growYears: 30, // growth stops after this many years
-  mix: 0.5, // each new home or job adds room for this many of the other kind
-  shops: 0.05, // shop jobs each resident (new or already there) supports
+  local: 0.1, // ...plus this share of residents and jobs already there
+  riders: 1, // ...plus this many per weekday rider boarding or leaving there
+  grow: 40, // ...plus this many a year since the stop opened
+  growRiders: 0.04, // ...and this many a year per weekday rider there
+  growYears: 20, // growth stops after this many years
+  mix: 0.25, // each new home or job adds room for this many of the other kind
+  shops: 0.1, // shop jobs each new resident keeps busy
   noi: 0.62, // site.rent is stored as 62% of full gross rent
   upkeep: 0.15, // running costs: share of full gross rent, paid even when empty
   tax: 0.018, // property tax: share of assessed value a year (Travis County ~1.8%)
@@ -116,14 +116,14 @@ export function rentRoll(site, uplift = 1, m = null, month = 0) {
 }
 
 // Room an area gains from mixing: new homes and non-shop jobs feed each
-// other up to the smaller of the two, and shop jobs are carried by residents.
-// homes: new residents, jobs: new jobs (shops included), shops: new shop jobs,
-// locals: residents already living there.
-export function mixRoom(homes = 0, jobs = 0, shops = 0, locals = 0) {
+// other up to the smaller of the two, and new residents keep shops busy.
+// (Shoppers already living there count in the area's base room.)
+// homes: new residents, jobs: new jobs (shops included), shops: new shop jobs.
+export function mixRoom(homes = 0, jobs = 0, shops = 0) {
   const s = Math.min(shops, jobs);
   return (
     market.mix * 2 * Math.min(homes, jobs - s) +
-    Math.min(s, market.shops * (homes + locals))
+    Math.min(s, market.shops * homes)
   );
 }
 
@@ -154,7 +154,7 @@ export function grown(since, month, riders = 0) {
 // Station areas from the lines' stops, the existing residents and jobs in
 // each, and the riders using each stop. near(p, r, visit(zone, d)) walks
 // zones; people(zone) gives residents plus jobs; use[node] riders by stop node.
-// o.homes(zone) gives residents alone; o.month is today (for growth).
+// o.month is today (for growth).
 export function areas(lines, use, near, people, o = {}) {
   const out = [],
     month = o.month ?? 0;
@@ -174,7 +174,6 @@ export function areas(lines, use, near, people, o = {}) {
           riders,
           since,
           people: 0,
-          locals: 0,
           built: 0,
           pipeline: 0,
         });
@@ -187,10 +186,7 @@ export function areas(lines, use, near, people, o = {}) {
       if (!b || d < b[1]) best.set(z, [i, d]);
     }),
   );
-  for (const [z, [i]] of best) {
-    out[i].people += people(z);
-    if (o.homes) out[i].locals += o.homes(z);
-  }
+  for (const [z, [i]] of best) out[i].people += people(z);
   for (const a of out) {
     a.grown = grown(a.since, month, a.riders);
     a.room =
@@ -229,7 +225,7 @@ export function siteMarkets(sites, list) {
       (a.pipeline += h + j), (a.ph += h), (a.pj += j), (a.ps += k);
   });
   for (const a of list) {
-    a.mixed = mixRoom(a.homes, a.jobs, a.shops, a.locals || 0);
+    a.mixed = mixRoom(a.homes, a.jobs, a.shops);
     a.fill = a.built / (a.room + a.mixed);
   }
   return sites.map((s, i) => {
@@ -245,12 +241,11 @@ export function siteMarkets(sites, list) {
       pipeline: Math.round(a ? a.pipeline : 0),
       used: Math.round(used * 1000) / 1000,
       // For what-ifs (roomWith): the area's room before mixing, what is
-      // open and under way there by kind, and residents already there.
+      // open and under way there by kind.
       base: Math.round(a ? a.room : market.base / 2),
       homes: a ? a.homes + a.ph : 0,
       jobs: a ? a.jobs + a.pj : 0,
       shops: a ? a.shops + a.ps : 0,
-      locals: a ? Math.round(a.locals || 0) : 0,
       ...fit(used),
     };
   });
@@ -266,7 +261,6 @@ export function roomWith(m, add = {}) {
       (m.homes || 0) + (add.residents || 0),
       (m.jobs || 0) + (add.jobs || 0),
       (m.shops || 0) + (add.shops || 0),
-      m.locals || 0,
     )
   );
 }

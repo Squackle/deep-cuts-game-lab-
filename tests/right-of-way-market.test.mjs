@@ -111,9 +111,10 @@ test("sites by one stop share its demand; riders add room", () => {
   assert.equal(m[0].built, 4000);
   assert.equal(m[1].built, 4000);
   assert.equal(m[0].pipeline, 800);
-  // 3,500 new residents and 500 office jobs: the jobs make room for 500 homes.
-  assert.equal(m[0].room, Math.round(list[0].room + 500));
-  assert.ok(Math.abs(m[0].used - 4000 / (list[0].room + 500)) < 1e-3);
+  // 3,500 new residents and 500 office jobs: they make room for 250 more.
+  const mix = 500 * 2 * market.mix;
+  assert.equal(m[0].room, Math.round(list[0].room + mix));
+  assert.ok(Math.abs(m[0].used - 4000 / (list[0].room + mix)) < 1e-3);
   assert.ok(m[0].cap < 1);
   assert.equal(m[2].area, 1);
   assert.equal(m[2].cap, 1);
@@ -163,11 +164,13 @@ test("a stop's room grows each year it is open, faster when busy", () => {
     areas(lines, new Float64Array([riders]), none, () => 0, { month })[0];
   assert.equal(at(0, 0).room, market.base);
   assert.equal(at(120, 0).room, market.base + 10 * market.grow);
-  // A busy stop (2,000 riders a day) takes about 4,000 more in a decade.
+  // A busy stop grows faster than a quiet one.
   const busy = at(120, 2000).room - at(0, 2000).room;
-  assert.ok(busy > 3500 && busy < 4500, String(busy));
-  // Growth stops after 30 years.
-  assert.equal(at(12 * 30, 500).room, at(12 * 80, 500).room);
+  assert.equal(busy, 10 * (market.grow + 2000 * market.growRiders));
+  assert.ok(busy > at(120, 0).room - at(0, 0).room);
+  // Growth stops after growYears.
+  assert.equal(at(12 * market.growYears, 500).room, at(12 * 80, 500).room);
+  assert.ok(at(12 * market.growYears - 12, 500).room < at(12 * 80, 500).room);
   assert.equal(grown(0, -5, 100), 0);
   // The oldest line through a stop sets its age; lines without a date count as old.
   const two = [...one({ opened: 100 }), ...one({ opened: 40 })];
@@ -181,24 +184,23 @@ test("homes, jobs and shops at one stop feed each other", () => {
   assert.equal(mixRoom(0, 1000), 0);
   assert.equal(mixRoom(1000, 1000), 1000 * 2 * market.mix);
   assert.equal(mixRoom(1000, 300), 300 * 2 * market.mix);
-  // Shops are carried by residents, new or already living there.
-  assert.equal(mixRoom(0, 100, 100, 2000), 100);
-  assert.equal(mixRoom(0, 300, 300, 2000), 2000 * market.shops);
+  // New residents keep shops busy.
+  assert.equal(mixRoom(0, 100, 100), 0);
+  assert.equal(mixRoom(2000, 100, 100), 100);
+  assert.equal(mixRoom(2000, 300, 300), 2000 * market.shops);
   const list = () =>
-    areas(one(), new Float64Array([0]), (p, r, v) => v(0, 10), () => 0, {
-      homes: () => 0,
-    });
+    areas(one(), new Float64Array([0]), (p, r, v) => v(0, 10), () => 0);
   const apts = block({ residents: 900, jobs: 0 }),
     offices = block({ residents: 0, jobs: 900 });
   const alone = siteMarkets([apts, block({ residents: 900, jobs: 0 })], list())[0],
     mixed = siteMarkets([apts, offices], list())[0];
   assert.equal(alone.built, mixed.built);
   assert.ok(mixed.used < alone.used, `${mixed.used} < ${alone.used}`);
-  assert.equal(mixed.room, market.base + 900);
+  assert.equal(mixed.room, market.base + 900 * 2 * market.mix);
   // What-ifs: an office planned next to the apartments counts its mix.
   const m = siteMarkets([apts], list())[0];
   assert.equal(roomWith(m), market.base);
-  assert.equal(roomWith(m, { jobs: 400 }), market.base + 400);
+  assert.equal(roomWith(m, { jobs: 400 }), market.base + 400 * 2 * market.mix);
 });
 
 test("shop jobs come from the plan for old saves", () => {
