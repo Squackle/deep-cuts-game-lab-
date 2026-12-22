@@ -45,6 +45,11 @@ const save = JSON.stringify({
   stations: [south, downtown, ut].map((p) => ({ p })),
 });
 
+// Map tools sit behind the toolbox button; open it before tapping one.
+const tool = async (page, id) => {
+  if (!(await page.locator("#toolbox.open").count())) await page.click("#kit");
+  await page.click("#" + id);
+};
 let browser;
 test.before(async () => (browser = await chromium.launch()));
 test.after(() => browser?.close());
@@ -112,7 +117,7 @@ for (const [name, opts] of [
     };
     const chip = page.locator("#reach");
     assert.ok(await chip.isHidden());
-    await page.click("#clock");
+    await tool(page, "clock");
     await chip.getByText("Tap a spot").waitFor();
     await tap(south);
     await chip.locator("b").first().waitFor();
@@ -173,7 +178,7 @@ for (const [name, opts] of [
 
 test("the view survives a reload without breaking the save", async () => {
   const { page, errors } = await open();
-  await page.click("#clock");
+  await tool(page, "clock");
   const [x, y] = await spot(page, downtown);
   await page.mouse.click(x, y);
   await page.locator("#reach b").first().waitFor();

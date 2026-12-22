@@ -206,13 +206,13 @@ for (const [name, options] of Object.entries(sizes))
     assert.equal(await page.locator(".ladder span").count(), 10);
     await shot("4-lines");
 
+    // Pens wait behind the toolbox, then the pencil.
     const pen = page.locator("#pen0");
-    if (name === "phone") {
-      assert.ok(await pen.isHidden(), "pens fold into one pencil on phones");
-      await page.locator("#pens").click();
-      assert.ok(await pen.isVisible());
-      await shot("5-pens");
-    } else assert.ok(await pen.isVisible());
+    assert.ok(await pen.isHidden(), "pens fold into the toolbox");
+    await page.locator("#kit").click();
+    await page.locator("#pens").click();
+    await pen.waitFor();
+    if (name === "phone") await shot("5-pens");
 
     const saved = await page.evaluate(() =>
       JSON.parse(localStorage.getItem("right-of-way.tx.1")),

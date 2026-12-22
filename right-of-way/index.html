@@ -111,14 +111,18 @@
         </select>
         <p>Deeper colour means more workers per 500 m cell.</p>
       </section>
-      <div id="zoom">
-        <button id="plus" title="Zoom in">+</button
-        ><button id="minus" title="Zoom out">−</button
-        ><button id="center" title="Return to Austin">⌖</button
-        ><button id="clock"></button>
+      <div id="toolbox">
+        <div id="tray">
+          <button id="pens" style="--i: 4"></button
+          ><button id="plus" title="Zoom in" style="--i: 3">+</button
+          ><button id="minus" title="Zoom out" style="--i: 2">−</button
+          ><button id="center" title="Return to Austin" style="--i: 1">⌖</button
+          ><button id="clock" style="--i: 0"></button>
+        </div>
+        <div id="markers"></div>
+        <button id="kit" aria-expanded="false" aria-controls="tray"></button>
       </div>
       <div id="reach" role="status" hidden></div>
-      <div id="markers"></div>
       <div id="goal" role="status" hidden></div>
       <div id="shared" role="status" hidden></div>
       <div id="daily" role="status" hidden></div>
@@ -153,7 +157,8 @@
       </p>
       <p>
         Drag to pan and scroll or pinch to zoom. Use Layers to compare worker
-        homes with jobs and the real system. Tap a colour to sketch anywhere,
+        homes with jobs and the real system. The toolbox holds zoom, the travel-time
+        map and the pencil: tap a colour to sketch anywhere,
         then tap it again to stop. Drawings and progress save in this browser.
       </p>
       <p>

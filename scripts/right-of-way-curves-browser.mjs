@@ -47,6 +47,11 @@ const save = () =>
     stations: [south, ut].map((p) => ({ p })),
   });
 
+// Map tools sit behind the toolbox button; open it before tapping one.
+const tool = async (page, id) => {
+  if (!(await page.locator("#toolbox.open").count())) await page.click("#kit");
+  await page.click("#" + id);
+};
 let browser;
 test.before(async () => (browser = await chromium.launch()));
 test.after(() => browser?.close());
@@ -128,7 +133,7 @@ for (const [name, opts, near] of [
     await page.click("#tab1");
     await page.click("#edit0");
     await page.locator("#panel h2", { hasText: "Edit" }).waitFor();
-    await page.click("#center");
+    await tool(page, "center");
     // The sharp bend slows trains; the panel says by how much.
     await page.locator("#panel .row", { hasText: "Curves" }).waitFor();
     await shot(page, "curves-" + name + "-before");
