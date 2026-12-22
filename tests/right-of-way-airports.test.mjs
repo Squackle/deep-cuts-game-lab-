@@ -49,17 +49,21 @@ test("FAA 2025 boardings become trips a day at AUS and SAT", () => {
 });
 
 test("every runway is in the study area at about its published length", () => {
-  // Published lengths in metres (FAA via AirNav), in table order.
+  // Published lengths in metres (FAA via AirNav and OurAirports), in table order.
   const lengths = [
     3734, 2743, 2592, 2591, 1682, 1524, 1258, 1836, 1929, 1707, 1589, 1982,
     1635, 3520, 2545, 2546,
+    // Wider metro airfields (published lengths, feet x 0.3048).
+    1249, 1525, 1219, 1161, 1198, 1220, 1219, 1041, 1526, 914, 914, 1524, 1646, 1052, 1690, 1829, 983, 1036, 1219,
   ];
   assert.equal(runways.length, lengths.length);
   runways.forEach((r, i) => {
     assert.ok(inside([r[2], r[3]]) && inside([r[4], r[5]]), r[0] + r[1]);
     const m = Math.hypot(r[4] - r[2], r[5] - r[3]);
     assert.ok(
-      Math.abs(m - lengths[i]) / lengths[i] < 0.01,
+      // The map's flat projection stretches east-west distances about 1% at
+      // the southern edge (Atascosa County), so allow 1.5%.
+      Math.abs(m - lengths[i]) / lengths[i] < 0.015,
       r[0] + r[1] + " " + m,
     );
   });

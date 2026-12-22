@@ -5,6 +5,8 @@ import { ramp } from "./goals.mjs";
 import { cycleOf, every, vehicles } from "./fleet.mjs";
 import { airports, air, daily } from "./airports.mjs";
 import { prices, relief } from "./fares.mjs";
+import { changes, kindAt } from "./depth.mjs";
+import { region } from "./region.mjs";
 import { curve, slowdown } from "./curves.mjs";
 // Distances in metres, capital in millions USD, time in minutes.
 export const modes = [
@@ -39,27 +41,51 @@ export const adoption = (line, month) => growth(month - (line.opened ?? -1e3));
 export const distance = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 export const tile = ([x, y]) =>
   [Math.floor(x / 4000), Math.floor(y / 4000)].join(",");
-export const inside = ([x, y]) =>
+// The first study area: a 48 km band along I-35 from Round Rock to San Antonio.
+// Kept so every district bought in an old save stays inside.
+export const corridor = ([x, y]) =>
   y >= -32000 &&
   y < 116000 &&
   Math.abs(x + Math.min(72000, Math.max(0, y * 0.78))) < 24000;
+// Guideway $M per km and extra station $M for each way rail track is built.
+export const guideway = { surface: 0, cut: 140, deep: 320, elevated: 85 };
+export const platform = { surface: 0, cut: 32, deep: 75, elevated: 16 };
+// The 13 counties of the Austin-Round Rock-San Marcos and San Antonio-New
+// Braunfels metro areas (region.mjs). Edges are bucketed into 1 km rows so a
+// point only casts its ray against the few edges in its row.
+const rows = new Map();
+for (const r of region.rings)
+  for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2) {
+    const e = [r[i], r[i + 1], r[j], r[j + 1]];
+    for (
+      let k = Math.floor(Math.min(e[1], e[3]) / 1000);
+      k <= Math.floor(Math.max(e[1], e[3]) / 1000);
+      k++
+    ) {
+      if (!rows.has(k)) rows.set(k, []);
+      rows.get(k).push(e);
+    }
+  }
+export function metro([x, y]) {
+  const [l, t, r, b] = region.bounds;
+  if (x < l || x > r || y < t || y > b) return false;
+  let yes = false;
+  for (const [a, c, e, d] of rows.get(Math.floor(y / 1000)) || [])
+    if (c > y !== d > y && x < ((e - a) * (y - c)) / (d - c) + a) yes = !yes;
+  return yes;
+}
+export const inside = (p) => corridor(p) || metro(p);
 export function quote(line, owned) {
-  const { points, mode, legs, method } = line;
+  const { points, mode, legs } = line;
   const [, , perKm, stop, interval, hour, capacity] = modes[mode];
   const [cruise, dwell] = service[mode];
   let km = 0,
-    rights = 0;
-  const rate =
-    mode < 2
-      ? perKm
-      : ({
-          surface: perKm,
-          cut: perKm + 140,
-          deep: perKm + 320,
-          elevated: perKm + 85,
-        }[method] ?? perKm);
-  const station =
-    stop + (mode < 2 ? 0 : { cut: 32, deep: 75, elevated: 16 }[method] || 0);
+    rights = 0,
+    track = 0;
+  // A rail line may change construction from leg to leg; a station is built
+  // for the deepest (dearest) track it serves.
+  const rateOf = (k) => perKm + (mode < 2 ? 0 : (guideway[k] ?? 0));
+  const stationOf = (k) => stop + (mode < 2 ? 0 : (platform[k] ?? 0));
   const times = [0],
     mine = new Set(owned);
   // Rail runs the curves fitted to its bends, slowing for tight ones.
@@ -70,11 +96,13 @@ export function quote(line, owned) {
       leg = curve(leg, mode);
       lost += slowdown(legs[i - 1], cruise).lost;
     }
+    const rate = rateOf(kindAt(line, i - 1));
     for (let j = 1; j < leg.length; j++) {
       const a = leg[j - 1],
         b = leg[j],
         length = distance(a, b) / 1000;
       km += length;
+      track += length * rate;
       const n = Math.ceil(length * 50);
       for (let k = 0; k < n; k++)
         if (
@@ -89,6 +117,19 @@ export function quote(line, owned) {
     }
     times.push((km * 60) / cruise + i * dwell + lost);
   }
+  let stations = 0;
+  for (let i = 0; i < points.length; i++)
+    stations += Math.max(
+      i > 0 ? stationOf(kindAt(line, i - 1)) : 0,
+      i < points.length - 1 ? stationOf(kindAt(line, i)) : 0,
+      points.length < 2 ? stationOf(kindAt(line, 0)) : 0,
+    );
+  const levels = changes(line),
+    portals = levels.reduce((a, v) => a + v.cost, 0);
+  // Per-km and per-stop figures average over the line; before any track they
+  // show the construction chosen.
+  const rate = km ? track / km : rateOf(kindAt(line, 0)),
+    station = points.length ? stations / points.length : stationOf(kindAt(line, 0));
   // Build cost buys the standard fleet. Running costs and capacity follow the
   // line's own minutes between departures (fleet.mjs), which change with demand.
   const cycle = cycleOf(times),
@@ -101,9 +142,12 @@ export function quote(line, owned) {
     station,
     times,
     rights,
+    portals,
+    levels,
     cost:
-      km * rate +
-      points.length * station +
+      track +
+      stations +
+      portals +
       rights * 2 +
       fleet * [0.65, 1, 5, 9, 32][mode],
     expense: (running * hour * 16 * 30) / 1e6,

@@ -20,7 +20,7 @@ function run(lines, sites = []) {
   return forecast({ lines, sites, owned }, data);
 }
 test("Texas commute extract conserves home and job totals", () => {
-  assert.equal(data.total, 1288352);
+  assert.equal(data.total, 1771745);
   for (const a of [data.home, data.work])
     assert.equal(
       a.reduce((n, v) => n + v),

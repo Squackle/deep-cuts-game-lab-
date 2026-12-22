@@ -67,7 +67,11 @@
           <option>San Marcos</option>
           <option>New Braunfels</option>
           <option>San Antonio</option>
-          <option>Full corridor</option>
+          <option>Georgetown</option>
+          <option>Elgin</option>
+          <option>Bastrop</option>
+          <option>Dripping Springs</option>
+          <option>Whole map</option>
         </select>
         <button id="layers">Layers</button>
       </div>
@@ -115,6 +119,7 @@
       <div id="reach" role="status" hidden></div>
       <div id="markers"></div>
       <div id="goal" role="status" hidden></div>
+      <div id="shared" role="status" hidden></div>
       <div id="coach" role="status" hidden>
         <b>1/4</b><span id="coachText"></span
         ><button id="coachSkip" aria-label="Skip tips" title="Skip tips">
@@ -164,8 +169,12 @@
         Between stations, tap the map to add bends: rail track runs straight
         from bend to bend, so it can skirt buildings or follow a real rail
         corridor, and buses follow the streets through each one. Price, travel
-        time and runway checks follow the drawn track. Each line has one construction method. Ground-level
-        projects purchase a 20 m strip and remove intersecting buildings. The
+        time and runway checks follow the drawn track. Construction can change
+        at any station: ground level, elevated (+8 m), cut &amp; cover (−10 m) or
+        deep tunnel (−28 m). Track going into a tunnel needs a portal ($20M to
+        $70M for light rail, more for heavier trains); hover or tap track to see
+        its depth. Ground-level stretches purchase a 20 m strip and remove
+        intersecting buildings. The
         model omits grade, bridges, easements and utility engineering.
       </p>
       <p>
@@ -192,8 +201,11 @@
           href="https://services2.arcgis.com/iDGPUUUgFO4fjN9P/arcgis/rest/services/Texas_Land_Parcels/FeatureServer/0"
           >2024 Texas parcel data</a
         >
-        in 408 two-kilometre cells with five or more usable records. Other
-        locations, including central Austin, use a distance-based estimate. The
+        in 5,133 two-kilometre cells with five or more usable records (thin
+        rural cells beyond the I-35 corridor share their 4 km square's
+        median). Other locations, including central Austin, use a
+        distance-based estimate. The map covers the 13 counties of the Austin
+        and San Antonio metro areas. The
         game models site boundaries and costs, not legal ownership or actual
         offers.
       </p>
@@ -265,6 +277,12 @@
         and lines open the moment you build them (switch Build time to Real
         for construction months). Milestones, grants and challenges are off.
         The sandbox has its own save, so your city is never touched.
+      </p>
+      <h3>Share</h3>
+      <p>
+        Share on the Lines tab makes a link with your network and its stats
+        inside it. Opening one shows that network without touching your own
+        saves; Remix copies it into your sandbox to change.
       </p>
       <div class="modes-row">
         <button id="mode" class="primary">Open sandbox</button>

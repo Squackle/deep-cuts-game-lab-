@@ -1,6 +1,8 @@
-import { distance, inside, tile } from "./engine.mjs";
+import { corridor, distance, inside, tile } from "./engine.mjs";
+import { region } from "./region.mjs";
 import { rules } from "./economy.mjs";
-import { track } from "./lines.mjs";
+import { kindAt } from "./depth.mjs";
+import { curve } from "./curves.mjs";
 export const sqft = 10.76391;
 export function area(p) {
   let a = 0;
@@ -99,8 +101,7 @@ export function validSite(p, s, water) {
     return "Keep the station outside your project.";
   for (const line of s.lines)
     if (
-      line.method === "surface" &&
-      track(line).some((v, i, t) => i && band(t[i - 1], v, p))
+      grounded(line).some((t) => t.some((v, i) => i && band(t[i - 1], v, p)))
     )
       return "Keep clear of surface track.";
   return "";
@@ -161,6 +162,7 @@ const key = ([x, y]) => [Math.floor(x / 2000), Math.floor(y / 2000)].join(",");
 export function hasRate(p) {
   return key(p) in rates;
 }
+const big = region.towns.filter((t) => t[3] >= 10000);
 export function landRate([x, y]) {
   if (hasRate([x, y])) return rates[key([x, y])];
   const km =
@@ -171,11 +173,16 @@ export function landRate([x, y]) {
       Math.hypot(x + 36700, y - 62700),
       Math.hypot(x - 6200, y + 26700),
     ) / 1000;
+  // Beyond the first corridor, towns of 10,000 or more also lift nearby land.
+  let far = Infinity;
+  if (!corridor([x, y]))
+    for (const [, a, b, n] of big)
+      far = Math.min(far, Math.hypot(x - a, y - b) / 1000);
   return (
     1.8 +
     175 * Math.exp(-km / 1.8) +
     20 * Math.exp(-km / 10) +
-    24 * Math.exp(-town / 3)
+    24 * Math.exp(-Math.min(town, far) / 3)
   );
 }
 // Appraised land value of a 4 × 4 km district in $M: one sample per square
@@ -202,14 +209,32 @@ export function districtPrice(k, people = 0) {
     Math.round(people / rules.districtPeople),
   );
 }
+// A rail line's ground-level track, as one path per run of surface legs.
+export function grounded(line) {
+  if (line.mode < 2) return [];
+  const legs =
+    line.legs?.length === line.points.length - 1
+      ? line.legs
+      : line.points.slice(1).map((p, i) => [line.points[i], p]);
+  const out = [];
+  let run = null;
+  legs.forEach((leg, i) => {
+    if (kindAt(line, i) !== "surface") return (run = null);
+    if (!run) out.push((run = [leg[0]]));
+    run.push(...curve(leg, line.mode).slice(1));
+  });
+  return out;
+}
+// Buyout review. A rail path may hold nulls between runs of surface track.
 export function impact(path, rail, db, cleared) {
   const hits = new Map();
   let land = 0;
   if (rail) {
     for (let i = 1; i < path.length; i++) {
       const a = path[i - 1],
-        b = path[i],
-        n = Math.ceil(distance(a, b) / 500);
+        b = path[i];
+      if (!a || !b) continue;
+      const n = Math.ceil(distance(a, b) / 500);
       for (let j = 0; j < n; j++) {
         const p = a.map((v, k) => v + ((b[k] - v) * (j + 0.5)) / n);
         land += (landRate(p) * distance(a, b) * 20 * sqft) / n;

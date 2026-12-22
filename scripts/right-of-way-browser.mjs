@@ -635,24 +635,52 @@ test("riders walk between two lines' stations a few hundred metres apart", async
     mid[0] + (x - mid[0]) * k,
     mid[1] + (y - mid[1]) * k,
   ]);
+  // Riders are drawn by the graphics card, so read them from screenshots:
+  // dark rider pixels that are not there with the moving layer hidden.
+  const layer = (shown) =>
+    page.evaluate((shown) => {
+      for (const c of document.querySelectorAll("#map ~ canvas"))
+        c.style.visibility = shown ? "" : "hidden";
+    }, shown);
+  const pixels = async () =>
+    "data:image/png;base64," + (await page.screenshot()).toString("base64");
+  await layer(false);
+  const bare = await pixels();
+  await layer(true);
   let hits = 0;
   for (let i = 0; i < 16; i++) {
     await page.waitForTimeout(200);
-    hits += await page.evaluate(([[x0, y0], [x1, y1]]) => {
-      const c = document.querySelector("#map").nextElementSibling,
-        r = c.getBoundingClientRect(),
-        g = c.getContext("2d");
-      let n = 0;
-      // Dark rider pixels in a thin band along the middle 60% of the walk.
-      for (let t = 0.2; t <= 0.8; t += 0.02) {
-        const px = Math.round(x0 + (x1 - x0) * t - r.left),
-          py = Math.round(y0 + (y1 - y0) * t - r.top);
-        const { data } = g.getImageData(px - 4, py - 4, 9, 9);
-        for (let j = 0; j < data.length; j += 4)
-          if (data[j + 3] > 200 && data[j] < 40 && data[j + 2] < 80) n++;
-      }
-      return n;
-    }, ends);
+    hits += await page.evaluate(
+      async ([ends, bare, now]) => {
+        const read = async (src) => {
+          const img = new Image();
+          img.src = src;
+          await img.decode();
+          const c = document.createElement("canvas");
+          c.width = img.width;
+          c.height = img.height;
+          const g = c.getContext("2d");
+          g.drawImage(img, 0, 0);
+          return g;
+        };
+        const [a, b] = [await read(bare), await read(now)],
+          k = a.canvas.width / innerWidth,
+          [[x0, y0], [x1, y1]] = ends;
+        const dark = (d, j) => d[j] < 40 && d[j + 2] < 80;
+        let n = 0;
+        // Dark rider pixels in a thin band along the middle 60% of the walk.
+        for (let t = 0.2; t <= 0.8; t += 0.02) {
+          const px = Math.round((x0 + (x1 - x0) * t) * k),
+            py = Math.round((y0 + (y1 - y0) * t) * k);
+          const was = a.getImageData(px - 4, py - 4, 9, 9).data,
+            is = b.getImageData(px - 4, py - 4, 9, 9).data;
+          for (let j = 0; j < is.length; j += 4)
+            if (dark(is, j) && !dark(was, j)) n++;
+        }
+        return n;
+      },
+      [ends, bare, await pixels()],
+    );
   }
   await shot(page, "walking-transfer");
   assert.ok(hits > 0, "riders seen walking between the stations");
@@ -831,7 +859,7 @@ test("runways are black and only tunnels go under them", async () => {
   // Every airfield is named, near and far.
   await page.selectOption("#city", "San Antonio");
   await shot(page, "airfields-san-antonio");
-  await page.selectOption("#city", "Full corridor");
+  await page.selectOption("#city", "Whole map");
   await shot(page, "airfields-corridor");
   assert.deepEqual(errors, []);
   await page.close();
@@ -883,6 +911,92 @@ test("real rail lines show from Layers, and rail bends on them follow the track"
   await page.reload();
   await ready(page);
   assert.equal(await page.isChecked("#rails"), true);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test("one rail line mixes ground level and tunnel, pays for a portal, and shows depth on hover", async () => {
+  const { page, errors } = await open(save([], { cash: 9000 }));
+  await page.click("#connect");
+  await page.click("#mode2");
+  await page.click("#surface");
+  await page.mouse.click(...(await spot(page, south)));
+  await page.mouse.click(...(await spot(page, downtown)));
+  // Construction changes for the next stretch; the route stays.
+  await page.click("#deep");
+  let s = await saved(page);
+  assert.equal(s.draft.points.length, 2, "switching construction keeps the route");
+  await page.mouse.click(...(await spot(page, ut)));
+  await page.locator("#panel .row", { hasText: "Portals · 1" }).waitFor();
+  s = await saved(page);
+  assert.deepEqual(s.draft.kinds, ["surface", "deep"]);
+  await shot(page, "mixed-draft");
+  await page.click("#open");
+  await page.click("#open");
+  s = await saved(page);
+  assert.deepEqual(s.works[0].kinds, ["surface", "deep"]);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+const mixed = () => ({
+  points: [south, downtown, ut],
+  legs: [
+    [south, downtown],
+    [downtown, ut],
+  ],
+  mode: 2,
+  fare: 2.5,
+  method: "surface",
+  kinds: ["surface", "deep"],
+  id: 1,
+  color: "#ed5027",
+});
+const middle = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+
+test("PC: hovering track shows how deep it runs, and Lines names the portal", async () => {
+  const { page, errors } = await open(save([mixed()], { cash: 9000 }));
+  const tag = page.locator("#depth");
+  await page.mouse.move(...(await spot(page, middle(downtown, ut))));
+  await tag.waitFor({ state: "visible" });
+  assert.match(await tag.innerText(), /Deep tunnel\s+−28 m/);
+  await shot(page, "depth-hover-deep");
+  await page.mouse.move(...(await spot(page, middle(south, downtown))));
+  await page.waitForFunction(() =>
+    /Ground level\s+0 m/.test(document.getElementById("depth").innerText),
+  );
+  await page.mouse.move(...(await spot(page, [-3500, 3500])));
+  await tag.waitFor({ state: "hidden" });
+  await page.click("#tab1");
+  await page
+    .locator("#panel .row", { hasText: /Alignment.*1 portal/ })
+    .waitFor();
+  // Close in on the portal at downtown with trains running: the portal dome
+  // and dark trains with lit windows in the tunnel.
+  await page.click("#sp1");
+  await page.mouse.move(...(await spot(page, downtown)));
+  for (let i = 0; i < 6; i++) await page.mouse.wheel(0, -200);
+  await page.waitForTimeout(2500);
+  await shot(page, "portal-and-tunnel-trains");
+  await page.waitForTimeout(2500);
+  await shot(page, "portal-and-tunnel-trains-2");
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test("phone: tapping track in Lines shows its depth for a moment", async () => {
+  const { page, errors } = await open(save([mixed()], { cash: 9000 }), {
+    viewport: { width: 390, height: 844 },
+    isMobile: true,
+    hasTouch: true,
+  });
+  await page.click("#tab1");
+  await page.touchscreen.tap(...(await spot(page, middle(downtown, ut))));
+  const tag = page.locator("#depth");
+  await tag.waitFor({ state: "visible" });
+  assert.match(await tag.innerText(), /Deep tunnel\s+−28 m/);
+  await shot(page, "depth-tap-phone");
+  await tag.waitFor({ state: "hidden", timeout: 5000 });
   assert.deepEqual(errors, []);
   await page.close();
 });

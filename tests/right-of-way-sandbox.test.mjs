@@ -34,8 +34,8 @@ test("every district in the study area is open", () => {
   assert.equal(new Set(all).size, all.length);
   for (const k of all) assert.ok(inside(k.split(",").map((v) => v * 4000 + 2000)), k);
   // Nothing inside the study area is missed.
-  for (let y = -20; y < 40; y++)
-    for (let x = -40; x < 20; x++)
+  for (let y = -20; y < 50; y++)
+    for (let x = -50; x < 20; x++)
       if (inside([x * 4000 + 2000, y * 4000 + 2000])) assert.ok(all.includes(x + "," + y), x + "," + y);
   const s = sandboxState();
   assert.deepEqual(new Set(s.owned), new Set(all));

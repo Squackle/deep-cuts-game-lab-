@@ -177,3 +177,26 @@ test("the profit preview and the 25% fare share read the new fares", () => {
   // farebox / ops is what the padlock checks.
   assert.ok(hi.farebox / hi.ops !== lo.farebox / lo.ops);
 });
+
+test("share links carry the fare type, rate and off-peak discount", async () => {
+  const { decode, encode, pack, unpack } = await import("../right-of-way/share.mjs");
+  const results = { rides: 0, net: 0, stats: [] };
+  const lines = [
+    { ...north, fareKind: "km", fare: 1.25, perKm: 0.12, offPeak: 0.25 },
+    { ...regional, kinds: ["surface", "deep", "surface", "surface"], fareKind: "zone", fare: 3, perZone: 0.5 },
+    { ...regional, id: 3 },
+  ];
+  const got = await decode(await encode(pack({ month: 5, lines, stations: [] }, results)));
+  assert.equal(got.lines[0].fareKind, "km");
+  assert.equal(got.lines[0].perKm, 0.12);
+  assert.equal(got.lines[0].offPeak, 0.25);
+  assert.equal(got.lines[1].fareKind, "zone");
+  assert.equal(got.lines[1].perZone, 0.5);
+  assert.equal(got.lines[1].kinds.length, 4);
+  // Plain flat lines stay as short as before.
+  const o = pack({ month: 5, lines, stations: [] }, results);
+  assert.equal(o.L[2].length, 9);
+  assert.equal(kindOf(unpack(o).lines[2]), "flat");
+  o.L[0][10] = [9, 1, 0];
+  assert.throws(() => unpack(o), /fare type/);
+});

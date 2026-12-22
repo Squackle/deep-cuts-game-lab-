@@ -232,6 +232,11 @@ for (const [profile, opts] of Object.entries(profiles))
       );
     }
     const data = requests.filter((u) => /\.(bin|json)(\?|$)/.test(u));
+    // Map pixels per screen point at the end (slow phones step down; sharp.mjs).
+    const sharp = await page.evaluate(() => {
+      const c = document.querySelector("#map");
+      return +(c.width / c.clientWidth).toFixed(2);
+    });
     rows.push({
       profile,
       label,
@@ -239,6 +244,7 @@ for (const [profile, opts] of Object.entries(profiles))
       load,
       downloads: data.length,
       planning,
+      sharp,
     });
     console.log(
       profile,
@@ -261,13 +267,13 @@ const table = [
         `| ${r.profile} | ${r.label} | ${r.view} | ${r.fps.toFixed(1)} | ${r.p95.toFixed(1)} | ${r.worst.toFixed(0)} |`,
     ),
   "",
-  "| Profile | Build | Load (ms) | Map data requests while playing | Line preview after 2nd tap (ms) |",
-  "|---|---|---|---|---|",
+  "| Profile | Build | Load (ms) | Map data requests while playing | Line preview after 2nd tap (ms) | Map pixels per point at end |",
+  "|---|---|---|---|---|---|",
   ...rows
     .filter((r) => r.view === "load")
     .map(
       (r) =>
-        `| ${r.profile} | ${r.label} | ${r.load} | ${r.downloads} | ${r.planning ?? "n/a"} |`,
+        `| ${r.profile} | ${r.label} | ${r.load} | ${r.downloads} | ${r.planning ?? "n/a"} | ${r.sharp} |`,
     ),
 ].join("\n");
 console.log(table);

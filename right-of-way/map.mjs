@@ -2,6 +2,9 @@ import { inside, service, tile } from "./engine.mjs";
 import { track } from "./lines.mjs";
 import { curve, slow } from "./curves.mjs";
 import { fieldLabels, runways } from "./airports.mjs";
+import { sharpness } from "./sharp.mjs";
+import { below, changes, kindAt } from "./depth.mjs";
+import { region } from "./region.mjs";
 export const colors = [
   "#ed5027",
   "#2365cf",
@@ -17,6 +20,10 @@ export const places = [
   ["San Marcos", -19200, 42500],
   ["New Braunfels", -36700, 62700],
   ["San Antonio", -72200, 93500],
+  ["Georgetown", 6350, -40620],
+  ["Elgin", 35970, -9160],
+  ["Bastrop", 41270, 17360],
+  ["Dripping Springs", -33150, 8520],
 ];
 const labels = [
   ["Downtown", -10, -300],
@@ -37,6 +44,15 @@ const labels = [
   ["Schertz", -51600, 78700],
   ["Pflugerville", 12100, -19200],
 ];
+// Towns of the wider metro area (2020 census), named once zoomed in enough for
+// their size, skipping any that the lists above already name.
+const towns = region.towns.filter(
+  ([n, a, v]) =>
+    ![...places, ...labels].some(
+      ([m, b, w]) => m === n || Math.hypot(a - b, v - w) < 2500,
+    ),
+);
+const [west, north, east, south] = region.bounds;
 // Airfields are labelled at every zoom, since their runways always show.
 const fields = fieldLabels();
 export function createMap(canvas, geo, data, s, ui) {
@@ -50,12 +66,14 @@ export function createMap(canvas, geo, data, s, ui) {
     y = 0,
     d = 1,
     dirty = false;
+  // Slow phones draw fewer pixels per screen point (sharp.mjs).
+  const sharp = sharpness(() => resize());
   const screen = ([a, b]) => [cx + (a - x) * z, cy + (b - y) * z];
   const world = ([a, b]) => [x + (a - cx) / z, y + (b - cy) / z];
   function resize() {
     w = canvas.clientWidth;
     h = canvas.clientHeight;
-    const ratio = Math.min(2, devicePixelRatio);
+    const ratio = sharp.ratio;
     if (ratio !== d) tiles.clear();
     d = ratio;
     canvas.width = w * d;
@@ -67,19 +85,19 @@ export function createMap(canvas, geo, data, s, ui) {
   }
   function go(index) {
     const dest = places[index];
-    x = dest ? dest[1] : -31500;
-    y = dest ? dest[2] : 42000;
+    x = dest ? dest[1] : (west + east) / 2;
+    y = dest ? dest[2] : (north + south) / 2;
     z = dest
       ? Math.min((w <= 760 ? w * 0.94 : w - 340) / 8800, h / 8500)
       : Math.min(
-          (w <= 760 ? w : w - 330) / 130000,
-          h / (w <= 760 ? 310000 : 160000),
+          (w <= 760 ? w : w - 330) / (east - west + 8000),
+          (w <= 760 ? h * 0.74 : h) / (south - north + 8000),
         );
     render();
   }
   function pan(dx, dy) {
-    x = Math.max(-103000, Math.min(30000, x - dx / z));
-    y = Math.max(-35000, Math.min(120000, y - dy / z));
+    x = Math.max(west, Math.min(east, x - dx / z));
+    y = Math.max(north, Math.min(south, y - dy / z));
     render();
   }
   function zoom(f, p = [cx, cy]) {
@@ -91,6 +109,7 @@ export function createMap(canvas, geo, data, s, ui) {
   }
   function render() {
     moved = performance.now();
+    sharp.busy();
     if (!dirty) {
       dirty = true;
       requestAnimationFrame(paint);
@@ -453,13 +472,13 @@ export function createMap(canvas, geo, data, s, ui) {
     for (let L = -8; L <= -6; L++) {
       const size = span(L);
       for (
-        let i = Math.floor(-128000 / size);
-        i <= Math.floor(55000 / size);
+        let i = Math.floor((west - 25000) / size);
+        i <= Math.floor((east + 25000) / size);
         i++
       )
         for (
-          let j = Math.floor(-60000 / size);
-          j <= Math.floor(145000 / size);
+          let j = Math.floor((north - 25000) / size);
+          j <= Math.floor((south + 25000) / size);
           j++
         ) {
           let near = false;
@@ -651,29 +670,74 @@ export function createMap(canvas, geo, data, s, ui) {
   function route(l, i, dashed, box) {
     if (!l.points.length) return;
     const col = l.color || colors[i % colors.length];
-    const runs = pieces(way(l), box);
-    const stroke = (color, width) => {
+    const legs =
+      l.legs?.length === l.points.length - 1
+        ? l.legs
+        : l.points.slice(1).map((p, j) => [l.points[j], p]);
+    // Stretches built the same way are drawn as one path; a line may mix
+    // ground level, viaduct and tunnel (depth.mjs).
+    const groups = [];
+    legs.forEach((leg, j) => {
+      const k = kindAt(l, j),
+        last = groups.at(-1);
+      // Rail legs are drawn along their curves (curves.mjs).
+      const shaped = curve(leg, l.mode);
+      if (last?.k === k) last.way.push(...shaped.slice(1));
+      else groups.push({ k, way: shaped.slice() });
+    });
+    if (!groups.length) groups.push({ k: kindAt(l, 0), way: l.points });
+    for (const v of groups) v.runs = pieces(v.way, box);
+    const stroke = (runs, color, width) => {
       for (const run of runs) {
         g.lineDashOffset = -run.offset;
         path(run.pts, color, width);
       }
     };
-    if (l.mode >= 2 && l.method === "surface")
-      stroke("#a84b2955", Math.max(10, 20 * z));
-    if (l.mode >= 2 && l.method === "elevated") {
-      g.save();
-      g.translate(0, 5);
-      stroke("#1b283740", 12);
-      g.restore();
-      stroke("#294246", 10);
+    for (const v of groups)
+      if (v.k === "surface") stroke(v.runs, "#a84b2955", Math.max(10, 20 * z));
+    for (const v of groups)
+      if (v.k === "elevated") {
+        g.save();
+        g.translate(0, 5);
+        stroke(v.runs, "#1b283740", 12);
+        g.restore();
+        stroke(v.runs, "#294246", 10);
+      }
+    for (const v of groups) stroke(v.runs, "#fff", 8);
+    for (const v of groups) {
+      if (dashed) g.setLineDash([9, 5]);
+      else if (below(v.k)) g.setLineDash(v.k === "cut" ? [14, 3] : [3, 4]);
+      stroke(v.runs, col, 5);
+      g.setLineDash([]);
     }
-    stroke("#fff", 8);
-    if (dashed) g.setLineDash([9, 5]);
-    else if (l.mode >= 2 && ["cut", "deep"].includes(l.method))
-      g.setLineDash(l.method === "cut" ? [14, 3] : [3, 4]);
-    stroke(col, 5);
-    g.setLineDash([]);
     g.lineDashOffset = 0;
+    // Tunnel portals: a dark dome just inside the tunnel, its round side
+    // pointing in, so entrances and exits read at any zoom.
+    for (const c of changes(l)) {
+      if (!c.portal) continue;
+      const p = l.points[c.at];
+      if (box && !near(p, box[0], box[1], box[2], box[3], 40 / z)) continue;
+      const leg = below(c.to) ? legs[c.at] : legs[c.at - 1],
+        q = below(c.to) ? leg?.[1] : leg?.at(-2);
+      if (!q) continue;
+      const [u, v] = sp(p),
+        [u2, v2] = sp(q),
+        len = Math.hypot(u2 - u, v2 - v) || 1,
+        at = Math.min(24, len / 2),
+        a = Math.atan2(v2 - v, u2 - u),
+        cx = u + ((u2 - u) / len) * at,
+        cy = v + ((v2 - v) / len) * at;
+      g.save();
+      g.beginPath();
+      g.arc(cx, cy, 10, a - Math.PI / 2, a + Math.PI / 2);
+      g.closePath();
+      g.fillStyle = "#1b2837";
+      g.fill();
+      g.lineWidth = 2;
+      g.strokeStyle = "#fff";
+      g.stroke();
+      g.restore();
+    }
     for (const p of l.points)
       if (!box || near(p, box[0], box[1], box[2], box[3], 0))
         dot(p, 5, "white", col, 3);
@@ -798,6 +862,12 @@ export function createMap(canvas, geo, data, s, ui) {
           text(name, clear(name, [a, v], size), size);
         }
     }
+    for (const [name, a, v, people] of towns)
+      if (
+        z > (people >= 20000 ? 0.006 : people >= 5000 ? 0.012 : 0.024) &&
+        near([a, v], l, t, r, b, pad)
+      )
+        text(name, [a, v], z > 0.09 ? 13 : 11, "#2c4b57");
     for (const [name, a, v] of places)
       if ((z <= 0.034 || name !== "Austin") && near([a, v], l, t, r, b, pad))
         text(name.toUpperCase(), [a, v], z < 0.006 ? 10 : 14, "#173b49");
@@ -918,7 +988,14 @@ export function createMap(canvas, geo, data, s, ui) {
       s.stations.filter((v) => v.plan).length,
     ];
     for (const l of s.lines)
-      parts.push(id(l), id(l.legs), l.points.length, l.mode, l.method);
+      parts.push(
+        id(l),
+        id(l.legs),
+        l.points.length,
+        l.mode,
+        l.method,
+        l.kinds?.join(),
+      );
     for (const v of s.sites)
       parts.push(
         id(v),
@@ -1159,9 +1236,27 @@ export function createMap(canvas, geo, data, s, ui) {
     c.restore();
     return found;
   }
+  // More building footprints arrived (the outer metro files load after the
+  // game starts): redraw detailed tiles, keep the coarse prewarmed ones.
+  // Only tiles reaching beyond the first corridor can gain buildings.
+  function buildings() {
+    const old = (l, t, r, b) =>
+      corridor([l, t]) && corridor([r, t]) && corridor([l, b]) && corridor([r, b]);
+    for (const k of [...blocks.keys()]) {
+      const bx = Math.round(k / 4096),
+        by = k - bx * 4096;
+      if (!old(bx * 1000, by * 1000, bx * 1000 + 1000, by * 1000 + 1000))
+        blocks.delete(k);
+    }
+    for (const [k, v] of [...tiles])
+      if (k.startsWith("base|") && !keep.has(k) && !old(v.l, v.t, v.r, v.b))
+        tiles.delete(k);
+    render();
+  }
   return {
     go,
     pan,
+    buildings,
     zoom,
     world,
     screen,
