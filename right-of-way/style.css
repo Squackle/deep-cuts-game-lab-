@@ -2729,3 +2729,18 @@ body.viewing #saves-go {
   letter-spacing: 0.6px;
   color: #66787f;
 }
+/* Five corner buttons on a narrow phone: slimmer, so the stats keep to
+   the header. */
+@media (max-width: 400px) {
+  #help,
+  #saves-go,
+  #sound,
+  #sandbox,
+  #daily-go {
+    width: 21px;
+  }
+  .corner svg {
+    width: 17px;
+    height: 17px;
+  }
+}

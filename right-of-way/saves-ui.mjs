@@ -164,10 +164,9 @@ export function createSaves({ store, mode, key, notify, when, money, confirm = g
     recovering = null;
     return done;
   }
-  // Once the game runs: the panel's button and timed backups.
+  // Once the game runs: timed backups. The panel is built when first opened.
   function start(opts) {
     ({ getJson, onLoad } = opts);
-    build();
     lastAuto = Date.now() - every + first;
     setInterval(() => {
       if (document.hidden || Date.now() - lastAuto < every) return;
