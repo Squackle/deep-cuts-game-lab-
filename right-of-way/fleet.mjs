@@ -4,7 +4,7 @@
 // Once a month each line picks the service that earns the most: more vehicles
 // when riders are left behind or shorter waits would win more fares and grants
 // than they cost to run, fewer when vehicles run near empty. Pure: no DOM.
-import { rules } from "./economy.mjs";
+import { rideGrant, rules } from "./economy.mjs";
 import { relief } from "./fares.mjs";
 
 // Standard minutes between departures (Bus, BRT, Light rail, Regional, High
@@ -47,7 +47,7 @@ export const capacity = (mode, minutes) =>
 // t: the line's stats from the last forecast (demand, rides, limit, revenue,
 // expense, cycle). Estimates the line's monthly money at `minutes` between
 // departures, under the same rules as economy.mjs grants(): fares, the ride
-// grant (cut when fares cover under a quarter of running costs), build grants
+// grant (economy.mjs rideGrant()), build grants
 // still owed, minus running costs. All in $M a month; riders a weekday.
 export function estimate(l, t, minutes) {
   const now = every(l),
@@ -64,8 +64,7 @@ export function estimate(l, t, minutes) {
     fares = trips * paid,
     fleet = t.cycle ? vehicles(t.cycle, minutes) : 0,
     costs = fleet * perVehicle,
-    share = costs ? Math.min(1, fares / (rules.recovery * costs)) : 0,
-    grant = (trips / 1e6) * rules.rideGrant * share,
+    grant = rideGrant(trips, fares),
     build = Math.min(left, (trips / 1e6) * rules.buildPerRide);
   return {
     every: minutes,

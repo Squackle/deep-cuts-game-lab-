@@ -1,7 +1,7 @@
 // Books for the Money tab: per-line accounts, the monthly ledger kept in the
 // save, fare steps and fare tests, and small SVG charts. Pure: no DOM, so it
 // runs in tests and in the worker alike. Money in millions USD.
-import { rules } from "./economy.mjs";
+import { grantShare, rules } from "./economy.mjs";
 import { migrateKinds } from "./fares.mjs";
 
 // Starting fare for each mode (Bus, BRT, Light rail, Regional, High speed).
@@ -65,10 +65,8 @@ export function books(lines, stats) {
       build,
       profit: revenue + grant + build - expense,
       recovery: expense ? revenue / expense : 0,
-      // Full ride grant needs fares covering a quarter of running costs.
-      grantShare: expense
-        ? Math.min(1, revenue / (rules.recovery * expense))
-        : 0,
+      // Share of the most ride grant a ride can earn.
+      grantShare: grantShare(trips, revenue),
       // Dollars per ride: what riders pay after transfer discounts, and what a ride costs to run.
       paid: trips ? (revenue * 1e6) / trips : 0,
       cost: trips ? (expense * 1e6) / trips : 0,
@@ -195,7 +193,8 @@ export const withFare = (lines, i, fare) =>
   lines.map((l, j) => (j === i ? { ...l, fare } : l));
 
 // points: [{ fare, net, rides, recovery }]. Most money: highest monthly net.
-// Most riders: most rides while the line still earns its full ride grant.
+// Most riders: most rides while fares still cover a quarter of running costs
+// (what ride milestones from 10,000 need across the network).
 export function bestFares(points) {
   if (!points.length) return {};
   const money = points.reduce((a, b) => (b.net > a.net ? b : a));

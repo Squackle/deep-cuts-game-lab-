@@ -8,7 +8,7 @@
 // have built up. Build grants are one-off, so they count toward payback but not
 // toward monthly profit. Payback counts from the day you pay: nothing comes in
 // while it is built, then riders build up as goals.mjs ramp() says.
-import { rules } from "./economy.mjs";
+import { rideGrant, rules } from "./economy.mjs";
 import { forecast as base } from "./engine.mjs";
 import { estimate, every, settled } from "./fleet.mjs";
 import { ramp } from "./goals.mjs";
@@ -40,8 +40,7 @@ export function outlook({
   const at = (r) => {
     const riders = run.riders * r,
       fares = run.fares * r,
-      share = run.costs ? Math.min(1, fares / (rules.recovery * run.costs)) : 0,
-      grant = ((riders * days) / 1e6) * rules.rideGrant * share;
+      grant = rideGrant(riders * days, fares);
     return {
       riders,
       grant,
@@ -84,8 +83,7 @@ function mature(t, grown) {
     riders = (t.rides || 0) / g,
     fares = (t.revenue || 0) / g,
     costs = t.expense || 0,
-    share = costs ? Math.min(1, fares / (rules.recovery * costs)) : 0,
-    grant = ((riders * days) / 1e6) * rules.rideGrant * share;
+    grant = rideGrant(riders * days, fares);
   return { riders, net: fares + grant - costs };
 }
 

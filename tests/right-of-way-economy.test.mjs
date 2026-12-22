@@ -7,6 +7,7 @@ import {
   credit,
   headways,
   repay,
+  rideGrant,
   rules,
   saleValue,
   settle,
@@ -46,6 +47,7 @@ const bus = (fare) => ({
   ],
 });
 const operating = (r) => r.net - r.build;
+const close = (a, b, eps = 1e-9) => assert.ok(Math.abs(a - b) < eps, `${a} ≉ ${b}`);
 
 test("no lines earns nothing, so waiting does not pay", () => {
   const r = run([]);
@@ -62,6 +64,50 @@ test("free fares lose the ride grant and earn less than a sensible fare", () => 
   // Fares far above the target lose riders and money again.
   assert.ok(operating(run([bus(10)])) < operating(priced));
   assert.ok(priced.stats[0].recovery > free.stats[0].recovery);
+});
+
+test("the ride grant follows the fare a ride pays, up to $15", () => {
+  // $ per ride at an average fare: 1,000,000 rides a month earn $M = $ a ride.
+  const each = (fare) => rideGrant(1e6, fare);
+  assert.equal(each(0), 0);
+  assert.equal(rideGrant(0, 0), 0);
+  close(each(0.5), 3.5);
+  close(each(1), 7);
+  close(each(2), 10);
+  close(each(3), 13);
+  close(each(4), rules.rideGrant);
+  close(each(30), rules.rideGrant);
+});
+
+// Regional rail from Buda to downtown, stops about 4 km apart (as in
+// scripts/right-of-way-grant-sim.mjs).
+const regional = (fare, more = {}) => ({
+  mode: 3,
+  fare,
+  method: "surface",
+  opened: 0,
+  points: [
+    [6200, -26700],
+    [6750, -23750],
+    [3750, -21000],
+    [750, -18250],
+    [1750, -14250],
+    [1170, -9500],
+    [580, -4750],
+    [0, 0],
+  ],
+  ...more,
+});
+test("fares matter: the cheapest fare is not the one that earns most", () => {
+  const at = (l) => operating(run([l], { month: 120 }));
+  // One price: $4 earns more than $2, and free earns least.
+  assert.ok(at(regional(4)) > at(regional(2)));
+  assert.ok(at(regional(2)) > at(regional(0)));
+  // By distance on a $3 boarding fare: a few cents a km beat none.
+  const km = (rate) => at(regional(3, { fareKind: "km", perKm: rate }));
+  assert.ok(km(0.05) > km(0));
+  // ...but a rate far too high loses riders and money.
+  assert.ok(km(0.5) < km(0.05));
 });
 
 test("build grants repay part of a line per ride and stop at the cap", () => {

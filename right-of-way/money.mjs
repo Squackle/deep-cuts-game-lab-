@@ -146,9 +146,9 @@ export function createMoney(ctx) {
       cover +
       '" data-k="Cover" title="Fares cover ' +
       Math.round(b.recovery * 100) +
-      "% of running costs. The full ride grant needs " +
+      "% of running costs. Ride milestones from 10,000 need " +
       rules.recovery * 100 +
-      '%.">' +
+      '% across the network.">' +
       Math.round(b.recovery * 100) +
       "%</span>" +
       '<span class="m" data-k="Grants">' +
@@ -258,7 +258,7 @@ export function createMoney(ctx) {
           )
         : "") +
       "</div>" +
-      '<p class="legend"><span><i class="ln"></i>net / mo</span><span><i class="br"></i>rides</span><span><i class="br thin"></i>grant cut</span></p>' +
+      '<p class="legend"><span><i class="ln"></i>net / mo</span><span><i class="br"></i>rides</span><span><i class="br thin"></i>fares under ' + rules.recovery * 100 + '%</span></p>' +
       "</div>"
     );
   }
@@ -302,7 +302,9 @@ export function createMoney(ctx) {
           if (ui.fareTest !== run) return;
           got[k] = {
             fare,
-            net: r.net,
+            // Build grants pay back a set 60% of a line whatever the fare,
+            // so the test leaves them out: only the timing would change.
+            net: r.net - (r.build || 0),
             rides: r.rides,
             recovery: r.stats[i]?.recovery || 0,
           };
@@ -428,11 +430,13 @@ export function createMoney(ctx) {
         !s.debt || s.cash <= 0,
       ) +
       "</div>") +
-      '<details class="rules"><summary>How money works</summary><p class="note">Loans cost 5% a year. Below zero, cash costs 18% a year, building stops, and after 3 months service is cut by a quarter. Each line earns the full ride grant ($' +
+      '<details class="rules"><summary>How money works</summary><p class="note">Loans cost 5% a year. Below zero, cash costs 18% a year, building stops, and after 3 months service is cut by a quarter. Each line earns a ride grant of $' +
+      rules.rideBase +
+      " a ride plus $" +
+      rules.fareMatch +
+      " for every $1 of fares, up to $" +
       rules.rideGrant +
-      " a ride) only when its fares cover " +
-      rules.recovery * 100 +
-      "% of its running costs. Build grants repay 60% of a line over time, per ride. Lines add vehicles when they fill up and drop them when they run near empty at a loss, so running costs follow riders. Riders who change lines pay only the difference when the next fare is higher. A fare can be one price, by distance, or by zone (6 km rings around each downtown), each with an off-peak discount that brings more riders and frees room at the peak. Higher fares bring in more per ride but lose riders, most on short trips that compete with driving. Ride milestones from 10,000 also need fares covering 25% across the network. Buildings pay upkeep and 1.8% property tax a year. The area around each stop takes a set number of new homes and jobs, more as riders use it. Build past that and leases and rents fall.</p></details>" +
+      " a ride, so free fares earn the least. Build grants repay 60% of a line over time, per ride. Lines add vehicles when they fill up and drop them when they run near empty at a loss, so running costs follow riders. Riders who change lines pay only the difference when the next fare is higher. A fare can be one price, by distance, or by zone (6 km rings around each downtown), each with an off-peak discount that brings more riders and frees room at the peak. Higher fares bring in more per ride but lose riders, most on short trips that compete with driving. Ride milestones from 10,000 also need fares covering 25% across the network. Buildings pay upkeep and 1.8% property tax a year. The area around each stop takes a set number of new homes and jobs, more as riders use it. Build past that and leases and rents fall.</p></details>" +
       "<hr>" +
       (s.lines.length
         ? '<div class="allfares"><h3>Lines</h3>' +
@@ -527,7 +531,9 @@ export function createMoney(ctx) {
       if ($("pickRiders")) {
         on("pickRiders", use(t.best.riders));
         $("pickRiders").title =
-          "Fare with the most riders while keeping the full ride grant";
+          "Fare with the most riders while fares cover " +
+          rules.recovery * 100 +
+          "% of running costs";
       }
     }
   }

@@ -37,11 +37,11 @@ await page.goto(url);
 await page.waitForFunction(() => /\$/.test(document.getElementById("cash")?.textContent), null, { timeout: 90000 });
 // Close any first-visit guide or coach that covers the panel.
 await page.evaluate(() => document.querySelectorAll("dialog[open]").forEach((d) => d.close()));
-// Lines tab: each line's fare and whether it earns its ride grant.
+// Lines tab: each line's fare cover and the ride grant it earns per ride.
 await page.locator("#tab1").click();
 const linesTab = await page.locator("#panel").innerText();
-assert.match(linesTab, /Fares cover\s*\d+% · (full|partial|no) grant/);
-assert.ok(linesTab.includes("no grant"), "the free bus earns no grant");
+assert.match(linesTab, /Fares cover\s*\d+% · grant \$\d+\.\d\d\/ride/);
+assert.ok(linesTab.includes("grant $0.00/ride"), "the free bus earns no grant");
 // Money tab: monthly picture, in and out, debt and an account per line.
 await page.locator("#tab4").click();
 const ledger = await page.locator("#panel").innerText();
