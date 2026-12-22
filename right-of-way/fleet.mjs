@@ -27,10 +27,15 @@ export const seats = [60, 105, 380, 600, 740];
 // spent waiting) loses about 1 rider in 25 on a line few people use, fewer on
 // one that already carries a large share of its market (the forecast's
 // choice curve flattens there). Measured against the forecast in Dec 2026.
+// Intercity riders (stops 40 km or more apart, economy.mjs intercity()) plan
+// around a timetable and don't follow the wait, so only the rest react.
 export const react = 25;
 // The scaler only moves when it gains at least this much a month ($M), or
 // this share of the line's running costs, whichever is more.
 export const margin = { least: 0.005, share: 0.02 };
+// Vehicles added are checked a month later: if the line earns less than it
+// did before them, they come off again and the line adds none for a year.
+export const hold = 12;
 // Steps it tries each month: fewer vehicles, the same, more.
 export const tries = [0.67, 0.8, 1, 1.25, 1.5];
 
@@ -59,8 +64,10 @@ export function estimate(l, t, minutes) {
     perVehicle = (hourly[mode] * 16 * 30) / 1e6,
     market = t.market ? Math.min(0.9, (t.potential ?? t.rides) / (1.6 * t.market)) : 0,
     slope = react / (1 - Math.max(0, market));
-  // Rush hour decides how many fit (rush.mjs).
-  const riders = crowd(l, seats[mode], minutes, want * Math.exp((now - minutes) / slope)).rides,
+  // Intercity riders don't follow waits. Rush hour decides how many fit
+  // (rush.mjs).
+  const fixed = Math.min(want, t.intercity || 0),
+    riders = crowd(l, seats[mode], minutes, fixed + (want - fixed) * Math.exp((now - minutes) / slope)).rides,
     trips = riders * days,
     fares = trips * paid,
     fleet = t.cycle ? vehicles(t.cycle, minutes) : 0,
@@ -79,18 +86,27 @@ export function estimate(l, t, minutes) {
   };
 }
 
+// A fleet of n vehicles runs as often as one round trip shared out over them
+// allows: paying for a vehicle and leaving it parked earns nothing.
+export const tightest = (cycle, n, mode = 0) =>
+  clamp(Math.ceil((cycle / Math.max(1, n)) * 2) / 2, range[mode] ?? range[0]);
+
 // Returns the best minutes between departures for this month: a step from
-// today's service, and only when it gains enough to be worth the change.
-export function plan(l, t) {
+// today's fleet (each run as often as it can), and only when it gains enough
+// to be worth the change. held: true while the line may not add vehicles.
+export function plan(l, t, held = false) {
   const now = every(l);
   if (!t || !t.limit || !t.cycle) return now;
-  const mode = l.mode ?? 0;
+  const mode = l.mode ?? 0,
+    have = vehicles(t.cycle, now),
+    fleets = new Set([have, have - 1, have + 1, ...tries.map((f) => Math.round(have / f))]);
   const here = estimate(l, t, now).net;
   let best = now,
     top = here;
-  for (const f of tries) {
-    const m = clamp(Math.round(now * f * 2) / 2, range[mode] ?? range[0]);
-    if (vehicles(t.cycle, m) === vehicles(t.cycle, now)) continue;
+  for (const n of fleets) {
+    if (n < 1 || (held && n > have)) continue;
+    const m = tightest(t.cycle, n, mode);
+    if (m === now || (held && vehicles(t.cycle, m) > have)) continue;
     const v = estimate(l, t, m).net;
     if (v > top) {
       top = v;
@@ -117,18 +133,35 @@ export function settled(l, t) {
 }
 
 // Run once a month on the last forecast. Returns the lines that changed, with
-// the vehicles added (+) or dropped (−).
+// the vehicles added (+) or dropped (−). Vehicles added last month stay only
+// if the line now earns at least what it did before them (l.trial). A line
+// edited since (its round trip changed) isn't judged.
 export function adjust(state, results) {
-  const changed = [];
+  const changed = [],
+    month = state.month ?? 0;
   state.lines.forEach((l, i) => {
     const t = results?.stats?.[i];
     if (!t) return;
     const before = every(l),
-      next = plan(l, t);
+      trial = l.trial;
+    delete l.trial;
+    if (trial && trial.to === before && t.cycle && Math.abs(t.cycle - trial.cycle) < 1) {
+      const need = Math.max(margin.least, margin.share * (t.expense || 0));
+      if (estimate(l, t, before).net < trial.net - need) {
+        l.every = trial.from;
+        l.hold = month + hold;
+        const added = vehicles(t.cycle, trial.from) - vehicles(t.cycle, before);
+        if (added) changed.push({ line: l, added });
+        return;
+      }
+    }
+    if (l.hold <= month) delete l.hold;
+    const next = plan(l, t, l.hold > month);
     if (next === before) return;
     const was = vehicles(t.cycle, before),
       now = vehicles(t.cycle, next);
     l.every = next;
+    if (now > was) l.trial = { from: before, to: next, cycle: t.cycle, net: estimate(l, t, before).net };
     changed.push({ line: l, added: now - was });
   });
   return changed;

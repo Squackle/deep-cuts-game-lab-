@@ -864,7 +864,9 @@ function month() {
   const cut = s.cut,
     booked = now();
   // Vehicles follow last month's riders; running costs follow the vehicles.
-  const fleet = adjust(s, booked);
+  const fleet = adjust(s, booked),
+    // Lines that only ran their vehicles more often add none: no notice.
+    moved = fleet.filter((f) => f.added);
   // Packed lines carry some lateness into next month; quiet ones recover.
   const lateWas = s.lines.map((l) => l.late || 0).join();
   rushHour(s, booked);
@@ -877,15 +879,15 @@ function month() {
       notify(lineName(l) + " is packed at rush hour");
     } else if (t.top < 0.85 && l.packed) delete l.packed;
   });
-  if (fleet.length) {
+  if (moved.length) {
     const sign = (n) => (n > 0 ? "+" : "−") + Math.abs(n),
-      up = fleet.filter((f) => f.added > 0),
-      down = fleet.filter((f) => f.added < 0),
+      up = moved.filter((f) => f.added > 0),
+      down = moved.filter((f) => f.added < 0),
       sum = (list) => list.reduce((a, f) => a + f.added, 0);
     notify(
       "Vehicles · " +
-        (fleet.length <= 2
-          ? fleet.map((f) => lineName(f.line) + " " + sign(f.added)).join(", ")
+        (moved.length <= 2
+          ? moved.map((f) => lineName(f.line) + " " + sign(f.added)).join(", ")
           : [
               up.length && sign(sum(up)) + " on " + up.length + " lines",
               down.length && sign(sum(down)) + " on " + down.length + " lines",
