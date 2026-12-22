@@ -147,6 +147,7 @@ import {
   value,
 } from "./daily.mjs";
 import { createDaily } from "./daily-ui.mjs";
+import { kindSymbol, symbolSvg, useSymbol } from "./symbols.mjs";
 import { campusZones, fitFor, offer, offerPrice, openCampuses, pulls, yearly } from "./growth.mjs";
 import { clip, deliver, still } from "./picture.mjs";
 import { createSaves, disk } from "./saves-ui.mjs";
@@ -3246,7 +3247,7 @@ function portfolio() {
       m = results.markets?.[i];
     const title =
       v.plan && ["building", "open"].includes(v.phase)
-        ? labels[v.plan.use]
+        ? symbolSvg(useSymbol(v.plan.use)) + " " + labels[v.plan.use]
         : "Land";
     const worth = saleValue(
         v,
@@ -3407,8 +3408,9 @@ function glance() {
     groups.set(k, g);
   });
   const total = [...groups.values()].reduce((a, g) => a + g.net, 0);
-  const cell = (name, g) =>
+  const cell = (name, g, k) =>
     "<span><b>" +
+    (k >= 0 ? symbolSvg(useSymbol(k), 14) + " " : "") +
     num(g.n) +
     "</b><small>" +
     name +
@@ -3422,7 +3424,7 @@ function glance() {
     '<div class="glance" id="glance" title="Net a month after upkeep, tax and management · open Portfolio">' +
     [0, 1, 2, 3, 4]
       .filter((k) => groups.has(k))
-      .map((k) => cell(labels[k], groups.get(k)))
+      .map((k) => cell(labels[k], groups.get(k), k))
       .join("") +
     (groups.has(-1) ? cell("Under way", groups.get(-1)) : "") +
     "</div>" +
@@ -3494,7 +3496,9 @@ function regionRows() {
         .filter(Boolean);
     const like = pulls.kinds[f.kind];
     out +=
-      '<div class="campus" id="campus"><div><b>▦ ' +
+      '<div class="campus" id="campus"><div><b>' +
+      symbolSvg(kindSymbol(f.kind)) +
+      " " +
       esc(f.kind) +
       "</b> " +
       (like
@@ -3561,7 +3565,9 @@ function offerRows(lot) {
   if (!fit) {
     const like = pulls.kinds[f.kind];
     appendPanel(
-      '<p class="note">▦ ' +
+      '<p class="note">' +
+        symbolSvg(kindSymbol(f.kind)) +
+        " " +
         esc(f.kind) +
         " wants a station scoring ★" +
         f.need +
@@ -3571,10 +3577,10 @@ function offerRows(lot) {
     return;
   }
   if (acres < f.acres) {
-    appendPanel('<p class="note">▦ ' + esc(f.kind) + " needs " + f.acres + " ac</p>");
+    appendPanel('<p class="note">' + symbolSvg(kindSymbol(f.kind)) + " " + esc(f.kind) + " needs " + f.acres + " ac</p>");
     return;
   }
-  appendPanel(button("offer", "▦ Offer to " + esc(f.kind) + " · +" + money(offerPrice(lot)), "primary"));
+  appendPanel(button("offer", symbolSvg(kindSymbol(f.kind)) + " Offer to " + esc(f.kind) + " · +" + money(offerPrice(lot)), "primary"));
   on("offer", () => {
     const kind = f.kind,
       paid = offer(s, lot, acres);
