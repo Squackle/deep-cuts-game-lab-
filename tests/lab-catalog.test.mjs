@@ -119,11 +119,12 @@ test("Unified catalog paths are local, existing and free from traversal",()=>{
 test("Seven playable game covers remain first-party, meaningful, and without external images",()=>{
  const cards=[
   ["right-of-way","Fast train","game-transit"],
-  ["hive-run","alien","game-hive"],
-  ["stackbreaker","spellcaster","game-stack"],
+  ["hive-run","alien swarm","game-hive"],
+  ["stackbreaker","stack of spell cards","game-stack"],
   ["mana-heist","Stone vault","game-mana"],
   ["graftbound","grafted creature facing a horned enemy","game-graftbound"],
-  ["archamancy","Five magical towers","game-archamancy"]
+  ["archamancy","Five magical towers","game-archamancy"],
+  ["mana-legends","commander","game-legends"]
  ];
  const css=read("lab/lab.css");
  assert.equal((hub.match(/class="game-cover"/g)||[]).length,7);
@@ -137,9 +138,7 @@ test("Seven playable game covers remain first-party, meaningful, and without ext
   assert.doesNotMatch(svg,/<script|<foreignObject|onload=|<image|href="https?:/i);
  }
  assert.match(hub,/<a class="game-card game-legends" href="\/mana-legends\/" aria-label="Playtest Mana Legends">/);
- const legendsCover = '/mana-legends/assets/firstlight-cover.webp';
- assert.match(hub,/<img class="game-cover" src="\/mana-legends\/assets\/firstlight-cover\.webp"[^>]+alt="An armored adventurer[^"]*">/);
- assert.equal(fs.readFileSync(legendsCover.slice(1)).subarray(8,12).toString(),"WEBP");
+ assert.doesNotMatch(hub,/firstlight-cover/,"Mana Legends uses the shared cover set");
  assert.match(hub,/GRAFT<em>BOUND<\/em>/);
  assert.match(hub,/real Magic cards/);
  assert.doesNotMatch(hub,/v0\.6/);
