@@ -831,7 +831,7 @@ test("runways are black and only tunnels go under them", async () => {
   // Every airfield is named, near and far.
   await page.selectOption("#city", "San Antonio");
   await shot(page, "airfields-san-antonio");
-  await page.selectOption("#city", "Full corridor");
+  await page.selectOption("#city", "Whole map");
   await shot(page, "airfields-corridor");
   assert.deepEqual(errors, []);
   await page.close();

@@ -3,6 +3,7 @@ import { track } from "./lines.mjs";
 import { curve, slow } from "./curves.mjs";
 import { fieldLabels, runways } from "./airports.mjs";
 import { below, changes, kindAt } from "./depth.mjs";
+import { region } from "./region.mjs";
 export const colors = [
   "#ed5027",
   "#2365cf",
@@ -18,6 +19,10 @@ export const places = [
   ["San Marcos", -19200, 42500],
   ["New Braunfels", -36700, 62700],
   ["San Antonio", -72200, 93500],
+  ["Georgetown", 6350, -40620],
+  ["Elgin", 35970, -9160],
+  ["Bastrop", 41270, 17360],
+  ["Dripping Springs", -33150, 8520],
 ];
 const labels = [
   ["Downtown", -10, -300],
@@ -38,6 +43,15 @@ const labels = [
   ["Schertz", -51600, 78700],
   ["Pflugerville", 12100, -19200],
 ];
+// Towns of the wider metro area (2020 census), named once zoomed in enough for
+// their size, skipping any that the lists above already name.
+const towns = region.towns.filter(
+  ([n, a, v]) =>
+    ![...places, ...labels].some(
+      ([m, b, w]) => m === n || Math.hypot(a - b, v - w) < 2500,
+    ),
+);
+const [west, north, east, south] = region.bounds;
 // Airfields are labelled at every zoom, since their runways always show.
 const fields = fieldLabels();
 export function createMap(canvas, geo, data, s, ui) {
@@ -68,19 +82,19 @@ export function createMap(canvas, geo, data, s, ui) {
   }
   function go(index) {
     const dest = places[index];
-    x = dest ? dest[1] : -31500;
-    y = dest ? dest[2] : 42000;
+    x = dest ? dest[1] : (west + east) / 2;
+    y = dest ? dest[2] : (north + south) / 2;
     z = dest
       ? Math.min((w <= 760 ? w * 0.94 : w - 340) / 8800, h / 8500)
       : Math.min(
-          (w <= 760 ? w : w - 330) / 130000,
-          h / (w <= 760 ? 310000 : 160000),
+          (w <= 760 ? w : w - 330) / (east - west + 8000),
+          (w <= 760 ? h * 0.74 : h) / (south - north + 8000),
         );
     render();
   }
   function pan(dx, dy) {
-    x = Math.max(-103000, Math.min(30000, x - dx / z));
-    y = Math.max(-35000, Math.min(120000, y - dy / z));
+    x = Math.max(west, Math.min(east, x - dx / z));
+    y = Math.max(north, Math.min(south, y - dy / z));
     render();
   }
   function zoom(f, p = [cx, cy]) {
@@ -454,13 +468,13 @@ export function createMap(canvas, geo, data, s, ui) {
     for (let L = -8; L <= -6; L++) {
       const size = span(L);
       for (
-        let i = Math.floor(-128000 / size);
-        i <= Math.floor(55000 / size);
+        let i = Math.floor((west - 25000) / size);
+        i <= Math.floor((east + 25000) / size);
         i++
       )
         for (
-          let j = Math.floor(-60000 / size);
-          j <= Math.floor(145000 / size);
+          let j = Math.floor((north - 25000) / size);
+          j <= Math.floor((south + 25000) / size);
           j++
         ) {
           let near = false;
@@ -844,6 +858,12 @@ export function createMap(canvas, geo, data, s, ui) {
           text(name, clear(name, [a, v], size), size);
         }
     }
+    for (const [name, a, v, people] of towns)
+      if (
+        z > (people >= 20000 ? 0.006 : people >= 5000 ? 0.012 : 0.024) &&
+        near([a, v], l, t, r, b, pad)
+      )
+        text(name, [a, v], z > 0.09 ? 13 : 11, "#2c4b57");
     for (const [name, a, v] of places)
       if ((z <= 0.034 || name !== "Austin") && near([a, v], l, t, r, b, pad))
         text(name.toUpperCase(), [a, v], z < 0.006 ? 10 : 14, "#173b49");
@@ -1212,9 +1232,27 @@ export function createMap(canvas, geo, data, s, ui) {
     c.restore();
     return found;
   }
+  // More building footprints arrived (the outer metro files load after the
+  // game starts): redraw detailed tiles, keep the coarse prewarmed ones.
+  // Only tiles reaching beyond the first corridor can gain buildings.
+  function buildings() {
+    const old = (l, t, r, b) =>
+      corridor([l, t]) && corridor([r, t]) && corridor([l, b]) && corridor([r, b]);
+    for (const k of [...blocks.keys()]) {
+      const bx = Math.round(k / 4096),
+        by = k - bx * 4096;
+      if (!old(bx * 1000, by * 1000, bx * 1000 + 1000, by * 1000 + 1000))
+        blocks.delete(k);
+    }
+    for (const [k, v] of [...tiles])
+      if (k.startsWith("base|") && !keep.has(k) && !old(v.l, v.t, v.r, v.b))
+        tiles.delete(k);
+    render();
+  }
   return {
     go,
     pan,
+    buildings,
     zoom,
     world,
     screen,

@@ -5,6 +5,7 @@ import { ramp } from "./goals.mjs";
 import { cycleOf, every, vehicles } from "./fleet.mjs";
 import { airports, air, daily } from "./airports.mjs";
 import { changes, kindAt } from "./depth.mjs";
+import { region } from "./region.mjs";
 import { curve, slowdown } from "./curves.mjs";
 // Distances in metres, capital in millions USD, time in minutes.
 export const modes = [
@@ -39,13 +40,40 @@ export const adoption = (line, month) => growth(month - (line.opened ?? -1e3));
 export const distance = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 export const tile = ([x, y]) =>
   [Math.floor(x / 4000), Math.floor(y / 4000)].join(",");
-export const inside = ([x, y]) =>
+// The first study area: a 48 km band along I-35 from Round Rock to San Antonio.
+// Kept so every district bought in an old save stays inside.
+export const corridor = ([x, y]) =>
   y >= -32000 &&
   y < 116000 &&
   Math.abs(x + Math.min(72000, Math.max(0, y * 0.78))) < 24000;
 // Guideway $M per km and extra station $M for each way rail track is built.
 export const guideway = { surface: 0, cut: 140, deep: 320, elevated: 85 };
 export const platform = { surface: 0, cut: 32, deep: 75, elevated: 16 };
+// The 13 counties of the Austin-Round Rock-San Marcos and San Antonio-New
+// Braunfels metro areas (region.mjs). Edges are bucketed into 1 km rows so a
+// point only casts its ray against the few edges in its row.
+const rows = new Map();
+for (const r of region.rings)
+  for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2) {
+    const e = [r[i], r[i + 1], r[j], r[j + 1]];
+    for (
+      let k = Math.floor(Math.min(e[1], e[3]) / 1000);
+      k <= Math.floor(Math.max(e[1], e[3]) / 1000);
+      k++
+    ) {
+      if (!rows.has(k)) rows.set(k, []);
+      rows.get(k).push(e);
+    }
+  }
+export function metro([x, y]) {
+  const [l, t, r, b] = region.bounds;
+  if (x < l || x > r || y < t || y > b) return false;
+  let yes = false;
+  for (const [a, c, e, d] of rows.get(Math.floor(y / 1000)) || [])
+    if (c > y !== d > y && x < ((e - a) * (y - c)) / (d - c) + a) yes = !yes;
+  return yes;
+}
+export const inside = (p) => corridor(p) || metro(p);
 export function quote(line, owned) {
   const { points, mode, legs } = line;
   const [, , perKm, stop, interval, hour, capacity] = modes[mode];
