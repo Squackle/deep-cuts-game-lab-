@@ -122,3 +122,17 @@ test("the game plays sounds at key moments and has a sound button", () => {
     assert.match(game, new RegExp('sound\\.play\\("' + name + '"\\)'));
   assert.match(page, /<button id="sound"/);
 });
+
+test("an employer search asks with a soft lift, like a calm question", () => {
+  const r = recipes.ask;
+  assert.ok(r && r.notes.length === 2);
+  const [first, second] = r.notes;
+  assert.ok(second[0] > first[0], "rises");
+  assert.ok(second[4] > second[0] && second[4] / second[0] < 1.2, "lifts a little at the end");
+  const { Context, made } = fakeAudio();
+  const sound = createSound({ storage: store(), Context, clock: () => 0 });
+  assert.equal(sound.play("ask"), true);
+  assert.equal(made.oscillators, 4);
+  const quiet = createSound({ storage: store({ "right-of-way.sound": "off" }), Context, clock: () => 0 });
+  assert.equal(quiet.play("ask"), false);
+});

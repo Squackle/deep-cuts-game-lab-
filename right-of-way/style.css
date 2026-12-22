@@ -2115,6 +2115,10 @@ nav button.badge::after {
 .campus > div {
   flex: 1;
 }
+.campus .like {
+  white-space: nowrap;
+  color: #ffd479;
+}
 .campus small {
   display: block;
   margin-top: 2px;

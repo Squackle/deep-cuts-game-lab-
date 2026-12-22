@@ -11,6 +11,7 @@
 // yearly() at the end of each game year. Room in homes + jobs.
 import { change, quote } from "./engine.mjs";
 import { market, wonAt } from "./market.mjs";
+import { airports } from "./airports.mjs";
 
 export const regional = {
   // Both metros' 13 counties, 2025 (Census estimates, rounded).
@@ -48,13 +49,64 @@ export const employers = {
     "Battery plant",
     "Film studio",
   ],
-  // A station fits when its score (workers within 30 minutes and riders)
-  // reaches 1 + jobs / bar.
+  // A station fits when its score (workers within 30 minutes and riders,
+  // times the kind's pull below) reaches 1 + jobs / bar.
   bar: 4000,
   perAcre: 3000, // campus jobs an acre of your land holds
   premium: 1.5, // they pay this many times what the land cost you
   build: 24, // months to build the campus
 };
+
+// Downtown Austin and downtown San Antonio, game metres.
+export const downtowns = [
+  [0, 0],
+  [-71700, 93300],
+];
+const near = (p, pts) => Math.min(...pts.map((q) => Math.hypot(p[0] - q[0], p[1] - q[1])));
+const clamp = (v) => Math.max(0, Math.min(1, v));
+// What each kind of employer looks for beyond workers and riders. like(a):
+// 0..1 for a station area (market.mjs fullness: riders, home, work). An area's
+// pull runs from low (like 0) to high (like 1) and multiplies its score, so a
+// chip plant shuns downtown and a hospital looks where people live. Tuned on
+// the economy sim's city so every kind still fits somewhere mid-game.
+export const pulls = {
+  low: 0.25,
+  high: 2,
+  kinds: {
+    // Lots of people already riding there.
+    "Tech campus": { icon: "⇄", say: "busy stations", why: "Wants stations with lots of riders", like: (a) => clamp((a.riders || 0) / 3000) },
+    // Cheap land far from either downtown.
+    "Chip plant": {
+      icon: "◌",
+      say: "outer land",
+      why: "Wants cheap land far from downtown",
+      like: (a) => clamp((near(a.p, downtowns) - 4000) / 12000),
+    },
+    // Where the jobs already are.
+    Headquarters: { icon: "▥", say: "job hubs", why: "Wants stations among lots of jobs", like: (a) => clamp((a.work || 0) / 20000) },
+    // Close to where people live.
+    Hospital: { icon: "⌂", say: "near homes", why: "Wants stations near lots of homes", like: (a) => clamp((a.home || 0) / 2500) },
+    // Room to spread out: few homes and jobs around yet.
+    "Battery plant": {
+      icon: "▭",
+      say: "open land",
+      why: "Wants open land with few homes or jobs",
+      like: (a) => 1 - clamp(((a.home || 0) + (a.work || 0) - 2000) / 10000),
+    },
+    // A short trip from the airport.
+    "Film studio": {
+      icon: "✈",
+      say: "near airport",
+      why: "Wants stations close to the airport",
+      like: (a) => clamp(1 - (near(a.p, airports.map((v) => v.terminal)) - 4000) / 12000),
+    },
+  },
+};
+// The kind's pull on an area: low..high, 1 for kinds with no preference.
+export function pull(kind, a) {
+  const k = pulls.kinds[kind];
+  return k ? pulls.low + (pulls.high - pulls.low) * k.like(a) : 1;
+}
 
 // Seeded 0..1 so every save sees the same searches.
 const rand = (k) => {
@@ -232,7 +284,8 @@ export function weight(a, jobs) {
     (1 + (a.built || 0) / r.built) ** r.snowball
   );
 }
-// What employers look for: workers within 30 minutes and riders.
+// What employers look for: workers within 30 minutes and riders (each kind
+// then weighs it by its pull).
 export const score = (a, workers) =>
   Math.sqrt(Math.max(0, workers) / regional.scale) *
   (1 + (a.riders || 0) / regional.riders);
@@ -326,21 +379,21 @@ export function yearly(state, list, data, owned = state.owned || []) {
       jobs = Math.round((lo + rand(k) * (hi - lo)) / 500) * 500,
       bar = need(jobs),
       fits = [];
+    const kind = employers.kinds[Math.floor(rand(k + 1) * employers.kinds.length)],
+      scores = list.map((a, i) => score(a, reach[i].workers) * pull(kind, a));
     list.forEach((a, i) => {
-      const v = score(a, reach[i].workers);
+      const v = scores[i];
       if (v >= bar) fits.push([a.p[0], a.p[1], Math.round(v * 100) / 100]);
     });
     fits.sort((a, b) => b[2] - a[2]);
     g.search = {
-      kind: employers.kinds[Math.floor(rand(k + 1) * employers.kinds.length)],
+      kind,
       jobs,
       need: Math.round(bar * 100) / 100,
       acres: acresFor(jobs),
       from: state.month || 0,
       ends: (state.month || 0) + 12,
-      best: list.length
-        ? Math.round(Math.max(...list.map((a, i) => score(a, reach[i].workers))) * 100) / 100
-        : 0,
+      best: list.length ? Math.round(Math.max(...scores) * 100) / 100 : 0,
       fits,
     };
     notes.push(

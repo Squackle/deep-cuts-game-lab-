@@ -147,7 +147,7 @@ import {
   value,
 } from "./daily.mjs";
 import { createDaily } from "./daily-ui.mjs";
-import { campusZones, fitFor, offer, offerPrice, openCampuses, yearly } from "./growth.mjs";
+import { campusZones, fitFor, offer, offerPrice, openCampuses, pulls, yearly } from "./growth.mjs";
 import { clip, deliver, still } from "./picture.mjs";
 import { createSaves, disk } from "./saves-ui.mjs";
 import { fit as fitStore } from "./saves.mjs";
@@ -1079,7 +1079,10 @@ function month() {
   // (growth.mjs); big employers start or stop looking for a site.
   const newYear = s.month % 12 === 0;
   if (newYear) {
+    const looking = s.growth?.search;
     for (const note of yearly(s, booked.areas || [], data)) notify(note);
+    // A new employer search: a soft, curious chime.
+    if (s.growth?.search && s.growth.search !== looking) sound.play("ask");
     ui.campusAt = -1;
     developBadge();
   }
@@ -3489,10 +3492,20 @@ function regionRows() {
         .slice(0, 3)
         .map((v) => named.get(keyOf([v[0], v[1]])) || "")
         .filter(Boolean);
+    const like = pulls.kinds[f.kind];
     out +=
       '<div class="campus" id="campus"><div><b>▦ ' +
       esc(f.kind) +
       "</b> " +
+      (like
+        ? '<span class="like" title="' +
+          esc(like.why) +
+          '">' +
+          like.icon +
+          " " +
+          esc(like.say) +
+          "</span> · "
+        : "") +
       num(f.jobs) +
       " jobs · " +
       Math.max(1, f.ends - s.month) +
@@ -3546,7 +3559,15 @@ function offerRows(lot) {
   const acres = area(lot.ring) / 4046.86,
     fit = fitFor(s.growth, lot);
   if (!fit) {
-    appendPanel('<p class="note">▦ ' + esc(f.kind) + " wants a station scoring ★" + f.need + "</p>");
+    const like = pulls.kinds[f.kind];
+    appendPanel(
+      '<p class="note">▦ ' +
+        esc(f.kind) +
+        " wants a station scoring ★" +
+        f.need +
+        (like ? " · " + like.icon + " " + esc(like.say) : "") +
+        "</p>",
+    );
     return;
   }
   if (acres < f.acres) {

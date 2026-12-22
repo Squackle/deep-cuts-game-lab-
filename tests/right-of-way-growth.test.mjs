@@ -7,7 +7,10 @@ import {
   need,
   offer,
   pace,
+  pull,
+  pulls,
   regional,
+  score,
   start,
   weight,
   yearly,
@@ -212,4 +215,58 @@ test("open campuses add their jobs to the jobs map, the nearest cell, and reach"
   const { reach } = await import("../right-of-way/reach.mjs");
   const near = reach([], { ...data, home: [0, 0, 0] }, [700, 20], { sites: openCampuses(state) });
   assert.ok(near.jobs >= 3000);
+});
+
+test("pulls: each kind of employer favours its own kind of station area", () => {
+  const busy = area([0, 0], { riders: 6000, home: 1200, work: 40000 });
+  const homey = area([1000, -8000], { riders: 300, home: 3000, work: 1500 });
+  const outer = area([1500, -24000], { riders: 200, home: 400, work: 600 });
+  const airport = area([7250, 7000], { riders: 200, home: 300, work: 4000 });
+  const best = (kind) =>
+    [busy, homey, outer, airport].reduce((a, b) => (pull(kind, b) > pull(kind, a) ? b : a));
+  assert.equal(best("Tech campus"), busy);
+  assert.equal(best("Headquarters"), busy);
+  assert.equal(best("Hospital"), homey);
+  assert.equal(best("Chip plant"), outer);
+  assert.equal(best("Battery plant"), outer);
+  assert.equal(best("Film studio"), airport);
+  // A chip plant shuns downtown; a hospital doesn't care much.
+  assert.equal(pull("Chip plant", busy), pulls.low);
+  assert.ok(pull("Hospital", busy) > 1);
+  for (const k of employers.kinds) {
+    assert.ok(pulls.kinds[k], k + " has a pull");
+    assert.ok(pulls.kinds[k].icon && pulls.kinds[k].say && pulls.kinds[k].why, k);
+    for (const a of [busy, homey, outer, airport]) {
+      const v = pull(k, a);
+      assert.ok(v >= pulls.low && v <= pulls.high, k + " " + v);
+    }
+  }
+  assert.equal(pull("Something else", busy), 1, "old saves with other kinds");
+});
+
+test("searches: a station's score is weighed by the kind's pull, same searches per save", () => {
+  const l = line();
+  const list = l.points.map((p, i) => area(p, { riders: 4000 - i * 500, home: 500 + i * 400 }));
+  const run = () => {
+    const state = { month: 0, lines: [l], sites: [], owned: [], cash: 0 };
+    const seen = [];
+    for (let y = 1; y <= 60; y++) {
+      state.month = y * 12;
+      yearly(state, list, data);
+      const f = state.growth.search;
+      if (f && !seen.includes(f)) seen.push(f);
+    }
+    return seen;
+  };
+  const a = run(),
+    b = run();
+  assert.ok(a.length >= 5, "several searches");
+  assert.deepEqual(a, b);
+  const reach = access([l], list);
+  for (const f of a) {
+    const scores = list.map((v, i) => score(v, reach[i].workers) * pull(f.kind, v));
+    const want = list.filter((v, i) => scores[i] >= need(f.jobs)).length;
+    assert.equal(f.fits.length, want, f.kind);
+    assert.equal(f.best, Math.round(Math.max(...scores) * 100) / 100);
+  }
 });
