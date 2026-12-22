@@ -98,6 +98,50 @@ header small {
   font-size: 18px;
   letter-spacing: -0.4px;
 }
+.when {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+#hour {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: #acc2c7;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  min-width: 62px;
+  transition: color 0.6s;
+}
+#hour svg {
+  width: 17px;
+  height: 17px;
+}
+#hour.rush {
+  color: #f2b233;
+}
+.rush {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.rush .bars {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 1px;
+  height: 14px;
+}
+.rush .bars i {
+  width: 3px;
+  background: #b9c8cb;
+  border-radius: 1px;
+}
+.rush .bars i.peak {
+  background: #6e8a92;
+}
+.rush .bars i.hot {
+  background: #e9a23b;
+}
 .clock {
   gap: 14px;
   border-left: 1px solid #ffffff30;
@@ -451,6 +495,19 @@ a {
     grid-column: 4;
     grid-row: 1;
     font-size: 11px;
+  }
+  .when {
+    gap: 3px;
+  }
+  #hour {
+    min-width: 0;
+  }
+  #hour span {
+    display: none;
+  }
+  #hour svg {
+    width: 13px;
+    height: 13px;
   }
   .clock button {
     height: 24px;

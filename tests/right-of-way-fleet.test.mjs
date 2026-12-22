@@ -41,8 +41,10 @@ test("lines from older saves run the standard fleet, costs and capacity", () => 
   assert.equal(q.every, 15);
   assert.equal(q.fleet, fleet);
   assert.equal(q.expense, (fleet * hour * 16 * 30) / 1e6);
-  assert.equal(q.limit, Math.round(((cap * 16 * 120) / interval) * 0.55));
-  assert.equal(q.limit, capacity(0, 15));
+  // Full now means the busiest rush hour is full (rush.mjs): within 1% of the
+  // old daily limit at standard service.
+  assert.ok(Math.abs(q.limit - Math.round(((cap * 16 * 120) / interval) * 0.55)) / q.limit < 0.01);
+  assert.ok(Math.abs(q.limit - capacity(0, 15)) / q.limit < 0.01);
 });
 
 test("more vehicles cost more to run, carry more and win riders; build cost stays", () => {

@@ -4,6 +4,7 @@
 // and vehicles. Run: node scripts/right-of-way-fleet-sim.mjs
 import { readFileSync } from "node:fs";
 import { census, forecast, quote } from "../right-of-way/engine.mjs";
+import { update as rushHour } from "../right-of-way/rush.mjs";
 import { borrow, coversFares, settle } from "../right-of-way/economy.mjs";
 import { adjust } from "../right-of-way/fleet.mjs";
 
@@ -74,7 +75,7 @@ function play(label, plan, { auto, months = 240, loans = false, cash = 850 }) {
       s.cash += 500;
     }
     if (auto) adjust(s, r);
-    settle(s, r);
+    settle(s, r), rushHour(s, r);
     const y = (s.month + 1) / 12;
     if ([1, 5, 10, 20].includes(y)) {
       const fleet = r.stats.reduce((a, t) => a + t.fleet, 0),
