@@ -2536,3 +2536,21 @@ body.daily #coach {
     top: 94px;
   }
 }
+/* The zoom bubble beside a finger dragging a lot corner (Develop). */
+#loupe {
+  position: fixed;
+  z-index: 40;
+  width: 116px;
+  height: 116px;
+  border-radius: 50%;
+  border: 3px solid #fff;
+  box-shadow: 0 6px 18px rgb(0 0 0 / 28%);
+  pointer-events: none;
+  background: #f7f6f1;
+}
+#loupe[hidden] {
+  display: none;
+}
+#lotLive .note.neg {
+  margin: 4px 0;
+}

@@ -2,6 +2,7 @@ import { advance, lease, income, labels } from "./operations.mjs";
 import { movement } from "./movement.mjs";
 let sync;
 import { streets } from "./streets.mjs";
+import * as lots from "./lot.mjs";
 import {
   area,
   band,
@@ -343,7 +344,14 @@ const ui = {
   erasing: false,
   cursor: null,
   ring: [],
+  ringBack: [],
   drawing: false,
+  lotText: "",
+  lotIssue: "",
+  lotHeld: -1,
+  lotDoomed: -1,
+  lotHandle: matchMedia("(pointer: coarse)").matches ? 10 : 6,
+  lotGrab: matchMedia("(pointer: coarse)").matches ? 26 : 14,
   cleared,
   grid: true,
   ink: true,
@@ -2845,28 +2853,109 @@ function demolish(hits, ring) {
   ui.review = null;
   map.render();
 }
+// Develop: a tap on open land drops a square lot by the nearest street, ready
+// to shape (lot.mjs). A tap on a site you have opens it.
 function pickLot(p) {
-  if (ui.drawing) {
-    if (ui.ring.length >= 48) return notify("Use up to 48 corners.");
-    ui.ring.push(p.map(Math.round));
-  } else {
-    ui.site =
+  if (!ui.drawing) {
+    const found =
       s.sites.find((a) => a.ring && contains(a.ring, p)) ||
       s.sites.find((a) => distance(map.screen(a.p), map.screen(p)) < 12);
-    if (!ui.site) notify("Choose Draw polygon to outline a site.");
+    if (found) return void (ui.site = found);
   }
+  dropLot(p);
 }
-function reviewLot() {
-  const ring = ui.ring;
+function dropLot(p) {
+  if (ui.drawing && ui.ring.length) keepRing();
+  else ui.ringBack = [];
+  ui.site = null;
+  ui.drawing = true;
+  ui.ring = lots.square(p, roads?.near(p, 150) || null);
+  ui.dropAt = performance.now();
+  sound.play("place");
+  // Zoomed far out, the map comes in until the lot is big enough to shape.
+  const side = distance(...ui.ring.slice(0, 2).map(map.screen));
+  if (side < 70) zoomTo(map.screen(centre(ui.ring)), 130 / Math.max(side, 1));
+  lotUpdate();
+}
+function keepRing() {
+  ui.ringBack.push(ui.ring);
+  if (ui.ringBack.length > 40) ui.ringBack.shift();
+}
+function zoomTo(at, f) {
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches)
+    return map.zoom(f, at);
+  const t0 = performance.now();
+  let done = 0;
+  const step = (t) => {
+    const k = Math.min(1, (t - t0) / 260),
+      e = 1 - (1 - k) ** 3;
+    map.zoom(f ** (e - done), at);
+    done = e;
+    if (k < 1) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+// Why the lot can't be reviewed as drawn, or "".
+function lotFault(ring) {
   const issue = validSite(ring, s, map.water);
-  if (issue) return notify(issue);
-  const [x, y, r, b] = bounds(ring);
-  const p = [(x + r) / 2, (y + b) / 2];
+  if (issue) return issue;
+  const p = centre(ring);
   if (
     !s.lines.some((l) => l.points.some((a) => distance(a, p) <= 900)) &&
     !s.stations.some((v) => distance(v.p, p) <= 900)
   )
-    return notify("Keep the site centre within 900 m of a station.");
+    return "Keep the site centre within 900 m of a station.";
+  return "";
+}
+// Live numbers while a lot is shaped: acres, what buying it costs and how
+// full its station area gets, on the map tag and in the panel. Worked out
+// once a frame however fast the corners move.
+let lotFrame = 0;
+function lotUpdate(paint = true) {
+  if (lotFrame) return;
+  lotFrame = requestAnimationFrame(() => {
+    lotFrame = 0;
+    lotLive(paint);
+  });
+}
+function lotLive(paint = true) {
+  const ring = ui.ring;
+  if (!ui.drawing || ring.length < 3 || ui.tab !== 3) {
+    ui.lotText = ui.lotIssue = "";
+    return;
+  }
+  const v = impact(ring, false, db, cleared),
+    p = centre(ring),
+    cost = (v.land * uplift(p, s.lines, s.month) + v.improvements) * 1.1,
+    a = areaAt(p),
+    full = a ? (a.built + a.pipeline) / Math.max(1, a.room) : null;
+  ui.review = v;
+  ui.lotIssue = lotFault(ring);
+  ui.lotText =
+    lots.acres(ring).toFixed(2) +
+    " ac · " +
+    money(cost) +
+    (full == null ? "" : " · " + num(full * 100) + "%");
+  ui.lotCost = cost;
+  const live = $("lotLive");
+  if (live) {
+    live.innerHTML =
+      row("Acres", lots.acres(ring).toFixed(2)) +
+      row("Site", money(cost + v.clear)) +
+      (a ? row("Station area", fillBar(a.built + a.pipeline, a.room)) : "") +
+      (ui.lotIssue ? '<p class="note neg" id="lotIssue"></p>' : "");
+    if (ui.lotIssue) $("lotIssue").textContent = ui.lotIssue;
+    $("review").disabled = !!ui.lotIssue;
+    $("back").disabled = !ui.ringBack.length;
+  }
+  if (paint) map.render();
+}
+function reviewLot() {
+  const ring = ui.ring;
+  const issue = lotFault(ring);
+  if (issue) return notify(issue);
+  const [x, y, r, b] = bounds(ring);
+  const p = [(x + r) / 2, (y + b) / 2];
   const v = impact(ring, false, db, cleared);
   if (
     v.hits.some((hit) =>
@@ -2888,6 +2977,8 @@ function reviewLot() {
   };
   ui.drawing = false;
   ui.ring = [];
+  ui.ringBack = [];
+  ui.lotText = ui.lotIssue = "";
   panel();
   map.render();
 }
@@ -3298,13 +3389,13 @@ function land() {
     " " +
     button(
       "draw",
-      ui.drawing ? "Cancel outline" : "Draw polygon",
+      ui.drawing ? "Cancel" : "Drop a lot",
       ui.drawing ? "active" : "",
     ) +
     glance() +
-    (s.sites.length
+    (s.sites.length || ui.drawing
       ? ""
-      : '<p class="note">Zoom in and click corners around land near a station. Land gains value over two years once a station opens, so buying early costs less. Select a purchased site to continue.</p>');
+      : '<p class="note">Tap land near a station to drop a lot. Drag its corners to shape it and tap + to add a corner. Land gains value over two years once a station opens, so buying early costs less.</p>');
   on("portfolio", () => {
     ui.portfolio = true;
     panel();
@@ -3315,31 +3406,37 @@ function land() {
       panel();
     });
   on("draw", () => {
-    ui.site = null;
-    ui.ring = [];
-    ui.drawing = !ui.drawing;
+    if (ui.drawing) {
+      ui.drawing = false;
+      ui.ring = [];
+      ui.ringBack = [];
+      ui.lotText = ui.lotIssue = "";
+      panel();
+      return map.render();
+    }
+    // Drops a lot in the middle of the map.
+    const r = canvas.getBoundingClientRect(),
+      p = map.world([r.width / 2, r.height / 2]);
+    if (!s.owned.includes(tile(p)) || map.water(p))
+      return notify("Tap land you own to drop a lot.");
+    dropLot(p);
     panel();
-    map.render();
   });
   if (ui.drawing) {
     appendPanel(
-      row("Corners", ui.ring.length) +
-        row("Area", (area(ui.ring) / 4046.86).toFixed(2) + " acres") +
-        stationArea(ui.ring.length ? centre(ui.ring) : null) +
-        button("back", "Undo corner", "", !ui.ring.length) +
-        button(
-          "review",
-          "Review & close polygon",
-          "primary",
-          ui.ring.length < 3,
-        ),
+      '<div id="lotLive"></div>' +
+        '<div class="pair">' +
+        button("back", "↶ Undo", "", !ui.ringBack.length) +
+        button("review", "Review", "primary", true) +
+        "</div>",
     );
     on("back", () => {
-      ui.ring.pop();
-      panel();
-      map.render();
+      if (!ui.ringBack.length) return;
+      ui.ring = ui.ringBack.pop();
+      lotLive();
     });
     on("review", reviewLot);
+    lotLive();
     return;
   }
   if (!lot) return;
@@ -3377,6 +3474,7 @@ function land() {
       );
       on("revise", () => {
         ui.ring = ring.slice();
+        ui.ringBack = [];
         ui.drawing = true;
         ui.site = null;
         panel();
@@ -3615,8 +3713,180 @@ function inspect(at) {
     num(data.work[id] || 0) +
     " jobs";
 }
+// The lot being shaped in Develop takes presses on its corners, + dots,
+// edges (mouse) and middle. Returns what was pressed, or null.
+function lotPress(q, e) {
+  if (
+    ui.tab !== 3 ||
+    !ui.drawing ||
+    ui.ring.length < 3 ||
+    collapsed ||
+    ui.marker >= 0 ||
+    ui.timing
+  )
+    return null;
+  const h = lots.hit(
+    ui.ring.map(map.screen),
+    q,
+    ui.lotGrab,
+    e.pointerType === "mouse",
+  );
+  if (!h) return null;
+  const at = map.world(q);
+  return {
+    ...h,
+    at,
+    from: ui.ring,
+    // A finger rarely lands on the corner itself: it keeps its offset.
+    off: h.kind === "corner" ? [0, 1].map((k) => ui.ring[h.i][k] - at[k]) : [0, 0],
+    touch: e.pointerType !== "mouse",
+  };
+}
+function lotDrag(h, q) {
+  h.arm = false;
+  ui.lotDoomed = -1;
+  const w = map.world(q);
+  if (!h.kept) {
+    keepRing();
+    h.kept = true;
+  }
+  if (h.kind === "body")
+    ui.ring = lots.shift(h.from, w[0] - h.at[0], w[1] - h.at[1]);
+  else {
+    // Dragging a + dot or an edge makes a new corner there and moves it.
+    if (h.kind !== "corner") {
+      h.from = lots.insert(h.from, h.i, w);
+      h.kind = "corner";
+      h.i++;
+      sound.play("place");
+    }
+    ui.ring = lots.put(h.from, h.i, [w[0] + h.off[0], w[1] + h.off[1]]);
+    ui.lotHeld = h.i;
+  }
+  map.render();
+  if (h.touch && h.kind === "corner") loupe(map.screen(ui.ring[h.i]));
+  lotUpdate(false);
+}
+// Puts the lot back as it was before a press that is called off.
+function lotDrop(h) {
+  if (h.kept) ui.ring = ui.ringBack.pop() || h.from;
+  ui.lotHeld = -1;
+  loupe(null);
+  lotLive();
+}
+function lotEnd(h, up, dragged, q) {
+  // The lift's own spot counts: a busy page may have merged the last moves.
+  if (up && dragged) lotDrag(h, q);
+  ui.lotHeld = ui.lotDoomed = -1;
+  loupe(null);
+  if (!up) return lotDrop(h);
+  if (h.arm && !dragged) return lotRemove(h);
+  if (!dragged && (h.kind === "mid" || h.kind === "edge")) {
+    // A tap on a + dot puts a corner at the edge's middle; a click on an
+    // edge puts one where it landed.
+    const a = ui.ring[h.i],
+      b = ui.ring[(h.i + 1) % ui.ring.length],
+      p =
+        h.kind === "mid"
+          ? [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]
+          : lots.foot(a, b, h.at).q;
+    keepRing();
+    ui.ring = lots.insert(ui.ring, h.i, p);
+    sound.play("place");
+  } else if (dragged) sound.play("place");
+  lotLive();
+}
+function lotRemove(h) {
+  if (ui.ring.length <= 3) return notify("A lot keeps three corners.");
+  keepRing();
+  ui.ring = lots.remove(ui.ring, h.i);
+  sound.play("place");
+  loupe(null);
+  lotLive();
+}
+// Mouse hover over the lot: the cursor says what a press would do.
+let lotCursorSet = false;
+function lotCursor(q) {
+  const h = lotPress(q, { pointerType: "mouse" });
+  if (!h && !lotCursorSet) return;
+  lotCursorSet = !!h;
+  canvas.style.cursor = !h
+    ? ui.marker >= 0
+      ? "crosshair"
+      : "grab"
+    : h.kind === "corner"
+      ? "pointer"
+      : h.kind === "body"
+        ? "move"
+        : "copy";
+}
+// The zoom bubble: a magnified look at the corner under the finger, beside
+// it, so the finger doesn't hide where the corner goes. q: the corner on
+// screen (canvas pixels), or null to hide it.
+let lens, lensAt, lensFrame;
+function loupe(q) {
+  lensAt = q;
+  if (!q) {
+    if (lens) lens.hidden = true;
+    return;
+  }
+  if (!lens) {
+    lens = document.createElement("canvas");
+    lens.id = "loupe";
+    lens.setAttribute("aria-hidden", "true");
+    document.body.append(lens);
+  }
+  // After the map has painted this frame.
+  if (!lensFrame)
+    lensFrame = requestAnimationFrame(() => {
+      lensFrame = 0;
+      if (!lensAt) return;
+      const size = 116,
+        zoom = 2,
+        dpr = Math.min(2, devicePixelRatio || 1),
+        box = canvas.getBoundingClientRect(),
+        ratio = canvas.width / Math.max(1, box.width),
+        [x, y] = lensAt,
+        [left, top] = lots.bubble(
+          x + box.left,
+          y + box.top,
+          size,
+          innerWidth,
+          innerHeight,
+        );
+      lens.width = lens.height = size * dpr;
+      lens.style.left = left + "px";
+      lens.style.top = top + "px";
+      lens.hidden = false;
+      const g = lens.getContext("2d"),
+        span = size / zoom;
+      g.setTransform(dpr, 0, 0, dpr, 0, 0);
+      g.fillStyle = "#f7f6f1";
+      g.fillRect(0, 0, size, size);
+      g.imageSmoothingEnabled = true;
+      g.drawImage(
+        canvas,
+        (x - span / 2) * ratio,
+        (y - span / 2) * ratio,
+        span * ratio,
+        span * ratio,
+        0,
+        0,
+        size,
+        size,
+      );
+      g.strokeStyle = "#2b2118";
+      g.lineWidth = 1.5;
+      g.beginPath();
+      g.moveTo(size / 2 - 9, size / 2);
+      g.lineTo(size / 2 + 9, size / 2);
+      g.moveTo(size / 2, size / 2 - 9);
+      g.lineTo(size / 2, size / 2 + 9);
+      g.stroke();
+    });
+}
 function pointers() {
-  let start, last, moved, painting, picking, holding, before;
+  let start, last, moved, painting, picking, holding, before, lotHold, lotTimer;
   const tileAt = (q) => tile(map.world(q)).split(",").map(Number);
   const touches = new Map();
   const point = (e) => [
@@ -3651,6 +3921,10 @@ function pointers() {
       Object.assign(d, before);
       holding = null;
       map.render();
+    } else if (lotHold && touches.size > 1) {
+      // A second finger zooms instead: the lot goes back as it was.
+      lotDrop(lotHold);
+      lotHold = null;
     } else if (!painting && !picking && !moved && e.button === 0) {
       holding = grab(start);
       if (holding)
@@ -3659,6 +3933,20 @@ function pointers() {
           legs: d.legs.slice(),
           via: d.via.slice(),
         };
+      else lotHold = lotPress(start, e);
+      // Long-press a corner and it turns red: lift to remove it, or drag
+      // to keep it. A mouse right-clicks instead.
+      if (lotHold?.kind === "corner" && lotHold.touch) {
+        const h = lotHold;
+        clearTimeout(lotTimer);
+        lotTimer = setTimeout(() => {
+          if (lotHold !== h || moved) return;
+          h.arm = true;
+          ui.lotDoomed = h.i;
+          navigator.vibrate?.(12);
+          map.render();
+        }, 550);
+      }
     }
     if (painting) {
       remember();
@@ -3682,6 +3970,7 @@ function pointers() {
           depthAt(point(e), e.clientX, e.clientY, 8);
         else $("depth").hidden = true;
       if (ui.heat) inspect(point(e));
+      if (e.pointerType === "mouse") lotCursor(point(e));
       return;
     }
     const p = point(e);
@@ -3695,6 +3984,9 @@ function pointers() {
     } else if (holding) {
       if (distance(start, p) > 4) moved = true;
       if (moved) moveBend(holding, map.world(p));
+    } else if (lotHold) {
+      if (distance(start, p) > 4) moved = true;
+      if (moved) lotDrag(lotHold, p);
     } else if (picking) {
       if (distance(start, p) > 4) moved = true;
       const [x, y] = tileAt(p);
@@ -3719,11 +4011,15 @@ function pointers() {
     touches.delete(e.pointerId);
     const hold = holding;
     holding = null;
+    const lot = lotHold;
+    lotHold = null;
+    clearTimeout(lotTimer);
     if (hold && e.type !== "pointerup") {
       Object.assign(d, before);
       map.render();
     }
-    if (hold && e.type === "pointerup" && shaped(hold, before, moved));
+    if (lot) lotEnd(lot, e.type === "pointerup", moved, point(e));
+    else if (hold && e.type === "pointerup" && shaped(hold, before, moved));
     else if (painting) save();
     else if (picking && ui.box && moved && e.type === "pointerup") {
       for (const k of boxed()) ui.box[4] ? ui.picks.add(k) : ui.picks.delete(k);
@@ -3751,6 +4047,13 @@ function pointers() {
     if (!ui.cursor) return;
     ui.cursor = null;
     map.render();
+  };
+  // Right-click a corner of the lot being shaped to remove it.
+  canvas.oncontextmenu = (e) => {
+    const h = lotPress(point(e), e);
+    if (h?.kind !== "corner") return;
+    e.preventDefault();
+    lotRemove(h);
   };
   canvas.onwheel = (e) => {
     e.preventDefault();
@@ -3811,7 +4114,10 @@ function setup() {
   shapes.forEach((_, i) =>
     on("tab" + i, () => {
       collapsed = ui.tab === i && !collapsed;
+      // A reviewed lot not yet bought goes back to shaping.
       if (ui.tab === 3 && i !== 3 && ui.site?.phase === "listed") {
+        ui.ring = ui.site.ring.slice();
+        ui.ringBack = [];
         ui.drawing = true;
         ui.site = null;
       }
@@ -4031,6 +4337,25 @@ function setup() {
     }
   });
   pointers();
+  // Read-only look at the lot being shaped, for the browser checks: corners
+  // in page pixels, and world points in page pixels.
+  const page = (p) => {
+    const r = canvas.getBoundingClientRect(),
+      [x, y] = map.screen(p);
+    return [x + r.left, y + r.top];
+  };
+  window.__rightOfWayLot = {
+    state: () => ({
+      drawing: ui.drawing,
+      ring: ui.ring.map(page),
+      world: ui.ring.map((p) => p.slice()),
+      text: ui.lotText,
+      issue: ui.lotIssue,
+      back: ui.ringBack.length,
+      site: ui.site?.phase || "",
+    }),
+    at: page,
+  };
   watchUpdates();
   play(0);
   // New players start with the guide open.

@@ -7,6 +7,7 @@ import { sharpness } from "./sharp.mjs";
 import { below, changes, kindAt } from "./depth.mjs";
 import { region } from "./region.mjs";
 import { offset, ribbons, ringRadius } from "./ribbons.mjs";
+import { mids } from "./lot.mjs";
 import { field as heatField, palettes, shade as shadeHeat } from "./heat.mjs";
 export const colors = [
   "#ed5027",
@@ -834,6 +835,76 @@ export function createMap(canvas, geo, data, s, ui) {
     }
     g.textAlign = "start";
   }
+  // Develop: the lot being shaped (lot.mjs), with a handle on each corner, a
+  // + dot on each edge long enough to hold one, and a tag with its acres,
+  // cost and how full the station area gets. A new lot settles in from a
+  // little larger, as if dropped onto the map.
+  function lotMarks() {
+    const shaping = ui.drawing && ui.ring.length > 0;
+    let ring = shaping
+      ? ui.ring
+      : ui.site?.phase === "listed"
+        ? ui.site.ring
+        : [];
+    if (!ring.length) return;
+    if (!shaping) {
+      polygon(ring, "#ffad383d", "#c35018", 2);
+      return ring.forEach((p) => dot(p, 4, "white", "#c35018", 2));
+    }
+    const age = (performance.now() - (ui.dropAt || 0)) / 280;
+    if (age < 1) {
+      const k = 1 + 0.4 * (1 - age) ** 3,
+        mx = ring.reduce((a, p) => a + p[0], 0) / ring.length,
+        my = ring.reduce((a, p) => a + p[1], 0) / ring.length;
+      ring = ring.map(([a, b]) => [mx + (a - mx) * k, my + (b - my) * k]);
+      g.globalAlpha = Math.min(1, 0.25 + age);
+      missing = true;
+    }
+    const bad = !!ui.lotIssue,
+      edge = bad ? "#c62828" : "#c35018",
+      r = ui.lotHandle || 6;
+    polygon(ring, bad ? "#e5484d2e" : "#ffad3846", edge, 2.5);
+    const scr = ring.map(sp);
+    g.lineWidth = 2;
+    for (const m of mids(scr, ui.lotGrab || 14)) {
+      const [x, y] = m.p,
+        q = r * 0.8;
+      g.beginPath();
+      g.arc(x, y, q, 0, Math.PI * 2);
+      g.fillStyle = "#fff8ef";
+      g.fill();
+      g.strokeStyle = edge;
+      g.stroke();
+      g.beginPath();
+      g.moveTo(x - q * 0.5, y);
+      g.lineTo(x + q * 0.5, y);
+      g.moveTo(x, y - q * 0.5);
+      g.lineTo(x, y + q * 0.5);
+      g.stroke();
+    }
+    // A corner held long turns red: lifting the finger removes it.
+    ring.forEach((p, i) =>
+      i === ui.lotDoomed
+        ? dot(p, r + 4, "#c62828", "white", 2.5)
+        : dot(p, i === ui.lotHeld ? r + 3 : r, "white", edge, 2.5),
+    );
+    g.globalAlpha = 1;
+    const text = ui.lotText;
+    if (!text) return;
+    const top = scr.reduce((a, p) => (p[1] < a[1] ? p : a)),
+      x = scr.reduce((a, p) => a + p[0], 0) / scr.length;
+    g.font = "bold 12px system-ui";
+    g.textAlign = "center";
+    const w = g.measureText(text).width + 14,
+      y = Math.max(22, top[1] - r - 12);
+    g.fillStyle = bad ? "#c62828" : "#2b2118";
+    g.beginPath();
+    g.roundRect(x - w / 2, y - 15, w, 20, 10);
+    g.fill();
+    g.fillStyle = "#fff";
+    g.fillText(text, x, y);
+    g.textAlign = "start";
+  }
   const near = (p, l, t, r, b, pad) =>
     p[0] >= l - pad && p[0] <= r + pad && p[1] >= t - pad && p[1] <= b + pad;
   let extents = new WeakMap();
@@ -1279,15 +1350,6 @@ export function createMap(canvas, geo, data, s, ui) {
     oy = cy - y * z;
     g = c;
     const draft = ui.draft;
-    if (ui.tab === 3) {
-      const outline = ui.drawing
-        ? ui.ring
-        : ui.site?.phase === "listed"
-          ? ui.site.ring
-          : [];
-      polygon(outline, "#ffad383d", "#c35018", 2);
-      outline.forEach((p) => dot(p, 4, "white", "#c35018", 2));
-    }
     if (ui.tab === 0)
       for (const p of draft.points)
         dot(
@@ -1321,6 +1383,7 @@ export function createMap(canvas, geo, data, s, ui) {
     }
     if (ui.review)
       for (const v of ui.review.hits) polygon(v.ring, "#f0652bbe", "#a1330d");
+    if (ui.tab === 3) lotMarks();
     clearance();
     if (ui.ink) {
       c.globalAlpha = 0.78;

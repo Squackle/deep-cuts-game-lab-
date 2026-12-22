@@ -55,6 +55,32 @@ export function streets(buffer) {
     }
     return best;
   }
+  // The street piece [a, b] nearest p within limit metres, or null. Points
+  // along a street sit at most 128 m apart, so ends that far out still count.
+  function near([a, b], limit = 120) {
+    let best = null,
+      dist = limit;
+    const reach = limit + 128;
+    for (let i = 0; i < total; i++) {
+      if (Math.abs(x[i] - a) > reach || Math.abs(y[i] - b) > reach) continue;
+      for (let e = head[i]; e >= 0; e = next[e]) {
+        const j = dest[e];
+        if (j < i) continue;
+        const dx = x[j] - x[i],
+          dy = y[j] - y[i],
+          t = Math.max(
+            0,
+            Math.min(1, ((a - x[i]) * dx + (b - y[i]) * dy) / (dx * dx + dy * dy || 1)),
+          ),
+          d = Math.hypot(a - x[i] - t * dx, b - y[i] - t * dy);
+        if (d < dist && (dx || dy)) {
+          dist = d;
+          best = [point(i), point(j)];
+        }
+      }
+    }
+    return best;
+  }
   // A* with a binary min-heap. Disconnected components must never fall back to a chord.
   function route(start, end, owned) {
     if (start < 0 || end < 0) return null;
@@ -108,5 +134,5 @@ export function streets(buffer) {
     }
     return null;
   }
-  return { snap, point, route };
+  return { snap, point, route, near };
 }
