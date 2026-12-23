@@ -184,7 +184,8 @@ const sandbox = sandboxOn(location.search) || viewing;
 const realId = sandbox ? null : realOn(location.search),
   real = !!realId,
   agency = real ? agencies[realId] : null;
-const watching = !sandbox && !real && watchOn(location.search),
+// Watch in a scenario (a real network start) is always a takeover of it.
+const watching = !sandbox && watchOn(location.search) && (!real || watchMine(location.search)),
   // The computer plays your own city (?watch=mine).
   takeover = watching && watchMine(location.search);
 // ?daily opens today's shared map, in its own save slot (see daily.mjs).
@@ -1580,7 +1581,9 @@ function autoplayNow() {
   // Finished construction goes straight onto a new line.
   for (const w of (s.works || []).slice())
     if (w.ready && w.line == null) {
-      const l = assign(s, w, null);
+      const floor = w.floor,
+        l = assign(s, w, null);
+      if (l && floor) l.floor = true;
       if (l) {
         notify(lineName(l) + " opens · " + l.points.length + " stops");
         sound.play("open");
@@ -1602,6 +1605,8 @@ function autoplayNow() {
   if (changed) (save(), refreshLater(), worksBadge());
   measureAims();
   if (bot.busy) return;
+  lapse();
+  if (s.month >= (bot.reviewAt || 0) && reviewLine()) return;
   const t1 = performance.now(),
     courted = courtEmployer();
   spike("court", t1);
@@ -1658,6 +1663,84 @@ function borrowFor(cost) {
   borrow(s, seen(), short);
   return true;
 }
+// Every line on the map, yours too, is judged in turn (Logan, Dec 23 2026:
+// "it needs to close lines or modify them at will"): every 6 months the next
+// line at least two years old is forecast as it is, closed, without its first
+// or last stop, without stops it detours to, and with its bus legs on the
+// shortest streets; the change that adds most to the network's monthly net,
+// $30k or more, is made at once, with a notice. Vehicles and frequency are
+// set for every line each month already (fleet.mjs). Your city's backup from
+// the takeover is the way back.
+function reviewLine() {
+  bot.reviewAt = s.month + 6;
+  const old = s.lines.filter(
+    (l) => s.month - (l.opened ?? 0) >= 24 && !(s.works || []).some((w) => w.line === l.id),
+  );
+  if (!old.length) return false;
+  bot.reviewed = ((bot.reviewed ?? -1) + 1) % old.length;
+  const l = old[bot.reviewed],
+    i = s.lines.indexOf(l),
+    swap = (v) => s.lines.map((o, j) => (j === i ? { ...o, ...v } : o)),
+    keep = l.mode >= 2,
+    street = (a, b) => roads.route(roads.snap(a, 0), roads.snap(b, 0), l.mode < 3 ? s.owned : null),
+    tries = [{ what: "closed", lines: s.lines.filter((o) => o !== l) }],
+    legs = l.legs?.length === l.points.length - 1 ? l.legs : l.points.slice(1).map((q, j) => [l.points[j], q]),
+    base = { points: l.points, legs, kinds: l.kinds };
+  const add = (what, v) => v && typeof v === "object" && v.points.length >= 2 && tries.push({ what, v, lines: swap(v) });
+  // A line built for a goal stays open, though it may still change.
+  if (l.floor) tries.length = 0;
+  if (l.points.length >= 3) {
+    add("shortened", removeStop(base, 0, street, keep));
+    add("shortened", removeStop(base, l.points.length - 1, street, keep));
+  }
+  // Stops the route bends far out of its way to reach.
+  const length = (path) => path.slice(1).reduce((a, p, j) => a + distance(path[j], p), 0);
+  const detours = [];
+  for (let k = 1; k < l.points.length - 1; k++) {
+    const there = length(legs[k - 1]) + length(legs[k]),
+      direct = distance(l.points[k - 1], l.points[k + 1]);
+    if (direct > 300 && there > 1.8 * direct) detours.push([there / direct, k]);
+  }
+  detours.sort((a, b) => b[0] - a[0]);
+  for (const [, k] of detours.slice(0, 2)) add("straightened", removeStop(base, k, street, keep));
+  // Buses on the shortest streets between their stops.
+  if (l.mode < 2 && roads) {
+    const direct = l.points.slice(1).map((q, j) => street(l.points[j], q));
+    if (direct.every((v) => v?.length > 1) && length(joined(direct)) < 0.85 * length(joined(legs)))
+      add("straightened", { points: l.points, legs: direct });
+  }
+  if (!tries.length) return false;
+  bot.busy = true;
+  const net = (r) => (r?.stats || []).reduce((a, v) => a + (v.revenue || 0) + (v.grant || 0) - (v.expense || 0), 0);
+  let before = null,
+    n = 0;
+  const next = () => {
+    if (n === tries.length) return decide();
+    const v = tries[n++];
+    preview({ ...s, lines: v.lines }, (r) => ((v.net = net(r)), next()), true, "review");
+  };
+  const decide = () => {
+    bot.busy = false;
+    let best = null;
+    for (const v of tries) if (v.net - before >= 0.03 && (!best || v.net > best.net)) best = v;
+    if (!best || !s.lines.includes(l)) return;
+    const name = lineName(l),
+      gain = best.net - before;
+    if (best.what === "closed") s.lines.splice(s.lines.indexOf(l), 1);
+    else {
+      Object.assign(l, best.v);
+      if (!best.v.kinds) delete l.kinds;
+    }
+    bot.fix = name + " " + best.what + " · +" + money(gain) + "/mo";
+    notify(name + " " + best.what + " · network +" + money(gain) + "/mo");
+    sound.play("place");
+    save();
+    refreshLater();
+    think();
+  };
+  preview(s, (r) => ((before = net(r)), next()), true, "review");
+  return true;
+}
 // Goals (aims.mjs), measured in the worker every 6 months and when a line opens.
 function measureAims() {
   // A reply that never comes doesn't stop it measuring again.
@@ -1699,6 +1782,10 @@ function goalRows() {
 function think() {
   const box = $("think");
   if (!watching || !box || !data) return;
+  // At hyperspeed the panel redraws a few times a second, not every month,
+  // so its buttons stay easy to press.
+  if (ui.hyper && performance.now() - (bot.thought || 0) < 400) return;
+  bot.thought = performance.now();
   const building = (s.works || []).find((w) => !w.ready);
   const next = building
     ? "Building " + modes[building.mode][0] + " · ready " + readyOn(building.done)
@@ -1715,6 +1802,20 @@ function think() {
         esc(next) +
         "</p>" +
         (bot.land ? "<p>" + esc(bot.land) + "</p>" : "") +
+        (bot.fix ? "<p>" + esc(bot.fix) + "</p>" : "") +
+        // Timelapse: rides, treasury and jobs in 45 minutes over the years.
+        ((s.timeline || []).length > 1
+          ? '<div class="lapse">' +
+            [
+              ["Rides", 1, num(s.timeline.at(-1)[1])],
+              ["$", 2, money(s.cash)],
+              ["Jobs 45", 3, bot.aims ? Math.round(bot.aims.access / 1000) + "k" : "…"],
+            ]
+              .map(([n, k, v]) => "<span>" + n + "</span>" + spark(k) + "<b>" + v + "</b>")
+              .join("") +
+            "</div>"
+          : "") +
+        '<div class="jump"><button id="jump10">⏩ 10 yr</button><button id="jump50">⏩ 50 yr</button></div>' +
         "<p>" + (s.debt > 0 ? "Debt " + money(s.debt) + " at 5% · repays above " + money(reserve + 3 * rules.loanStep) : "No debt") + " · can borrow " + money(room()) + "</p>" +
         (bot.options?.length
           ? '<ul class="ideas">' +
@@ -1723,6 +1824,12 @@ function think() {
               .join("") +
             "</ul>"
           : ""));
+  for (const y of [10, 50])
+    if ($("jump" + y))
+      $("jump" + y).onclick = () => {
+        bot.until = s.month + 12 * y;
+        play(3);
+      };
   $("thinkFold").onclick = () => {
     bot.fold = !bot.fold;
     think();
@@ -1974,6 +2081,8 @@ function planLine() {
       km: quote(line, s.owned).km,
       slow: pace(line),
     });
+    // Lines built for a goal it must meet aren't closed for losing money.
+    if (c.floor) w.floor = true;
     bot.target = line.points[Math.floor(line.points.length / 2)];
     bot.say =
       "Building " + lineWord(mode, c.kind) + " · fares " + signed(pick.fares) + " + blocks " + signed(pick.blocks) + "/mo · ready " + readyOn(w.done);
@@ -2171,15 +2280,20 @@ function play(n) {
     daily.show();
   }
   speed = ui.speed = n;
+  // Hyperspeed (watch only): no vehicles or riders, a month as soon as the
+  // last one's forecast is back, about 10 a second.
+  ui.hyper = speed === 3;
+  if (ui.hyper) hyper();
   drilling();
   $("speed").innerHTML = [
     icon("M8 5v14M16 5v14"),
     icon("M7 4l12 8-12 8z"),
     icon("M2 6l9 6-9 6zM12 6l9 6-9 6z"),
+    ...(watching ? [icon("M1 6l7 6-7 6zM8 6l7 6-7 6zM15 6l7 6-7 6z")] : []),
   ]
     .map((t, i) => button("sp" + i, t, i === speed ? "active" : ""))
     .join("");
-  ["Pause", "One month every 5 seconds", "One month per second"].forEach(
+  ["Pause", "One month every 5 seconds", "One month per second", ...(watching ? ["Hyperspeed"] : [])].forEach(
     (name, i) => {
       $("sp" + i).title = name;
       on("sp" + i, () => play(i));
@@ -3784,6 +3898,52 @@ function dial() {
     "<span>" +
     text +
     "</span>";
+}
+// Hyperspeed: the next month once the last forecast is back. A jump (10 or
+// 50 years) ends at its month, or early when the treasury goes below zero.
+let hyperOn = false;
+function hyper() {
+  if (hyperOn) return;
+  hyperOn = true;
+  const step = () => {
+    if (speed !== 3) return (hyperOn = false);
+    // While the computer weighs a plan, at most 2 months pass, so it still
+    // builds at hyperspeed rather than watching decades go by.
+    if (bot.busy) bot.waitFrom ??= s.month;
+    else bot.waitFrom = null;
+    const thinking = bot.busy && s.month - bot.waitFrom >= 2;
+    if (!pending && !thinking) {
+      if (bot.until && (s.month >= bot.until || s.cash < 0)) {
+        notify(s.cash < 0 ? "Out of money · stopped" : "Jump done · " + readyOn(s.month));
+        bot.until = 0;
+        hyperOn = false;
+        return play(2);
+      }
+      const t0 = performance.now();
+      month();
+      spike("month", t0);
+    }
+    setTimeout(step, 16);
+  };
+  step();
+}
+// What the computer has done over time (watch): rides, treasury and jobs in
+// 45 minutes, every 3 months, for the timelapse chart in the thinking panel.
+function lapse() {
+  const r = seen();
+  if (!r || s.month % 3) return;
+  s.timeline ||= [];
+  s.timeline.push([s.month, Math.round(r.rides || 0), Math.round(s.cash), bot.aims?.access ?? null]);
+  if (s.timeline.length > 1200) s.timeline.splice(0, s.timeline.length - 1200);
+}
+// A small line for one series of the timeline, as inline SVG.
+function spark(k) {
+  const v = (s.timeline || []).map((e) => e[k]).filter((x) => x != null);
+  if (v.length < 2) return "";
+  const lo = Math.min(...v),
+    hi = Math.max(...v),
+    pts = v.map((x, i) => ((i / (v.length - 1)) * 100).toFixed(1) + "," + (22 - ((x - lo) / (hi - lo || 1)) * 20).toFixed(1));
+  return '<svg viewBox="0 0 100 24" preserveAspectRatio="none"><polyline points="' + pts.join(" ") + '"/></svg>';
 }
 // Seconds into the current month, for smooth construction progress.
 let elapsed = 0,
@@ -6691,7 +6851,13 @@ function setup() {
   on("watch", () => {
     save();
     // From your own city it asks first: the computer can take it over.
-    if (watching || viewing || sandbox || real || dailyMode || !saves) return go(watching ? "" : "watch");
+    // A scenario taken over goes back to that scenario.
+    if (takeover) {
+      const url = new URL(location.href);
+      url.searchParams.delete("watch");
+      return (location.href = url.pathname + url.search + url.hash);
+    }
+    if (watching || viewing || sandbox || dailyMode || !saves) return go(watching ? "" : "watch");
     $("takeBox").hidden = false;
     $("takeGo").focus();
   });
@@ -6701,12 +6867,15 @@ function setup() {
     $("takeGo").disabled = true;
     write();
     try {
-      await backup(localStorage, "city", JSON.stringify(s), "takeover");
+      await backup(localStorage, real ? realId : "city", JSON.stringify(s), "takeover");
     } catch {
       $("takeGo").disabled = false;
       return notify("Couldn't back up your city. Nothing changed.");
     }
-    go("watch=mine");
+    // Scenarios keep their own address: only the watch mark is added.
+    const url = new URL(location.href);
+    url.searchParams.set("watch", "mine");
+    location.href = url.pathname + url.search + url.hash;
   });
   // Daily map in and out: the header calendar and the guide's button.
   document.body.classList.toggle("daily", dailyMode);
@@ -6870,7 +7039,7 @@ function setup() {
   setInterval(dial, 250);
   dial();
   setInterval(() => {
-    if (!speed) return;
+    if (!speed || speed === 3) return;
     tickAt = performance.now();
     if (++elapsed >= (speed === 1 ? 5 : 1)) {
       elapsed = 0;
