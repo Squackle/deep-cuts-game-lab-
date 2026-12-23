@@ -109,13 +109,13 @@ const saved = (page) =>
 
 test("a new player starts with the guide open; a returning one does not", async () => {
   const first = await open(null);
-  assert.ok(await first.page.locator("dialog").evaluate((d) => d.open));
+  assert.ok(await first.page.locator("dialog.guide").evaluate((d) => d.open));
   await first.page.click("#close");
   assert.deepEqual(first.errors, []);
   await first.page.close();
   const back = await open(save([]));
   assert.equal(
-    await back.page.locator("dialog").evaluate((d) => d.open),
+    await back.page.locator("dialog.guide").evaluate((d) => d.open),
     false,
   );
   await back.page.close();

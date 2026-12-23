@@ -2869,7 +2869,6 @@ body.watching .goalbar,
 body.watching #daily-go,
 body.watching #sandbox,
 body.watching #saves-go,
-body.watching #help,
 body.watching aside,
 body.watching #deck,
 body.watching #toolbox,
@@ -3588,5 +3587,77 @@ dialog.guide h3 {
   }
   .gdev svg {
     width: 110px;
+  }
+}
+
+/* The game's own menu under the header's ≡: guide, settings, export, reset,
+   main menu. */
+#gameMenu {
+  position: absolute;
+  top: 84px;
+  right: 14px;
+  z-index: 30;
+  width: min(330px, calc(100vw - 20px));
+  padding: 10px;
+  background: #fffefa;
+  border-radius: 14px;
+  box-shadow: var(--shadow);
+}
+#gameMenu[hidden] {
+  display: none;
+}
+.gm-tiles {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 6px;
+}
+.gm-tiles button {
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 2px;
+  font-size: 11.5px;
+  border-radius: 10px;
+  position: relative;
+}
+#gm-set.tuned::after {
+  content: "";
+  position: absolute;
+  top: 6px;
+  right: 10px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #ff693d;
+}
+.gm-data {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+.gm-data[hidden],
+#gameMenu button[hidden],
+#m-set .mrow[hidden] {
+  display: none;
+}
+.gm-data button {
+  flex: 1;
+  padding: 8px 6px;
+  font-size: 12px;
+}
+.gm-data button svg {
+  width: 16px;
+  height: 16px;
+}
+#m-set.locked .mrow,
+#m-set.locked .mpresets {
+  opacity: 0.5;
+}
+@media (max-width: 760px) {
+  #gameMenu {
+    top: 64px;
+    right: 6px;
   }
 }

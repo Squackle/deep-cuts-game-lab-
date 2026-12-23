@@ -85,6 +85,7 @@ test("computer: sandbox opens from the guide, builds a line at once and leaves t
   assert.match(await page.locator("#cash").innerText(), /\$37\.50M/);
   // Open the sandbox from the guide.
   await page.click("#help");
+  await page.click("#gm-guide");
   assert.equal(await page.locator("#mode").innerText(), "Open sandbox");
   await Promise.all([page.waitForURL(/\?sandbox/), page.click("#mode")]);
   await ready(page);

@@ -176,6 +176,8 @@ let reliefMade = false;
 import { aims as goalBars, cities as goalCities, short as unmet } from "./aims.mjs";
 import { agencies, keepService, realOn, realState, realUrl } from "./scenario.mjs";
 import { readSettings, setTune, tune } from "./settings.mjs";
+import { addAims, ensureLog, logDecision, logYear, toCsv, toJson, withNow } from "./report.mjs";
+import { settingsDialog } from "./menu.mjs";
 const $ = (id) => document.getElementById(id);
 // #net=… opens someone's shared network in a copy that is never saved. It
 // runs like the sandbox, without reading or writing either save.
@@ -1249,6 +1251,15 @@ function coachUpdate() {
     $("deck").classList.add("glow");
   }
 }
+// A year's row in the run log, then its coverage and goals once the worker
+// has measured them (aims.mjs).
+function yearLog(r) {
+  const y = logYear(s, r, lineName, modes.map((m) => m[0]));
+  if (!sim) return;
+  const lines = s.lines.map((l) => ({ mode: l.mode, points: l.points, legs: l.legs, method: l.method, every: l.every })),
+    id = ask({ kind: "aims", lines, owned: [...s.owned] });
+  tracking.set(id, (m) => addAims(s, y.m, m, goalBars));
+}
 function month() {
   s.month++;
   // Watch runs fast: a forecast still in the worker isn't forced here on the
@@ -1295,6 +1306,8 @@ function month() {
   // Each new year the region grows and station areas win their share of it
   // (growth.mjs); big employers start or stop looking for a site.
   const newYear = s.month % 12 === 0;
+  // The year's snapshot for the data export (report.mjs).
+  if (newYear && !viewing) yearLog(booked);
   if (newYear) {
     const looking = s.growth?.search;
     for (const note of yearly(s, booked.areas || [], data)) notify(note);
@@ -1814,6 +1827,13 @@ function reviewLine() {
       Object.assign(l, best.v);
       if (!best.v.kinds) delete l.kinds;
     }
+    logDecision(s, {
+      act: { closed: "close", shortened: "shorten", straightened: "straighten" }[best.what] || best.what,
+      line: name,
+      mode: l.mode,
+      gain,
+      reason: best.what === "closed" ? "network earns more without it" : "network earns more " + best.what,
+    });
     bot.fix = name + " " + best.what + " · +" + money(gain) + "/mo";
     notify(name + " " + best.what + " · network +" + money(gain) + "/mo");
     sound.play("place");
@@ -2115,6 +2135,7 @@ function planLine() {
   bot.ms = Math.round(ms);
   bot.log = ["no plan within budget", Math.round(budget)];
   if (!tries.length) {
+    logDecision(s, { act: "skip", reason: "no line fits its " + money(budget) + " budget" });
     bot.next = s.month + 6;
     bot.say =
       (s.cash - reserve > 2000 ? "No new line is worth building" : "Saving up for its next line") +
@@ -2184,6 +2205,15 @@ function planLine() {
         // earns; other lines borrow only when they beat the loan rate.
         ((pick.c.floor ? (base.net || 0) > 0 : pick.o.profit - pick.cost * rules.loanRate > 0) && borrowFor(pick.cost)));
     if (!fits) {
+      const top = tries.filter((v) => v.o).sort((a, b) => b.o.profit - a.o.profit)[0];
+      logDecision(s, {
+        act: "skip",
+        line: top ? routeOf(top.c) : "",
+        mode: top?.mode ?? null,
+        cost: top?.cost || 0,
+        gain: top?.o?.profit ?? null,
+        reason: pick ? "can't afford it or borrow for it" : "no line pays yet",
+      });
       bot.next = s.month + 6;
       bot.say = "No line pays yet · looks again " + readyOn(bot.next);
       think();
@@ -2226,6 +2256,16 @@ function planLine() {
     if (c.floor) w.floor = true;
     // Named by route; an extension goes onto the line it continues.
     w.route = routeOf(c);
+    logDecision(s, {
+      act: "build",
+      line: w.route,
+      mode,
+      cost,
+      gain: pick.o.profit,
+      fares: pick.fares,
+      blocks: pick.blocks,
+      reason: c.floor ? "goal: " + c.kind : c.extend != null ? "extends a line" : "best return: " + c.kind,
+    });
     // What it built and when, so a check can tell it never rebuilds a line it closed.
     (s.builtLog ||= []).push({ a: c.a, b: c.b, month: s.month });
     if (s.builtLog.length > 200) s.builtLog.shift();
@@ -6754,6 +6794,85 @@ const vehicle =
   "M6 3h12a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM4 11h16M8 21l2-4M16 21l-2-4";
 const car =
   "M5 17h14M6 17v2M18 17v2M4 17v-5l2-5h12l2 5v5M4 12h16M8 14.5h.01M16 14.5h.01";
+// The game's own menu (the header's ≡): field guide, settings, data export,
+// reset and the main menu, in every mode.
+function gameMenu() {
+  const fixed = dailyMode || viewing || (watching && !takeover);
+  const set = settingsDialog({
+    locked: fixed,
+    sound: false,
+    // New settings apply from a fresh start of the game.
+    onClose: (changed) => {
+      if (!changed) return;
+      save();
+      location.reload();
+    },
+  });
+  const tile = (id, d, label) => '<button id="' + id + '">' + icon(d) + "<span>" + label + "</span></button>";
+  $("help").innerHTML = icon("M4 6h16M4 12h16M4 18h16");
+  $("help").title = $("help").ariaLabel = "Menu";
+  const box = document.createElement("div");
+  box.id = "gameMenu";
+  box.hidden = true;
+  box.innerHTML =
+    '<div class="gm-tiles">' +
+    tile("gm-guide", "M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3M12 17h.01M12 3a9 9 0 1 0 0 18 9 9 0 1 0 0-18", "Guide") +
+    tile("gm-set", "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1", "Settings") +
+    tile("gm-data", "M12 3v12M7 10l5 5 5-5M4 19h16", "Export") +
+    tile("gm-reset", "M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5", "Reset") +
+    tile("gm-home", "M3 11l9-8 9 8M5 10v10h14V10M10 20v-6h4v6", "Menu") +
+    '</div><div class="gm-data" id="gm-files" hidden>' +
+    '<button id="gm-json">JSON</button><button id="gm-years">' +
+    icon("M4 20V10M10 20V4M16 20v-8M22 20H2") +
+    "Years</button><button id=\"gm-lines\">" +
+    icon("M3 7h18M3 12h18M3 17h18") +
+    "Lines</button><button id=\"gm-decisions\">" +
+    icon("M9 11l3 3 8-8M20 12v7H4V5h11") +
+    "Decisions</button></div>";
+  document.querySelector("header").after(box);
+  $("gm-set").classList.toggle("tuned", set.tuned());
+  $("gm-reset").hidden = viewing;
+  const close = () => (box.hidden = true);
+  on("help", () => {
+    box.hidden = !box.hidden;
+    $("gm-files").hidden = true;
+  });
+  addEventListener("pointerdown", (e) => !box.hidden && !box.contains(e.target) && e.target.closest("#help") == null && close());
+  on("gm-guide", () => {
+    close();
+    play(0);
+    document.querySelector("dialog").showModal();
+  });
+  on("gm-set", () => (close(), set.open()));
+  on("gm-reset", () => (close(), $("reset").click()));
+  on("gm-home", () => {
+    save();
+    location.href = "./";
+  });
+  on("gm-data", () => {
+    $("gm-files").hidden = !$("gm-files").hidden;
+    $("gm-decisions").hidden = !ensureLog(s).decisions.length;
+  });
+  const names = (l) => lineName(l),
+    kinds = modes.map((m) => m[0]),
+    stamp = () => "right-of-way-" + (sandbox ? "sandbox" : real ? realId : dailyMode ? "daily" : watching ? "watch" : "city") + "-" + (2026 + Math.floor(s.month / 12)) + "-" + String((s.month % 12) + 1).padStart(2, "0"),
+    send = async (text, ext, type, what) => {
+      const r = await deliver(new Blob([text], { type }), stamp() + (what ? "-" + what : "") + "." + ext, "Right of Way data");
+      notify(r === "cancelled" ? "Not exported" : "Exported " + (what || "all data"));
+    },
+    log = () => withNow(s, now(), names, kinds);
+  on("gm-json", () =>
+    send(
+      toJson(s, log(), { exported: new Date().toISOString(), mode: stamp().split("-")[3], settings: { ...tune } }),
+      "json",
+      "application/json",
+      "",
+    ),
+  );
+  on("gm-years", () => send(toCsv(log().years), "csv", "text/csv", "years"));
+  on("gm-lines", () => send(toCsv(log().lines), "csv", "text/csv", "lines"));
+  on("gm-decisions", () => send(toCsv(log().decisions), "csv", "text/csv", "decisions"));
+}
 function setup() {
   if (dailyMode) {
     daily = createDaily({
@@ -6993,10 +7112,7 @@ function setup() {
   });
   // Browsers start audio only after a tap, so wake it on the first one.
   addEventListener("pointerdown", () => sound.prime(), { once: true });
-  on("help", () => {
-    play(0);
-    document.querySelector("dialog").showModal();
-  });
+  gameMenu();
   on("close", () => document.querySelector("dialog").close());
   document.querySelector("dialog").addEventListener("close", coachUpdate);
   on("coachSkip", () => {

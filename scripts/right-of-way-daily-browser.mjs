@@ -81,6 +81,7 @@ test("PC: the guide opens today's map at its town, career untouched", async () =
   const day = today(),
     m = setup(day);
   await page.click("#help");
+  await page.click("#gm-guide");
   assert.equal(await page.locator("#day-go").innerText(), "Daily map");
   await Promise.all([page.waitForURL(/\?daily/), page.click("#day-go")]);
   await ready(page);
