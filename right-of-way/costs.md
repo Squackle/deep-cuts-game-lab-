@@ -57,6 +57,34 @@ A route is now built over months or years (works.mjs buildMonths), capped at
 The game runs in monthly ticks (5 seconds a month at normal speed, 1 second
 fast), so a three-year tram line is about 36 seconds on fast.
 
+## Walking to a stop and the car trip it competes with
+
+Checked Dec 23 2026. All of these are assumed values in engine.mjs (`drive`)
+and walk.mjs (`walk`), kept together so they can be tuned.
+
+- Walking: bus, BRT and light rail riders walk to the stop along the streets
+  (Census TIGER 2024 edges), at 80 m a minute. Interstates and their ramps
+  can't be walked, so I-35 and the other freeways cut a stop's reach except
+  where a street crosses them. A stop serves cells up to its old reach times
+  1.3 along the streets, the usual street-to-straight ratio in a US grid.
+  Regional and high-speed riders mostly drive or cycle to the station, so
+  theirs stays a straight-line reach.
+- Road distance: 1.25 times the straight line, inside the 1.2–1.3 range
+  usually measured for US metro road networks. Driving times are the same as
+  before, now per road km: 1.92 minutes a km (31 km/h) for the first 18.75
+  road km, 0.78 a km (77 km/h) after that.
+- Fuel: 13 cents a mile for an average car (AAA, Your Driving Cost 2025, at
+  $3.15 a gallon), $0.081 a road km. Counted at the same 3 minutes a dollar
+  as fares.
+- Parking, per one-way trip ending downtown: Downtown Austin $4.75, half a
+  day of a $200 monthly contract in the city's garages (daily maximum $33–35).
+  Downtown San Antonio $1.75: Bexar County's South Flores garage charges $12
+  a weekday, taken at the same monthly-to-daily share as Austin's. Full
+  within 1.2 km of the centre, fading to nothing 600 m further out. It is
+  what parking costs, whoever pays it.
+- Left out on purpose (Logan, Dec 23): no events, and no calibration against
+  today's ridership.
+
 ## Checked and left as they are
 
 - Starting fares: bus $1.25 (CapMetro's fare), BRT $2, light rail $2.50,
@@ -77,3 +105,6 @@ fast), so a three-year tram line is about 36 seconds on fast.
 - Odense light rail case study (Cambridge Connect, June 2024): https://cambridge-connect.uk/wp-content/uploads/2024/08/Case-Study-Odense-11Jun2024.pdf
 - Aarhus Letbane: https://en.wikipedia.org/wiki/Aarhus_Letbane
 - Eno Center transit construction cost summary: https://enotrans.org/?p=12102
+- AAA, Your Driving Cost 2025 fact sheet: https://newsroom.aaa.com/wp-content/uploads/2025/09/UPDATE-AAA-Fact-Sheet-Your-Driving-Cost-9.2025-1.pdf
+- City of Austin garage rates: https://www.austintexas.gov/transportation-public-works/locations/city-owned-parking-garages
+- Bexar County South Flores Street garage: https://www.bexar.org/1285/South-Flores-Street-Parking-Garage

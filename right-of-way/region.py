@@ -152,13 +152,19 @@ def roads():
                         path.append(tuple(round(a + (b - a) * j / n) for a, b in zip(pts[i - 1], p)))
                 if not path or path[-1] != p: path.append(p)
             if len(path) < 2: continue
-            edges.append((nodes.setdefault(rec.TNIDF, len(nodes)), nodes.setdefault(rec.TNIDT, len(nodes)), path))
+            edges.append((nodes.setdefault(rec.TNIDF, len(nodes)), nodes.setdefault(rec.TNIDT, len(nodes)), path, rec.MTFCC in ('S1100', 'S1630')))
         print('roads', county, len(edges), flush=True)
     with open('streets.bin', 'wb') as f:
         f.write(struct.pack('<I', len(nodes)))
-        for a, b, path in edges:
+        for a, b, path, _ in edges:
             f.write(struct.pack('<IIIii', a, b, len(path), *path[0]))
             for p, q in zip(path, path[1:]): f.write(struct.pack('<bb', q[0] - p[0], q[1] - p[1]))
+    # walk.mjs: one bit per piece above, set where nobody can walk (interstates and their ramps).
+    bits = bytearray((len(edges) + 7) // 8)
+    for k, (_, _, _, no) in enumerate(edges):
+        if no: bits[k >> 3] |= 1 << (k & 7)
+    Path('walk.bin').write_bytes(bytes(bits))
+    print('walk', len(edges), 'pieces', sum(e[3] for e in edges), 'not walkable', flush=True)
 
 def quadkey(lon, lat, z=9):
     n = 2 ** z

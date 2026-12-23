@@ -11,6 +11,7 @@ import { region } from "./region.mjs";
 import { curve, slowdown } from "./curves.mjs";
 import { lineWear } from "./renewal.mjs";
 import { corridorAt, freight, freightFee, owns, reuse } from "./corridors.mjs";
+import { walk, walkshed } from "./walk.mjs";
 // Distances in metres, capital in millions USD, time in minutes.
 // Build costs follow high-wage Europe (the Nordic countries and Switzerland),
 // where transit is built for a fraction of US prices with strong labour laws:
@@ -39,7 +40,64 @@ export const service = [
 // the next line's wait and a small penalty for the hassle, in minutes.
 // Stations closer than `apart` count as one stop: no walk is drawn between them.
 export const change = { reach: 800, pace: 80, penalty: 2, apart: 25 };
+// How far riders come to a stop, by mode, in straight-line metres. Bus, BRT
+// and light rail riders walk, and when the game has the street network
+// (data.walk) the walk follows the streets up to radius × walk.detour
+// (walk.mjs). Regional and high-speed riders mostly drive or cycle to the
+// station, so theirs stays a straight-line reach at 150 m a minute.
 export const radius = [800, 950, 1100, 2200, 3000];
+export const walked = (mode) => mode < 3;
+
+// The car trip each rider weighs a transit trip against, in minutes, with
+// money at the same 3 minutes a dollar as fares. Assumed values, kept here to
+// tune; sources in costs.md.
+// detour: road distance per straight-line km (US metro road circuity).
+// town/open: minutes per road km for the first `near` road km (signals and
+//   arterials) and beyond it (freeway), as the game always drove.
+// start: minutes to get going and park. busy: up to `most` extra minutes at
+//   busy job cells (one a 500 jobs), times the district's traffic.
+// fuel: $ per road km (AAA 2025: 13 cents a mile for an average car).
+// parking: $ per one-way trip ending in a paid downtown: about half a day of a
+//   monthly contract (Austin city garages $200 a month; San Antonio's county
+//   garage $12 a day, taken at the same monthly share as Austin's $33 daily
+//   maximum), fading to nothing `edge` metres past `r`.
+export const drive = {
+  detour: 1.25,
+  near: 18.75,
+  town: 1.92,
+  open: 0.784,
+  start: 7,
+  busy: { per: 500, most: 15 },
+  fuel: 0.081,
+  minutesPerDollar: 3,
+  parking: [
+    { name: "Downtown Austin", p: [0, 0], r: 1200, edge: 600, trip: 4.75 },
+    { name: "Downtown San Antonio", p: [-72400, 93400], r: 1200, edge: 600, trip: 1.75 },
+  ],
+};
+// Parking a driver pays at the end of a trip to p, in dollars.
+export function parkingAt(p) {
+  let most = 0;
+  for (const z of drive.parking) {
+    const d = distance(p, z.p),
+      share = d <= z.r ? 1 : Math.max(0, 1 - (d - z.r) / z.edge);
+    most = Math.max(most, z.trip * share);
+  }
+  return most;
+}
+// Minutes the car trip from a to b costs, money included. jam: the
+// destination district's traffic (1 when no line has taken cars off).
+export function carMinutes(a, b, jobs = 0, jam = 1) {
+  const road = (distance(a, b) / 1000) * drive.detour,
+    money = road * drive.fuel + parkingAt(b);
+  return (
+    drive.start +
+    Math.min(drive.busy.most, jobs / drive.busy.per) * jam +
+    Math.min(drive.near, road) * drive.town +
+    Math.max(0, road - drive.near) * drive.open +
+    money * drive.minutesPerDollar
+  );
+}
 // Share of a line's eventual riders who have switched from driving, by months open.
 // goals.mjs ramp(): 40% on opening, about 87% at a year, 97% at two.
 export const growth = ramp;
@@ -583,18 +641,24 @@ export function forecast(state, data) {
     served = [],
     seen = new Float64Array(zones.length).fill(Infinity),
     stopOf = new Int32Array(zones.length);
+  // Riders walk along the streets when the game has them (walk.mjs).
+  const onFoot = data.walk,
+    within = (p, r, visit) => near(zones, p, r, visit);
   lines.forEach(({ points, mode }, i) => {
     const touched = [],
       fare = price[i].base;
-    points.forEach((p, k) =>
-      near(zones, p, radius[mode], (id, d) => {
+    points.forEach((p, k) => {
+      const reach = (id, d) => {
         if (seen[id] === Infinity) touched.push(id);
         if (d < seen[id]) {
           seen[id] = d;
           stopOf[id] = k;
         }
-      }),
-    );
+      };
+      if (onFoot && walked(mode))
+        walkshed(onFoot, zones, p, radius[mode] * walk.detour, within, reach);
+      else near(zones, p, radius[mode], reach);
+    });
     for (const id of touched) {
       const k = stopOf[id],
         d = seen[id];
@@ -658,14 +722,7 @@ export function forecast(state, data) {
   // commuters make 1.6 a weekday, air passengers one each way. into, when
   // given, also tallies the riders by node pair (air passengers per airport).
   function settle(a, b, n, best, key, k = 1.6, into = null) {
-    const dx = zones[a][0] - zones[b][0],
-      dy = zones[a][1] - zones[b][1],
-      km = Math.sqrt(dx * dx + dy * dy) / 1000;
-    const car =
-      7 +
-      Math.min(15, work[b] / 500) * jam[area.of[b]] +
-      Math.min(15, km) * 2.4 +
-      Math.max(0, km - 15) * 0.98;
+    const car = carMinutes(zones[a], zones[b], work[b], jam[area.of[b]]);
     const r = (n * k) / (1 + Math.exp((best - car) / 10));
     flow[key] += r;
     pool[key] += n;
