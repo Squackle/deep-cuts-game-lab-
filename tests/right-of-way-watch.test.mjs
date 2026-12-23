@@ -46,7 +46,7 @@ test("later ideas skip parallel duplicates and add crosstown and regional", () =
   const H = hubs(data, 60),
     D = downtown(H),
     first = ideas({ lines: [], works: [] }, data, { H, D });
-  const lines = first.slice(0, 3).map((c) => ({ points: c.points(1) }));
+  const lines = first.slice(0, 3).map((c, i) => ({ id: i + 1, mode: 1, points: c.points(1) }));
   const later = ideas({ lines, works: [] }, data, { H, D });
   for (const c of later.filter((v) => v.kind === "radial"))
     assert.ok(!lines.some((l) => near(l.points.at(-1), c.b) < 100), "built radial not offered again");
@@ -115,4 +115,24 @@ test("watch=mine: the computer takes over your own city", async () => {
   assert.equal(watchOn("?watch=mine"), true);
   assert.equal(modeUrl("https://x.dev/right-of-way/?daily", "watch=mine"), "/right-of-way/?watch=mine");
   assert.equal(modeUrl("https://x.dev/right-of-way/", "watch"), "/right-of-way/?watch");
+});
+
+test("the network plan: radials only from big downtowns, parallel lines extend instead", async () => {
+  const { cities } = await import("../right-of-way/aims.mjs");
+  const C = cities(),
+    H = hubs(data, 60),
+    D = downtown(H),
+    big = C.filter((c) => c.pop >= 500000).map((c) => c.p);
+  const list = ideas({ lines: [], works: [] }, data, { H, D, C });
+  for (const c of list.filter((v) => v.kind === "radial"))
+    assert.ok(big.some((p) => near(p, c.a) < 1), "radials start at a big downtown, not a suburb's");
+  // A line already runs north from downtown 6 km: a radial further out the
+  // same way becomes an extension of it.
+  const far = H.find((h) => near(D, h.p) > 10000 && near(D, h.p) < 15000);
+  const dir = [(far.p[0] - D[0]) / near(D, far.p), (far.p[1] - D[1]) / near(D, far.p)];
+  const end = [Math.round(D[0] + dir[0] * 6000), Math.round(D[1] + dir[1] * 6000)];
+  const line = { id: 7, mode: 2, points: stops(D, end, 1200) };
+  const later = ideas({ lines: [line], works: [] }, data, { H, D, C });
+  assert.ok(!later.some((c) => c.kind === "radial" && near(c.b, far.p) < 1), "no parallel radial");
+  assert.ok(later.some((c) => c.kind === "extend" && c.extend === 7), "extends the line instead");
 });

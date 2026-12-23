@@ -36,6 +36,16 @@ const names = [
 for (const [n, x, y] of region.towns)
   if (!names.some(([m, a, b]) => m === n || Math.hypot(x - a, y - b) < 2500))
     names.push([n, x, y]);
+// The nearest named place to a point (watch names its lines by route).
+export function placeName(p) {
+  let best = Infinity,
+    name = "";
+  for (const [n, x, y] of names) {
+    const d = Math.hypot(p[0] - x, p[1] - y);
+    if (d < best) (best = d), (name = n);
+  }
+  return name;
+}
 export const keyOf = (p) => p[0] + "," + p[1];
 // Nearest place for each station; the closest station keeps the plain name,
 // the next ones get 2, 3, … by distance.
