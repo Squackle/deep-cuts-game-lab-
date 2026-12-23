@@ -5,8 +5,9 @@
 
 export const watchOn = (search = "") =>
   new URLSearchParams(search).has("watch");
-// .2: the city the first planner built is set aside (Dec 23 2026).
-export const watchKey = "right-of-way.watch.2";
+// .2: the city the first planner built is set aside (Dec 23 2026); .3 after
+// airports, regional ends and building types changed the same day.
+export const watchKey = "right-of-way.watch.3";
 
 // Stop spacing in metres for bus, BRT and light rail.
 export const gaps = [700, 1000, 1200];
@@ -17,6 +18,10 @@ const CELL = 2000,
   ZONE = 500,
   near = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 const key = (x, y) => Math.round(x / ZONE) + "," + Math.round(y / ZONE);
+
+import { airports } from "./airports.mjs";
+import { places } from "./places.mjs";
+import { region } from "./region.mjs";
 
 // Busy places: 2 km cells ranked by homes + jobs, each at its people's centre.
 export function hubs(data, n = 40) {
@@ -115,13 +120,13 @@ export function ideas(s, data, { skip = new Set(), H, P, D } = {}) {
     pts.slice(1, -1).filter((p) => built.some((v) => near(v, p) < 600)).length >
       0.4 * (pts.length - 2);
   const out = [];
-  const add = (kind, a, b, modes, points, bonus) => {
+  const add = (kind, a, b, modes, points, bonus, least = 3000) => {
     const id = kind + ":" + a.join() + ">" + b.join();
     if (skip.has(id)) return;
     const pts = points(modes[0]);
     if (doubled(pts)) return;
     const r = reach(pts);
-    if (r < 3000) return;
+    if (r < least) return;
     out.push({ id, kind, a, b, modes, points, reach: r, score: (bonus * r) / Math.sqrt(near(a, b)) });
   };
   const straight = (a, b) => (mode) => stops(a, b, spacing[mode]);
@@ -129,6 +134,13 @@ export function ideas(s, data, { skip = new Set(), H, P, D } = {}) {
   for (const h of H) {
     const d = near(D, h.p);
     if (d >= 3000 && d <= 15000) add("radial", D, h.p, [0, 1, 2], straight(D, h.p), 1.3);
+  }
+  // Airports: downtown straight to the terminal doors, until a station
+  // serves it. Few people live there, but every flight brings riders.
+  for (const { terminal } of airports) {
+    const d = near(D, terminal);
+    if (d >= 3000 && d <= 20000 && !built.some((v) => near(v, terminal) < 400))
+      add("radial", D, terminal, [0, 1, 2], straight(D, terminal), 1.5, 0), (out.at(-1) && (out.at(-1).airport = true));
   }
   // Crosstown: two busy places already on the network, around downtown.
   if (s.lines.length >= 2)
@@ -141,19 +153,31 @@ export function ideas(s, data, { skip = new Set(), H, P, D } = {}) {
         if (!onNet(a) || !onNet(b)) continue;
         add("cross", a, b, [0, 1], straight(a, b), 1);
       }
-  // Regional rail: downtown to a town 20–110 km out, stopping only at the
-  // busy places along the way, at least 4 km apart.
+  // Regional rail: downtown to the centre of a real town of 30,000+ people
+  // 20–130 km out (its named downtown where the map has one, else its busiest
+  // place within 4 km), stopping only at busy places along the way, at least
+  // 4 km apart. Never an airport or a suburb's edge as the end.
   if (s.lines.length >= 3)
-    for (const h of H) {
-      const d = near(D, h.p);
-      if (d < 20000 || d > 110000) continue;
-      const along = H.filter(
-        (o) => o !== h && near(o.p, D) > 4000 && near(o.p, D) < d && toSegment(o.p, D, h.p) < 2500,
-      ).sort((x, y) => near(x.p, D) - near(y.p, D));
+    for (const [name, x, y, pop] of region.towns) {
+      if (pop < 30000) continue;
+      const at = places.find((v) => v.name === name)?.p || [x, y],
+        best = H.filter((o) => near(o.p, at) < 4000).sort((u, v) => v.w - u.w)[0],
+        h = { p: best ? best.p : at },
+        d = near(D, h.p);
+      if (d < 20000 || d > 130000) continue;
+      // Stops only at busy places right by the straight line, in order along
+      // it, so the track runs fairly straight instead of zigzagging.
+      const ux = (h.p[0] - D[0]) / d,
+        uy = (h.p[1] - D[1]) / d,
+        along = (o) => (o.p[0] - D[0]) * ux + (o.p[1] - D[1]) * uy;
+      const between = H.filter(
+        (o) => o !== h && along(o) > 4000 && along(o) < d - 4000 && toSegment(o.p, D, h.p) < 1200,
+      ).sort((x, y) => along(x) - along(y));
       const pts = [D];
-      for (const o of along) if (near(o.p, pts.at(-1)) >= 4000) pts.push(o.p);
-      if (near(h.p, pts.at(-1)) < 4000) pts.pop();
+      for (const o of between) if (along(o) - along({ p: pts.at(-1) }) >= 4000) pts.push(o.p);
       pts.push(h.p);
+      const length = pts.slice(1).reduce((a, p, i) => a + near(pts[i], p), 0);
+      if (length > 1.1 * d) continue;
       add("regional", D, h.p, [3], () => pts, 0.8);
     }
   return out.sort((x, y) => y.score - x.score);
@@ -163,7 +187,8 @@ export function ideas(s, data, { skip = new Set(), H, P, D } = {}) {
 // regional line, so every kind gets a look.
 export function shortlist(list, n = { radial: 3, cross: 2, regional: 1 }) {
   const left = { ...n };
-  return list.filter((c) => left[c.kind]-- > 0);
+  // An airport link always gets a look on top of the rest.
+  return list.filter((c) => c.airport || left[c.kind]-- > 0);
 }
 
 // Picks the idea to build from forecasts: [{ c, mode, o, cost }] with o from
@@ -172,11 +197,14 @@ export function shortlist(list, n = { radial: 3, cross: 2, regional: 1 }) {
 // cities, so a line may lose up to $100k a month: the station areas it opens
 // are where the money is made (develop() in game.mjs).
 export const weight = { radial: 1.15, cross: 1.1, regional: 1.05 };
+// A network already in profit can carry a line that loses up to a quarter of
+// that profit, as real agencies cross-subsidise links that tie it together.
 export const loss = 0.1;
-export function choose(tried) {
+export function choose(tried, net = 0) {
+  const room = Math.max(loss, 0.25 * net);
   let best = null;
   for (const v of tried) {
-    if (!v.o || v.o.profit < -loss) continue;
+    if (!v.o || v.o.profit < -room) continue;
     // Profit, nudged toward the higher priorities: a loss shrinks less for them.
     const k = weight[v.c.kind],
       score = v.o.profit >= 0 ? v.o.profit * k : v.o.profit / k;

@@ -130,25 +130,30 @@ test("speed bonus shrinks monthly and old saves carry over", () => {
   assert.equal(s.goal.start, 30);
 });
 
-test("coach walks plan, connect, build and play, then putting it on a line", () => {
+test("coach walks free tiles, plan, connect, build and play, then putting it on a line", () => {
   const s = state();
+  const owned = s.owned;
+  s.owned = [];
   const ctx = { draft: { points: [] }, playing: false };
   assert.equal(coachStep(s, ctx), 0);
-  s.stations.push({ p: points[0], plan: true }, { p: points[1], plan: true });
+  assert.equal(coach[0].target(s), "tab2");
+  s.owned = owned;
   assert.equal(coachStep(s, ctx), 1);
+  s.stations.push({ p: points[0], plan: true }, { p: points[1], plan: true });
+  assert.equal(coachStep(s, ctx), 2);
   ctx.draft.points.push(points[0], points[1]);
-  assert.equal(coachStep(s, ctx), 2);
-  assert.equal(coach[2].target(s), "open");
+  assert.equal(coachStep(s, ctx), 3);
+  assert.equal(coach[3].target(s), "open");
   s.works = [{ id: 1, points, ready: false }];
-  assert.equal(coachStep(s, ctx), 2);
-  assert.equal(coach[2].target(s), "sp1");
-  ctx.playing = true;
   assert.equal(coachStep(s, ctx), 3);
   assert.equal(coach[3].target(s), "sp1");
-  assert.match(coach[3].text(s), /Building/);
+  ctx.playing = true;
+  assert.equal(coachStep(s, ctx), 4);
+  assert.equal(coach[4].target(s), "sp1");
+  assert.match(coach[4].text(s), /Building/);
   s.works[0].ready = true;
-  assert.equal(coach[3].target(s), "use");
-  assert.match(coach[3].text(s), /line/);
+  assert.equal(coach[4].target(s), "use");
+  assert.match(coach[4].text(s), /line/);
   s.works = [];
   s.lines.push({ points });
   assert.equal(coachStep(s, ctx), -1);
