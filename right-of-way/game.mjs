@@ -51,7 +51,7 @@ import {
 import { compare, reach as jobsWithin } from "./reach.mjs";
 import { createTiming } from "./timing.mjs";
 import { blocked, runwayAt, why } from "./airports.mjs";
-import { track as trackOf, withBought } from "./ways.mjs";
+import { pick, track as trackOf, withBought } from "./ways.mjs";
 import { below, kindAt, kindsOf, levels, names, summary, tidy } from "./depth.mjs";
 import {
   checkGoals,
@@ -579,6 +579,8 @@ async function start() {
     region.counties.length +
     " counties).";
   roads = streets(graph);
+  // Build the street lookup grid while idle, not on the first tap.
+  (window.requestIdleCallback || setTimeout)(() => roads.snap([0, 0], 1));
   data.walk = walkGraph(graph, noWalk ? new Uint8Array(noWalk) : null);
   db = ui.db = footprints(buildings);
   for (const site of s.sites)
@@ -1359,6 +1361,38 @@ function botTrack(mode, points, done) {
   }
   done(trackOf({ roads, rails: botRails, old: botOld, owned, mine }, mode, points));
 }
+// What a stretch's own strip costs: the land (free along a public street)
+// and every building in the way, bought and knocked down, unless it runs in
+// a deep tunnel under them (land.mjs impact, grounded).
+const onStreet = (p) => !!roads?.near(p, 10);
+function stripCost(leg, kind, mode) {
+  if (kind === "deep" || !db) return 0;
+  const v = impact(curve(leg, mode), true, db, cleared, onStreet);
+  return v.cost + v.clear;
+}
+// Picks each stretch's way with its strip priced, about 6 ms a frame.
+function pickTrack(t, mode, done) {
+  if (!t || !t.options) return done(t);
+  const legs = [],
+    kinds = [],
+    buy = new Set();
+  let more = 0,
+    i = 0;
+  const slice = () => {
+    const t0 = performance.now();
+    while (i < t.options.length && performance.now() - t0 < 6) {
+      const w = pick(t.options[i++], (w) => stripCost(w.leg, w.kind, mode));
+      if (!w) return done(null);
+      legs.push(w.leg);
+      kinds.push(w.kind);
+      more += w.total - w.cost;
+      w.buy.forEach((id) => buy.add(id));
+    }
+    if (i < t.options.length) return setTimeout(slice, 0);
+    done({ points: t.points, legs, kinds, buy: [...buy], more });
+  };
+  slice();
+}
 // What a track costs to build, with the districts and old corridors it needs.
 function botPlan(mode, t) {
   if (!t) return null;
@@ -1378,7 +1412,7 @@ function botPlan(mode, t) {
     line,
     need,
     buy,
-    cost: cost + buy.reduce((a, id) => a + priceOf(byId(id)), 0),
+    cost: cost + (t.more || 0) + buy.reduce((a, id) => a + priceOf(byId(id)), 0),
     months: withBought(mine, buy, () => buildMonths(mode, pace(line), quote(line, s.owned).km)),
   };
 }
@@ -1590,7 +1624,7 @@ function planLine() {
   const gather = () => {
     const job = jobs.shift();
     if (!job) return weigh();
-    botTrack(job.mode, job.c.points(job.mode), (t) => {
+    botTrack(job.mode, job.c.points(job.mode), (raw) => pickTrack(raw, job.mode, (t) => {
       const t0 = performance.now(),
         plan = botPlan(job.mode, t);
       ms += performance.now() - t0;
@@ -1601,7 +1635,7 @@ function planLine() {
       none.set(job.c, left);
       if (left === 0) bot.skip.add(job.c.id);
       setTimeout(gather, 0);
-    });
+    }));
   };
   const weigh = () => {
   bot.busy = false;
@@ -1670,6 +1704,12 @@ function planLine() {
     }
     const { c, mode, line, need, cost, months, buy } = pick;
     s.cash -= cost;
+    // Buildings in the way of track that isn't deep are bought and cleared.
+    const runs = grounded(line);
+    if (runs.length && db) {
+      const v = impact(runs.flatMap((r, i) => (i ? [null, ...r] : r)), true, db, cleared, onStreet);
+      if (v.hits.length) demolish(v.hits, track(line));
+    }
     s.owned.push(...need);
     if (buy?.length) (s.rails = [...(s.rails || []), ...buy]), own();
     if (s.free) s.free = Math.max(0, s.free - need.length);
@@ -2517,6 +2557,28 @@ function selectStation(p) {
         d.kinds[d.kinds.length - 1] = along.kind;
       return;
     }
+    // Auto: rail between two stations takes the cheapest realistic way (Logan:
+    // rail corridors first, then cut and cover along roads, then deep under
+    // everything, by cost): beside a working railway or on an old corridor you
+    // own, cut and cover under the streets, deep or elevated straight, each
+    // with the buildings in its way. Drag its bends to move it; the stretch
+    // buttons change its method.
+    if (last && d.mode >= 2 && d.auto !== false && !d.via.length && !sharedLeg(others(), last, pos, d.mode)) {
+      const key = () => [drafts, d.points.length, String(d.points.at(-1)), d.mode].join(),
+        plan = key();
+      return botTrack(d.mode, [last, pos], (t) => {
+        if (plan !== key()) return;
+        const ways = (t?.options?.[0] || []).filter((w) => !w.buy.length),
+          w = pick(ways, (w) => stripCost(w.leg, w.kind, d.mode));
+        if (!w) return notify("No way to build track between these stations.");
+        d.method = w.kind;
+        attach(w.leg);
+        if (d.legs.at(-1) !== w.leg) return;
+        ui.lastWays = { leg: w.leg, ways };
+        notify(methods[w.kind] + " · the cheapest realistic way here");
+        update();
+      });
+    }
     if (!last || !routed())
       return attach(
         last
@@ -2773,7 +2835,7 @@ function build() {
     ready = d.points.length >= 2;
   ui.hovered = null;
   $("gain").hidden = true;
-  // Only ground-level stretches buy out a 20 m right of way.
+  // Every stretch but a deep tunnel buys out a 20 m strip (free along streets).
   const runs = ready ? grounded(d) : [];
   const surface = runs.length > 0;
   const path = runs.flatMap((r, i) => (i ? [null, ...r] : r));
@@ -2781,7 +2843,7 @@ function build() {
   // The buyout review only changes when the route or clearances change.
   if (strip !== reviewed) {
     reviewed = strip;
-    reviewCache = surface ? impact(path, true, db, cleared) : null;
+    reviewCache = surface ? impact(path, true, db, cleared, onStreet) : null;
   }
   const review = (ui.review = surface ? reviewCache : null);
   const before = line ? quote(line, s.owned) : null;
@@ -2878,13 +2940,14 @@ function build() {
           .join("") +
         "</div>") +
     (d.mode >= 2
-      ? '<small>Next stretch</small><div class="pair methods">' +
+      ? '<small>Stretch</small><div class="pair methods">' +
+        button("autoWay", "Auto <small>cheapest</small>", d.auto !== false ? "active" : "") +
         Object.entries(methods)
           .map(([k, v]) =>
             button(
               k,
               v + " <small>" + level(k) + "</small>",
-              d.method === k ? "active" : "",
+              d.auto === false && d.method === k ? "active" : "",
             ),
           )
           .join("") +
@@ -3113,16 +3176,38 @@ function build() {
       }),
     );
   // Construction applies to the next stretch drawn; the route stays.
-  if (d.mode >= 2)
+  if (d.mode >= 2) {
+    on("autoWay", () => {
+      d.auto = true;
+      save();
+      update();
+    });
+    // A method by hand: next stretches use it, and the stretch Auto just drew
+    // is rebuilt that way (its route for that method, or straight).
     for (const k of Object.keys(methods))
       on(k, () => {
-        if (k !== d.method) {
-          d.method = k;
-          ui.confirm = "";
-          save();
-          update();
+        if (k === d.method && d.auto === false) return;
+        d.auto = false;
+        d.method = k;
+        ui.confirm = "";
+        const last = ui.lastWays;
+        if (last && d.legs.at(-1) === last.leg) {
+          const a = last.leg[0],
+            b = last.leg.at(-1),
+            w = pick(last.ways.filter((v) => v.kind === k)),
+            leg = w ? w.leg : [a, b];
+          if (crossesSite(curve(leg, d.mode))) notify("Track conflicts with a project. Bend around it.");
+          else if (blocked([curve(leg, d.mode)], d.mode, k)) notify(why(blocked([curve(leg, d.mode)], d.mode, k), d.mode));
+          else {
+            d.legs[d.legs.length - 1] = leg;
+            d.kinds[d.kinds.length - 1] = k;
+            ui.lastWays = { leg, ways: last.ways };
+          }
         }
+        save();
+        update();
       });
+  }
   $("ticket").oninput = () => {
     const n = $("ticket").valueAsNumber;
     if (Number.isFinite(n) && n >= 0 && n <= 250) {

@@ -41,18 +41,50 @@ export function streets(buffer) {
     }
   }
   const point = (i) => [x[i], y[i]];
+  // Junctions bucketed in 256 m cells (built the first time it is needed),
+  // so snap and near look at the few cells around a point instead of every
+  // junction in the region (that took ~5 ms a call).
+  const G = 256,
+    cellKey = (i, j) => (i + 4000) * 8000 + (j + 4000);
+  let cells = null,
+    order = null;
+  function grid() {
+    const keys = new Float64Array(total),
+      count = new Map();
+    for (let i = 0; i < total; i++) {
+      const k = cellKey(Math.floor(x[i] / G), Math.floor(y[i] / G));
+      keys[i] = k;
+      count.set(k, (count.get(k) || 0) + 1);
+    }
+    cells = new Map();
+    let at = 0;
+    for (const [k, n] of count) cells.set(k, [at, 0]), (at += n);
+    order = new Int32Array(total);
+    for (let i = 0; i < total; i++) {
+      const c = cells.get(keys[i]);
+      order[c[0] + c[1]++] = i;
+    }
+  }
+  function each(a, b, reach, fn) {
+    if (!cells) grid();
+    for (let i = Math.floor((a - reach) / G); i <= Math.floor((a + reach) / G); i++)
+      for (let j = Math.floor((b - reach) / G); j <= Math.floor((b + reach) / G); j++) {
+        const c = cells.get(cellKey(i, j));
+        if (c) for (let k = c[0]; k < c[0] + c[1]; k++) fn(order[k]);
+      }
+  }
   function snap([a, b], limit = 160, owned = null) {
     let best = -1,
       dist = limit * limit;
-    for (let i = 0; i < total; i++) {
+    each(a, b, limit, (i) => {
       const dx = x[i] - a;
-      if (dx * dx > dist) continue;
+      if (dx * dx > dist) return;
       const d = dx * dx + (y[i] - b) ** 2;
       if (d <= dist && (!owned || owned.includes(tile(point(i))))) {
         best = i;
         dist = d;
       }
-    }
+    });
     return best;
   }
   // The street piece [a, b] nearest p within limit metres, or null. Points
@@ -61,11 +93,9 @@ export function streets(buffer) {
     let best = null,
       dist = limit;
     const reach = limit + 128;
-    for (let i = 0; i < total; i++) {
-      if (Math.abs(x[i] - a) > reach || Math.abs(y[i] - b) > reach) continue;
+    each(a, b, reach, (i) => {
       for (let e = head[i]; e >= 0; e = next[e]) {
         const j = dest[e];
-        if (j < i) continue;
         const dx = x[j] - x[i],
           dy = y[j] - y[i],
           t = Math.max(
@@ -78,7 +108,7 @@ export function streets(buffer) {
           best = [point(i), point(j)];
         }
       }
-    }
+    });
     return best;
   }
   // A* with a binary min-heap. Disconnected components must never fall back to a chord.

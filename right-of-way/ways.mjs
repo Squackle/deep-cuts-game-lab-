@@ -48,7 +48,9 @@ export function withBought(mine, ids, fn) {
 // over 1.35 times the straight distance is a detour and isn't weighed.
 // ctx: { roads, rails (railGraph of working lines), old (railGraph of old
 // corridors), owned (district ids), mine (corridor ids owned) }.
-export function railWay(ctx, a, b, mode) {
+// railWays gives every way that works; pick() chooses, after the main thread
+// adds what each way's strip of land and buildings costs (land.mjs impact).
+export function railWays(ctx, a, b, mode) {
   const straight = distance(a, b),
     ways = [];
   const tryLeg = (leg, kind, buy = []) => {
@@ -86,28 +88,52 @@ export function railWay(ctx, a, b, mode) {
   }
   tryLeg([a, b], "deep");
   tryLeg([a, b], "elevated");
-  if (!ways.length) return null;
-  const fast = Math.min(...ways.map((w) => w.time));
-  return ways
-    .filter((w) => w.time <= fast * 1.15 + 0.5)
-    .reduce((x, y) => (y.cost < x.cost ? y : x));
+  return ways;
 }
+// Of the ways within 15% of the fastest, the one that costs least with extra
+// (w) added: what its strip of land and buildings cost. Null with none.
+export function pick(ways, extra = () => 0) {
+  if (!ways?.length) return null;
+  const fast = Math.min(...ways.map((w) => w.time));
+  let best = null;
+  for (const w of ways) {
+    if (w.time > fast * 1.15 + 0.5) continue;
+    const total = w.cost + extra(w);
+    if (!best || total < best.total) best = { ...w, total };
+  }
+  return best;
+}
+export const railWay = (ctx, a, b, mode) => pick(railWays(ctx, a, b, mode));
 
-// A whole planned line's track: { points, legs, kinds, buy } or null.
+// A whole planned line's track. Bus and BRT: { points, legs, kinds, buy }.
+// Rail: { points, options } with every way for each stretch, for the main
+// thread to pick from (choose()). Null when it can't be built.
 export function track(ctx, mode, points) {
   if (mode < 2) {
     const s = ctx.roads && streetLine(ctx.roads, points);
     return s && { ...s, kinds: s.legs.map(() => "road"), buy: [] };
   }
+  const options = [];
+  for (let i = 1; i < points.length; i++) {
+    const w = railWays(ctx, points[i - 1], points[i], mode);
+    if (!w.length) return null;
+    options.push(w);
+  }
+  return { points, options };
+}
+// One way for each stretch, picked with extra(w), as a track.
+export function choose(t, extra) {
   const legs = [],
     kinds = [],
     buy = new Set();
-  for (let i = 1; i < points.length; i++) {
-    const w = railWay(ctx, points[i - 1], points[i], mode);
+  let more = 0;
+  for (const ways of t.options) {
+    const w = pick(ways, extra);
     if (!w) return null;
     legs.push(w.leg);
     kinds.push(w.kind);
+    more += w.total - w.cost;
     w.buy.forEach((id) => buy.add(id));
   }
-  return { points, legs, kinds, buy: [...buy] };
+  return { points: t.points, legs, kinds, buy: [...buy], more };
 }
