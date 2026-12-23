@@ -82,10 +82,26 @@ export function streets(buffer) {
     return best;
   }
   // A* with a binary min-heap. Disconnected components must never fall back to a chord.
+  // Search buffers are made once and reused: a junction's length counts only
+  // when its stamp is this search's, so no route clears or allocates them
+  // (allocating them per route cost ~20 ms and stalled frames).
+  let lengths = null,
+    parent = null,
+    stamps = null,
+    search = 0;
   function route(start, end, owned) {
     if (start < 0 || end < 0) return null;
-    const length = new Float64Array(total).fill(Infinity),
+    if (!lengths) {
+      lengths = new Float64Array(total);
       parent = new Int32Array(total);
+      stamps = new Uint32Array(total);
+    }
+    if (++search === 0xffffffff) (stamps.fill(0), (search = 1));
+    const now = search,
+      length = {
+        get: (i) => (stamps[i] === now ? lengths[i] : Infinity),
+        set: (i, v) => ((stamps[i] = now), (lengths[i] = v)),
+      };
     const heap = [];
     const dist = (a, b) => Math.hypot(x[a] - x[b], y[a] - y[b]);
     function push(i, cost) {
@@ -94,7 +110,7 @@ export function streets(buffer) {
         heap[k] = heap[(k - 1) >> 1];
         k = (k - 1) >> 1;
       }
-      heap[k] = [cost, i, length[i]];
+      heap[k] = [cost, i, length.get(i)];
     }
     function pop() {
       const result = heap[0],
@@ -112,11 +128,11 @@ export function streets(buffer) {
       }
       return result;
     }
-    length[start] = 0;
+    length.set(start, 0);
     push(start, 0);
     while (heap.length) {
       const [, a, cost] = pop();
-      if (cost > length[a]) continue;
+      if (cost > length.get(a)) continue;
       if (a === end) {
         const path = [point(a)];
         for (let b = a; b !== start;) path.push(point((b = parent[b])));
@@ -125,9 +141,9 @@ export function streets(buffer) {
       for (let e = head[a]; e >= 0; e = next[e]) {
         const b = dest[e],
           d = cost + dist(a, b);
-        if (d >= length[b] || (owned && !owned.includes(tile(point(b)))))
+        if (d >= length.get(b) || (owned && !owned.includes(tile(point(b)))))
           continue;
-        length[b] = d;
+        length.set(b, d);
         parent[b] = a;
         push(b, d + dist(b, end));
       }
