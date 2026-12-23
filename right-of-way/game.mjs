@@ -2048,6 +2048,56 @@ function railTail(from, pos) {
   if (!railBeside(pos) || !railNet || !nearest(railNet, from, 2)) return [];
   return follow(railNet, from, pos, 150) || [];
 }
+// Auto rail (click): the stretch from the route's last station to pos, the
+// cheapest realistic way, worked out in the worker. Taps that come while one
+// is worked out wait their turn, so quick taps all land in order.
+function autoStretch(pos) {
+  ui.autoQueue ||= [];
+  if (ui.autoBusy) return ui.autoQueue.push(pos);
+  const last = d.points.at(-1);
+  const next = () => {
+    ui.autoBusy = false;
+    const p = ui.autoQueue.shift();
+    if (p) autoStretch(p);
+  };
+  if (!last || distance(last, pos) < 150 || d.points.some((a) => distance(a, pos) < 1)) return next();
+  ui.autoBusy = true;
+  const key = () => [drafts, d.points.length, String(d.points.at(-1)), d.mode].join(),
+    plan = key();
+  botTrack(d.mode, [last, pos], (t) => {
+    if (plan !== key()) return ((ui.autoQueue = []), next());
+    const ways = (t?.options?.[0] || []).filter((w) => !w.buy.length),
+      w = pick(ways, (w) => stripCost(w.leg, w.kind, d.mode));
+    if (!w) notify("No way to build track between these stations.");
+    else if (attachRail(pos, w.leg, w.kind)) {
+      ui.lastWays = { leg: w.leg, ways };
+      notify(methods[w.kind] + " · the cheapest realistic way here");
+      update();
+    }
+    next();
+  });
+}
+// Adds a rail stretch and its end station to the route being drawn; false
+// (with a notice) when it can't be built.
+function attachRail(pos, leg, kind) {
+  if (crossesSite(curve(leg, d.mode))) return notify("Track conflicts with a project. Bend around it."), false;
+  const strip = blocked([curve(leg, d.mode)], d.mode, kind);
+  if (strip) return notify(why(strip, d.mode)), false;
+  d.legs.push(leg);
+  d.kinds.push(kind);
+  d.points.push(pos);
+  if (d.mode < 3 && quote(d, s.owned).locked) {
+    d.points.pop();
+    d.legs.pop();
+    d.kinds.pop();
+    return notify("Unlock the districts between stations first."), false;
+  }
+  d.method = kind;
+  d.via = [];
+  sound.play("place");
+  save();
+  return true;
+}
 function bend(p) {
   const via = d.via,
     last = d.points.at(-1),
@@ -2563,22 +2613,8 @@ function selectStation(p) {
     // own, cut and cover under the streets, deep or elevated straight, each
     // with the buildings in its way. Drag its bends to move it; the stretch
     // buttons change its method.
-    if (last && d.mode >= 2 && d.auto !== false && !d.via.length && !sharedLeg(others(), last, pos, d.mode)) {
-      const key = () => [drafts, d.points.length, String(d.points.at(-1)), d.mode].join(),
-        plan = key();
-      return botTrack(d.mode, [last, pos], (t) => {
-        if (plan !== key()) return;
-        const ways = (t?.options?.[0] || []).filter((w) => !w.buy.length),
-          w = pick(ways, (w) => stripCost(w.leg, w.kind, d.mode));
-        if (!w) return notify("No way to build track between these stations.");
-        d.method = w.kind;
-        attach(w.leg);
-        if (d.legs.at(-1) !== w.leg) return;
-        ui.lastWays = { leg: w.leg, ways };
-        notify(methods[w.kind] + " · the cheapest realistic way here");
-        update();
-      });
-    }
+    if (last && d.mode >= 2 && d.auto !== false && !d.via.length && !sharedLeg(others(), last, pos, d.mode))
+      return autoStretch(pos);
     if (!last || !routed())
       return attach(
         last

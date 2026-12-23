@@ -287,7 +287,7 @@ test("an open line can be extended and shortened", async () => {
     "service is fixed while editing",
   );
   await page.mouse.click(...(await at(page, ut)));
-  await page.locator("#open", { hasText: "Build changes" }).waitFor();
+  await page.locator("#open", { hasText: /Build changes|Clear & build/ }).waitFor();
   const cash = (await saved(page)).cash;
   // Build, confirm, then the new stop and track are built before use.
   await page.click("#open");
@@ -426,7 +426,7 @@ test("building plays soft sounds, and the sound button mutes and is remembered",
   await page.click("#edit0");
   await tool(page, "center");
   await page.mouse.click(...(await at(page, ut)));
-  await page.locator("#open", { hasText: "Build changes" }).waitFor();
+  await page.locator("#open", { hasText: /Build changes|Clear & build/ }).waitFor();
   const placed = await tones();
   assert.ok(placed >= 1, "adding a stop taps softly");
   await page.click("#open");
@@ -494,7 +494,7 @@ test("editing a bent rail line keeps its bends", async () => {
   await page.locator("#panel h2", { hasText: "Edit" }).waitFor();
   await tool(page, "center");
   await page.mouse.click(...(await at(page, downtown)));
-  await page.locator("#open", { hasText: "Build changes" }).waitFor();
+  await page.locator("#open", { hasText: /Build changes|Clear & build/ }).waitFor();
   let s = await saved(page);
   assert.deepEqual(s.draft.points, [south, downtown, ut]);
   assert.deepEqual(

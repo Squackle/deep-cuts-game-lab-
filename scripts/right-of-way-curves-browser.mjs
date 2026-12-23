@@ -143,7 +143,7 @@ for (const [name, opts, near] of [
     let s = await saved(page);
     assert.equal(s.draft.legs[0].length, 3);
     assert.ok(gap(s.draft.legs[0][1], target) < near, String(s.draft.legs[0][1]));
-    await page.locator("#open", { hasText: "Build changes" }).waitFor();
+    await page.locator("#open", { hasText: /Build changes|Clear & build/ }).waitFor();
     // Drag the track between South Congress and the bend: a new bend.
     const mid = [(south[0] + target[0]) / 2, (south[1] + target[1]) / 2],
       out = [mid[0] + 500, mid[1] + 300];

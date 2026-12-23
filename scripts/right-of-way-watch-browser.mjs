@@ -117,9 +117,11 @@ for (const [name, viewport] of [
     await page.locator("aside").waitFor({ state: "hidden" });
     // Speed: pause holds the month, fast plays on.
     await page.click("#sp0");
-    const held = (await watched(page)).month;
+    // The month from the page itself: watch saves only every few seconds.
+    const month = () => page.evaluate(() => window.__rightOfWayWatch().month);
+    const held = await month();
     await page.waitForTimeout(2500);
-    assert.equal((await watched(page)).month, held, "paused");
+    assert.equal(await month(), held, "paused");
     await page.click("#sp2");
     // Smooth (Logan: "buttery smooth, like 60 frames per second. OK, maybe
     // like 45"): frame times over 20 s at full speed while the computer
