@@ -217,7 +217,11 @@ export function glide(leg, cruise) {
 
 // Kilometres of the new track that don't run within 15 m of the old: what a
 // realignment has to build even when the line gets no longer.
-export function moved(before, after) {
+export const moved = (before, after) => beside([before])(after);
+
+// An index of existing track (one path or several). The function it returns
+// gives the kilometres of a path that don't run within 15 m of any of it.
+export function beside(paths) {
   const cell = 20;
   const key = (x, y) => Math.floor(x / cell) + "," + Math.floor(y / cell);
   const walk = (path, each) => {
@@ -231,23 +235,26 @@ export function moved(before, after) {
     }
   };
   const old = new Map();
-  walk(before, (x, y) => {
-    const k = key(x, y);
-    if (!old.has(k)) old.set(k, []);
-    old.get(k).push(x, y);
-  });
-  let km = 0;
-  walk(after, (x, y, d) => {
-    const cx = Math.floor(x / cell),
-      cy = Math.floor(y / cell);
-    for (let i = -1; i <= 1; i++)
-      for (let j = -1; j <= 1; j++) {
-        const pts = old.get(cx + i + "," + (cy + j));
-        if (pts)
-          for (let q = 0; q < pts.length; q += 2)
-            if ((pts[q] - x) ** 2 + (pts[q + 1] - y) ** 2 < 225) return;
-      }
-    km += d / 1000;
-  });
-  return km;
+  for (const before of paths)
+    walk(before || [], (x, y) => {
+      const k = key(x, y);
+      if (!old.has(k)) old.set(k, []);
+      old.get(k).push(x, y);
+    });
+  return (after) => {
+    let km = 0;
+    walk(after || [], (x, y, d) => {
+      const cx = Math.floor(x / cell),
+        cy = Math.floor(y / cell);
+      for (let i = -1; i <= 1; i++)
+        for (let j = -1; j <= 1; j++) {
+          const pts = old.get(cx + i + "," + (cy + j));
+          if (pts)
+            for (let q = 0; q < pts.length; q += 2)
+              if ((pts[q] - x) ** 2 + (pts[q + 1] - y) ** 2 < 225) return;
+        }
+      km += d / 1000;
+    });
+    return km;
+  };
 }

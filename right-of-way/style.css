@@ -2791,6 +2791,14 @@ body.viewing #saves-go {
     height: 16px;
   }
 }
+.pair.steps:has(#follow) {
+  grid-template-columns: 1fr 1fr auto auto;
+}
+.pair.steps #follow {
+  padding: 6px 10px;
+  display: grid;
+  place-items: center;
+}
 
 /* Watch: the computer plays. Only the map, a small floating bar at the top
    right (date, treasury, rides, back, sound) and the notices. */

@@ -194,7 +194,9 @@ for (const [name, options] of Object.entries(sizes))
     await coach.waitFor({ state: "hidden" });
     const goal = page.locator("#goal");
     await goal.waitFor({ timeout: 10000 });
-    assert.match(await goal.innerText(), /mo/);
+    // No deadline: the chip shows the reward, with ⚡ while a speed bonus is left.
+    assert.match(await goal.innerText(), /\+\$/);
+    assert.doesNotMatch(await goal.innerText(), /\d mo\b/);
     await page.waitForTimeout(2500);
     await page.locator("#sp0").click();
     await shot("3-playing");
@@ -220,7 +222,7 @@ for (const [name, options] of Object.entries(sizes))
     assert.equal(saved.coached, true);
     assert.ok(saved.lines[0].opened >= 1, "opens once built");
     assert.ok(saved.goal);
-    // First challenge shows its progress next to the months left.
+    // First challenge shows its progress next to the reward.
     assert.match(await goal.innerText(), /\d\/1\.5k/);
 
     // Place goals: a real place, how far off it is, and a tap shows it.
@@ -237,7 +239,6 @@ for (const [name, options] of Object.entries(sizes))
         s.goal = {
           ...v,
           start: s.month,
-          due: s.month + 12,
           reward: 20,
           base: { owned: s.owned.length, lines: s.lines.length, sites: 0 },
         };
