@@ -1595,10 +1595,22 @@ function think() {
 }
 // A lot for the computer: aligned to the nearest street, never over a road,
 // with what it costs to buy and clear. null when it can't be had.
+// Lots near one station often land on the same block piece: each is priced
+// once a month (until something is built).
+const botMemo = new Map();
 function botLot(c, side) {
-  // Inside a city block, lined up with its streets; a street-facing square
-  // only out in open country (it still may not cover a road).
-  const ring = blockLot(c, side) || lots.square(c, roads?.near(c, 150) || null, side);
+  // Inside a city block, lined up with its streets (a whole block only when
+  // small); a street-facing square only out in open country (it still may
+  // not cover a road).
+  const ring = blockLot(c, side, 1.4 * side * side) || lots.square(c, roads?.near(c, 150) || null, side),
+    key = ring.flat().join() + "|" + s.month + "|" + s.sites.length;
+  if (botMemo.has(key)) return botMemo.get(key);
+  if (botMemo.size > 2000) botMemo.clear();
+  const out = priceBotLot(ring);
+  botMemo.set(key, out);
+  return out;
+}
+function priceBotLot(ring) {
   if (validSite(ring, s, map.water)) return null;
   const w = roadWorks(ring);
   if (w.main || w.cap || w.closed) return null;
@@ -4143,7 +4155,7 @@ function streetsIn(box) {
 // (blocks.mjs): the whole block when small, else a piece about side metres
 // across. null out in open country. Blocks found are kept for the next look.
 const blockCache = [];
-function blockLot(p, side = lots.SIDE) {
+function blockLot(p, side = lots.SIDE, most = 2.2 * side * side) {
   const r = 260;
   let b = blockCache.find((v) => v.box[0] <= p[0] && v.box[2] >= p[0] && v.box[1] <= p[1] && v.box[3] >= p[1] && contains(v.ring, p));
   if (!b) {
@@ -4159,7 +4171,7 @@ function blockLot(p, side = lots.SIDE) {
     dir = st ? [st[1][0] - st[0][0], st[1][1] - st[0][1]] : null,
     n = dir ? Math.hypot(...dir) || 1 : 1,
     ring = fills.tidy(
-      blocks.lotAt(p, b ? [] : streetsIn([p[0] - 80, p[1] - 80, p[0] + 80, p[1] + 80]), side, dir && [dir[0] / n, dir[1] / n], b || null) || [],
+      blocks.lotAt(p, b ? [] : streetsIn([p[0] - 80, p[1] - 80, p[0] + 80, p[1] + 80]), side, dir && [dir[0] / n, dir[1] / n], b || null, most) || [],
     );
   return ring.length >= 3 && area(ring) >= 150 ? ring : null;
 }
