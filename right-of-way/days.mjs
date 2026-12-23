@@ -15,6 +15,7 @@ export function modeUrl(href, mode = "") {
   url.searchParams.delete("sandbox");
   url.searchParams.delete("daily");
   url.searchParams.delete("watch");
+  url.searchParams.delete("real");
   if (mode) url.searchParams.set(mode, "");
   return (
     url.pathname +

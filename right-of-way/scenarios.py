@@ -15,17 +15,22 @@ from pathlib import Path
 
 CATALOG = 'https://files.mobilitydatabase.org/feeds_v2.csv'
 AGENCIES = {
-    'capmetro': {'mdb': 'mdb-150', 'match': ('capital metro', 'capmetro'),
+    # rapid: route numbers that run as MetroRapid or Primo (BRT in the game).
+    'capmetro': {'mdb': 'mdb-150', 'match': ('capital metro', 'capmetro'), 'rapid': ('800', '801', '803', '837'),
                  'direct': 'https://data.texas.gov/download/r4v4-vz24/application/zip'},
-    'via': {'mdb': None, 'match': ('via metropolitan',),
+    'via': {'mdb': 'tld-217', 'match': ('via metropolitan',), 'rapid': ('100', '102', '103'),
             'direct': 'https://www.viainfo.net/BusService/google_transit.zip'},
 }
 UA = {'User-Agent': 'right-of-way-scenarios/1.0'}
 # Weekday service counted from 6 am to 7 pm.
 DAY = (6 * 3600, 19 * 3600)
-# Local buses keep a stop about every 550 m (real stops are 250-400 m apart; the game
-# would slow to a crawl with thousands). Rapid and rail lines keep every stop.
-THIN = 550
+# Local buses keep a stop about every 800 m, the walk a game bus stop serves (real stops
+# are 250-400 m apart; with every one the forecast takes most of a second). Rapid and
+# rail lines keep every stop.
+THIN = 800
+# Routes with fewer weekday daytime trips than this (peak-only expresses, school
+# trippers) are left out: the game runs every line all day.
+LEAST = 6
 
 
 def xy(lon, lat):
@@ -116,14 +121,15 @@ def simplify(pts, tol=12):
     return [p for p, k in zip(pts, keep) if k]
 
 
-def mode_of(r):
+def mode_of(r, rapid=()):
     t = r['route_type']
     name = (r.get('route_long_name', '') + ' ' + r.get('route_short_name', '')).lower()
-    if t == '2':
+    # MetroRail is coded as tram in CapMetro's feed; it runs as commuter rail.
+    if t == '2' or 'metro rail' in name or 'red line' in name:
         return 3  # commuter rail: Regional
     if t in ('0', '1'):
         return 2
-    if 'rapid' in name or 'primo' in name:
+    if 'rapid' in name or 'primo' in name or r.get('route_short_name', '').strip() in rapid:
         return 1  # MetroRapid, Primo: BRT
     return 0
 
@@ -178,11 +184,11 @@ def build(agency):
                   key=lambda t: len(shapes.get(t.get('shape_id'), [])))
         starts = [secs(times[t['trip_id']][0][2]) for t in ours if times[t['trip_id']][0][2]]
         n = sum(DAY[0] <= s < DAY[1] for s in starts)
-        if not n:
+        if n < LEAST:
             continue
         every = round((DAY[1] - DAY[0]) / 60 / n, 1)
         st = [stops[s] for s in pattern if s in stops]
-        mode = mode_of(r)
+        mode = mode_of(r, a.get('rapid', ()))
         line = shapes.get(rep.get('shape_id')) or st
         # Each stop's place along the shape, in order.
         at, j = [], 0
