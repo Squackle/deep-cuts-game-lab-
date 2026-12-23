@@ -30,6 +30,7 @@ import {
   zoneSpan,
 } from "./fares.mjs";
 import { fareFields, optimize } from "./fareopt.mjs";
+import { createPool, poolSize } from "./pool.mjs";
 
 const person =
   "M16 20v-1a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v1M10 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8M20 20v-1a4 4 0 0 0-3-3.9M15 3.1a4 4 0 0 1 0 7.8";
@@ -149,7 +150,7 @@ export function createMoney(ctx) {
       '" data-k="Cover" title="Fares cover ' +
       Math.round(b.recovery * 100) +
       "% of running costs. Ride milestones from 10,000 need " +
-      rules.recovery * 100 +
+      Math.round(rules.recovery * 100) +
       '% across the network.">' +
       Math.round(b.recovery * 100) +
       "%</span>" +
@@ -260,7 +261,7 @@ export function createMoney(ctx) {
           )
         : "") +
       "</div>" +
-      '<p class="legend"><span><i class="ln"></i>net / mo</span><span><i class="br"></i>rides</span><span><i class="br thin"></i>fares under ' + rules.recovery * 100 + '%</span></p>' +
+      '<p class="legend"><span><i class="ln"></i>net / mo</span><span><i class="br"></i>rides</span><span><i class="br thin"></i>fares under ' + Math.round(rules.recovery * 100) + '%</span></p>' +
       "</div>"
     );
   }
@@ -341,27 +342,42 @@ export function createMoney(ctx) {
       ? icon(trend) + "<span>" + Math.round(b.pct * 100) + "%</span>"
       : icon(trend) + "<span>Max profit</span>";
   }
+  // The game pauses while it runs, so the month can't change under it and the
+  // forecasts get the whole machine, and goes back to its speed after. Fare
+  // settings are tried side by side on extra workers, one per spare core.
   function runBest() {
     const s = ctx.s(),
       key = fareKey(s),
       base = snap(s),
-      run = (ui.fareBest = { pct: 0 });
+      run = (ui.fareBest = { pct: 0 }),
+      was = ctx.speed?.() || 0;
     ui.fareTest = null;
-    const evaluate = (nets) =>
-      Promise.all(
-        nets.map(
-          (lines, k) =>
-            new Promise((ok) =>
-              ctx.preview(
-                { ...base, lines },
-                // Build grants repay a set share whatever the fare: left out.
-                (r) => ok(r.net - (r.build || 0)),
-                true,
-                "best" + k,
-              ),
+    if (was) ctx.speed(0);
+    let pool = null;
+    try {
+      if (ctx.spawn) pool = createPool(ctx.spawn, poolSize());
+    } catch {
+      pool = null;
+    }
+    if (pool && !pool.size) pool = null;
+    const each = pool
+      ? (lines) => pool.run(structuredClone({ ...base, lines }))
+      : (lines, k) =>
+          new Promise((ok) =>
+            ctx.preview(
+              { ...base, lines },
+              // Build grants repay a set share whatever the fare: left out.
+              (r) => ok(r.net - (r.build || 0)),
+              true,
+              "best" + k,
             ),
-        ),
-      );
+          );
+    const evaluate = (nets) => Promise.all(nets.map(each));
+    const end = () => {
+      pool?.close();
+      // Back to the speed it had, unless the player picked one meanwhile.
+      if (was && !ctx.speed()) ctx.speed(was);
+    };
     optimize(s.lines, evaluate, {
       stop: () => ui.fareBest !== run || ctx.s() !== s || fareKey(s) !== key,
       step: (d, t) => {
@@ -369,19 +385,27 @@ export function createMoney(ctx) {
         const b = document.getElementById("fallBest");
         if (b) b.innerHTML = bestLabel();
       },
-    }).then((out) => {
-      if (ui.fareBest !== run) return;
-      ui.fareBest = null;
-      if (!out) return ctx.panel();
-      if (!out.changes.length) {
-        ctx.notify("Fares already earn the most");
-        return ctx.panel();
-      }
-      const undo = s.lines.map((l) => [l, fareFields(l)]);
-      for (const c of out.changes) s.lines[c.i][c.key] = c.to;
-      ui.fareBest = { undo, gain: out.to - out.from, key: fareKey(s) };
-      ctx.refresh();
-    });
+    }).then(
+      (out) => {
+        end();
+        if (ui.fareBest !== run) return;
+        ui.fareBest = null;
+        if (!out) return ctx.panel();
+        if (!out.changes.length) {
+          ctx.notify("Fares already earn the most");
+          return ctx.panel();
+        }
+        const undo = s.lines.map((l) => [l, fareFields(l)]);
+        for (const c of out.changes) s.lines[c.i][c.key] = c.to;
+        ui.fareBest = { undo, gain: out.to - out.from, key: fareKey(s) };
+        ctx.refresh();
+      },
+      () => {
+        end();
+        if (ui.fareBest === run) ui.fareBest = null;
+        ctx.panel();
+      },
+    );
     ctx.panel();
   }
   function undoBest() {
@@ -510,7 +534,7 @@ export function createMoney(ctx) {
       rules.fareMatch +
       " for every $1 of fares, up to $" +
       rules.rideGrant +
-      " a ride, so free fares earn the least. Build grants repay 60% of a line over time, per ride. Lines add vehicles only where the riders they win pay for them, and drop them when they run near empty at a loss, so running costs follow riders. Added vehicles that don't pay come off a month later. Long trips between cities barely care how often trains run. Riders who change lines pay only the difference when the next fare is higher. A fare can be one price, by distance, or by zone (6 km rings around each downtown), each with an off-peak discount that brings more riders and frees room at the peak. Higher fares bring in more per ride but lose riders, most on short trips that compete with driving. Ride milestones from 10,000 also need fares covering 25% across the network. Buildings pay upkeep and 1.8% property tax a year. The area around each stop takes a set number of new homes and jobs, more as riders use it and more each year it is open. Homes and offices at the same stop add room for each other. Build past that and leases and rents fall.</p></details>" +
+      " a ride, so free fares earn the least. Build grants repay 60% of a line over time, per ride. Lines add vehicles only where the riders they win pay for them, and drop them when they run near empty at a loss, so running costs follow riders. Added vehicles that don't pay come off a month later. Long trips between cities barely care how often trains run. Riders who change lines pay only the difference when the next fare is higher. A fare can be one price, by distance, or by zone (6 km rings around each downtown), each with an off-peak discount that brings more riders and frees room at the peak. Higher fares bring in more per ride but lose riders, most on short trips that compete with driving. Ride milestones from 10,000 also need fares covering " + Math.round(rules.recovery * 100) + "% across the network, the US average in 2023. Buildings pay upkeep and 1.8% property tax a year. The area around each stop takes a set number of new homes and jobs, more as riders use it and more each year it is open. Homes and offices at the same stop add room for each other. Build past that and leases and rents fall.</p></details>" +
       "<hr>" +
       (s.lines.length
         ? '<div class="allfares"><h3>Lines</h3>' +
@@ -631,7 +655,7 @@ export function createMoney(ctx) {
         on("pickRiders", use(t.best.riders));
         $("pickRiders").title =
           "Fare with the most riders while fares cover " +
-          rules.recovery * 100 +
+          Math.round(rules.recovery * 100) +
           "% of running costs";
       }
     }

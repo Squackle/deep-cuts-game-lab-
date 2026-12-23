@@ -36,7 +36,7 @@ export const milestones = [
   [250000, 0],
   [400000, 0],
 ];
-// Only grants wait for fares to cover 25% of running costs.
+// Only grants wait for fares to cover the US average share of running costs (17%).
 export const held = ([n, reward], r) =>
   n >= fareGate && reward > 0 && !coversFares(r);
 export const short = (n) =>

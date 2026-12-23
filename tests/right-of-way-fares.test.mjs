@@ -166,7 +166,7 @@ test("off-peak discounts bring riders and room, at a lower average fare", () => 
   assert.ok(e.riders > capacity(3, 30));
 });
 
-test("the profit preview and the 25% fare share read the new fares", () => {
+test("the profit preview and the 17% fare share read the new fares", () => {
   const lines = (r) => [north, { ...regional, fareKind: "km", fare: 3, perKm: r }];
   const lo = run(lines(0.02)),
     hi = run(lines(0.15));

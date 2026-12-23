@@ -205,12 +205,15 @@ test("intercity trips fill an Austin–San Antonio fast train", () => {
   assert.ok(quote(fast, owned).cost > 5000);
 });
 
-test("ride milestones from 10,000 need fares covering a quarter of running costs", () => {
+test("ride milestones from 10,000 need fares covering the US average 17% of running costs", () => {
+  assert.equal(rules.recovery, 0.17);
   const s = { cash: 0, lines: [], sites: [], owned, stations: [], month: 0 };
   checkGoals(s, { rides: 12000, farebox: 0, ops: 4 });
   assert.equal(s.cash, 15 + 30 + 60);
   assert.ok(!s.bonus);
-  checkGoals(s, { rides: 12000, farebox: 1, ops: 4 });
+  checkGoals(s, { rides: 12000, farebox: 0.6, ops: 4 });
+  assert.ok(!s.bonus, "15% is short");
+  checkGoals(s, { rides: 12000, farebox: 0.7, ops: 4 });
   assert.equal(s.cash, 105 + 500);
   assert.ok(s.bonus);
 });
