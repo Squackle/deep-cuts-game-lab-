@@ -1365,9 +1365,18 @@ function botTrack(mode, points, done) {
 // and every building in the way, bought and knocked down, unless it runs in
 // a deep tunnel under them (land.mjs impact, grounded).
 const onStreet = (p) => !!roads?.near(p, 10);
+// On a real railway's right of way (within 25 m of its track at both ends
+// and the middle), or along an old corridor: nothing beside it is knocked down.
+function onRailway(a, b) {
+  if (!railData) return false;
+  const g = railNet || (botRails ||= railGraph({ freight: railData.freight, passenger: railData.passenger })),
+    m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2],
+    on = (p) => !!(nearest(g, p, 25) || corridorAt(p[0], p[1]));
+  return on(a) && on(b) && on(m);
+}
 function stripCost(leg, kind, mode) {
   if (kind === "deep" || !db) return 0;
-  const v = impact(curve(leg, mode), true, db, cleared, onStreet);
+  const v = impact(curve(leg, mode), true, db, cleared, onStreet, onRailway);
   return v.cost + v.clear;
 }
 // Picks each stretch's way with its strip priced, about 6 ms a frame.
@@ -1707,7 +1716,7 @@ function planLine() {
     // Buildings in the way of track that isn't deep are bought and cleared.
     const runs = grounded(line);
     if (runs.length && db) {
-      const v = impact(runs.flatMap((r, i) => (i ? [null, ...r] : r)), true, db, cleared, onStreet);
+      const v = impact(runs.flatMap((r, i) => (i ? [null, ...r] : r)), true, db, cleared, onStreet, onRailway);
       if (v.hits.length) demolish(v.hits, track(line));
     }
     s.owned.push(...need);
@@ -2064,9 +2073,7 @@ function autoStretch(pos) {
   ui.autoBusy = true;
   const key = () => [drafts, d.points.length, String(d.points.at(-1)), d.mode].join(),
     plan = key();
-  ui.autoLog = ["ask", plan];
   botTrack(d.mode, [last, pos], (t) => {
-    ui.autoLog = ["heard", plan, key(), t?.options?.[0]?.length ?? null];
     if (plan !== key()) return ((ui.autoQueue = []), next());
     const ways = (t?.options?.[0] || []).filter((w) => !w.buy.length),
       w = pick(ways, (w) => stripCost(w.leg, w.kind, d.mode));
@@ -2074,7 +2081,7 @@ function autoStretch(pos) {
     else if (attachRail(pos, w.leg, w.kind)) {
       ui.lastWays = { leg: w.leg, ways };
       notify(methods[w.kind] + " · the cheapest realistic way here");
-      update();
+      panel();
     }
     next();
   });
@@ -2881,7 +2888,7 @@ function build() {
   // The buyout review only changes when the route or clearances change.
   if (strip !== reviewed) {
     reviewed = strip;
-    reviewCache = surface ? impact(path, true, db, cleared, onStreet) : null;
+    reviewCache = surface ? impact(path, true, db, cleared, onStreet, onRailway) : null;
   }
   const review = (ui.review = surface ? reviewCache : null);
   const before = line ? quote(line, s.owned) : null;
@@ -5919,7 +5926,6 @@ function watchUpdates() {
   setInterval(() => updates.check(), 5 * 60 * 1000);
   addEventListener("focus", () => updates.check());
   addEventListener("online", () => updates.check());
-  window.__rightOfWayAuto = () => ({ busy: ui.autoBusy, queue: ui.autoQueue?.length, log: ui.autoLog, points: d.points.length, sim: !!sim, notice: document.querySelector("#notice")?.textContent });
   window.__rightOfWay = {
     checkForUpdate: () => updates.check({ force: true }),
   };

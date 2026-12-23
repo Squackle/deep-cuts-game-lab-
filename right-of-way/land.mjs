@@ -238,7 +238,10 @@ export function grounded(line) {
 // street(p): true where a rail strip runs along a public street, whose land
 // costs nothing to use (cut and cover or a viaduct along a wide road is how
 // real lines are built cheaply).
-export function impact(path, rail, db, cleared, street = null) {
+// beside(a, b): true where a stretch runs on a real railway's right of way
+// (working or abandoned): the buildings beside the track stay, since the
+// railway's own strip is already clear (Logan, Dec 23 2026).
+export function impact(path, rail, db, cleared, street = null, beside = null) {
   const hits = new Map();
   let land = 0;
   if (rail) {
@@ -251,6 +254,7 @@ export function impact(path, rail, db, cleared, street = null) {
         const p = a.map((v, k) => v + ((b[k] - v) * (j + 0.5)) / m);
         if (!street?.(p)) land += (landRate(p) * distance(a, b) * 20 * sqft) / m;
       }
+      if (beside?.(a, b)) continue;
       const n = Math.ceil(distance(a, b) / 500);
       for (let j = 0; j < n; j++) {
         const p = a.map((v, k) => v + ((b[k] - v) * (j + 0.5)) / n);
