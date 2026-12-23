@@ -10,15 +10,18 @@
 // Runways: FAA runway end coordinates and widths as published on AirNav
 // (FAA information, 2026). See sources.txt.
 // p is the FAA airport reference point. terminal is where air passengers are
-// picked up and dropped off: the centre of the airport's own census jobs cell
-// (the 500 m square the jobs heat map shades), so one station next to it
-// serves both the travellers and the people who work there.
+// picked up and dropped off: the middle of the terminal buildings as mapped
+// in OpenStreetMap (aeroways.json; AUS Barbara Jordan Terminal, SAT
+// Terminals A and B). The census puts an airport's jobs wherever its big
+// census block happens to centre, often between the runways, so the jobs on
+// the grounds are gathered here (gatherJobs): one station at the terminal
+// doors serves both the travellers and the people who work there.
 export const airports = [
   {
     code: "AUS",
     name: "Austin-Bergstrom",
     p: [7051, 8045],
-    terminal: [7250, 7750],
+    terminal: [7300, 7050],
     enplaned: 10651727,
     year: 2025,
   },
@@ -26,7 +29,7 @@ export const airports = [
     code: "SAT",
     name: "San Antonio International",
     p: [-70054, 81327],
-    terminal: [-70250, 82750],
+    terminal: [-70390, 82140],
     enplaned: 5237816,
     year: 2025,
   },
@@ -263,6 +266,25 @@ const inside = (ring, [x, y]) => {
   return yes;
 };
 // The airport whose grounds a site (a ring of points) touches, or null.
+// Moves the census cells on a passenger airport's grounds that hold jobs
+// (and next to no homes) onto its terminal. zones: [x, y] cells, changed in
+// place; home, work: people living and working in each. Returns how many
+// jobs moved, by airport code.
+export function gatherJobs(zones, home, work) {
+  const moved = {};
+  for (const a of airports)
+    for (const g of airportGrounds) {
+      if (g.code !== a.code) continue;
+      zones.forEach((z, i) => {
+        if (work[i] < 10 || home[i] > 0.1 * work[i]) return;
+        if (z[0] < g.box[0] || z[0] > g.box[2] || z[1] < g.box[1] || z[1] > g.box[3] || !inside(g.ring, z)) return;
+        z[0] = a.terminal[0];
+        z[1] = a.terminal[1];
+        moved[a.code] = (moved[a.code] || 0) + work[i];
+      });
+    }
+  return moved;
+}
 export function onGrounds(ring) {
   for (const g of airportGrounds) {
     const r = g.ring;
@@ -287,9 +309,44 @@ export function blocked(legs, mode, method) {
   if (underground(mode, method)) return null;
   for (const leg of legs || [])
     for (let j = 1; j < (leg?.length || 0); j++) {
-      const r = crosses(leg[j - 1], leg[j]);
+      const r = crosses(leg[j - 1], leg[j]) || apronCrosses(leg[j - 1], leg[j]);
       if (r) return r;
     }
+  return null;
+}
+// Aprons (where aircraft park and taxi, aeroways.json) are as closed as the
+// runways: nothing at grade or in the air on them. Returned like a runway,
+// [code, "apron"], for why().
+const apronOf = (a) => [codeAt(a.ring[0]), "apron"];
+function codeAt(p) {
+  for (const g of airportGrounds) if (inside(g.ring, p)) return g.code;
+  return "airport";
+}
+export function apronAt(p, pad = 0) {
+  for (const a of aeroways.aprons) {
+    const [x0, y0, x1, y1] = a.box;
+    if (p[0] < x0 - pad || p[0] > x1 + pad || p[1] < y0 - pad || p[1] > y1 + pad) continue;
+    if (inside(a.ring, p)) return apronOf(a);
+    if (pad && a.ring.some((q, i) => { const n = a.ring[(i + 1) % a.ring.length]; return toSegment(p, q[0], q[1], n[0], n[1]) <= pad; })) return apronOf(a);
+  }
+  return null;
+}
+export function apronCrosses(a, b) {
+  const minX = Math.min(a[0], b[0]),
+    maxX = Math.max(a[0], b[0]),
+    minY = Math.min(a[1], b[1]),
+    maxY = Math.max(a[1], b[1]);
+  for (const ap of aeroways.aprons) {
+    const [x0, y0, x1, y1] = ap.box;
+    if (x1 < minX || x0 > maxX || y1 < minY || y0 > maxY) continue;
+    if (inside(ap.ring, a) || inside(ap.ring, b)) return apronOf(ap);
+    const r = ap.ring;
+    for (let i = 0; i < r.length; i++) {
+      const p = r[i],
+        q = r[(i + 1) % r.length];
+      if (crossing(a[0], a[1], b[0], b[1], p[0], p[1], q[0], q[1])) return apronOf(ap);
+    }
+  }
   return null;
 }
 // Player-facing reason a route is refused.
@@ -298,8 +355,7 @@ export function why(r, mode) {
     (mode < 2 ? "Roads don't cross" : "Track can't cross") +
     " the " +
     r[0] +
-    " runway " +
-    r[1] +
+    (r[1] === "apron" ? " apron" : " runway " + r[1]) +
     (mode < 2 ? "." : ". Use Cut & cover or Deep tunnel to go under it.")
   );
 }

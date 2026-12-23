@@ -262,6 +262,9 @@ test("computer: Fill splits a zone into lots, picks a building for each, then bu
   s = await lot(page);
   assert.ok(s.fill.n >= 4, "split into lots: " + s.fill.n);
   assert.ok(s.fill.built >= 1, "at least one lot gets a building: " + JSON.stringify(s.fill));
+  // Shops only pay where shoppers are: a big zone mixes uses.
+  const mix = new Set(s.fill.lots.filter((l) => l.use >= 0).map((l) => l.use));
+  if (s.fill.built >= 6) assert.ok(mix.size >= 2, "more than one use: " + [...mix]);
   const panelText = await page.locator("#panel").innerText();
   assert.match(panelText, /Cost/);
   assert.match(panelText, /Net \/ month/);
@@ -285,6 +288,36 @@ test("computer: Fill splits a zone into lots, picks a building for each, then bu
   assert.equal(s.sites.length, before + built, "every picked lot is under construction");
   assert.ok(s.sites.every(([phase]) => phase === "building"));
   await shot(page, "fill-built-pc");
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test("computer: a lot across a street becomes one building each side with a sky bridge", async () => {
+  const { page, errors } = await open();
+  await page.mouse.click(...(await at(page, [150, -700])));
+  await zoomed(page);
+  await settle(page);
+  for (let i = 0; i < (await lot(page)).ring.length; i++) {
+    const r = (await lot(page)).ring,
+      m = middleOf(r),
+      p = r[i];
+    await drag(page, p, [m[0] + (p[0] - m[0]) * 2.4, m[1] + (p[1] - m[1]) * 2.4]);
+  }
+  await settle(page);
+  let s = await lot(page);
+  assert.ok(s.cut && s.cut[0] >= 2 && s.cut[1] >= 1, "split at the street: " + JSON.stringify(s.cut) + " " + s.issue);
+  assert.equal(s.issue, "", "no street closing needed");
+  await shot(page, "street-split-pc");
+  await page.click("#review");
+  await settle(page);
+  s = await lot(page);
+  assert.equal(s.site, "listed");
+  assert.ok(s.pieces >= 2, "pieces listed: " + s.pieces);
+  await page.click("#buy");
+  await settle(page);
+  s = await lot(page);
+  const groups = s.sites.filter(([, , g]) => g);
+  assert.ok(groups.length >= 2 && groups.every(([phase, , g]) => phase === "owned" && g === groups[0][2]), JSON.stringify(s.sites));
   assert.deepEqual(errors, []);
   await page.close();
 });

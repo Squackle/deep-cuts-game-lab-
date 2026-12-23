@@ -173,9 +173,12 @@ export function middle(ring) {
 export function assign(lots, weigh, order = lots.map((_, i) => i)) {
   const pick = lots.map(() => -1),
     adds = new Map(),
+    // Every lot's pick so far, for the catchments (shops, schools, clinics…)
+    // of the lots weighed after it, in any station area.
+    planned = [],
     addOf = (a) => {
       let v = adds.get(a);
-      if (!v) adds.set(a, (v = { residents: 0, jobs: 0, shops: 0, n: 0 }));
+      if (!v) adds.set(a, (v = { residents: 0, jobs: 0, shops: 0, n: 0, planned }));
       return v;
     },
     put = (i, k, sign) => {
@@ -186,6 +189,8 @@ export function assign(lots, weigh, order = lots.map((_, i) => i)) {
       v.jobs += sign * q.jobs;
       v.shops += sign * (q.shops || 0);
       v.n += sign * (q.residents + q.jobs);
+      if (sign > 0) planned.push({ ...plannedOf(lots[i], plans[k], q), i });
+      else planned.splice(planned.findIndex((v) => v.i === i), 1);
     };
   const best = (i) => {
     const lot = lots[i],
@@ -219,6 +224,12 @@ export function assign(lots, weigh, order = lots.map((_, i) => i)) {
       put(i, pick[i], 1);
     }
   return pick;
+}
+
+// A picked lot as a neighbour for catchments: its use, place, size, shop
+// floor (ft²) and the people moving in.
+export function plannedOf(lot, plan, q) {
+  return { use: plan.use, p: lot.p, floor: q.floor, rooms: q.rooms, ft: (q.shops || 0) * 440, people: (q.residents || 0) / 0.47 };
 }
 
 // Totals for the picked lots: [{ total, q, rent }] → counts by use and sums.

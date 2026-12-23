@@ -4,7 +4,10 @@ import { readFileSync } from "node:fs";
 import { forecast, census, inside, radius } from "../right-of-way/engine.mjs";
 import {
   airports,
+  apronAt,
   blocked,
+  gatherJobs,
+  setAeroways,
   air,
   crosses,
   daily,
@@ -19,10 +22,13 @@ import { streets } from "../right-of-way/streets.mjs";
 const load = (name) =>
   readFileSync(new URL("../right-of-way/" + name, import.meta.url));
 const bytes = load("commutes.bin");
+setAeroways(JSON.parse(load("aeroways.json")));
 const data = census(
   JSON.parse(load("zones.json")),
   new Uint16Array(bytes.buffer, bytes.byteOffset, bytes.length / 2),
 );
+// As the game does: the jobs on airport grounds sit at the terminal.
+const gathered = gatherJobs(data.zones, data.home, data.work);
 const owned = [];
 for (let i = -3; i <= 3; i++)
   for (let j = -2; j <= 3; j++) owned.push(i + "," + j);
@@ -37,7 +43,7 @@ const toAUS = {
     [2560, 80],
     [3400, 3060],
     [5500, 5600],
-    [7100, 7900],
+    [7300, 7150],
   ],
 };
 
@@ -204,29 +210,32 @@ test("every airfield with a runway has a map label; only AUS and SAT show trips"
   }
 });
 
-// Logan: air passengers get picked up where the jobs heat map shades the
-// airport's workers, so one station there catches both.
-test("each terminal is the airport's own jobs cell, labelled just above it", () => {
-  const zones = JSON.parse(load("zones.json"));
+// Logan: airport jobs belong by the terminal and its name tag, so one station
+// inside the airport's built footprint serves both workers and travellers.
+test("airport jobs gather at the terminal buildings, labelled just above", () => {
   const labels = fieldLabels();
   for (const a of airports) {
-    const i = zones.findIndex(
-      (z) => z[0] === a.terminal[0] && z[1] === a.terminal[1],
-    );
-    assert.ok(i >= 0, a.code + " terminal is a census cell centre");
-    assert.ok(
-      data.work[i] >= 1000,
-      a.code + " terminal cell is shaded for jobs",
-    );
-    assert.ok(
-      Math.hypot(a.terminal[0] - a.p[0], a.terminal[1] - a.p[1]) < 1500,
-      a.code + " terminal near the airport",
-    );
+    const here = data.zones.reduce((n, z, i) => n + (z[0] === a.terminal[0] && z[1] === a.terminal[1] ? data.work[i] : 0), 0);
+    assert.ok(gathered[a.code] >= 1000 && here === gathered[a.code], a.code + " jobs at the terminal: " + here);
+    assert.ok(Math.hypot(a.terminal[0] - a.p[0], a.terminal[1] - a.p[1]) < 1500, a.code + " terminal near the airport");
     assert.ok(!runwayAt(a.terminal, 30), a.code + " terminal off the runways");
+    assert.ok(!apronAt(a.terminal, 10), a.code + " terminal off the aprons");
     const [, x, y] = labels.find(([n]) => n.startsWith("✈ " + a.code + " "));
     assert.equal(x, a.terminal[0]);
     assert.ok(y < a.terminal[1] - 250 && y > a.terminal[1] - 500);
   }
+  // Homes and the jobs off the grounds stay where the census has them.
+  assert.ok(data.zones.some((z, i) => data.work[i] > 500 && Math.hypot(z[0] - 7300, z[1] - 7050) > 3000));
+});
+
+test("aprons are closed to surface and elevated track, like runways", () => {
+  const sat = airports[1];
+  // Straight across SAT's terminal apron, north of Terminals A and B.
+  const legs = [[[sat.terminal[0], sat.terminal[1] + 200], [sat.terminal[0], sat.terminal[1] - 700]]];
+  const r = blocked(legs, 2, "elevated");
+  assert.ok(r, "blocked");
+  assert.equal(blocked(legs, 2, "deep"), null, "tunnels pass under");
+  assert.match(why(r, 2), /SAT (apron|runway)/);
 });
 
 test("one station on the jobs cell picks up air passengers at AUS and SAT", () => {
