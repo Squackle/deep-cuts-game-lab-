@@ -32,10 +32,21 @@ No grant: neither agency starts in debt it can't carry, so the one-time grant id
 needed. Ride and build grants still follow the game's rules; milestone and challenge
 rewards are off.
 
-## Known gaps
+## Riders (engine.mjs census(), region.py trips(), trips.bin)
 
-- The game's riders are commuters (Census LODES), so it forecasts well under the real
-  weekday ridership (CapMetro about 85k, VIA 96.5k in FY2025).
+- Commuters: Census LODES 2022 home to work links, 1.6 trips a weekday.
+- Riders with no car: share of workers (ACS B08141) and of households (ACS B25044) with no
+  vehicle, per tract. They compare transit with a trip 55 minutes worse than driving, so
+  most of them ride where transit serves them at all.
+- Errand trips (shops, school, doctor): 0.6 for each commute trip, times the home tract's
+  rate (people per worker, lower median income from B19013, college students from B14001)
+  and the destination's draw (its share of LODES jobs in retail, food, schools, health care
+  and leisure against the region's 43.9%).
+- Rides count boardings, like the NTD: a trip with a change is two rides; fares are paid once.
+- Calibration (Dec 2026, start of each scenario): CapMetro about 89.6k weekday boardings
+  against about 85k real; VIA about 92.6k against 96.5k (FY2025 average weekday).
+
+## Known gaps
 - Game bus running costs ($155 a vehicle hour) sit near VIA's real $147 and below
   CapMetro's $211 (2024 NTD).
 - Not modeled yet: MetroAccess/VIAtrans service itself, Pickup and VIA Link zones, VIA's

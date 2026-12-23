@@ -85,3 +85,23 @@ test("real routes keep today's schedule until edited", async () => {
   assert.equal(old.lines[0].kept, true);
   assert.equal(old.lines[1].kept, undefined);
 });
+
+test("errand trips and riders with no car bring the real networks near their boardings", async () => {
+  const E = await import("../right-of-way/engine.mjs");
+  const file = (n) => readFileSync(new URL("../right-of-way/" + n, import.meta.url));
+  const bytes = file("commutes.bin"),
+    od = new Uint16Array(bytes.buffer, bytes.byteOffset, bytes.length / 2),
+    zones = JSON.parse(file("zones.json")),
+    trips = new Uint8Array(file("trips.bin"));
+  assert.equal(trips.length, 4 * zones.length);
+  const data = E.census(zones, od, trips),
+    plain = E.census(zones, od);
+  // Weekday boardings: CapMetro about 85k, VIA 96.5k (NTD 2024, VIA FY2025).
+  for (const [id, target] of [["capmetro", 85000], ["via", 96539]]) {
+    const s = realState(id, load(id)),
+      r = E.forecast(s, data),
+      before = E.forecast(s, plain);
+    assert.ok(r.rides > target * 0.85 && r.rides < target * 1.15, id + " " + r.rides);
+    assert.ok(r.rides > before.rides && r.trips <= r.rides);
+  }
+});

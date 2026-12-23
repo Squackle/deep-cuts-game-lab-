@@ -36,9 +36,15 @@ const load = (n) => readFileSync(new URL("../right-of-way/" + n, import.meta.url
 // Track on old rail corridors costs what the game charges (corridors.mjs).
 setOld(JSON.parse(load("rails.json")));
 const bytes = load("commutes.bin");
+// Errand trips and riders with no car (trips.bin), as the game loads them.
+let others = null;
+try {
+  others = new Uint8Array(load("trips.bin"));
+} catch {}
 const data = census(
   JSON.parse(load("zones.json")),
   new Uint16Array(bytes.buffer, bytes.byteOffset, bytes.length / 2),
+  others,
 );
 const owned = [];
 for (let x = -30; x < 10; x++)

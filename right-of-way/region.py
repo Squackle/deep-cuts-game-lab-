@@ -319,6 +319,100 @@ def towns():
     print('towns', len(out), out, flush=True)
     return [v for v in out if v[3] >= 1500]
 
+ACS = 'https://www2.census.gov/programs-surveys/acs/summary_file/2023/table-based-SF/data/5YRData/acsdt5y2023-'
+
+def acs_tracts():
+    """ACS 2019-2023 5-year figures per census tract in the 13 counties, from the Census
+    Bureau's table-based summary files (one pipe-separated file per table, every geography)."""
+    want = {'b08141': ['E001', 'E002'], 'b25044': ['E001', 'E003', 'E010'], 'b19013': ['E001'],
+            'b01003': ['E001'], 'b14001': ['E008', 'E009']}
+    prefixes = tuple('1400000US48' + c for c in COUNTIES)
+    vals = defaultdict(dict)
+    for table, cols in want.items():
+        path = get(ACS + table + '.dat', 'acs-' + table + '.dat')
+        with open(path, encoding='utf-8', errors='replace') as f:
+            head = f.readline().rstrip('\n').split('|')
+            at = {c: head.index(table.upper() + '_' + c) for c in cols}
+            for line in f:
+                if not line.startswith(prefixes): continue
+                row = line.rstrip('\n').split('|')
+                for c, i in at.items():
+                    try: vals[row[0][9:]][table + c] = float(row[i])
+                    except ValueError: vals[row[0][9:]][table + c] = 0.0
+    out = {}
+    for tract, v in vals.items():
+        num = lambda k: max(0.0, v.get(k, 0.0))
+        inc = v.get('b19013E001', 0.0)
+        out[tract] = {
+            'workers': num('b08141E001'), 'workers_nocar': num('b08141E002'),
+            'homes': num('b25044E001'), 'homes_nocar': num('b25044E003') + num('b25044E010'),
+            'income': inc if inc > 0 else None, 'people': num('b01003E001'),
+            'students': num('b14001E008') + num('b14001E009'),
+        }
+    return out
+
+def trips():
+    """Who rides besides commuters, per 500 m zone, as trips.bin (4 bytes a zone, in zones.json
+    order): share of workers with no car (x255), share of households with no car (x255),
+    non-work trip rate against the region (x40: people per worker, lower incomes and college
+    students raise it) and how much a zone draws errands (x60: jobs in shops, food, schools,
+    health care and leisure against the region's mix). ACS 2019-2023 5-year by tract; LODES 2022
+    RAC and WAC by block."""
+    zones = [tuple(z) for z in json.loads(Path('zones.json').read_text())]
+    ids = {z: i for i, z in enumerate(zones)}
+    base = 'https://lehd.ces.census.gov/data/lodes/LODES8/tx/'
+    cell = {}
+    for row in csv.DictReader(gzip.open(get(base + 'tx_xwalk.csv.gz'), 'rt')):
+        x, y = xy(row['blklondd'], row['blklatdd'])
+        if keep(x, y):
+            c = (x // 500 * 500 + 250, y // 500 * 500 + 250)
+            if c in ids: cell[row['tabblk2020']] = ids[c]
+    tracts = acs_tracts()
+    print('tracts', len(tracts), flush=True)
+    region_income = sorted(t['income'] for t in tracts.values() if t['income'])
+    mid = region_income[len(region_income) // 2]
+    def rate(t):
+        if not t['workers']: return 1.0
+        per = min(6.0, t['people'] / t['workers'])
+        inc = (mid / t['income']) ** 0.3 if t['income'] else 1.0
+        stu = t['students'] / max(1.0, t['people'])
+        return per * min(1.8, max(0.6, inc)) * (1 + 1.5 * stu)
+    n = len(zones)
+    w = [0.0] * n; zc = [0.0] * n; zh = [0.0] * n; hp = [0.0] * n
+    with gzip.open(get(base + 'rac/tx_rac_S000_JT00_2022.csv.gz'), 'rt') as f:
+        for row in csv.DictReader(f):
+            z = cell.get(row['h_geocode'])
+            t = tracts.get(row['h_geocode'][:11])
+            if z is None or not t: continue
+            k = float(row['C000'])
+            w[z] += k
+            zc[z] += k * (t['workers_nocar'] / t['workers'] if t['workers'] else 0)
+            zh[z] += k * (t['homes_nocar'] / t['homes'] if t['homes'] else 0)
+            hp[z] += k * rate(t)
+    mean_hp = sum(hp) / max(1.0, sum(w))
+    errands = ('CNS07', 'CNS15', 'CNS16', 'CNS17', 'CNS18')
+    jobs = [0.0] * n; draw = [0.0] * n
+    with gzip.open(get(base + 'wac/tx_wac_S000_JT00_2022.csv.gz'), 'rt') as f:
+        for row in csv.DictReader(f):
+            z = cell.get(row['w_geocode'])
+            if z is None: continue
+            jobs[z] += float(row['C000'])
+            draw[z] += sum(float(row[c]) for c in errands)
+    share = sum(draw) / max(1.0, sum(jobs))
+    out = bytearray(4 * n)
+    for i in range(n):
+        if w[i]:
+            out[4 * i] = min(255, round(255 * zc[i] / w[i]))
+            out[4 * i + 1] = min(255, round(255 * zh[i] / w[i]))
+            out[4 * i + 2] = min(255, round(40 * min(4, max(0.3, hp[i] / w[i] / mean_hp))))
+        else:
+            out[4 * i + 2] = 40
+        d = (draw[i] / jobs[i] / share) ** 0.7 if jobs[i] else 1.0
+        out[4 * i + 3] = min(255, round(60 * min(3, max(0.2, d))))
+    Path('trips.bin').write_bytes(bytes(out))
+    print('trips', n, 'zones; no-car workers', round(sum(zc) / sum(w), 4), 'homes', round(sum(zh) / sum(w), 4),
+          'errand job share', round(share, 3), 'median income', mid, flush=True)
+
 def limits():
     """Incorporated city and town limits (TIGER 2024 places of class C, active), for the City
     limits layer. Census-designated places are left out: they have no government. Rings are in
@@ -429,6 +523,7 @@ if __name__ == '__main__':
     town = step('towns', towns) or town
     step('airfields', airfields)
     step('demand', demand)
+    step('trips', trips)
     step('geography', geography)
     step('roads', roads)
     files = step('footprints', footprints) or files
