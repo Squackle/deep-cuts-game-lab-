@@ -102,6 +102,23 @@ export const pulls = {
     },
   },
 };
+// Kinds that serve a catchment spread out: within `spread` metres of a campus
+// of the same kind, an area's score falls with the square of the distance
+// (to 5% at the same spot), so a second hospital looks across town. Austin's
+// big general hospitals sit about 5-10 km apart (St. David's, Dell Seton,
+// Ascension Seton, Baylor Scott & White). Tech and headquarters cluster.
+export const spread = { Hospital: 8000, "Film studio": 15000, "Chip plant": 5000, "Battery plant": 5000 };
+export function apart(kind, a, campuses = []) {
+  const r = spread[kind];
+  if (!r) return 1;
+  let f = 1;
+  for (const c of campuses)
+    if (c.kind === kind) {
+      const d = Math.hypot(c.p[0] - a.p[0], c.p[1] - a.p[1]);
+      if (d < r) f *= Math.max(0.05, (d / r) ** 2);
+    }
+  return f;
+}
 // The kind's pull on an area: low..high, 1 for kinds with no preference.
 export function pull(kind, a) {
   const k = pulls.kinds[kind];
@@ -380,7 +397,7 @@ export function yearly(state, list, data, owned = state.owned || []) {
       bar = need(jobs),
       fits = [];
     const kind = employers.kinds[Math.floor(rand(k + 1) * employers.kinds.length)],
-      scores = list.map((a, i) => score(a, reach[i].workers) * pull(kind, a));
+      scores = list.map((a, i) => score(a, reach[i].workers) * pull(kind, a) * apart(kind, a, g.campuses));
     list.forEach((a, i) => {
       const v = scores[i];
       if (v >= bar) fits.push([a.p[0], a.p[1], Math.round(v * 100) / 100]);
@@ -436,7 +453,7 @@ export function starsFor(g, list, scores) {
 // What each area in list scores for kind today (workers within 30 minutes).
 export function areaScores(state, list, kind) {
   const reach = access(state.lines, list, state.owned || [], state.growth?.campuses || []);
-  return list.map((a, i) => score(a, reach[i].workers) * pull(kind, a));
+  return list.map((a, i) => score(a, reach[i].workers) * pull(kind, a) * apart(kind, a, state.growth?.campuses));
 }
 // A star label: one decimal, or two where one would round across the need.
 export function starText(v, need) {

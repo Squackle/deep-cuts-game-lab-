@@ -4,6 +4,7 @@ import { rules } from "./economy.mjs";
 import { kindAt } from "./depth.mjs";
 import { curve } from "./curves.mjs";
 import { onGrounds } from "./airports.mjs";
+import { build, first, kinds } from "./kinds.mjs";
 export const sqft = 10.76391;
 export function area(p) {
   let a = 0;
@@ -301,8 +302,10 @@ export const uses = [
   "Retail",
   "Mixed use",
   "Park & ride",
+  ...kinds.map((k) => k.name),
 ];
 export function project(m2, { use, stories, coverage, share }) {
+  if (use >= first) return build(m2, use, stories, coverage);
   const floor = ((m2 * sqft * coverage) / 100) * stories;
   if (use === 4) {
     const spaces = Math.floor(floor / 340),

@@ -108,3 +108,22 @@ and walk.mjs (`walk`), kept together so they can be tuned.
 - AAA, Your Driving Cost 2025 fact sheet: https://newsroom.aaa.com/wp-content/uploads/2025/09/UPDATE-AAA-Fact-Sheet-Your-Driving-Cost-9.2025-1.pdf
 - City of Austin garage rates: https://www.austintexas.gov/transportation-public-works/locations/city-owned-parking-garages
 - Bexar County South Flores Street garage: https://www.bexar.org/1285/South-Flores-Street-Parking-Garage
+
+## More building kinds (kinds.mjs, Dec 23 2026)
+Rough US industry figures, rounded; checked against public summaries, not a cost consultant's study.
+- Townhouses: ~1,600 ft² each; Austin new rowhouse rent ~$2,100/month (2025 listings); hard cost ~$185/ft².
+- Grocery: a supermarket ~45,000 ft², about 1 job per 350 ft²; US ~38,000 supermarkets for ~335M people (≈1 per 9,000); retail NNN rent ~$22/ft²/yr.
+- School: ~500 pupils at ~150 ft² each, 1 staff per ~12 pupils; ~99,000 US public schools (≈1 per 3,400 people); Texas school construction ~$300–350/ft².
+- Clinic (medical office): ~1 job per 250 ft²; medical office rent ~$28/ft²/yr; ~2.6 physicians per 1,000 people.
+- Hotel: ~600 ft² gross per room, ~0.35 jobs per room; ~5.5M US rooms for ~160M jobs (≈1 per 30–40 jobs); owner income ~$2,000/room/month at 70% occupancy.
+- Warehouse: ~1 job per 1,500 ft²; industrial rent ~$9–10/ft²/yr; tilt-up shell ~$95/ft².
+- Data centre: ~$10M per MW (~$1,100/ft²), very few jobs; wholesale colocation leases priced per kW.
+- Arena: ~18,000 seats, ~600,000 ft²; ~45 events a year; arenas rarely pay back privately (most are publicly funded).
+- University hall, light industry/flex: ~1 staff per 400 ft² (plus students on campus), ~1 job per 650 ft² and ~$13/ft²/yr.
+- Catchments (people per building) set how fast a second one of a kind loses rent nearby; resident workers are scaled to people at ~47% (ACS).
+
+## Sky bridges (Dec 23 2026)
+Minneapolis skyway and Calgary +15 spans have cost about $2–5M each: modelled at $0.1M a metre, $2M at least, 12–45 m over one local street.
+
+## Employer spacing (growth.mjs spread, Dec 23 2026)
+Austin's large general hospitals sit about 5–10 km apart; hospitals, film studios and big plants lose station score with the square of distance to the same kind within 8, 15 and 5 km.

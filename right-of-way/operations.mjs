@@ -4,8 +4,10 @@ export const labels = [
   "Retail",
   "Mixed use",
   "Park & ride",
+  ...kinds.map((k) => k.name),
 ];
 import { rentRoll } from "./market.mjs";
+import { kinds } from "./kinds.mjs";
 // Net monthly income after upkeep and property tax. m: the site's station
 // area from the forecast (results.markets).
 export function income(site, uplift = 1, m = null, month = 0) {
