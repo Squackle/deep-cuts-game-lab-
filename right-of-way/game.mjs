@@ -1581,11 +1581,15 @@ function autoplayNow() {
   if (changed) (save(), refreshLater(), worksBadge());
   measureAims();
   if (bot.busy) return;
-  if (!courtEmployer()) {
+  const t1 = performance.now(),
+    courted = courtEmployer();
+  spike("court", t1);
+  if (!courted) {
     // Two lines may be built at once, three once the treasury is large.
     const building = (s.works || []).filter((w) => !w.ready).length;
-    if (building < (s.cash > 1500 ? 3 : 2) && s.month >= bot.next && s.cash + room() > reserve) planLine();
-    else develop();
+    const t2 = performance.now();
+    if (building < (s.cash > 1500 ? 3 : 2) && s.month >= bot.next && s.cash + room() > reserve) (planLine(), spike("plan", t2));
+    else (develop(), spike("develop", t2));
   }
   think();
 }
@@ -1736,14 +1740,24 @@ function courtEmployer() {
   const f = s.growth?.search;
   if (!f || bot.courted === f.from || !f.fits.length || s.month < (bot.courtAt || 0)) return false;
   const side = Math.sqrt(f.acres * 4046.86) * 1.04;
-  let best = null;
-  for (const [x, y] of f.fits.slice(0, 4))
-    for (const d of [side * 0.6 + 60, side * 0.6 + 200])
-      for (let k = 0; k < 8; k++) {
-        const c = [x + d * Math.cos((k * Math.PI) / 4), y + d * Math.sin((k * Math.PI) / 4)],
-          o = botLot(c, side);
-        if (o && fitFor(s.growth, { p: o.p }) && (!best || o.total < best.total)) best = o;
-      }
+  // The 64 lots around the places it fits are weighed a few at a time, month
+  // by month, so the map never waits on the search.
+  if (bot.scan?.from !== f.from) {
+    const todo = [];
+    for (const [x, y] of f.fits.slice(0, 4))
+      for (const d of [side * 0.6 + 60, side * 0.6 + 200])
+        for (let k = 0; k < 8; k++) todo.push([x + d * Math.cos((k * Math.PI) / 4), y + d * Math.sin((k * Math.PI) / 4)]);
+    bot.scan = { from: f.from, todo, best: null };
+  }
+  const scan = bot.scan,
+    t0 = performance.now();
+  while (scan.todo.length && performance.now() - t0 < 8) {
+    const o = botLot(scan.todo.shift(), side);
+    if (o && fitFor(s.growth, { p: o.p }) && (!scan.best || o.total < scan.best.total)) scan.best = o;
+  }
+  if (scan.todo.length) return false;
+  bot.scan = null;
+  const best = scan.best;
   // No lot fits: leave this employer. Not enough cash: look again in 6 months.
   if (!best) return ((bot.courted = f.from), false);
   // The employer pays 1.5 times the land, so a loan for it is safe.
