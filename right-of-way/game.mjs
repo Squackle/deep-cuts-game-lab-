@@ -184,7 +184,8 @@ const sandbox = sandboxOn(location.search) || viewing;
 const realId = sandbox ? null : realOn(location.search),
   real = !!realId,
   agency = real ? agencies[realId] : null;
-const watching = !sandbox && !real && watchOn(location.search),
+// Watch in a scenario (a real network start) is always a takeover of it.
+const watching = !sandbox && watchOn(location.search) && (!real || watchMine(location.search)),
   // The computer plays your own city (?watch=mine).
   takeover = watching && watchMine(location.search);
 // ?daily opens today's shared map, in its own save slot (see daily.mjs).
@@ -6719,7 +6720,13 @@ function setup() {
   on("watch", () => {
     save();
     // From your own city it asks first: the computer can take it over.
-    if (watching || viewing || sandbox || real || dailyMode || !saves) return go(watching ? "" : "watch");
+    // A scenario taken over goes back to that scenario.
+    if (takeover) {
+      const url = new URL(location.href);
+      url.searchParams.delete("watch");
+      return (location.href = url.pathname + url.search + url.hash);
+    }
+    if (watching || viewing || sandbox || dailyMode || !saves) return go(watching ? "" : "watch");
     $("takeBox").hidden = false;
     $("takeGo").focus();
   });
@@ -6729,12 +6736,15 @@ function setup() {
     $("takeGo").disabled = true;
     write();
     try {
-      await backup(localStorage, "city", JSON.stringify(s), "takeover");
+      await backup(localStorage, real ? realId : "city", JSON.stringify(s), "takeover");
     } catch {
       $("takeGo").disabled = false;
       return notify("Couldn't back up your city. Nothing changed.");
     }
-    go("watch=mine");
+    // Scenarios keep their own address: only the watch mark is added.
+    const url = new URL(location.href);
+    url.searchParams.set("watch", "mine");
+    location.href = url.pathname + url.search + url.hash;
   });
   // Daily map in and out: the header calendar and the guide's button.
   document.body.classList.toggle("daily", dailyMode);

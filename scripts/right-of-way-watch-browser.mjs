@@ -235,3 +235,33 @@ test("computer: the computer takes over your own city after you confirm", { time
   assert.deepEqual(errors, []);
   await context.close();
 });
+
+test("computer: a scenario can be taken over too, and the eye goes back to it", { timeout: 600000 }, async () => {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  if (access)
+    await context.route(new URL(url).origin + "/**", (route) =>
+      route.continue({ headers: { ...route.request().headers(), ...access } }),
+    );
+  const page = await context.newPage();
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.addInitScript(() => {
+    if (!sessionStorage.getItem("seeded")) localStorage.clear(), sessionStorage.setItem("seeded", "1");
+  });
+  await page.goto(url + "?real=capmetro");
+  await ready(page);
+  await page.click("#watch");
+  await page.locator("#takeBox").waitFor();
+  await Promise.all([page.waitForEvent("load"), page.click("#takeGo")]);
+  assert.match(page.url(), /real=capmetro/);
+  assert.match(page.url(), /watch=mine/);
+  await ready(page);
+  assert.ok(await page.locator("#think").isVisible(), "thinking panel shows");
+  assert.match(await page.evaluate(() => localStorage.getItem("right-of-way.saves.1") || ""), /takeover/);
+  await Promise.all([page.waitForEvent("load"), page.click("#watch")]);
+  assert.match(page.url(), /real=capmetro/);
+  assert.doesNotMatch(page.url(), /watch/);
+  await ready(page);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
