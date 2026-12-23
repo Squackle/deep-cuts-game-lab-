@@ -1502,9 +1502,20 @@ export function createMap(canvas, geo, data, s, ui) {
       // Points that follow real track sit between the tapped bends.
       for (const v of via) if (v.length < 3) dot(v, 4, "white", "#18a46f", 2);
     }
+    // Sharing track: the line to share glows under the draft and the stop
+    // tapped first is ringed until the second.
+    if (ui.tab === 0 && ui.sharing?.from) {
+      c.globalAlpha = 0.35;
+      for (const id of ui.sharing.lines) {
+        const l = s.lines.find((v) => v.id === id);
+        if (l) path(track(l), l.color, 16);
+      }
+      c.globalAlpha = 1;
+    }
     route(draft, s.lines.length, true);
-    if (ui.tab === 0 && draft.mode >= 2 && !ui.placing && !ui.erasing)
+    if (ui.tab === 0 && draft.mode >= 2 && !ui.placing && !ui.erasing && !ui.sharing)
       bends(draft);
+    if (ui.tab === 0 && ui.sharing?.from) dot(ui.sharing.from, 11, "#ffffffcc", "#18a46f", 4);
     if (ui.reach) {
       dot(ui.reach.origin, 7, "#132d38", "white", 3);
       dot(ui.reach.origin, 2, "white");

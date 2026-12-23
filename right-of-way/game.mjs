@@ -31,7 +31,7 @@ import {
 } from "./engine.mjs";
 import { forecast as forecastPlan, outlook, years } from "./outlook.mjs";
 import { createMap } from "./map.mjs";
-import { curve, moved } from "./curves.mjs";
+import { curve } from "./curves.mjs";
 import { railGraph, nearest, follow } from "./rails.mjs";
 import {
   byId,
@@ -154,6 +154,7 @@ import { clip, deliver, still } from "./picture.mjs";
 import { createSaves, disk } from "./saves-ui.mjs";
 import { fit as fitStore } from "./saves.mjs";
 import { repairSave } from "./repair.mjs";
+import { reroute, shares, sharedLeg, sharing, path as trackPath } from "./reroute.mjs";
 import { hubs, ideas, people, reserve, watchKey, watchOn } from "./watch.mjs";
 const $ = (id) => document.getElementById(id);
 // #net=… opens someone's shared network in a copy that is never saved. It
@@ -241,6 +242,8 @@ const esc = (t) =>
   String(t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 // Waste bin, for deleting stations.
 const bin = "M4 7h16M10 11v6M14 11v6M5 7l1 13h12l1-13M9 7V4h6v3";
+// Two tracks joining (share another line's track).
+const merge = "M6 3v4c0 4 6 5 6 9v5M18 3v4c0 4-6 5-6 9";
 // Map pin (locate), clock (build time) and crane (construction).
 const pin = "M12 21s-6-5.5-6-11a6 6 0 0 1 12 0c0 5.5-6 11-6 11zM12 10h.01";
 const clock = "M12 3a9 9 0 1 0 0 18 9 9 0 1 0 0-18M12 7v5l3 2";
@@ -423,6 +426,9 @@ const ui = {
   marker: -1,
   site: null,
   edits: [],
+  // Moving the edited line onto another line's track: null, or { from, lines }
+  // once the first of its two stops is tapped ({} before).
+  sharing: null,
 };
 const d = ui.draft;
 const moneyTab = createMoney({
@@ -1450,6 +1456,7 @@ const tunnelling = () =>
   ui.tab === 0 &&
   !ui.placing &&
   !ui.erasing &&
+  !ui.sharing &&
   (!d.editing || d.mode >= 2) &&
   d.points.length > 0;
 // Surface track can't run through a project. kind: how the path is built.
@@ -1614,6 +1621,7 @@ function resetRoute() {
   for (const k of ["fareKind", "perKm", "perZone", "offPeak"]) delete d[k];
   ui.edits = [];
   ui.review = null;
+  ui.sharing = null;
 }
 // Station dots are small; fingers need a wider catch radius than a mouse.
 const reach = matchMedia("(pointer: coarse)").matches ? 34 : 18;
@@ -1652,6 +1660,8 @@ function withDraft() {
   return { ...s, lines: [...s.lines.filter((v) => v !== l), d] };
 }
 function leg(a, b) {
+  const along = d.mode >= 2 && sharedLeg(others(), a, b, d.mode);
+  if (along) return along.leg;
   return routed()
     ? roads.route(
         roads.snap(a, 0),
@@ -1702,11 +1712,97 @@ function editStop(pos) {
   sound.play("place");
   save();
 }
+// Open lines other than the one being edited.
+const others = () => s.lines.filter((l) => l.id !== d.editing);
+// Lines through the station at p whose track this route could share.
+const hosts = (p) =>
+  others().filter(
+    (l) => shares(l.mode, d.mode) && l.points.some((q) => distance(q, p) < 1),
+  );
+// Share track: the first tap picks a stop on another line, the second a
+// stop further along it. The edited line then runs on that line's track
+// between them, serving its stations; its own stops in between come off.
+function shareTap(p) {
+  const at = hosts(p);
+  if (!ui.sharing.from) {
+    if (!at.length)
+      return notify(
+        d.mode >= 2 ? "Tap a stop on another rail line." : "Tap a stop on another bus or BRT line.",
+      );
+    ui.sharing = { from: p, lines: at.map((l) => l.id) };
+    sound.play("place");
+    return;
+  }
+  const from = ui.sharing.from;
+  if (distance(from, p) < 1) {
+    ui.sharing = {};
+    return;
+  }
+  const both = at.filter((l) => ui.sharing.lines.includes(l.id));
+  if (!both.length)
+    return notify(
+      "Tap another stop on " +
+        ui.sharing.lines.map((id) => lineName(s.lines.find((l) => l.id === id))).join(" or "),
+    );
+  // Where both stops are on several lines, the one with fewest stops between.
+  const gap = (l) => {
+    const i = l.points.findIndex((q) => distance(q, from) < 1),
+      j = l.points.findIndex((q) => distance(q, p) < 1);
+    return Math.abs(i - j);
+  };
+  const host = both.sort((x, y) => gap(x) - gap(y))[0];
+  const next = reroute(d, host, from, p, (a, b) => leg(a, b));
+  if (typeof next === "string") {
+    ui.sharing = {};
+    return notify(next);
+  }
+  const fault = routeFault(next);
+  if (fault) {
+    ui.sharing = {};
+    return notify(fault);
+  }
+  saves?.guard();
+  ui.edits.push({ points: d.points, legs: d.legs, kinds: d.kinds });
+  Object.assign(d, {
+    points: next.points,
+    legs: next.legs,
+    kinds: next.kinds || next.legs.map(() => "road"),
+  });
+  d.via = [];
+  ui.sharing = null;
+  ui.confirm = "";
+  sound.play("update");
+  notify(
+    "Shares " + next.shared + " stops with " + lineName(host) +
+      (next.dropped ? " · " + next.dropped + " stop" + (next.dropped > 1 ? "s" : "") + " off the line" : "") +
+      " · Undo to go back",
+  );
+  save();
+}
+// Why a rerouted route can't be built, checking only its new track.
+function routeFault(next) {
+  const known = new Set(
+    [d, ...others()].flatMap((l) => (l.legs || []).map((v) => JSON.stringify(v))),
+  );
+  const plan = { ...d, ...next };
+  for (const [i, v] of next.legs.entries()) {
+    if (known.has(JSON.stringify(v))) continue;
+    const way = curve(v, d.mode),
+      kind = kindAt(plan, i);
+    if (crossesSite(way, kind)) return "Track conflicts with a project. Choose other stops.";
+    const strip = blocked([way], d.mode, kind);
+    if (strip) return why(strip, d.mode);
+  }
+  if (d.mode < 3 && quote(plan, s.owned).locked)
+    return "Unlock the districts on the way first.";
+  return "";
+}
 // Rail bends on the route being drawn can be dragged. A drag on the track
 // itself starts a new bend there; a tap on a bend removes it.
 const shaping = () =>
   ui.tab === 0 &&
   d.mode >= 2 &&
+  !ui.sharing &&
   !ui.placing &&
   !ui.erasing &&
   !collapsed &&
@@ -1870,6 +1966,8 @@ function selectStation(p) {
     sound.play("place");
     save();
   } else {
+    if (ui.sharing)
+      return found ? shareTap(found.p) : notify("Tap a station on another line.");
     if (!found)
       return tunnelling()
         ? bend(p)
@@ -1910,6 +2008,15 @@ function selectStation(p) {
       sound.play("place");
       save();
     };
+    // From one stop of another line to its next, the route runs on its track.
+    const along = last && !d.via.length && sharedLeg(others(), last, pos, d.mode);
+    if (along) {
+      attach(along.leg);
+      // Built as the shared track is, not as the next stretch would be.
+      if (d.legs.at(-1) === along.leg && d.mode >= 2 && along.kind)
+        d.kinds[d.kinds.length - 1] = along.kind;
+      return;
+    }
     if (!last || !routed())
       return attach(
         last
@@ -2033,15 +2140,15 @@ function costOf(plan) {
   const old = edited(),
     q = quote(plan, s.owned),
     before = old ? quote(old, s.owned) : null,
+    share = sharedTrack(plan, old),
+    km = Math.max(0, q.km - (before?.km || 0) - share.borrowed),
     adds =
       !old ||
-      q.km > before.km + 0.005 ||
+      km > 0.005 ||
       plan.points.some((p) => !old.points.some((v) => distance(v, p) < 1));
   return {
-    spend: old ? editCost(before, q) : q.cost,
-    months: adds
-      ? buildMonths(plan.mode, plan.method, old ? Math.max(0, q.km - before.km) : q.km)
-      : 0,
+    spend: Math.max(0, (old ? editCost(before, q) : q.cost) - share.saved),
+    months: adds ? buildMonths(plan.mode, plan.method, km) : 0,
   };
 }
 // Riders, profit a month and payback for a drawn line, from its forecast.
@@ -2075,6 +2182,12 @@ const profitText = (o) => (o.profit < 0 ? "" : "+") + money(o.profit);
 // Payback only means something when confirming costs money.
 const paybackText = (o, spend) => (spend > 0 ? years(o.payback) : "–");
 function hover(e, p) {
+  // Sharing track takes taps on stops, not a stop added where it fits.
+  if (ui.sharing) {
+    $("gain").hidden = true;
+    ui.hovered = null;
+    return;
+  }
   const tag = $("gain"),
     found = s.stations
       .filter(
@@ -2133,13 +2246,25 @@ const growth = (n) =>
   results?.settled === undefined ? num(n) : num(n * ramp(0)) + " → " + num(n);
 // Kilometres of the edited route off the line's present track, remembered
 // while the route is unchanged.
-let realignedKey = "",
-  realignedKm = 0;
-function realigned(line) {
-  const key = JSON.stringify(d.legs);
-  if (key !== realignedKey)
-    ((realignedKey = key), (realignedKm = moved(track(line), track(d))));
-  return realignedKm;
+// Track that another open line already runs is not built or paid for again
+// (reroute.mjs sharing): off is new km, borrowed km on other lines' track,
+// saved the $M that borrowed track would have cost.
+let sharedKey = "",
+  sharedFig = null;
+function sharedTrack(plan, line) {
+  if (plan.points.length < 2) return { off: 0, borrowed: 0, saved: 0 };
+  const rest = s.lines.filter((l) => l !== line),
+    key = [
+      JSON.stringify(plan.legs),
+      plan.kinds?.join(),
+      plan.mode,
+      line?.id,
+      line ? JSON.stringify(line.legs) : "",
+      rest.map((l) => l.id + ":" + l.mode + ":" + l.points.flat().join(" ")).join("|"),
+    ].join("/");
+  if (key !== sharedKey)
+    ((sharedKey = key), (sharedFig = sharing(plan, line ? trackPath(line) : null, rest)));
+  return sharedFig;
 }
 function build() {
   const line = edited();
@@ -2160,25 +2285,31 @@ function build() {
   }
   const review = (ui.review = surface ? reviewCache : null);
   const before = line ? quote(line, s.owned) : null;
-  // Track moved to a new alignment is built again, even when no longer.
-  const shifted = line && d.mode >= 2 ? realigned(line) : 0;
+  const share = sharedTrack(d, line);
+  // Track moved to a new alignment is built again, even when no longer;
+  // track another line already runs on is there.
+  const shifted = line && d.mode >= 2 ? share.off : 0;
   const works = line
-    ? Math.max(editCost(before, q), shifted * q.rate)
-    : q.cost;
+    ? Math.max(editCost(before, q) - share.saved, shifted * q.rate, 0)
+    : Math.max(0, q.cost - share.saved);
   const sum = works + (review ? review.cost + review.clear : 0);
   // New track or stops are built before they carry riders; an edit that only
   // drops stops takes effect at once.
   const adds =
     !line ||
-    q.km > before.km + 0.005 ||
+    q.km - share.borrowed > before.km + 0.005 ||
     shifted > 0.01 ||
     d.points.some((p) => !line.points.some((v) => distance(v, p) < 1));
-  const newKm = line ? Math.max(0, q.km - before.km, shifted) : q.km;
+  const newKm = line
+    ? Math.max(0, q.km - before.km - share.borrowed, shifted)
+    : Math.max(0, q.km - share.borrowed);
   // In the sandbox, Instant build skips construction time.
   const instant = sandbox && s.instant;
   // Tunnels and viaducts take longer; only new legs count.
   const built = new Set(
-    (line?.legs || []).map((v, i) => JSON.stringify(v) + kindAt(line, i)),
+    (line ? [line, ...others()] : s.lines).flatMap((l) =>
+      (l.legs || []).map((v, i) => JSON.stringify(v) + kindAt(l, i)),
+    ),
   );
   const slow = pace(d, (i) => !built.has(JSON.stringify(d.legs[i]) + kindAt(d, i)));
   const months = adds && !instant ? buildMonths(d.mode, slow, newKm) : 0;
@@ -2205,9 +2336,20 @@ function build() {
       !ui.placing && !ui.erasing ? "active" : "",
     ) +
     button("erase", icon(bin), ui.erasing ? "active" : "") +
+    (line ? button("follow", icon(merge), ui.sharing ? "active" : "") : "") +
     "</div>" +
     '<div class="hint">' +
-    (ui.erasing
+    (ui.sharing
+      ? ui.sharing.from
+        ? "Now tap a stop further along " +
+          ui.sharing.lines
+            .map((id) => s.lines.find((l) => l.id === id))
+            .filter(Boolean)
+            .map(lineName)
+            .join(" or ") +
+          ". " + lineName(line) + " runs on its track and stations between the two."
+        : "Tap a stop on another line where " + lineName(line) + " should join its track."
+      : ui.erasing
       ? "Tap a station to delete it. Lines skip it; no refund."
       : ui.placing
         ? (routed()
@@ -2320,9 +2462,12 @@ function build() {
         icon(clock) +
         '<b id="payback">…</b></span></div>' +
         '<div id="split" class="split">…</div>' +
+        (share.borrowed >= 0.05
+          ? row("On other lines' track", share.borrowed.toFixed(1) + " km · already built")
+          : "") +
         (line
           ? row("New track, platforms & fleet", money(works))
-          : row("Track, platforms & fleet", money(q.cost - q.rights * 2)) +
+          : row("Track, platforms & fleet", money(Math.max(0, q.cost - q.rights * 2 - share.saved))) +
             (q.rights ? row("Corridor rights", money(q.rights * 2)) : "")) +
         (review
           ? "<hr><small>20 m right of way</small>" + impactRows(review)
@@ -2429,16 +2574,27 @@ function build() {
   on("place", () => {
     ui.placing = true;
     ui.erasing = false;
+    ui.sharing = null;
     update();
   });
   on("connect", () => {
     ui.placing = ui.erasing = false;
+    ui.sharing = null;
     update();
   });
   on("erase", () => {
     ui.erasing = !ui.erasing;
+    ui.sharing = null;
     update();
   });
+  if (line) {
+    $("follow").title = $("follow").ariaLabel = "Share another line's track";
+    on("follow", () => {
+      ui.sharing = ui.sharing ? null : {};
+      ui.placing = ui.erasing = false;
+      update();
+    });
+  }
   if (!line)
     modes.forEach((m, i) =>
       on("mode" + i, () => {
