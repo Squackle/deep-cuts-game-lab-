@@ -2143,6 +2143,37 @@ nav button.badge::after {
   width: 18px;
   height: 18px;
 }
+/* A box that fills with a green check once a lot meets what the employer
+   looking for land wants (station score and acres; clearing not counted). */
+.meet {
+  display: inline-grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: 18px;
+  height: 18px;
+  flex: none;
+  vertical-align: -4px;
+  border: 2px solid currentColor;
+  border-radius: 4px;
+  opacity: 0.55;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1;
+}
+.meet.ok {
+  border-color: #1f9d55;
+  background: #1f9d55;
+  color: #fff;
+  opacity: 1;
+}
+.campus .meet {
+  width: 22px;
+  height: 22px;
+  font-size: 15px;
+}
+.note.need .neg {
+  font-weight: 600;
+}
 nav button.badge.alert::after {
   background: #d93025;
   color: #fff;
