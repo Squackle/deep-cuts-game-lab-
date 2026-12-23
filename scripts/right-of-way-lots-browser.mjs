@@ -353,6 +353,8 @@ test("an employer looking for a site buys a cleared lot near a strong station", 
   assert.match(await page.locator("#campus").innerText(), /Tech campus\s*⇄ busy stations · 3,000 jobs · 11 mo/);
   // Its pull shows as a short line with the full reason on hover.
   assert.equal(await page.locator("#campus .like").getAttribute("title"), "Wants stations with lots of riders");
+  // The card leads with the kind's own symbol (a screen for a tech campus).
+  assert.equal(await page.locator("#campus svg.sym path").getAttribute("d"), "M4 5h16v11H4zM9 20h6M12 16v4");
   // A red count on Develop while they look.
   const badge = () =>
     page.evaluate(() => {
@@ -421,7 +423,7 @@ test("a campus fills the lot it was built on and keeps that land", async () => {
     year: 3,
     next: 9,
     search: null,
-    campuses: [{ p: c, ring, jobs: 3000, kind: "Tech campus", opens: 30 }],
+    campuses: [{ p: c, ring, jobs: 3000, kind: "Hospital", opens: 30 }],
     wins: 1,
   };
   const { page, errors } = await open({}, JSON.stringify(seeded));
@@ -456,6 +458,24 @@ test("a campus fills the lot it was built on and keeps that land", async () => {
   const inside = await light(0.6),
     outside = await light(1.7);
   await shot(page, "campus-fills-lot");
+  // Its badge shows the hospital's cross: white at the middle, the dark
+  // badge between the cross's arms.
+  const [bx, by] = await at(page, c);
+  const glow = await page.evaluate(
+    ([x, y]) => {
+      const m = document.getElementById("map"),
+        r = m.getBoundingClientRect(),
+        f = m.width / r.width,
+        g = m.getContext("2d"),
+        px = (u, v) => {
+          const d = g.getImageData((u - r.left) * f, (v - r.top) * f, 1, 1).data;
+          return (d[0] + d[1] + d[2]) / 3;
+        };
+      return [px(x, y), px(x + 4.5, y + 4.5)];
+    },
+    [bx, by],
+  );
+  assert.ok(glow[0] > 200 && glow[1] < 110, "a cross on the hospital's badge: " + glow);
   assert.ok(inside < outside - 60, "the lot is dark with the campus: " + inside + " vs " + outside);
   // Tapping the campus starts a lot that can't go there.
   await page.mouse.click(...(await at(page, [c[0] + 40, c[1] + 40])));

@@ -315,6 +315,11 @@ nav button.active {
 svg {
   flex-shrink: 0;
 }
+/* A development's or campus's symbol inline with its name (symbols.mjs). */
+svg.sym {
+  display: inline-block;
+  vertical-align: -0.18em;
+}
 section {
   padding: 20px;
 }
@@ -739,6 +744,7 @@ a {
   }
   #help,
   #saves-go,
+  #watch,
   #sound,
   #sandbox,
   #daily-go {
@@ -2616,18 +2622,23 @@ body.daily #daily-go {
   font-size: 12px;
   margin: 10px 0 0;
 }
-/* Four corner buttons on a phone: a little tighter, so the name stays on
-   one line. */
+/* Six corner buttons on a phone: tighter, so the name stays on one line
+   and the stats keep to the header. */
 @media (max-width: 760px) {
   .corner {
-    gap: 1px;
+    gap: 0;
   }
   #help,
   #saves-go,
+  #watch,
   #sound,
   #sandbox,
   #daily-go {
-    width: 26px;
+    width: 22px;
+  }
+  .corner svg {
+    width: 18px;
+    height: 18px;
   }
   .stat small {
     white-space: nowrap;
@@ -2769,13 +2780,59 @@ body.viewing #saves-go {
 @media (max-width: 400px) {
   #help,
   #saves-go,
+  #watch,
   #sound,
   #sandbox,
   #daily-go {
-    width: 21px;
+    width: 18px;
   }
   .corner svg {
-    width: 17px;
-    height: 17px;
+    width: 16px;
+    height: 16px;
   }
+}
+
+/* Watch: the computer plays. Only the map, a small floating bar at the top
+   right (date, treasury, rides, back, sound) and the notices. */
+body.watching header {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  height: auto;
+  display: flex;
+  gap: 14px;
+  padding: 6px 8px 6px 16px;
+  border-radius: 14px;
+  background: #132d38e6;
+}
+body.watching header > a,
+body.watching .logo,
+body.watching .stat:has(#net),
+body.watching .goalbar,
+body.watching #speed,
+body.watching #daily-go,
+body.watching #sandbox,
+body.watching #saves-go,
+body.watching #help,
+body.watching aside,
+body.watching #deck,
+body.watching #tools,
+body.watching #legend,
+body.watching #toolbox,
+body.watching #coach,
+body.watching #goal,
+body.watching #reach,
+body.watching #inspect {
+  display: none !important;
+}
+body.watching header small {
+  font-size: 10px;
+}
+body.watching #watch {
+  color: #ff693d;
+}
+body.watching #notice {
+  top: auto;
+  bottom: 34px;
+  left: 50%;
 }

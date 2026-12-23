@@ -1,0 +1,59 @@
+name: Right of Way watch mode
+on:
+  pull_request:
+    paths:
+      - 'right-of-way/**'
+      - 'scripts/right-of-way-watch-browser.mjs'
+      - '.github/workflows/right-of-way-watch.yml'
+  workflow_dispatch:
+    inputs:
+      url:
+        description: 'Page to check (blank: this commit on a local server)'
+        required: false
+        default: ''
+permissions:
+  contents: read
+concurrency:
+  group: right-of-way-watch-${{ github.ref }}-${{ inputs.url }}
+  cancel-in-progress: true
+jobs:
+  watch:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+      - name: Install pinned isolated browser driver
+        run: |
+          npm install --prefix "$RUNNER_TEMP/row-browser" --no-save --no-package-lock --ignore-scripts playwright-core@1.56.1
+          node "$RUNNER_TEMP/row-browser/node_modules/playwright-core/cli.js" install --with-deps chromium
+      - name: Watch button, tucked-away panels, the computer building on its own, city save untouched (headless Chromium)
+        env:
+          LIVE_URL: ${{ inputs.url }}
+          CF_ACCESS_CLIENT_ID: ${{ inputs.url && secrets.CF_ACCESS_CLIENT_ID || '' }}
+          CF_ACCESS_CLIENT_SECRET: ${{ inputs.url && secrets.CF_ACCESS_CLIENT_SECRET || '' }}
+        run: |
+          if [ -z "$LIVE_URL" ]; then
+            python3 -m http.server 4190 --bind 127.0.0.1 > "$RUNNER_TEMP/row.log" 2>&1 &
+            curl --fail --silent --retry 5 --retry-connrefused http://127.0.0.1:4190/right-of-way/ > /dev/null
+            export ROW_URL=http://127.0.0.1:4190/right-of-way/
+          else
+            export ROW_URL="$LIVE_URL"
+          fi
+          export PLAYWRIGHT_MODULE="$RUNNER_TEMP/row-browser/node_modules/playwright-core/index.mjs"
+          export ROW_SHOTS="$RUNNER_TEMP/row-shots"
+          export ROW_SHOTS_LOG=1
+          node --test --test-concurrency=1 scripts/right-of-way-watch-browser.mjs
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: right-of-way-watch-shots-${{ github.run_id }}
+          path: ${{ runner.temp }}/row-shots
+          if-no-files-found: ignore
+          retention-days: 7
