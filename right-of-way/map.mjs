@@ -2,7 +2,7 @@ import { inside, radius as reachOf, service, tile } from "./engine.mjs";
 import { corridors, owns, priceOf } from "./corridors.mjs";
 import { track } from "./lines.mjs";
 import { curve, slow } from "./curves.mjs";
-import { airports, fieldLabels, runways, servesAirport } from "./airports.mjs";
+import { air, airports, fieldLabels, runways, servesAirport } from "./airports.mjs";
 import { sharpness } from "./sharp.mjs";
 import { below, changes, kindAt } from "./depth.mjs";
 import { region } from "./region.mjs";
@@ -1497,7 +1497,7 @@ export function createMap(canvas, geo, data, s, ui) {
     // reaches an airport terminal, so air riders board there.
     if (ui.tab === 0 && ui.placing && !ui.erasing)
       for (const a of airports)
-        dot(a.terminal, reachOf[draft.mode] * z, "#5cc46b33", "#2f9a4499", 2);
+        dot(a.terminal, Math.min(reachOf[draft.mode], air.walk) * z, "#5cc46b33", "#2f9a4499", 2);
     if (ui.tab === 0 && ui.shift) switching(left, top, right, bottom);
     // The leg being drawn: through any tunnel bends to the hovered station
     // or the pointer.

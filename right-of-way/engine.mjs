@@ -679,10 +679,25 @@ export function forecast(state, data) {
   // Air passengers: half arrive at the terminal from across the region, half
   // leave it, spread by where people live and work. Every trip shares the
   // terminal end, so each node's best time to and from it is found once.
+  // Air riders board only at a stop at the terminal itself (air.walk), the
+  // way real airport stations sit at the terminal doors.
+  const atGate = (port) => {
+    const T = [];
+    lines.forEach(({ points }, i) => {
+      let k = -1,
+        d = air.walk;
+      points.forEach((p, j) => {
+        const e = Math.hypot(p[0] - port.terminal[0], p[1] - port.terminal[1]);
+        if (e < d) (d = e), (k = j);
+      });
+      if (k >= 0) T.push(net.base[i] + k, d / 80 + net.wait[i] + price[i].base * 3, d / 80);
+    });
+    return T.length ? T : null;
+  };
   const flights = airports.map((port, i) => {
     const { id, weight } = catchment(data, zones)[i],
       trips = daily(port),
-      T = access[id],
+      T = atGate(port),
       into = T ? new Float32Array(N * N) : null;
     if (into) {
       const to = new Float64Array(N).fill(Infinity),

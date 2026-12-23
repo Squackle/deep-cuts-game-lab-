@@ -1152,12 +1152,16 @@ function month() {
     // building is past its life; otherwise a reminder.
     const c = condition(lot, s.month);
     if (expired(lot, s.month)) {
-      if (c < 0.8 && s.manager && worthRebuild(lot, s.month, s.cash, income(lot))) {
-        rebuildSpend += rebuildCost(lot);
-        s.cash -= rebuildCost(lot);
-        rebuild(lot, s.month);
-        rebuilds++;
-        change = true;
+      if (s.manager) {
+        // The manager rebuilds once wear shows and the rebuild pays back;
+        // until then it waits, with nothing for the player to do.
+        if (c < 0.8 && worthRebuild(lot, s.month, s.cash, income(lot))) {
+          rebuildSpend += rebuildCost(lot);
+          s.cash -= rebuildCost(lot);
+          rebuild(lot, s.month);
+          rebuilds++;
+          change = true;
+        }
       } else if (!lot.old) {
         lot.old = true;
         notify("Buildings at the end of their life · rebuild in Develop → Portfolio");
@@ -1292,9 +1296,9 @@ function botPlan(c, mode) {
       if (r?.length > 1) legs.push(r);
       else legs = null;
     }
-    // A street route over 1.6 times the straight line is a detour, not a line.
+    // A street route over 1.3 times the straight line zigzags: not a line.
     const km = (legs || []).reduce((a, g) => a + g.slice(1).reduce((b, v, j) => b + distance(g[j], v), 0), 0);
-    if (!legs || points.length < 2 || km > 1.6 * distance(points[0], points.at(-1)))
+    if (!legs || points.length < 2 || km > 1.3 * distance(points[0], points.at(-1)))
       return null;
   }
   const line = botLine(mode, points, legs);
@@ -1329,9 +1333,9 @@ function autoplay() {
   if (changed) (save(), refresh(), worksBadge());
   if (bot.busy) return;
   if (!courtEmployer()) {
-    // Two lines may be built at once when money allows.
+    // Two lines may be built at once, three once the treasury is large.
     const building = (s.works || []).filter((w) => !w.ready).length;
-    if (building < 2 && s.month >= bot.next && s.cash + room() > reserve) planLine();
+    if (building < (s.cash > 1500 ? 3 : 2) && s.month >= bot.next && s.cash + room() > reserve) planLine();
     else develop();
   }
   think();
@@ -1434,7 +1438,8 @@ function courtEmployer() {
       }
   // No lot fits: leave this employer. Not enough cash: look again in 6 months.
   if (!best) return ((bot.courted = f.from), false);
-  if (best.total > s.cash - reserve) {
+  // The employer pays 1.5 times the land, so a loan for it is safe.
+  if (best.total > s.cash - reserve && !borrowFor(best.total)) {
     bot.land = "Saving " + money(best.total) + " for land for " + f.kind;
     return ((bot.courtAt = s.month + 6), false);
   }
@@ -1571,52 +1576,74 @@ function planLine() {
   };
   step();
 }
-// Develop: a mixed-use block by a busy station when its area has room and
-// the rent earns at least 4.5% a year on what it costs, like a developer would.
-const botPlanSite = { use: 3, stories: 6, coverage: 60, share: 70 };
+// Develop: the block that earns the most by a busy station, like a developer
+// would: every kind (homes, offices, shops, mixed) on a few lot sizes, rent
+// read against what the area lacks (homes by jobs fill faster), at least 4.5%
+// a year on its own cash or 6.5% on borrowed money. Spare cash keeps going
+// into blocks: up to three a month once the treasury is large.
+const botPlans = [
+  { use: 0, stories: 5, coverage: 55, share: 100 },
+  { use: 0, stories: 12, coverage: 45, share: 100 },
+  { use: 1, stories: 8, coverage: 60, share: 0 },
+  { use: 1, stories: 20, coverage: 50, share: 0 },
+  { use: 2, stories: 2, coverage: 55, share: 0 },
+  { use: 3, stories: 6, coverage: 60, share: 70 },
+  { use: 3, stories: 12, coverage: 55, share: 50 },
+];
 function develop() {
-  if (s.month % 2 || !now()) return;
+  if (!now()) return;
+  const many = s.cash > 2000 ? 3 : s.cash > 600 ? 2 : 1;
+  if (many === 1 && s.month % 2) return;
+  const added = new Map();
+  for (let i = 0; i < many && developOne(added); i++);
+}
+function developOne(added) {
   const r = now(),
     open = s.lines.flatMap((l) => l.points),
-    // Spread out: at most three blocks by one station, each on its own lot
-    // apart from the others, and stations with fewer blocks first.
-    near = (p, d) => s.sites.filter((v) => distance(v.p, p) < d).length,
+    // Each block on its own lot, clear of the others (no overlap).
+    near = (p, d) => s.sites.some((v) => distance(v.p, p) < d),
+    extra = (a) => added.get(a) || 0,
     spots = (r.areas || [])
-      .filter((a) => a.built + a.pipeline + 600 < a.room && near(a.p, 400) < 3 && open.some((p) => distance(p, a.p) < 100))
-      .sort((a, b) => near(a.p, 400) - near(b.p, 400) || b.riders - a.riders)
-      .slice(0, 10),
+      .filter((a) => a.built + a.pipeline + extra(a) + 600 < roomWith(a) && open.some((p) => distance(p, a.p) < 100))
+      .sort((a, b) => b.riders - a.riders)
+      .slice(0, 6),
     purse = s.cash - reserve + room();
-  if (purse < 40) return;
+  if (purse < 40) return false;
   let best = null;
   for (const a of spots)
-    for (const d of [95, 150, 210])
-      for (let k = 0; k < 8; k++) {
-        const ang = (k * Math.PI) / 4 + d,
-          o = botLot([a.p[0] + d * Math.cos(ang), a.p[1] + d * Math.sin(ang)], 70);
-        if (!o) continue;
-        if (near(o.p, 120)) continue;
-        const { ring, p: c, v } = o,
-          q = project(area(ring), botPlanSite),
-          used = (a.built + a.pipeline + q.residents + q.jobs) / a.room;
-        if (used > 1) continue;
-        const u = uplift(c, s.lines, s.month),
-          land = o.land,
-          total = o.total + q.cost,
-          rent = rentRoll(
-            { p: c, ring, land: v.land, ...q, phase: "open", occupancy: 0.94 * fit(used).cap, spent: q.cost, refit: s.month },
-            u,
-            { used },
-            s.month,
-          ).net,
-          yearly = (rent * 12) / total;
-        // On its own cash 4.5% a year will do; on borrowed money it needs 6.5%.
-        const own = total < s.cash - reserve;
-        if ((own ? yearly >= 0.045 : yearly >= 0.065 && total < purse) && (!best || yearly > best.yearly))
-          best = { ring, c, q, v, land, total, yearly };
-      }
-  if (!best) return;
-  const { ring, c, q, v, land, total } = best;
-  if (total > s.cash - reserve && !borrowFor(total)) return;
+    for (const d of [110, 190])
+      for (const side of [60, 85])
+        for (let k = 0; k < 8; k++) {
+          const ang = (k * Math.PI) / 4 + d,
+            o = botLot([a.p[0] + d * Math.cos(ang), a.p[1] + d * Math.sin(ang)], side);
+          if (!o || near(o.p, side + 40)) continue;
+          const { ring, p: c, v } = o,
+            u = uplift(c, s.lines, s.month),
+            m2 = area(ring);
+          for (const plan of botPlans) {
+            const q = project(m2, plan),
+              used = (a.built + a.pipeline + extra(a) + q.residents + q.jobs) / roomWith(a, q);
+            if (used > 1) continue;
+            const total = o.total + q.cost,
+              rent = rentRoll(
+                { p: c, ring, land: v.land, ...q, plan, phase: "open", occupancy: 0.94 * fit(used).cap, spent: q.cost, refit: s.month },
+                u,
+                { used },
+                s.month,
+              ).net,
+              yearly = (rent * 12) / total,
+              // Yield first; more homes and jobs by a station (more riders)
+              // break near ties.
+              score = yearly * (1 + 0.1 * Math.min(1, (q.residents + q.jobs) / 3000)),
+              own = total < s.cash - reserve;
+            if ((own ? yearly >= 0.045 : yearly >= 0.065 && total < purse) && (!best || score > best.score))
+              best = { a, ring, c, q, v, plan, land: o.land, total, yearly, score };
+          }
+        }
+  if (!best) return false;
+  const { ring, c, q, v, plan, land, total } = best;
+  if (total > s.cash - reserve && !borrowFor(total)) return false;
+  added.set(best.a, extra(best.a) + q.residents + q.jobs);
   s.cash -= total;
   if (v.hits.length) demolish(v.hits, ring);
   s.sites.push({
@@ -1625,7 +1652,7 @@ function develop() {
     land: v.land,
     cost: land,
     clear: v.clear,
-    plan: { ...botPlanSite },
+    plan: { ...plan },
     spaces: q.spaces,
     occupancy: 0.75,
     term: 12,
@@ -1641,11 +1668,12 @@ function develop() {
     phase: "building",
   });
   bot.target = c;
-  bot.land = "Built " + q.name.toLowerCase() + " by a station · " + money(total);
-  notify(q.name + " · " + num(q.homes) + " homes · " + money(total));
+  bot.land = "Built " + q.name.toLowerCase() + " by a station · " + money(total) + " · " + (best.yearly * 100).toFixed(1) + "% a year";
+  notify(q.name + " · " + (q.homes ? num(q.homes) + " homes · " : num(q.jobs) + " jobs · ") + money(total));
   sound.play("place");
   save();
   refresh();
+  return true;
 }
 // Watch: the view drifts to what is being built, or along the network.
 // A drag or zoom by the viewer holds it still for 20 seconds.

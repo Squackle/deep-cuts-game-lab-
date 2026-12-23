@@ -5,6 +5,7 @@ import { forecast, census, inside, radius } from "../right-of-way/engine.mjs";
 import {
   airports,
   blocked,
+  air,
   crosses,
   daily,
   fieldLabels,
@@ -254,15 +255,17 @@ test("one station on the jobs cell picks up air passengers at AUS and SAT", () =
 
 // Logan: an airplane badge marks a station that serves an airport, and the
 // planner shades where one must go. Both use servesAirport, so it must agree
-// with the forecast: a stop just inside the reach carries air riders, one just
-// outside carries none, for every service.
+// with the forecast: a stop within a short walk of the terminal (air.walk)
+// carries air riders, one past it carries none, for every service (Logan,
+// Dec 23 2026: a station 1 km away doesn't serve the airport).
 test("the airplane badge rule matches who carries air riders", () => {
   const [aus] = airports;
   for (const mode of [0, 2, 3]) {
-    const r = radius[mode];
+    const r = radius[mode],
+      w = Math.min(r, air.walk);
     for (const [off, serves] of [
-      [r - 60, true],
-      [r + 60, false],
+      [w - 60, true],
+      [w + 60, false],
     ]) {
       const p = [aus.terminal[0], aus.terminal[1] - off];
       assert.equal(!!servesAirport(p, r), serves, mode + " " + off);
