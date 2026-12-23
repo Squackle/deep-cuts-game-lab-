@@ -10,7 +10,7 @@ import { mkdirSync } from "node:fs";
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || "playwright-core");
 const url = process.env.ROW_URL || "http://127.0.0.1:4190/right-of-way/";
 const CAREER = "right-of-way.tx.1",
-  WATCH = "right-of-way.watch";
+  WATCH = "right-of-way.watch.2";
 const city = JSON.stringify({
   cash: 123,
   owned: ["-1,-1", "0,-1", "-1,0", "0,0"],
@@ -54,7 +54,7 @@ for (const [name, viewport] of [
   ["computer", { width: 1280, height: 800 }],
   ["phone", { width: 390, height: 844 }],
 ])
-  test(name + ": watch mode plays a city of its own", { timeout: 420000 }, async () => {
+  test(name + ": watch mode plays a city of its own", { timeout: 600000 }, async () => {
     const context = await browser.newContext({ viewport });
     if (access)
       await context.route(new URL(url).origin + "/**", (route) =>
@@ -82,6 +82,9 @@ for (const [name, viewport] of [
       assert.ok(await page.locator(sel).isVisible(), sel + " shows");
     assert.equal(await page.locator("dialog[open]").count(), 0, "no guide");
     // The computer starts building straight away and opens a line by itself.
+    const why = async () => JSON.stringify([await page.evaluate(() => window.__rightOfWayWatch?.()), errors]);
+    await page.waitForTimeout(8000);
+    console.log("watch after 8 s: " + (await why()));
     await page.waitForFunction((k) => JSON.parse(localStorage.getItem(k) || "{}").works?.length > 0 || JSON.parse(localStorage.getItem(k) || "{}").lines?.length > 0, WATCH, { timeout: 30000 });
     await shot(page, "watch-" + name + "-building");
     await page.waitForFunction((k) => JSON.parse(localStorage.getItem(k) || "{}").lines?.length > 0, WATCH, {
@@ -91,6 +94,15 @@ for (const [name, viewport] of [
     assert.ok(w.month > 0, "time runs on its own");
     assert.ok(w.cash < 850 + 500, "it spends its own money");
     await shot(page, "watch-" + name + "-open");
+    if (name === "computer") {
+      // Like a developer, it builds by its busy stations, and stays solvent.
+      await page.waitForFunction((k) => JSON.parse(localStorage.getItem(k) || "{}").sites?.length > 0, WATCH, {
+        timeout: 180000,
+      });
+      const d = await watched(page);
+      assert.ok(d.cash > 0, "cash stays above zero: " + d.cash);
+      await shot(page, "watch-computer-develops");
+    }
     // Your city was not touched.
     const mine = await page.evaluate((k) => JSON.parse(localStorage.getItem(k)), CAREER);
     assert.equal(mine.cash, 123);
