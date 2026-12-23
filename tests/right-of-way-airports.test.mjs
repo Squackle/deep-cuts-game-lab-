@@ -281,3 +281,38 @@ test("the airplane badge rule matches who carries air riders", () => {
     }
   }
 });
+
+test("airport grounds take no developments; stations by the terminal still serve it", async () => {
+  const { airportGrounds, onGrounds, servesAirport, airports } = await import("../right-of-way/airports.mjs");
+  const aus = airportGrounds.find((g) => g.code === "AUS");
+  const sq = ([x, y], h = 25) => [
+    [x - h, y - h],
+    [x + h, y - h],
+    [x + h, y + h],
+    [x - h, y + h],
+  ];
+  // The shops the watch planner built by the AUS terminal.
+  assert.equal(onGrounds(sq([7300, 7650])), "AUS");
+  assert.equal(onGrounds(sq([7250, 7750], 2000)), "AUS", "a big lot around the grounds touches them");
+  assert.equal(onGrounds(sq([0, 0])), null, "downtown is free");
+  assert.ok(aus.box[0] < 6141 && aus.box[2] > 8276, "both runways inside");
+  assert.equal(servesAirport(airports[0].terminal)?.code, "AUS");
+});
+
+test("mapped airport outlines replace the drawn grounds; buildings and aprons load", async () => {
+  const m = await import("../right-of-way/airports.mjs");
+  const before = m.airportGrounds.length;
+  m.setAeroways({
+    grounds: [{ code: "AUS", ring: [6000, 5000, 9000, 5000, 9000, 10500, 6000, 10500] }],
+    buildings: [[7200, 7700, 7300, 7700, 7300, 7760, 7200, 7760]],
+    aprons: [[7100, 7600, 7400, 7600, 7400, 7650]],
+  });
+  const aus = m.airportGrounds.filter((g) => g.code === "AUS");
+  assert.equal(aus.length, 1);
+  assert.equal(aus[0].mapped, true);
+  assert.deepEqual(aus[0].box, [6000, 5000, 9000, 10500]);
+  assert.equal(m.airportGrounds.length, before);
+  assert.equal(m.aeroways.buildings.length, 1);
+  assert.equal(m.aeroways.aprons[0].ring.length, 3);
+  assert.equal(m.onGrounds([[8500, 10000], [8600, 10000], [8600, 10100]]), "AUS");
+});

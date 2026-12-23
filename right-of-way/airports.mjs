@@ -182,6 +182,103 @@ export function crosses(a, b) {
   }
   return null;
 }
+// Airport grounds: the land an airport holds, which no development may use
+// (stations still may, as near the terminal as air.walk). The map's building
+// footprints leave out terminals, aprons and hangars, so open-looking land at
+// an airport was being built on. Each airport's grounds are drawn around its
+// runway ends and terminal, widened by grounds.pad: the airfield and its
+// terminal area, not every acre of the property.
+export const grounds = { pad: 450 };
+function hull(pts) {
+  const p = [...pts].sort((a, b) => a[0] - b[0] || a[1] - b[1]),
+    turn = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]),
+    lo = [],
+    hi = [];
+  for (const v of p) {
+    while (lo.length >= 2 && turn(lo.at(-2), lo.at(-1), v) <= 0) lo.pop();
+    lo.push(v);
+  }
+  for (const v of p.reverse()) {
+    while (hi.length >= 2 && turn(hi.at(-2), hi.at(-1), v) <= 0) hi.pop();
+    hi.push(v);
+  }
+  return lo.slice(0, -1).concat(hi.slice(0, -1));
+}
+export const airportGrounds = [...new Set(runways.map((r) => r[0]))].map((code) => {
+  const ends = runways.filter((r) => r[0] === code).flatMap((r) => [[r[2], r[3]], [r[4], r[5]]]),
+    t = airports.find((a) => a.code === code)?.terminal,
+    pts = (t ? [...ends, t] : ends).flatMap(([x, y]) =>
+      Array.from({ length: 12 }, (_, k) => [
+        Math.round(x + grounds.pad * Math.cos((k * Math.PI) / 6)),
+        Math.round(y + grounds.pad * Math.sin((k * Math.PI) / 6)),
+      ]),
+    );
+  const ring = hull(pts),
+    xs = ring.map((v) => v[0]),
+    ys = ring.map((v) => v[1]);
+  return { code, ring, box: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)] };
+});
+// OpenStreetMap's airport grounds, buildings and aprons (aeroways.json from
+// aeroways.py), loaded at start. Where an airport has its mapped outline, that
+// replaces the outline drawn around its runways. Rings arrive flat [x, y, ...].
+export const aeroways = { buildings: [], aprons: [] };
+const pairs = (f) => {
+  const out = [];
+  for (let i = 0; i + 1 < f.length; i += 2) out.push([f[i], f[i + 1]]);
+  return out;
+};
+const boxOf = (ring) => {
+  const xs = ring.map((v) => v[0]),
+    ys = ring.map((v) => v[1]);
+  return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+};
+export function setAeroways(d) {
+  if (!d) return;
+  const shape = (list) =>
+    (list || []).filter((f) => f.length >= 6).map((f) => {
+      const ring = pairs(f);
+      return { ring, box: boxOf(ring) };
+    });
+  aeroways.buildings = shape(d.buildings);
+  aeroways.aprons = shape(d.aprons);
+  const mapped = new Set();
+  for (const g of d.grounds || []) {
+    if (!g.ring || g.ring.length < 6) continue;
+    if (!mapped.has(g.code)) {
+      mapped.add(g.code);
+      for (let i = airportGrounds.length - 1; i >= 0; i--)
+        if (airportGrounds[i].code === g.code) airportGrounds.splice(i, 1);
+    }
+    const ring = pairs(g.ring);
+    airportGrounds.push({ code: g.code, ring, box: boxOf(ring), mapped: true });
+  }
+}
+const inside = (ring, [x, y]) => {
+  let yes = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [a, b] = ring[i],
+      [c, d] = ring[j];
+    if (b > y !== d > y && x < ((c - a) * (y - b)) / (d - b) + a) yes = !yes;
+  }
+  return yes;
+};
+// The airport whose grounds a site (a ring of points) touches, or null.
+export function onGrounds(ring) {
+  for (const g of airportGrounds) {
+    const r = g.ring;
+    if (ring.some((p) => inside(r, p)) || r.some((p) => inside(ring, p))) return g.code;
+    for (let i = 0; i < ring.length; i++) {
+      const a = ring[i],
+        b = ring[(i + 1) % ring.length];
+      for (let j = 0; j < r.length; j++) {
+        const c = r[j],
+          d = r[(j + 1) % r.length];
+        if (crossing(a[0], a[1], b[0], b[1], c[0], c[1], d[0], d[1])) return g.code;
+      }
+    }
+  }
+  return null;
+}
 // Ground-level and elevated track, and every bus or BRT road, stay off runways.
 export const underground = (mode, method) =>
   mode >= 2 && (method === "cut" || method === "deep");

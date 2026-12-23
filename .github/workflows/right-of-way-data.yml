@@ -8,11 +8,12 @@ on:
     paths:
       - 'right-of-way/region.py'
       - 'right-of-way/rails.py'
+      - 'right-of-way/aeroways.py'
       - '.github/workflows/right-of-way-data.yml'
   workflow_dispatch:
     inputs:
       steps:
-        description: 'Steps (space separated): towns airfields demand geography roads footprints valuation rails'
+        description: 'Steps (space separated): towns airfields demand geography roads footprints valuation rails aeroways'
         required: false
         default: ''
 permissions:

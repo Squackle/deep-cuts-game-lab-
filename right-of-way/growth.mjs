@@ -395,6 +395,8 @@ export function yearly(state, list, data, owned = state.owned || []) {
       ends: (state.month || 0) + 12,
       best: list.length ? Math.round(Math.max(...scores) * 100) / 100 : 0,
       fits,
+      // Every area's score, so Develop can show each one's stars.
+      stars: list.map((a, i) => [a.p[0], a.p[1], Math.round(scores[i] * 100) / 100]),
     };
     notes.push(
       g.search.kind + " · " + jobs.toLocaleString("en-US") + " jobs · looking for land near a strong station",
@@ -414,6 +416,32 @@ export function fitFor(g, lot) {
     if (e < d) ((d = e), (best = f));
   }
   return best;
+}
+// Each station area's stars for the employer that is looking, as of the
+// search (fitFor goes by the same scores): [x, y, score], or [] with no search.
+// Searches saved before scores were kept get them from scores(list).
+export function starsFor(g, list, scores) {
+  const s = g?.search;
+  if (!s) return [];
+  if (!s.stars && scores) {
+    s.stars = list.map((a, i) => [a.p[0], a.p[1], Math.round(scores[i] * 100) / 100]);
+    // The search's own fits keep the scores they were picked with.
+    for (const f of s.fits) {
+      const v = s.stars.find((e) => Math.hypot(e[0] - f[0], e[1] - f[1]) < market.merge);
+      if (v) v[2] = f[2];
+    }
+  }
+  return s.stars || s.fits;
+}
+// What each area in list scores for kind today (workers within 30 minutes).
+export function areaScores(state, list, kind) {
+  const reach = access(state.lines, list, state.owned || [], state.growth?.campuses || []);
+  return list.map((a, i) => score(a, reach[i].workers) * pull(kind, a));
+}
+// A star label: one decimal, or two where one would round across the need.
+export function starText(v, need) {
+  const one = Math.round(v * 10) / 10;
+  return (one >= need !== v >= need ? +v.toFixed(2) : one) + "★";
 }
 // Price an employer pays for your lot. cost: what the land cost you.
 export const offerPrice = (lot) =>

@@ -2,7 +2,7 @@ import { inside, radius as reachOf, service, tile } from "./engine.mjs";
 import { corridors, owns, priceOf } from "./corridors.mjs";
 import { track } from "./lines.mjs";
 import { curve, slow } from "./curves.mjs";
-import { air, airports, fieldLabels, runways, servesAirport } from "./airports.mjs";
+import { aeroways, air, airportGrounds, airports, fieldLabels, runways, servesAirport } from "./airports.mjs";
 import { sharpness } from "./sharp.mjs";
 import { below, changes, kindAt } from "./depth.mjs";
 import { region } from "./region.mjs";
@@ -342,6 +342,23 @@ export function createMap(canvas, geo, data, s, ui) {
       layer("main", "#fffef5", Math.max(1, 46 * zz));
       layer("hwy", "#c9b784", Math.max(2, 80 * zz));
       layer("hwy", "#ffe1a0", Math.max(1, 60 * zz));
+      // Airport aprons in grey and airport buildings a lighter black than
+      // the runways (OpenStreetMap; the footprint data leaves most out).
+      for (const [list, fill] of [
+        [aeroways.aprons, "#bdbdb6"],
+        [aeroways.buildings, "#3b3d3f"],
+      ]) {
+        g.fillStyle = fill;
+        for (const a of list) {
+          const [x0, y0, x1, y1] = a.box;
+          if (x1 < l - 100 || x0 > r + 100 || y1 < t - 100 || y0 > b + 100) continue;
+          g.beginPath();
+          g.moveTo(...a.ring[0]);
+          for (let i = 1; i < a.ring.length; i++) g.lineTo(...a.ring[i]);
+          g.closePath();
+          g.fill();
+        }
+      }
       // Runways in black at their real width, never thinner than 2 px.
       g.strokeStyle = "#111";
       g.lineCap = "butt";
@@ -796,13 +813,18 @@ export function createMap(canvas, geo, data, s, ui) {
           g.restore();
           stroke(v.runs, "#294246", 10);
         }
-      for (const v of groups) stroke(v.runs, "#fff", 8);
+      // Deep tunnels sit in a soft grey band instead of white casing (Logan).
+      for (const v of groups) stroke(v.runs, v.k === "deep" && !dashed ? "#7d878f59" : "#fff", v.k === "deep" && !dashed ? 11 : 8);
     }
     if (phase === "under") return;
     for (const v of groups) {
+      const deep = v.k === "deep" && !dashed;
       if (dashed) g.setLineDash([9, 5]);
-      else if (below(v.k)) g.setLineDash(v.k === "cut" ? [14, 3] : [3, 4]);
+      else if (deep) g.setLineDash([12, 7]);
+      else if (below(v.k)) g.setLineDash([14, 3]);
       stroke(v.runs, col, 5);
+      // Deep: a grey veil over the dashes, so the line reads as underground.
+      if (deep) stroke(v.runs, "#8c959c8c", 5);
       g.setLineDash([]);
     }
     g.lineDashOffset = 0;
@@ -1182,6 +1204,15 @@ export function createMap(canvas, geo, data, s, ui) {
         g.restore();
       }
     }
+    // Develop tab: airport grounds, where nothing may be built (airports.mjs).
+    if (ui.tab === 3)
+      for (const a of airportGrounds) {
+        const [x0, y0, x1, y1] = a.box;
+        if (x1 < l || x0 > r || y1 < t || y0 > b) continue;
+        g.setLineDash([6, 5]);
+        polygon(a.ring, "#5d6b7512", "#5d6b7570", 1.5);
+        g.setLineDash([]);
+      }
     // Develop tab: each station area, tinted by how full it is.
     if (ui.tab === 3)
       for (const a of ui.areas || [])
@@ -1195,6 +1226,10 @@ export function createMap(canvas, geo, data, s, ui) {
               12,
               fills[k][2],
             );
+          // An employer is looking: the area's stars, a shade darker than
+          // its tint, under the station (fuller where it meets the need).
+          if (z > 0.03 && a.star)
+            text(a.star, [a.p[0], a.p[1] + 26 / z], a.meets ? 12 : 11, a.meets ? "#0b4a43" : "#2f6b63");
         }
     // Lines sharing track sit side by side (ribbons.mjs): every line's bed
     // and casing first, then the colours, then the stations once.
@@ -1340,7 +1375,7 @@ export function createMap(canvas, geo, data, s, ui) {
     parts.push(ui.tab === 3 ? id(ui.site) : 0);
     if (ui.tab === 3)
       for (const a of ui.areas || [])
-        parts.push(Math.round(((a.built + a.pipeline) / a.room) * 100));
+        parts.push(Math.round(((a.built + a.pipeline) / a.room) * 100), a.star || "");
     if (ui.tab === 0) parts.push(ui.draft.points.join(";"), ui.draft.mode);
     parts.push(ui.draft.editing || 0);
     return parts.join("|");

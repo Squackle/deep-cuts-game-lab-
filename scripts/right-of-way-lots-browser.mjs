@@ -402,6 +402,10 @@ test("an employer looking for a site buys a cleared lot near a strong station", 
   const { page, errors } = await open({}, JSON.stringify(seeded));
   const panel = page.locator("#panel");
   assert.match(await panel.innerText(), /Region \/ yr/);
+  // Each station area shows its stars on the map; the fitting one at 2.2.
+  const stars = (await lot(page)).stars;
+  assert.ok(stars.some(([t, ok]) => t === "2.2★" && ok), JSON.stringify(stars));
+  assert.ok(stars.length >= 2, "every station area gets stars: " + JSON.stringify(stars));
   assert.match(await page.locator("#campus").innerText(), /Tech campus\s*⇄ busy stations · 3,000 jobs · 11 mo/);
   // Its pull shows as a short line with the full reason on hover.
   assert.equal(await page.locator("#campus .like").getAttribute("title"), "Wants stations with lots of riders");

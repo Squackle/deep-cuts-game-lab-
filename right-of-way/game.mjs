@@ -51,7 +51,7 @@ import {
 } from "./corridors.mjs";
 import { compare, reach as jobsWithin } from "./reach.mjs";
 import { createTiming } from "./timing.mjs";
-import { blocked, runwayAt, why } from "./airports.mjs";
+import { blocked, runwayAt, setAeroways, why } from "./airports.mjs";
 import { pick, track as trackOf, withBought } from "./ways.mjs";
 import { below, kindAt, kindsOf, levels, names, summary, tidy } from "./depth.mjs";
 import {
@@ -159,7 +159,7 @@ import {
 } from "./daily.mjs";
 import { createDaily } from "./daily-ui.mjs";
 import { kindSymbol, symbolSvg, useSymbol } from "./symbols.mjs";
-import { campusZones, fitFor, offer, offerPrice, openCampuses, pulls, yearly } from "./growth.mjs";
+import { areaScores, campusZones, fitFor, offer, offerPrice, openCampuses, pulls, starsFor, starText, yearly } from "./growth.mjs";
 import { clip, deliver, still } from "./picture.mjs";
 import { createSaves, disk } from "./saves-ui.mjs";
 import { fit as fitStore } from "./saves.mjs";
@@ -557,7 +557,9 @@ async function start() {
   // rest; the game still starts without it (no corridor discount then).
   // walk.bin marks the streets nobody can walk (walk.mjs); without it riders
   // still walk the streets, freeways included.
-  const [base, streetMap, zones, od, graph, buildings, rails, noWalk] = await Promise.all(
+  // aeroways.json: airport grounds, buildings and aprons (airports.mjs); the
+  // game starts without it, with grounds drawn around the runways.
+  const [base, streetMap, zones, od, graph, buildings, rails, noWalk, aero] = await Promise.all(
     [
       "base.json",
       "road.json",
@@ -567,10 +569,12 @@ async function start() {
       "buildings.bin",
       "rails.json",
       "walk.bin",
+      "aeroways.json",
     ].map((n) =>
-      n === "rails.json" || n === "walk.bin" ? file(n).catch(() => null) : file(n),
+      ["rails.json", "walk.bin", "aeroways.json"].includes(n) ? file(n).catch(() => null) : file(n),
     ),
   );
+  setAeroways(aero);
   railData = rails;
   setOld(rails);
   own();
@@ -725,6 +729,7 @@ function now() {
 function finish(quiet) {
   s.traffic = results.traffic;
   ui.areas = results.areas || [];
+  markStars();
   timing?.update();
   sync(results);
   goals();
@@ -4863,6 +4868,25 @@ function campusRow(p, acres) {
     " ac</span></p>"
   );
 }
+// Develop: each station area's stars for the employer that is looking, as
+// small dark green text on the map (a.star, a.meets). Old saves' searches get
+// their scores once.
+function markStars() {
+  const f = s.growth?.search,
+    list = ui.areas;
+  if (!f) return list.forEach((a) => (a.star = ""));
+  const stars = starsFor(s.growth, list, f.stars || !list.length ? null : areaScores(s, list, f.kind));
+  for (const a of list) {
+    let best = null,
+      d = 300;
+    for (const v of stars) {
+      const e = Math.hypot(v[0] - a.p[0], v[1] - a.p[1]);
+      if (e < d) (d = e), (best = v);
+    }
+    a.star = best ? starText(best[2], f.need) : "";
+    a.meets = !!best && best[2] >= f.need;
+  }
+}
 // Each press of the pin moves the map to the next spot; a lot opens.
 function campusFind() {
   const spots = campusSpots();
@@ -5982,6 +6006,7 @@ function setup() {
         lots: ui.fill.lots.map((l) => ({ p: page(l.p), use: l.use })),
       },
       sites: s.sites.map((v) => [v.phase, v.plan?.use ?? -1]),
+      stars: (ui.areas || []).filter((a) => a.star).map((a) => [a.star, !!a.meets]),
     }),
     at: page,
   };
