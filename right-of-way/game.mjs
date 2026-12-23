@@ -438,6 +438,9 @@ const moneyTab = createMoney({
   s: () => s,
   now: () => now(),
   preview: (...a) => preview(...a),
+  spawn: () => spawn(),
+  // speed() reads the game speed, speed(n) sets it (0 pauses).
+  speed: (n) => (n === undefined ? speed : play(n)),
   refresh: () => refresh(),
   refreshLater: (q) => refreshLater(q),
   panel: () => panel(),
@@ -559,6 +562,7 @@ async function start() {
       graph: graph.slice(0),
       old: rails?.old || null,
     });
+    loadData = { kind: "load", zones, od, old: rails?.old || null };
     own();
   } catch {
     sim = null;
@@ -606,7 +610,19 @@ async function more(core) {
 // them on the spot from the same snapshot, so the economics never change.
 let sim = null,
   asked = 0,
-  pending = null;
+  pending = null,
+  // What a forecast worker loads, for Max profit's extra workers.
+  loadData = null;
+// One more forecast worker with the data and owned corridors loaded.
+function spawn() {
+  if (!sim || !loadData) throw new Error("no workers");
+  const w = new Worker(new URL("simulation.mjs", import.meta.url), {
+    type: "module",
+  });
+  w.postMessage(loadData);
+  w.postMessage({ kind: "bought", ids: sandbox ? "all" : s.rails || [] });
+  return w;
+}
 const latest = {};
 const zoneIndex = new Map();
 function ask(message) {
@@ -734,9 +750,9 @@ function route(from, to, owned, done) {
 // update per frame for under a second, so it costs nothing next to the map.
 let shown = null,
   ticking = 0;
-// Small padlock, for grants held back until fares cover 25% of running costs.
+// Small padlock, for grants held back until fares cover 17% of running costs.
 const lock = "M6 11h12v10H6zM8 11V8a4 4 0 0 1 8 0v3";
-// Fares as a share of running costs, when the next milestone needs 25%.
+// Fares as a share of running costs, when the next milestone needs 17%.
 function gated(goal, results) {
   if (!goal || !held(goal, results)) return null;
   return results.ops ? results.farebox / results.ops : 0;

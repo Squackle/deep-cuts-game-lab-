@@ -89,8 +89,18 @@ assert.deepEqual(errors, []);
 await page.locator("#tab4").click();
 const sig = (g) => JSON.stringify(g.lines.map((l) => [l.fare, l.perKm ?? null, l.perZone ?? null, l.offPeak]));
 const before = sig(await saved(page));
-await page.locator("#fallBest").click();
+// The game pauses while it runs and goes back to its speed after.
+await page.locator("#sp2").click();
+const started = Date.now();
+const pausedOnTap = await page.evaluate(() => {
+  document.getElementById("fallBest").click();
+  return document.getElementById("sp0").classList.contains("active");
+});
+assert.ok(pausedOnTap, "Max profit pauses the game");
 await page.locator("#fallUndo").waitFor({ timeout: 90000 });
+console.log("max profit took", Date.now() - started, "ms");
+await until(page, () => document.getElementById("sp2").classList.contains("active"));
+await page.locator("#sp0").click();
 const gain = (await page.locator(".allfares .gain").innerText()).trim();
 console.log("max profit", gain);
 assert.match(gain, /^\+\$[\d.,]+[kM]\/mo$/);
