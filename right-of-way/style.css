@@ -744,6 +744,7 @@ a {
   }
   #help,
   #saves-go,
+  #watch,
   #sound,
   #sandbox,
   #daily-go {
@@ -2590,18 +2591,23 @@ body.daily #daily-go {
   font-size: 12px;
   margin: 10px 0 0;
 }
-/* Four corner buttons on a phone: a little tighter, so the name stays on
-   one line. */
+/* Six corner buttons on a phone: tighter, so the name stays on one line
+   and the stats keep to the header. */
 @media (max-width: 760px) {
   .corner {
-    gap: 1px;
+    gap: 0;
   }
   #help,
   #saves-go,
+  #watch,
   #sound,
   #sandbox,
   #daily-go {
-    width: 26px;
+    width: 22px;
+  }
+  .corner svg {
+    width: 18px;
+    height: 18px;
   }
   .stat small {
     white-space: nowrap;
@@ -2743,14 +2749,15 @@ body.viewing #saves-go {
 @media (max-width: 400px) {
   #help,
   #saves-go,
+  #watch,
   #sound,
   #sandbox,
   #daily-go {
-    width: 21px;
+    width: 18px;
   }
   .corner svg {
-    width: 17px;
-    height: 17px;
+    width: 16px;
+    height: 16px;
   }
 }
 
