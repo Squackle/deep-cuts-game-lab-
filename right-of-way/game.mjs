@@ -53,7 +53,7 @@ import {
 } from "./corridors.mjs";
 import { compare, reach as jobsWithin } from "./reach.mjs";
 import { createTiming } from "./timing.mjs";
-import { apronAt, blocked, gatherJobs, runwayAt, setAeroways, why } from "./airports.mjs";
+import { aeroways, airports as airportsList, airsideAt, airportGrounds, apronAt, blocked, buildAirside, gatherJobs, runwayAt, setAeroways, why } from "./airports.mjs";
 import { pick, track as trackOf, withBought } from "./ways.mjs";
 import { below, kindAt, kindsOf, levels, names, ramps, summary, tidy } from "./depth.mjs";
 import {
@@ -621,6 +621,7 @@ async function start() {
     }
   s.cleared = [...cleared];
   mapLayers = { ...base, ...streetMap };
+  airfields();
   splitOld();
   map = createMap(canvas, mapLayers, data, s, ui);
   if (watching) ui.spike = spike;
@@ -643,8 +644,10 @@ async function start() {
       rails: rails ? { freight: rails.freight, passenger: rails.passenger } : null,
       terrain: ground && region.terrain,
       heights: ground,
+      aero,
+      airside: aeroways.airside,
     });
-    loadData = { kind: "load", zones, od, walk: data.walk, old: rails?.old || null, terrain: ground && region.terrain, heights: ground };
+    loadData = { kind: "load", zones, od, walk: data.walk, old: rails?.old || null, terrain: ground && region.terrain, heights: ground, aero, airside: aeroways.airside };
     own();
   } catch {
     sim = null;
@@ -1807,6 +1810,23 @@ function courtEmployer() {
 // Forecast the shortlisted ideas one at a time in the worker, then build the
 // one that earns the most (choose() in watch.mjs). Nothing fits: develop land
 // and look again a year later.
+// The watch computer's stops off the airfield, as a player's must be: one
+// on an airfield moves to its terminal when it has one within 2.5 km, else
+// it goes. null when fewer than two stops are left.
+function offAirfield(points) {
+  const out = [];
+  for (const p of points) {
+    const code = airsideAt(p);
+    let q = p;
+    if (code) {
+      const t = airportsList.find((a) => a.code === code)?.terminal;
+      if (!t || distance(t, p) > 2500) continue;
+      q = t.slice();
+    }
+    if (!out.some((v) => distance(v, q) < 1)) out.push(q);
+  }
+  return out.length >= 2 ? out : null;
+}
 function planLine() {
   if (!seen()) return;
   const t00 = performance.now();
@@ -1829,7 +1849,13 @@ function planLine() {
   const gather = () => {
     const job = jobs.shift();
     if (!job) return weigh();
-    botTrack(job.mode, job.c.points(job.mode), (raw) => pickTrack(raw, job.mode, (t) => {
+    const points = offAirfield(job.c.points(job.mode));
+    if (!points) {
+      none.set(job.c, (none.get(job.c) ?? job.c.modes.length) - 1);
+      if (!none.get(job.c)) bot.skip.add(job.c.id);
+      return setTimeout(gather, 0);
+    }
+    botTrack(job.mode, points, (raw) => pickTrack(raw, job.mode, (t) => {
       const t0 = performance.now(),
         plan = botPlan(job.mode, t);
       ms += performance.now() - t0;
@@ -2904,9 +2930,9 @@ function selectStation(p) {
     const pos = routed() ? roads.point(node) : p.map(Math.round);
     if (map.water(pos) || s.sites.some((v) => v.ring && contains(v.ring, pos)))
       return notify("Choose dry land outside a project.");
-    const strip = runwayAt(pos, 20) || apronAt(pos, 10);
+    const strip = runwayAt(pos, 20) || apronAt(pos, 10) || (airsideAt(pos) && [airsideAt(pos), "airfield"]);
     if (strip)
-      return notify(strip[0] + (strip[1] === "apron" ? " apron" : " runway") + " · place the station beside it.");
+      return notify(strip[0] + (strip[1] === "apron" ? " apron" : strip[1] === "airfield" ? " airfield" : " runway") + " · place the station beside it.");
     if (s.stations.some((a) => distance(a.p, pos) < 35))
       return notify("Station nearby. Use Connect to select it.");
     // Planned for free; built when a confirmed route through it is finished.
@@ -4369,6 +4395,36 @@ function roadWorks(ring) {
 const roadRows = (w) =>
   (w.cap ? row("Highway cap · " + num(w.cap) + " m²", money(w.capCost)) : "") +
   (w.closed ? row("Street closed · " + num(w.closed) + " m²", money(w.closeCost)) : "");
+// The airside of every airfield (airports.mjs buildAirside), from the
+// streets around it: each field's streets bucketed by 100 m once.
+function airfields() {
+  const near = new Map();
+  for (const g of airportGrounds) {
+    const [x0, y0, x1, y1] = g.box,
+      r = 200,
+      cells = new Map();
+    for (const seg of streetsIn([x0 - r, y0 - r, x1 + r, y1 + r]))
+      for (let i = Math.floor((Math.min(seg[0], seg[2]) - r) / 100); i <= Math.floor((Math.max(seg[0], seg[2]) + r) / 100); i++)
+        for (let j = Math.floor((Math.min(seg[1], seg[3]) - r) / 100); j <= Math.floor((Math.max(seg[1], seg[3]) + r) / 100); j++) {
+          const k = i + "," + j;
+          if (!cells.has(k)) cells.set(k, []);
+          cells.get(k).push(seg);
+        }
+    near.set(g, cells);
+  }
+  const all = [...near.values()];
+  buildAirside((p, r) => {
+    const k = Math.floor(p[0] / 100) + "," + Math.floor(p[1] / 100);
+    for (const cells of all)
+      for (const [ax, ay, bx, by] of cells.get(k) || []) {
+        const dx = bx - ax,
+          dy = by - ay,
+          t = Math.max(0, Math.min(1, ((p[0] - ax) * dx + (p[1] - ay) * dy) / (dx * dx + dy * dy || 1)));
+        if (Math.hypot(p[0] - ax - t * dx, p[1] - ay - t * dy) < r) return true;
+      }
+    return false;
+  });
+}
 // Saves from before Dec 23 2026 may hold buildings over streets (yours or
 // the computer's). Once per save, each is cut at the street into one
 // building per block, its homes, jobs, rent and costs shared by area, tied

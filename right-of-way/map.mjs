@@ -59,6 +59,19 @@ const towns = region.towns.filter(
     ),
 );
 const [west, north, east, south] = region.bounds;
+// An airside grid's rows as runs [x, y, width] in metres.
+function runsOf(f) {
+  const out = [];
+  for (let j = 0; j < f.h; j++)
+    for (let i = 0; i < f.w; i++) {
+      if (!f.air[j * f.w + i]) continue;
+      let k = i;
+      while (k + 1 < f.w && f.air[j * f.w + k + 1]) k++;
+      out.push([f.x0 + i * f.cell, f.y0 + j * f.cell, (k - i + 1) * f.cell]);
+      i = k;
+    }
+  return out;
+}
 // Airfields are labelled at every zoom, since their runways always show.
 const fields = fieldLabels();
 // Station area tints: fill, edge, label. Roomy, nearly full, over.
@@ -334,6 +347,16 @@ export function createMap(canvas, geo, data, s, ui) {
             g.fill(path);
             if (zz > 0.35) g.stroke(path);
           }
+      }
+      // Airside (airports.mjs): the airfield where aircraft move, in a
+      // light grey under the roads, aprons and runways.
+      g.fillStyle = "#dcdcd5";
+      for (const f of aeroways.airside) {
+        if (f.x0 + f.w * f.cell < l - 100 || f.x0 > r + 100 || f.y0 + f.h * f.cell < t - 100 || f.y0 > b + 100) continue;
+        // Each row's runs of airside cells as one rectangle, worked out once.
+        f.runs ||= runsOf(f);
+        for (const [x, y, w] of f.runs)
+          if (y + f.cell >= t - 100 && y <= b + 100 && x + w >= l - 100 && x <= r + 100) g.fillRect(x, y, w, f.cell + 0.5);
       }
       if (zz > 0.014)
         layer("road", "#fffefa", Math.max(0.65, Math.min(34 * zz, 4 + 8 * zz)));
