@@ -2753,3 +2753,48 @@ body.viewing #saves-go {
     height: 17px;
   }
 }
+
+/* Watch: the computer plays. Only the map, a small floating bar at the top
+   right (date, treasury, rides, back, sound) and the notices. */
+body.watching header {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  height: auto;
+  display: flex;
+  gap: 14px;
+  padding: 6px 8px 6px 16px;
+  border-radius: 14px;
+  background: #132d38e6;
+}
+body.watching header > a,
+body.watching .logo,
+body.watching .stat:has(#net),
+body.watching .goalbar,
+body.watching #speed,
+body.watching #daily-go,
+body.watching #sandbox,
+body.watching #saves-go,
+body.watching #help,
+body.watching aside,
+body.watching #deck,
+body.watching #tools,
+body.watching #legend,
+body.watching #toolbox,
+body.watching #coach,
+body.watching #goal,
+body.watching #reach,
+body.watching #inspect {
+  display: none !important;
+}
+body.watching header small {
+  font-size: 10px;
+}
+body.watching #watch {
+  color: #ff693d;
+}
+body.watching #notice {
+  top: auto;
+  bottom: 34px;
+  left: 50%;
+}
