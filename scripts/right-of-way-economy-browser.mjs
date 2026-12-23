@@ -24,6 +24,8 @@ await page.addInitScript(() => {
         { mode: 0, fare: 0, method: "road", points: [[-1250, -750], [0, 0], [4000, 2500]], cost: 6, opened: 0, renewed: -200 },
         { mode: 3, fare: 4, method: "surface", points: [[6200, -26700], [750, -18250], [1750, -14250], [0, 0]], cost: 900, opened: 2 },
       ],
+      // A current save: its sites aren't redrawn at the streets on load.
+      streetSplit: 1,
       sites: [{
         p: [300, -300], ring: [[200, -400], [400, -400], [400, -200], [200, -200]], phase: "open",
         name: "Mixed use", plan: { use: 3, stories: 6, coverage: 60, share: 70 }, rent: 0.4,

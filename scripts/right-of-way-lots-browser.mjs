@@ -427,6 +427,8 @@ test("an employer looking for a site buys a cleared lot near a strong station", 
     { p: [6020, 6020], ring: far, phase: "owned", cost: 5, clear: 1, land: 4, occupied: false },
   ];
   seeded.month = 13;
+  // A current save: its lots aren't redrawn at the streets on load.
+  seeded.streetSplit = 1;
   seeded.growth = {
     people: 5.4e6,
     jobs: 2.65e6,
