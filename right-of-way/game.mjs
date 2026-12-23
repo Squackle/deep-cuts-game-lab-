@@ -1155,6 +1155,24 @@ function remembered() {
   } catch {}
 }
 // First visit: three short steps on the map, highlighting the button to press.
+// One-time hints (Logan, Dec 23 2026: "Add one-time hints"): each first-
+// steps hint shows only after the player has done nothing for 8 seconds on
+// that step, stays until the step is done, and never shows again on this
+// device. A player who knows the way never sees one.
+const hintKey = "right-of-way.hints",
+  hintWait = 8000;
+let lastInput = performance.now(),
+  hinted = new Set();
+try {
+  hinted = new Set(JSON.parse(localStorage.getItem(hintKey)) || []);
+} catch {}
+for (const type of ["pointerdown", "keydown", "wheel"])
+  addEventListener(type, () => (lastInput = performance.now()), { capture: true, passive: true });
+// Looks every second for a hesitating player, without touching the save.
+setInterval(() => {
+  if (s.coached || ui.hint != null || performance.now() - lastInput < hintWait) return;
+  coachUpdate();
+}, 1000);
 function coachUpdate() {
   if (!$("coach")) return;
   const i = (ui.coach = coachStep(s, {
@@ -1164,13 +1182,23 @@ function coachUpdate() {
   document
     .querySelectorAll(".glow")
     .forEach((el) => el.classList.remove("glow"));
-  $("coach").hidden = i < 0 || document.querySelector("dialog").open;
+  // The hint showing stays until its step is done; a new one waits for the
+  // player to hesitate, and each shows once ever.
+  if (ui.hint !== i) ui.hint = null;
+  if (i >= 0 && ui.hint == null && !hinted.has(i) && performance.now() - lastInput >= hintWait) {
+    ui.hint = i;
+    hinted.add(i);
+    try {
+      localStorage.setItem(hintKey, JSON.stringify([...hinted]));
+    } catch {}
+  }
+  $("coach").hidden = i < 0 || ui.hint !== i || document.querySelector("dialog").open;
   if (i < 0) {
     challenge();
     return save();
   }
+  if (ui.hint !== i) return;
   const step = coach[i];
-  $("coach").querySelector("b").textContent = i + 1 + "/" + coach.length;
   $("coachText").textContent =
     typeof step.text === "function" ? step.text(s) : step.text;
   const target = step.target(s);
