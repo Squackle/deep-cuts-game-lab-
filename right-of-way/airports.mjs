@@ -309,7 +309,12 @@ export function blocked(legs, mode, method) {
   if (underground(mode, method)) return null;
   for (const leg of legs || [])
     for (let j = 1; j < (leg?.length || 0); j++) {
-      const r = crosses(leg[j - 1], leg[j]) || apronCrosses(leg[j - 1], leg[j]) || airsideCrosses(leg[j - 1], leg[j]);
+      const r =
+        crosses(leg[j - 1], leg[j]) ||
+        apronCrosses(leg[j - 1], leg[j]) ||
+        // Viaducts may cross the airfield's grass and roads, not its tarmac
+        // or buildings; track on the ground crosses none of it.
+        airsideCrosses(leg[j - 1], leg[j], method === "elevated" ? TARMAC : AIRSIDE);
       if (r) return r;
     }
   return null;
@@ -358,7 +363,15 @@ export function apronCrosses(a, b) {
 // anywhere else on the grounds more than 120 m from a public street and
 // 300 m from the terminal. So the terminal and the airport roads that lead
 // to it stay landside, and a line can reach the terminal along them.
-export const side = { cell: 50, runway: 200, apron: 60, street: 120, terminal: 300 };
+// Tarmac (runways with the 200 m beside them for taxiways, aprons and 25 m
+// round them, airport buildings) is closed to viaducts and stations too;
+// the rest of the airside only to track on the ground, so a viaduct may run
+// over the airport's roads and grass (Logan, Dec 23 2026: "The airfields
+// can have elevated over the roads. They just can't go over the tarmac and
+// stuff, and through the buildings").
+export const side = { cell: 50, runway: 200, apron: 60, street: 120, terminal: 300, tarmacApron: 25, road: 20 };
+export const AIRSIDE = 1,
+  TARMAC = 2;
 // streetNear(p, r): whether a public street (road.json, main roads,
 // highways) runs within r metres of p. Fills aeroways.airside with one grid
 // per airfield: { code, x0, y0, cell, w, h, air: Uint8Array } and its
@@ -372,16 +385,38 @@ export function buildAirside(streetNear) {
       h = Math.ceil((by1 - by0) / cell),
       air = new Uint8Array(w * h),
       t = airports.find((a) => a.code === g.code)?.terminal,
-      aprons = aeroways.aprons.filter((a) => a.box[2] >= bx0 && a.box[0] <= bx1 && a.box[3] >= by0 && a.box[1] <= by1);
+      within = (a) => a.box[2] >= bx0 && a.box[0] <= bx1 && a.box[3] >= by0 && a.box[1] <= by1,
+      aprons = aeroways.aprons.filter(within),
+      halls = aeroways.buildings.filter(within),
+      tarmac = new Uint8Array(w * h),
+      near = (a, p, r) =>
+        p[0] >= a.box[0] - r && p[0] <= a.box[2] + r && p[1] >= a.box[1] - r && p[1] <= a.box[3] + r &&
+        (inside(a.ring, p) || a.ring.some((q, k) => {
+          const n = a.ring[(k + 1) % a.ring.length];
+          return toSegment(p, q[0], q[1], n[0], n[1]) <= r;
+        }));
     for (let j = 0; j < h; j++)
       for (let i = 0; i < w; i++) {
         const p = [bx0 + (i + 0.5) * cell, by0 + (j + 0.5) * cell];
         if (!inside(g.ring, p)) continue;
-        const onApron = aprons.some((a) => p[0] >= a.box[0] - side.apron && p[0] <= a.box[2] + side.apron && p[1] >= a.box[1] - side.apron && p[1] <= a.box[3] + side.apron && (inside(a.ring, p) || a.ring.some((q, k) => {
-          const n = a.ring[(k + 1) % a.ring.length];
-          return toSegment(p, q[0], q[1], n[0], n[1]) <= side.apron;
-        })));
-        if (runwayAt(p, side.runway) || onApron) air[j * w + i] = 2;
+        const onApron = aprons.some((a) => near(a, p, side.apron)),
+          strip = runwayAt(p, side.runway);
+        // Tarmac: the runway itself, its taxiway strip except over a road,
+        // aprons, and any airport building in the cell.
+        if (
+          runwayAt(p, 30) ||
+          (strip && !streetNear(p, side.road)) ||
+          aprons.some((a) => near(a, p, side.tarmacApron)) ||
+          // (The terminal itself takes its station: its buildings stay open.)
+          (!(t && Math.hypot(p[0] - t[0], p[1] - t[1]) < side.terminal) &&
+            halls.some(
+              (a) =>
+                p[0] >= a.box[0] - cell && p[0] <= a.box[2] + cell && p[1] >= a.box[1] - cell && p[1] <= a.box[3] + cell &&
+                (near(a, p, cell / 2) || a.ring.some((q) => Math.abs(q[0] - p[0]) <= cell / 2 && Math.abs(q[1] - p[1]) <= cell / 2)),
+            ))
+        )
+          tarmac[j * w + i] = 1;
+        if (strip || onApron) air[j * w + i] = 2;
         else if (!(t && Math.hypot(p[0] - t[0], p[1] - t[1]) < side.terminal) && !streetNear(p, side.street)) air[j * w + i] = 1;
       }
     // Only open ground joined to the runways and aprons is airfield: car
@@ -394,7 +429,7 @@ export function buildAirside(streetNear) {
       for (const n of [i > 0 ? c - 1 : -1, i < w - 1 ? c + 1 : -1, c - w, c + w])
         if (n >= 0 && n < air.length && air[n] === 1) (air[n] = 2), stack.push(n);
     }
-    for (let k = 0; k < air.length; k++) air[k] = air[k] === 2 ? 1 : 0;
+    for (let k = 0; k < air.length; k++) air[k] = (air[k] === 2 ? AIRSIDE : 0) | (tarmac[k] ? TARMAC : 0);
     out.push({ code: g.code, x0: bx0, y0: by0, cell, w, h, air });
   }
   return setAirside(out);
@@ -404,17 +439,19 @@ export function setAirside(list) {
   aeroways.airside = list || [];
   return aeroways.airside;
 }
-// The airfield's code when p is airside, else null.
-export function airsideAt(p) {
+// The airfield's code when p is airside (mask AIRSIDE) or on its tarmac or
+// buildings (TARMAC), else null.
+export function airsideAt(p, mask = AIRSIDE) {
   for (const a of aeroways.airside) {
     const i = Math.floor((p[0] - a.x0) / a.cell),
       j = Math.floor((p[1] - a.y0) / a.cell);
-    if (i >= 0 && j >= 0 && i < a.w && j < a.h && a.air[j * a.w + i]) return a.code;
+    if (i >= 0 && j >= 0 && i < a.w && j < a.h && a.air[j * a.w + i] & mask) return a.code;
   }
   return null;
 }
-// [code, "airfield"] when the segment a-b runs over airside, else null.
-export function airsideCrosses(a, b) {
+// [code, "airfield"] when the segment a-b runs over airside (or, with mask
+// TARMAC, its tarmac or buildings), else null.
+export function airsideCrosses(a, b, mask = AIRSIDE) {
   if (!aeroways.airside.length) return null;
   const d = Math.hypot(b[0] - a[0], b[1] - a[1]),
     n = Math.max(1, Math.ceil(d / 20));
@@ -426,7 +463,7 @@ export function airsideCrosses(a, b) {
         y = a[1] + ((b[1] - a[1]) * k) / n,
         i = Math.floor((x - x0) / f.cell),
         j = Math.floor((y - y0) / f.cell);
-      if (i >= 0 && j >= 0 && i < f.w && j < f.h && f.air[j * f.w + i]) return [f.code, "airfield"];
+      if (i >= 0 && j >= 0 && i < f.w && j < f.h && f.air[j * f.w + i] & mask) return [f.code, "airfield"];
     }
   }
   return null;

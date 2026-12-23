@@ -53,7 +53,7 @@ import {
 } from "./corridors.mjs";
 import { compare, reach as jobsWithin } from "./reach.mjs";
 import { createTiming } from "./timing.mjs";
-import { aeroways, airports as airportsList, airsideAt, airportGrounds, apronAt, blocked, buildAirside, gatherJobs, runwayAt, setAeroways, why } from "./airports.mjs";
+import { TARMAC, aeroways, airports as airportsList, airsideAt, airportGrounds, apronAt, blocked, buildAirside, gatherJobs, runwayAt, setAeroways, why } from "./airports.mjs";
 import { pick, track as trackOf, withBought } from "./ways.mjs";
 import { below, kindAt, kindsOf, levels, names, ramps, summary, tidy } from "./depth.mjs";
 import {
@@ -1925,13 +1925,13 @@ function courtEmployer() {
 // Forecast the shortlisted ideas one at a time in the worker, then build the
 // one that earns the most (choose() in watch.mjs). Nothing fits: develop land
 // and look again a year later.
-// The watch computer's stops off the airfield, as a player's must be: one
-// on an airfield moves to its terminal when it has one within 2.5 km, else
+// The watch computer's stops off the airfield's tarmac, as a player's must
+// be: one there moves to its terminal when it has one within 2.5 km, else
 // it goes. null when fewer than two stops are left.
 function offAirfield(points) {
   const out = [];
   for (const p of points) {
-    const code = airsideAt(p);
+    const code = airsideAt(p, TARMAC);
     let q = p;
     if (code) {
       const t = airportsList.find((a) => a.code === code)?.terminal;
@@ -3052,7 +3052,7 @@ function selectStation(p) {
     const pos = routed() ? roads.point(node) : p.map(Math.round);
     if (map.water(pos) || s.sites.some((v) => v.ring && contains(v.ring, pos)))
       return notify("Choose dry land outside a project.");
-    const strip = runwayAt(pos, 20) || apronAt(pos, 10) || (airsideAt(pos) && [airsideAt(pos), "airfield"]);
+    const strip = runwayAt(pos, 20) || apronAt(pos, 10) || (airsideAt(pos, TARMAC) && [airsideAt(pos, TARMAC), "airfield"]);
     if (strip)
       return notify(strip[0] + (strip[1] === "apron" ? " apron" : strip[1] === "airfield" ? " airfield" : " runway") + " · place the station beside it.");
     if (s.stations.some((a) => distance(a.p, pos) < 35))
