@@ -4291,16 +4291,46 @@ function reviewLot() {
 // census cells. Resident workers are about 47% of residents (ACS, Travis
 // County), so "home" counts are scaled up to people.
 const crowd = new Map();
+let crowdGrid = null;
+// Census cells bucketed by kilometre, with each bucket's totals, so a wide
+// catchment sums buckets and a near one only looks at nearby cells.
+function crowdIndex() {
+  if (crowdGrid) return crowdGrid;
+  const cells = new Map();
+  data.zones.forEach((z, i) => {
+    const k = Math.floor(z[0] / 1000) + "," + Math.floor(z[1] / 1000);
+    let c = cells.get(k);
+    if (!c) cells.set(k, (c = { x: Math.floor(z[0] / 1000), y: Math.floor(z[1] / 1000), ids: [], home: 0, work: 0 }));
+    c.ids.push(i);
+    c.home += data.home[i];
+    c.work += data.work[i];
+  });
+  return (crowdGrid = cells);
+}
 function peopleNear(p, r, of) {
   const key = of + Math.round(p[0] / 250) + "," + Math.round(p[1] / 250) + "," + r;
   if (crowd.has(key)) return crowd.get(key);
-  const v = of === "home" ? data.home : data.work;
+  const v = of === "home" ? data.home : data.work,
+    grid = crowdIndex(),
+    x0 = Math.floor((p[0] - r) / 1000),
+    x1 = Math.floor((p[0] + r) / 1000),
+    y0 = Math.floor((p[1] - r) / 1000),
+    y1 = Math.floor((p[1] + r) / 1000);
   let n = 0;
-  data.zones.forEach((z, i) => {
-    const dx = z[0] - p[0],
-      dy = z[1] - p[1];
-    if (Math.abs(dx) < r && Math.abs(dy) < r && dx * dx + dy * dy < r * r) n += v[i];
-  });
+  if (r >= 8000) {
+    // Wide: whole kilometre buckets whose middle is within reach.
+    for (const c of grid.values())
+      if (c.x >= x0 && c.x <= x1 && c.y >= y0 && c.y <= y1 && Math.hypot(c.x * 1000 + 500 - p[0], c.y * 1000 + 500 - p[1]) < r) n += c[of];
+  } else
+    for (let x = x0; x <= x1; x++)
+      for (let y = y0; y <= y1; y++) {
+        const c = grid.get(x + "," + y);
+        if (!c) continue;
+        for (const i of c.ids) {
+          const z = data.zones[i];
+          if (Math.hypot(z[0] - p[0], z[1] - p[1]) < r) n += v[i];
+        }
+      }
   if (of === "home") n /= 0.47;
   if (crowd.size > 4000) crowd.clear();
   crowd.set(key, n);
