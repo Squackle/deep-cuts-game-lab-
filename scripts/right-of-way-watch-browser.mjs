@@ -201,7 +201,7 @@ test("computer: the computer takes over your own city after you confirm", { time
   const mine = JSON.stringify({
     ...JSON.parse(city),
     cash: 900,
-    month: 40,
+    month: 80,
     nextLine: 2,
     lines: [
       { id: 1, color: "#d1495b", mode: 0, fare: 1.25, method: "road", opened: 0, renewed: 0,
@@ -236,7 +236,7 @@ test("computer: the computer takes over your own city after you confirm", { time
   await page.waitForFunction(
     (k) => {
       const v = JSON.parse(localStorage.getItem(k) || "{}");
-      return v.takeover && v.month > 40 && !v.lines.some((l) => l.id === 1);
+      return v.takeover && v.month > 80 && !v.lines.some((l) => l.id === 1);
     },
     CAREER,
     { timeout: 120000 },
@@ -277,6 +277,42 @@ test("computer: a scenario can be taken over too, and the eye goes back to it", 
   assert.match(page.url(), /real=capmetro/);
   assert.doesNotMatch(page.url(), /watch/);
   await ready(page);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test("computer: fifty years at hyperspeed never rebuilds a line it closed", { timeout: 600000 }, async () => {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  if (access)
+    await context.route(new URL(url).origin + "/**", (route) =>
+      route.continue({ headers: { ...route.request().headers(), ...access } }),
+    );
+  const page = await context.newPage();
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  // A rich city, so it builds many lines in 30 years and has lines to judge.
+  await page.addInitScript(
+    ([k, v]) => {
+      if (!sessionStorage.getItem("seeded"))
+        localStorage.clear(), localStorage.setItem(k, v), sessionStorage.setItem("seeded", "1");
+    },
+    [WATCH, JSON.stringify({ ...JSON.parse(city), cash: 20000, month: 0 })],
+  );
+  await page.goto(url + "?watch");
+  await ready(page);
+  await page.waitForFunction(() => document.querySelector("#jump50"), null, { timeout: 60000 });
+  await page.click("#jump50");
+  await page.waitForFunction(() => window.__rightOfWayWatch().month >= 360, null, { timeout: 480000 });
+  const w = await page.evaluate(() => window.__rightOfWayWatch());
+  const near = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1]) < 1500;
+  for (const c of w.closed)
+    for (const b of w.built)
+      assert.ok(
+        !(b.month > c.month && ((near(b.a, c.a) && near(b.b, c.b)) || (near(b.a, c.b) && near(b.b, c.a)))),
+        "rebuilt a line it closed in month " + c.month,
+      );
+  console.log("LOOP closed " + w.closed.length + ", built " + w.built.length + " by month " + w.month);
+  assert.ok(w.built.length >= 5, "it keeps building with money in hand: " + w.built.length);
   assert.deepEqual(errors, []);
   await context.close();
 });

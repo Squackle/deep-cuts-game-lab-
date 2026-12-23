@@ -1735,7 +1735,8 @@ function borrowFor(cost) {
 function reviewLine() {
   bot.reviewAt = s.month + 6;
   const old = s.lines.filter(
-    (l) => s.month - (l.opened ?? 0) >= 24 && !(s.works || []).some((w) => w.line === l.id),
+    // Five years in, its riders and the blocks by its stations have come.
+    (l) => s.month - (l.opened ?? 0) >= 60 && !(s.works || []).some((w) => w.line === l.id),
   );
   if (!old.length) return false;
   bot.reviewed = ((bot.reviewed ?? -1) + 1) % old.length;
@@ -1774,11 +1775,25 @@ function reviewLine() {
   bot.busy = true;
   const net = (r) => (r?.stats || []).reduce((a, v) => a + (v.revenue || 0) + (v.grant || 0) - (v.expense || 0), 0);
   let before = null,
+    baseAreas = [],
     n = 0;
   const next = () => {
     if (n === tries.length) return decide();
     const v = tries[n++];
-    preview({ ...s, lines: v.lines }, (r) => ((v.net = net(r)), next()), true, "review");
+    preview(
+      { ...s, lines: v.lines },
+      (r) => {
+        // The same score the computer builds by (decide() in planLine):
+        // fares and grants, plus the blocks its stations open up. Stations a
+        // change drops lose the room their areas had for blocks.
+        const kept = v.lines.flatMap((o) => o.points),
+          dropped = l.points.filter((p) => !kept.some((q) => distance(p, q) < 1));
+        v.net = net(r) - (dropped.length ? devGain(baseAreas, dropped, r?.areas) : 0);
+        next();
+      },
+      true,
+      "review",
+    );
   };
   const decide = () => {
     bot.busy = false;
@@ -1787,7 +1802,12 @@ function reviewLine() {
     if (!best || !s.lines.includes(l)) return;
     const name = lineName(l),
       gain = best.net - before;
-    if (best.what === "closed") s.lines.splice(s.lines.indexOf(l), 1);
+    if (best.what === "closed") {
+      s.lines.splice(s.lines.indexOf(l), 1);
+      // Not built again for 20 years (watch.mjs ideas()).
+      (s.closed ||= []).push({ a: l.points[0], b: l.points.at(-1), mode: l.mode, month: s.month });
+      if (s.closed.length > 60) s.closed.shift();
+    }
     else {
       Object.assign(l, best.v);
       if (!best.v.kinds) delete l.kinds;
@@ -1799,7 +1819,7 @@ function reviewLine() {
     refreshLater();
     think();
   };
-  preview(s, (r) => ((before = net(r)), next()), true, "review");
+  preview(s, (r) => ((before = net(r)), (baseAreas = r?.areas || []), next()), true, "review");
   return true;
 }
 // Goals (aims.mjs), measured in the worker every 6 months and when a line opens.
@@ -2006,7 +2026,7 @@ function planLine() {
     // Tracks are searched one idea and service at a time in the worker, so
     // the map keeps moving while the computer thinks.
     jobs = shortlist(
-      ideas(s, data, { skip: bot.skip, H: bot.H, P: bot.P, D: bot.D, C: (bot.C ||= goalCities()), need: bot.need || [] }),
+      ideas(s, data, { skip: bot.skip, H: bot.H, P: bot.P, D: bot.D, C: (bot.C ||= goalCities()), need: bot.need || [], closed: s.closed }),
     ).flatMap((c) =>
       c.modes.map((mode) => ({ c, mode })),
     ),
@@ -2148,6 +2168,9 @@ function planLine() {
     if (c.floor) w.floor = true;
     // Named by route; an extension goes onto the line it continues.
     w.route = routeOf(c);
+    // What it built and when, so a check can tell it never rebuilds a line it closed.
+    (s.builtLog ||= []).push({ a: c.a, b: c.b, month: s.month });
+    if (s.builtLog.length > 200) s.builtLog.shift();
     if (c.extend != null) w.extend = c.extend;
     bot.target = line.points[Math.floor(line.points.length / 2)];
     bot.say =
@@ -7125,7 +7148,7 @@ function setup() {
         panel();
       }
     });
-    window.__rightOfWayWatch = () => ({ spikes, log: bot.log, ms: bot.ms, slow: bot.slow, next: bot.next, busy: bot.busy, month: s.month, kinds: s.lines.concat(s.works || []).map((l) => [l.mode, ...(l.kinds || [])].join()) });
+    window.__rightOfWayWatch = () => ({ closed: s.closed || [], built: s.builtLog || [], spikes, log: bot.log, ms: bot.ms, slow: bot.slow, next: bot.next, busy: bot.busy, month: s.month, kinds: s.lines.concat(s.works || []).map((l) => [l.mode, ...(l.kinds || [])].join()) });
     // After the first forecast, which runs once setup is done.
     setTimeout(autoplay, 500);
     play(2);
