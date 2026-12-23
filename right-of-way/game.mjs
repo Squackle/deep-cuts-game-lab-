@@ -1645,16 +1645,31 @@ function planLine() {
   bot.D ||= downtown(bot.H);
   const budget = s.cash - reserve + room(),
     tries = [],
-    t0 = performance.now();
-  for (const c of shortlist(ideas(s, data, { skip: bot.skip, H: bot.H, P: bot.P, D: bot.D }))) {
-    let any = false;
-    for (const mode of c.modes) {
-      const plan = botPlan(c, mode);
-      if (plan && plan.cost <= budget) tries.push({ c, mode, ...plan }), (any = true);
-    }
-    if (!any && c.modes.every((m) => !botPlan(c, m))) bot.skip.add(c.id);
-  }
-  bot.ms = Math.round(performance.now() - t0);
+    // Plans are worked out one idea and service at a time, a frame apart,
+    // so the map keeps moving while the computer thinks.
+    jobs = shortlist(ideas(s, data, { skip: bot.skip, H: bot.H, P: bot.P, D: bot.D })).flatMap((c) =>
+      c.modes.map((mode) => ({ c, mode })),
+    ),
+    none = new Map();
+  let ms = 0;
+  bot.busy = true;
+  const gather = () => {
+    const job = jobs.shift();
+    if (!job) return weigh();
+    const t0 = performance.now(),
+      plan = botPlan(job.c, job.mode);
+    ms += performance.now() - t0;
+    bot.slow = Math.max(bot.slow || 0, Math.round(performance.now() - t0));
+    if (plan && plan.cost <= budget) tries.push({ c: job.c, mode: job.mode, ...plan });
+    // An idea no service can build at all is dropped for good.
+    const left = (none.get(job.c) ?? job.c.modes.length) - (plan ? job.c.modes.length : 1);
+    none.set(job.c, left);
+    if (left === 0) bot.skip.add(job.c.id);
+    setTimeout(gather, 0);
+  };
+  const weigh = () => {
+  bot.busy = false;
+  bot.ms = Math.round(ms);
   bot.log = ["no plan within budget", Math.round(budget)];
   if (!tries.length) {
     bot.next = s.month + 6;
@@ -1758,6 +1773,8 @@ function planLine() {
     worksBadge();
   };
   step();
+  };
+  gather();
 }
 // Develop: the block that earns the most by a busy station, like a developer
 // would: every kind (homes, offices, shops, mixed) on a few lot sizes, rent
@@ -5629,7 +5646,7 @@ function setup() {
         panel();
       }
     });
-    window.__rightOfWayWatch = () => ({ log: bot.log, ms: bot.ms, next: bot.next, busy: bot.busy, month: s.month, kinds: s.lines.concat(s.works || []).map((l) => [l.mode, ...(l.kinds || [])].join()) });
+    window.__rightOfWayWatch = () => ({ log: bot.log, ms: bot.ms, slow: bot.slow, next: bot.next, busy: bot.busy, month: s.month, kinds: s.lines.concat(s.works || []).map((l) => [l.mode, ...(l.kinds || [])].join()) });
     // After the first forecast, which runs once setup is done.
     setTimeout(autoplay, 500);
     play(2);
