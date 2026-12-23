@@ -120,7 +120,8 @@ for (const [profile, opts] of Object.entries(profiles))
       HTMLCanvasElement.prototype.setPointerCapture = () => {};
     }, state);
     const t0 = Date.now();
-    await page.goto(url);
+    // ?play opens the city (the plain address opens the main menu).
+    await page.goto(url + "?play");
     await page.waitForFunction(
       () =>
         document.querySelector("#notice")?.hidden &&
