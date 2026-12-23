@@ -1621,6 +1621,8 @@ function corridorTail(from, pos) {
 let railNet = null,
   railLoading = false,
   railData = null;
+// City limits load the first time the layer is turned on.
+let limitsLoaded = false;
 function showRails() {
   if (railNet || railLoading || !ui.rails) return;
   railLoading = true;
@@ -4960,6 +4962,7 @@ function setup() {
     "opacity",
     "heat",
     "rails",
+    "limits",
     "showLines",
     "showStations",
     "showVehicles",
@@ -4975,6 +4978,12 @@ function setup() {
       if (name === "rails") {
         localStorage.setItem("right-of-way.rails", ui.rails ? "on" : "off");
         showRails();
+      }
+      if (name === "limits" && ui.limits && !limitsLoaded) {
+        limitsLoaded = true;
+        file("limits.json")
+          .then((list) => map.limits(list))
+          .catch(() => ((limitsLoaded = false), notify("City limits didn't load. Try again later.")));
       }
       if (!ui.ink) marker(-1);
       $("inspect").hidden = !ui.heat;
