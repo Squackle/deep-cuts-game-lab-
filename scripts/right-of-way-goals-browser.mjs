@@ -97,8 +97,9 @@ for (const [name, options] of Object.entries(sizes))
     if (await page.locator("dialog[open]").count())
       await page.locator("#close").click();
     const coach = page.locator("#coach");
-    await coach.filter({ hasText: "1/5" }).waitFor();
-    assert.equal((await coach.innerText()).match(/\d\/5/g).length, 1);
+    // One-time hints show once the player hesitates (8 s without input).
+    await coach.filter({ hasText: "Expand" }).waitFor();
+    assert.doesNotMatch(await coach.innerText(), /\d\/5/);
     assert.match(await page.locator("#rides").innerText(), /0\s*\/\s*1k/);
     await shot("1-coach");
 
@@ -135,9 +136,9 @@ for (const [name, options] of Object.entries(sizes))
     const land = await page.evaluate(() => JSON.parse(localStorage.getItem("right-of-way.tx.1") || "{}"));
     assert.deepEqual([land.owned?.length, land.free, land.cash], [4, 1, 850], "four free tiles");
     await page.locator("#tab0").click();
-    await coach.filter({ hasText: "2/5" }).waitFor();
+    await coach.filter({ hasText: "plan 2 stations" }).waitFor();
     for (const p of toScreen) await tap(p);
-    await coach.filter({ hasText: "3/5" }).waitFor();
+    await coach.filter({ hasText: "Tap Connect" }).waitFor();
     assert.ok(
       await page.locator("#connect.glow").count(),
       "Connect is highlighted",
@@ -158,7 +159,7 @@ for (const [name, options] of Object.entries(sizes))
     await tap(toScreen[1]);
     const open = page.locator("#open");
     await open.waitFor();
-    await coach.filter({ hasText: "4/5" }).waitFor();
+    await coach.filter({ hasText: "Tap Build" }).waitFor();
     // The estimate arrives from the background forecast worker.
     await page
       .locator("#openRides")
@@ -203,7 +204,7 @@ for (const [name, options] of Object.entries(sizes))
     await shot("2b-confirm");
     await open.click();
     await page.locator("#sp2").click();
-    await coach.filter({ hasText: "5/5" }).waitFor();
+    await coach.filter({ hasText: /Built|Building/ }).waitFor();
     // Once built, put it on a new line from the Lines tab.
     const use = page.locator("#use");
     await use.waitFor({ timeout: 20000 });
@@ -212,6 +213,8 @@ for (const [name, options] of Object.entries(sizes))
     await use.click();
     await page.locator("#sp2").click();
     await coach.waitFor({ state: "hidden" });
+    // Each hint is remembered on the device, so it never shows again.
+    assert.equal(JSON.parse(await page.evaluate(() => localStorage.getItem("right-of-way.hints"))).length, 5);
     const goal = page.locator("#goal");
     await goal.waitFor({ timeout: 10000 });
     // No deadline: the chip shows the reward, with ⚡ while a speed bonus is left.
