@@ -1,0 +1,105 @@
+// Right of Way watch mode in headless Chromium: the eye in the header opens a
+// city the computer plays on its own (?watch), with the panels tucked away;
+// it starts building and opens a line by itself, your city save is not
+// touched, and the eye takes you back. ROW_URL may be the live Game Lab.
+//   ROW_URL=http://127.0.0.1:4190/right-of-way/ node --test scripts/right-of-way-watch-browser.mjs
+// PLAYWRIGHT_MODULE points at playwright-core's index.mjs.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { mkdirSync } from "node:fs";
+const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || "playwright-core");
+const url = process.env.ROW_URL || "http://127.0.0.1:4190/right-of-way/";
+const CAREER = "right-of-way.tx.1",
+  WATCH = "right-of-way.watch";
+const city = JSON.stringify({
+  cash: 123,
+  owned: ["-1,-1", "0,-1", "-1,0", "0,0"],
+  lines: [],
+  sites: [],
+  drawings: [],
+  month: 9,
+  bonus: false,
+  coached: true,
+  stations: [],
+});
+
+// The live Lab sits behind Cloudflare Access: CI's service token goes only
+// to the Lab's own origin.
+const access =
+  process.env.CF_ACCESS_CLIENT_ID && process.env.CF_ACCESS_CLIENT_SECRET
+    ? {
+        "CF-Access-Client-Id": process.env.CF_ACCESS_CLIENT_ID,
+        "CF-Access-Client-Secret": process.env.CF_ACCESS_CLIENT_SECRET,
+      }
+    : null;
+let browser;
+test.before(async () => (browser = await chromium.launch()));
+test.after(() => browser?.close());
+const ready = (page) =>
+  page.waitForFunction(() => /\d/.test(document.querySelector("#rides")?.textContent || ""), null, {
+    timeout: 180000,
+  });
+const watched = (page) => page.evaluate((k) => JSON.parse(localStorage.getItem(k) || "null"), WATCH);
+const shot = async (page, name) => {
+  if (!process.env.ROW_SHOTS) return;
+  mkdirSync(process.env.ROW_SHOTS, { recursive: true });
+  await page.screenshot({ path: process.env.ROW_SHOTS + "/" + name + ".png" });
+  if (process.env.ROW_SHOTS_LOG) {
+    const jpg = await page.screenshot({ type: "jpeg", quality: 55 });
+    console.log("SHOT " + name + " " + jpg.toString("base64"));
+  }
+};
+
+for (const [name, viewport] of [
+  ["computer", { width: 1280, height: 800 }],
+  ["phone", { width: 390, height: 844 }],
+])
+  test(name + ": watch mode plays a city of its own", { timeout: 420000 }, async () => {
+    const context = await browser.newContext({ viewport });
+    if (access)
+      await context.route(new URL(url).origin + "/**", (route) =>
+        route.continue({ headers: { ...route.request().headers(), ...access } }),
+      );
+    const page = await context.newPage();
+    const errors = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    await page.addInitScript(
+      ([k, v]) => {
+        if (!sessionStorage.getItem("seeded"))
+          localStorage.clear(), localStorage.setItem(k, v), sessionStorage.setItem("seeded", "1");
+      },
+      [CAREER, city],
+    );
+    await page.goto(url);
+    await ready(page);
+    await Promise.all([page.waitForEvent("load"), page.click("#watch")]);
+    assert.match(page.url(), /\?watch$/);
+    await ready(page);
+    // Only the map and the small bar: no panel, toolbox, logo or speed.
+    for (const sel of ["aside", "#toolbox", ".logo", "#speed", "#sandbox", "#help"])
+      assert.equal(await page.locator(sel).isVisible(), false, sel + " is tucked away");
+    for (const sel of ["#watch", "#sound", "#cash", "#rides", "#date"])
+      assert.ok(await page.locator(sel).isVisible(), sel + " shows");
+    assert.equal(await page.locator("dialog[open]").count(), 0, "no guide");
+    // The computer starts building straight away and opens a line by itself.
+    await page.waitForFunction((k) => JSON.parse(localStorage.getItem(k) || "{}").works?.length > 0 || JSON.parse(localStorage.getItem(k) || "{}").lines?.length > 0, WATCH, { timeout: 30000 });
+    await shot(page, "watch-" + name + "-building");
+    await page.waitForFunction((k) => JSON.parse(localStorage.getItem(k) || "{}").lines?.length > 0, WATCH, {
+      timeout: 120000,
+    });
+    const w = await watched(page);
+    assert.ok(w.month > 0, "time runs on its own");
+    assert.ok(w.cash < 850 + 500, "it spends its own money");
+    await shot(page, "watch-" + name + "-open");
+    // Your city was not touched.
+    const mine = await page.evaluate((k) => JSON.parse(localStorage.getItem(k)), CAREER);
+    assert.equal(mine.cash, 123);
+    assert.equal(mine.lines.length, 0);
+    // The eye goes back to your city.
+    await Promise.all([page.waitForEvent("load"), page.click("#watch")]);
+    assert.doesNotMatch(page.url(), /watch/);
+    await ready(page);
+    assert.ok(await page.locator(".logo").isVisible());
+    assert.deepEqual(errors, []);
+    await context.close();
+  });

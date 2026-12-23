@@ -9,15 +9,16 @@ export const isDay = (d) => DAY.test(d || "");
 export const dailyOn = (search = "") =>
   new URLSearchParams(search).has("daily");
 
-// The same page in another mode (city, sandbox or daily), keeping other flags.
+// The same page in another mode (city, sandbox, daily or watch), keeping other flags.
 export function modeUrl(href, mode = "") {
   const url = new URL(href);
   url.searchParams.delete("sandbox");
   url.searchParams.delete("daily");
+  url.searchParams.delete("watch");
   if (mode) url.searchParams.set(mode, "");
   return (
     url.pathname +
-    url.search.replace(/(sandbox|daily)=(&|$)/g, "$1$2") +
+    url.search.replace(/(sandbox|daily|watch)=(&|$)/g, "$1$2") +
     url.hash
   );
 }

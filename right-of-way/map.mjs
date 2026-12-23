@@ -10,6 +10,7 @@ import { offset, ribbons, ringRadius } from "./ribbons.mjs";
 import { mids } from "./lot.mjs";
 import { field as heatField, palettes, shade as shadeHeat } from "./heat.mjs";
 import { jobsWithCampuses } from "./growth.mjs";
+import { drawSymbol, kindSymbol, useSymbol } from "./symbols.mjs";
 export const colors = [
   "#ed5027",
   "#2365cf",
@@ -1252,13 +1253,12 @@ export function createMap(canvas, geo, data, s, ui) {
         "white",
         2,
       );
-      g.textAlign = "center";
-      g.font = "bold 13px system-ui";
-      g.fillStyle = "#fff";
-      g.fillText(["⌂", "▥", "$", "M", "P"][site.plan.use] || "·", a, u + 4);
+      // Each kind of development has its own symbol (symbols.mjs).
+      drawSymbol(g, park ? "parking" : useSymbol(site.plan.use), a, u, 13);
     }
     // Each campus's mark on its lot: a round badge like the developments',
-    // or a square for one with no lot outline.
+    // or a square for one with no lot outline, with its kind's symbol (a
+    // cross for a hospital, a chip for a chip plant).
     for (const c of s.growth?.campuses || []) {
       if (!near(c.p, l, t, r, b, pad)) continue;
       const [a, u] = sp(c.p),
@@ -1274,10 +1274,7 @@ export function createMap(canvas, geo, data, s, ui) {
         g.fill();
         g.stroke();
       }
-      g.textAlign = "center";
-      g.font = "bold 12px system-ui";
-      g.fillStyle = "#fff";
-      g.fillText("▦", a, u + 4);
+      drawSymbol(g, kindSymbol(c.kind), a, u, 13);
     }
   }
   // A short fingerprint of what scene() draws. Any change drops the cached tiles.
@@ -1319,7 +1316,7 @@ export function createMap(canvas, geo, data, s, ui) {
         v.plan?.stories,
         v.plan?.coverage,
       );
-    for (const c of s.growth?.campuses || []) parts.push(c.p.join(), c.opens <= s.month);
+    for (const c of s.growth?.campuses || []) parts.push(c.p.join(), c.opens <= s.month, c.kind);
     parts.push(ui.tab === 3 ? id(ui.site) : 0);
     if (ui.tab === 3)
       for (const a of ui.areas || [])
