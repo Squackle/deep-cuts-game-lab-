@@ -887,11 +887,12 @@ a {
     height: 36px;
   }
   #scale {
-    bottom: calc(38% + 72px);
+    /* Sit above the OSM credit with a readable gap. */
+    bottom: calc(38% + 80px);
     left: 10px;
   }
   body.folded #scale {
-    bottom: 14px;
+    bottom: 22px;
     left: 62px;
   }
   #credit {
