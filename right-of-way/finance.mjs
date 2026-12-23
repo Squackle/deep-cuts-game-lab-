@@ -79,6 +79,7 @@ export function books(lines, stats) {
 export function breakdown(r) {
   const park = r.parkingNet || 0;
   const income = [
+    ["levy", "Sales tax", r.levy || 0],
     ["fares", "Fares", r.farebox || 0],
     ["grant", "Ride grants", r.grant || 0],
     ["build", "Build grants", r.build || 0],
@@ -88,6 +89,7 @@ export function breakdown(r) {
   ].filter((x) => x[2] > 0);
   const costs = [
     ["ops", "Running lines", r.ops || 0],
+    ["overhead", "Paratransit", r.overhead || 0],
     ["interest", "Interest", r.interest || 0],
     ["fee", "Management", r.fee || 0],
     ["tax", "Property tax", r.tax || 0],
@@ -119,6 +121,8 @@ export function snapshot(state, r, month = (state.month || 1) - 1) {
     b: round(r.build || 0),
     rent: round(r.rent || 0),
     fr: round(r.freight || 0),
+    ...(r.levy ? { lv: round(r.levy) } : {}),
+    ...(r.overhead ? { oh: round(r.overhead) } : {}),
     fee: round(r.fee || 0),
     tax: round(r.tax || 0),
     up: round(r.upkeep || 0),
@@ -145,9 +149,9 @@ export function record(state, r) {
   return e;
 }
 export const incomeOf = (e) =>
-  e.f + e.g + e.b + e.rent + (e.fr || 0) + Math.max(0, e.park);
+  e.f + e.g + e.b + e.rent + (e.fr || 0) + (e.lv || 0) + Math.max(0, e.park);
 export const costsOf = (e) =>
-  e.ops + e.i + e.fee + (e.tax || 0) + (e.up || 0) + Math.max(0, -e.park);
+  e.ops + e.i + e.fee + (e.tax || 0) + (e.up || 0) + (e.oh || 0) + Math.max(0, -e.park);
 
 // Totals over the last n months of the ledger.
 export function totals(ledger, n = 12) {
