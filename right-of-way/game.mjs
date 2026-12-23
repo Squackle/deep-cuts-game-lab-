@@ -610,7 +610,10 @@ async function start() {
     num(data.total) +
     " home–work links aggregated to 500 m cells across the Austin and San Antonio metro areas (" +
     region.counties.length +
-    " counties).";
+    " counties)." +
+    (others
+      ? ' Errand trips and households with no car per tract from the <a href="https://www.census.gov/programs-surveys/acs">ACS 2019–2023</a>; shops, schools and clinics from LODES jobs by sector.'
+      : "");
   roads = streets(graph);
   // Build the street lookup grid while idle, not on the first tap.
   (window.requestIdleCallback || setTimeout)(() => roads.snap([0, 0], 1));

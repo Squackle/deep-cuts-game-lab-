@@ -356,10 +356,10 @@ function delayed(q, l) {
 // near the weekday boardings in their 2024 NTD profiles.
 export const others = {
   // Errand trips for every commute trip, before rate and draw.
-  errands: 1,
+  errands: 0.6,
   // Minutes a rider with no car would give up before driving was an option
   // (a lift, a taxi, walking): their trips mostly go by transit if it serves them.
-  nocar: 40,
+  nocar: 55,
 };
 export function decodeTrips(bytes, n) {
   if (!bytes || bytes.length < 4 * n) return null;
