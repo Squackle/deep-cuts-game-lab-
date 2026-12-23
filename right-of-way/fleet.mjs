@@ -40,8 +40,15 @@ export const hold = 12;
 export const tries = [0.67, 0.8, 1, 1.25, 1.5];
 
 const clamp = (n, [lo, hi]) => Math.min(hi, Math.max(lo, n));
+// Routes imported from a real schedule (scenario.mjs) may run as rarely as
+// they do today: hourly at most.
+export const sparse = 60;
+export const rangeOf = (l) => {
+  const r = range[l?.mode] ?? range[0];
+  return l?.real ? [r[0], Math.max(r[1], sparse)] : r;
+};
 export const every = (l) =>
-  clamp(Number.isFinite(l?.every) ? l.every : standard[l?.mode] ?? 15, range[l?.mode] ?? range[0]);
+  clamp(Number.isFinite(l?.every) ? l.every : standard[l?.mode] ?? 15, rangeOf(l));
 export const cycleOf = (times) => 2 * (times.at(-1) || 0) + 10;
 export const vehicles = (cycle, minutes) => Math.ceil(cycle / minutes);
 // Vehicles a line would run at its mode's standard service.
@@ -88,8 +95,8 @@ export function estimate(l, t, minutes) {
 
 // A fleet of n vehicles runs as often as one round trip shared out over them
 // allows: paying for a vehicle and leaving it parked earns nothing.
-export const tightest = (cycle, n, mode = 0) =>
-  clamp(Math.ceil((cycle / Math.max(1, n)) * 2) / 2, range[mode] ?? range[0]);
+export const tightest = (cycle, n, mode = 0, r = range[mode] ?? range[0]) =>
+  clamp(Math.ceil((cycle / Math.max(1, n)) * 2) / 2, r);
 
 // Returns the best minutes between departures for this month: a step from
 // today's fleet (each run as often as it can), and only when it gains enough
@@ -105,7 +112,7 @@ export function plan(l, t, held = false) {
     top = here;
   for (const n of fleets) {
     if (n < 1 || (held && n > have)) continue;
-    const m = tightest(t.cycle, n, mode);
+    const m = tightest(t.cycle, n, mode, rangeOf(l));
     if (m === now || (held && vehicles(t.cycle, m) > have)) continue;
     const v = estimate(l, t, m).net;
     if (v > top) {
@@ -122,7 +129,7 @@ export function plan(l, t, held = false) {
 // lines, which start at the standard service.
 export function settled(l, t) {
   const mode = l.mode ?? 0,
-    [lo, hi] = range[mode] ?? range[0];
+    [lo, hi] = rangeOf(l);
   if (!t || !t.cycle) return estimate(l, t || {}, every(l));
   let top = estimate(l, t, every(l));
   for (let m = lo; m <= hi; m += 0.5) {

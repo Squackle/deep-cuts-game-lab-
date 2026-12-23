@@ -969,7 +969,11 @@ export function forecast(state, data) {
   const { ride: grant, build } = grants(lines, stats),
     owed = interest(state),
     // Freight trains on your old corridors pay a fee per km (corridors.mjs).
-    hauls = freightFee(stats);
+    hauls = freightFee(stats),
+    // Real networks (scenario.mjs): the agency's local sales tax, and what it
+    // spends on services the game doesn't run (paratransit, vanpool).
+    levy = state.levy || 0,
+    overhead = state.overhead || 0;
   return {
     stats,
     rides,
@@ -996,7 +1000,11 @@ export function forecast(state, data) {
     lots,
     parkingNet,
     freight: hauls,
+    levy,
+    overhead,
     net:
+      levy -
+      overhead +
       hauls +
       grant +
       build +

@@ -163,6 +163,7 @@ import { fit as fitStore } from "./saves.mjs";
 import { repairSave } from "./repair.mjs";
 import { reroute, shares, sharedLeg, sharing, path as trackPath } from "./reroute.mjs";
 import { choose, downtown, hubs, ideas, people, reserve, shortlist, watchKey, watchOn } from "./watch.mjs";
+import { agencies, realOn, realState, realUrl } from "./scenario.mjs";
 const $ = (id) => document.getElementById(id);
 // #net=… opens someone's shared network in a copy that is never saved. It
 // runs like the sandbox, without reading or writing either save.
@@ -171,14 +172,20 @@ const viewing = !!shared && !shared.error;
 // ?sandbox opens the no-budget sandbox, in its own save slot.
 const sandbox = sandboxOn(location.search) || viewing;
 // ?watch: the computer plays a city of its own, saved apart (watch.mjs).
-const watching = !sandbox && watchOn(location.search);
+// ?real=capmetro or ?real=via: start as the real agency today (scenario.mjs).
+const realId = sandbox ? null : realOn(location.search),
+  real = !!realId,
+  agency = real ? agencies[realId] : null;
+const watching = !sandbox && !real && watchOn(location.search);
 // ?daily opens today's shared map, in its own save slot (see daily.mjs).
-const dailyMode = !sandbox && !watching && dailyOn(location.search),
+const dailyMode = !sandbox && !real && !watching && dailyOn(location.search),
   day = dailyMode ? today() : "";
 const key = viewing
     ? null
     : sandbox
       ? sandboxKey
+      : real
+        ? agency.key
       : watching
         ? watchKey
         : dailyMode
@@ -294,7 +301,7 @@ const saves =
     ? null
     : createSaves({
         store: localStorage,
-        mode: sandbox ? "sandbox" : "city",
+        mode: sandbox ? "sandbox" : real ? realId : "city",
         key,
         notify,
         when: readyOn,
@@ -306,6 +313,14 @@ try {
 } catch {}
 let s = sandbox ? sandboxState() : dailyMode ? dailyState(day) : initial,
   fresh = true;
+// A real network with no save yet starts from its schedule file.
+if (real && !localStorage.getItem(key))
+  try {
+    const net = await (await fetch("scenarios/" + realId + ".json")).json();
+    s = realState(realId, net);
+  } catch {
+    s = { ...initial, real: realId };
+  }
 if (viewing) {
   s.lines = shared.lines;
   s.stations = shared.stations;
@@ -332,6 +347,7 @@ if (dailyMode) {
 }
 // The sandbox skips the guide; it has its own paragraph there.
 if (sandbox) (prepare(s), (fresh = false));
+if (real) fresh = false;
 // Watch needs no guide or tips: nobody is playing.
 if (watching) (fresh = false), (s.coached = true), (s.manager = true);
 // A visit that ended without leaving the page (the tab crashed or ran out of
@@ -960,8 +976,9 @@ function refresh() {
   finish(false);
 }
 function goals() {
-  // The sandbox has no milestones, grants or challenges.
-  if (sandbox) return;
+  // The sandbox has no milestones, grants or challenges, and real agencies
+  // get no game rewards: their money is their own.
+  if (sandbox || real) return;
   // Jobs within reach of a named place, for the jobs goal (only when a goal
   // may use it this month).
   const from = s.lines.length ? reachFrom(s) : null;
@@ -1982,7 +1999,9 @@ function resetRoute() {
 }
 // Station dots are small; fingers need a wider catch radius than a mouse.
 const reach = matchMedia("(pointer: coarse)").matches ? 34 : 18;
-const lineName = (l) => modes[l.mode][0] + " " + (l.id | 0);
+// Real routes keep their own number (scenario.mjs).
+const lineName = (l) =>
+  modes[l.mode][0] + " " + (l.name ? String(l.name).slice(0, 12) : l.id | 0);
 // How a rail line is built, most track first, and its tunnel portals.
 function alignment(l) {
   const legs = l.legs?.length === l.points.length - 1 ? l.legs : null;
@@ -5217,10 +5236,15 @@ function setup() {
   on("minus", () => map.zoom(1 / 1.5));
   on("center", () => {
     if (dailyMode) return lookAt();
-    map.go(0);
-    $("city").selectedIndex = 0;
+    map.go(agency?.home || 0);
+    $("city").selectedIndex = agency?.home || 0;
   });
   $("city").onchange = () => map.go($("city").selectedIndex);
+  // San Antonio for VIA: the map opens on the agency's city.
+  if (agency?.home) {
+    map.go(agency.home);
+    $("city").selectedIndex = agency.home;
+  }
   $("layers").innerHTML =
     icon("M2 7l10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5") + "Layers";
   on("layers", () => ($("legend").hidden = !$("legend").hidden));
@@ -5354,6 +5378,29 @@ function setup() {
     $("where").textContent = "#" + s.daily.n + " · " + s.daily.place;
     $("reset").textContent = "Restart today's map";
   }
+  // Real networks: the bus in the header, and the guide's two buttons.
+  document.body.classList.toggle("real", real);
+  $("real-go").innerHTML = real
+    ? icon("M3 11l9-8 9 8M5 10v10h14V10M10 20v-6h4v6")
+    : icon("M6 4h12a2 2 0 0 1 2 2v10H4V6a2 2 0 0 1 2-2M4 11h16M8 19v2M16 19v2M4 16h16v3H4z");
+  $("real-go").title = $("real-go").ariaLabel = real
+    ? "Back to my city"
+    : "Real networks · CapMetro or VIA today";
+  const toReal = (id) => () => {
+    save();
+    location.href = realUrl(viewing ? location.href.split("#")[0] : location.href, id);
+  };
+  on("real-go", real ? toReal("") : () => {
+    document.querySelector("dialog").showModal();
+    $("real-help").scrollIntoView();
+  });
+  on("real-capmetro", toReal(realId === "capmetro" ? "" : "capmetro"));
+  on("real-via", toReal(realId === "via" ? "" : "via"));
+  if (real) {
+    $("real-" + realId).textContent = "Back to my city";
+    $("where").textContent = agency.name + " · " + agency.city;
+    $("reset").textContent = "Restart " + agency.name;
+  }
   $("sandbox").innerHTML = sandbox
     ? icon("M3 11l9-8 9 8M5 10v10h14V10M10 20v-6h4v6")
     : icon("M4 20h16M6 20l2-9h8l2 9M9 11V7a3 3 0 0 1 6 0v4");
@@ -5379,7 +5426,9 @@ function setup() {
   on("reset", () => {
     if (
       confirm(
-        sandbox
+        real
+          ? "Start " + agency.name + " again from today's network? Your city is not touched."
+          : sandbox
           ? "Clear the sandbox and start a blank one? Your city is not touched."
           : dailyMode
             ? "Start today's map again? Only your first finished run is scored. Your city is not touched."

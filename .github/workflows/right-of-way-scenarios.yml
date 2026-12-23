@@ -1,0 +1,40 @@
+name: Right of Way real networks
+# Builds the CapMetro and VIA start scenarios (right-of-way/scenarios/*.json) from each
+# agency's public GTFS schedule and commits them to the branch. Runs when scenarios.py
+# changes on a claude/ or game/ branch, or by hand to pick up a new schedule.
+on:
+  push:
+    branches: ['claude/**', 'game/right-of-way-**']
+    paths:
+      - 'right-of-way/scenarios.py'
+      - '.github/workflows/right-of-way-scenarios.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: right-of-way-scenarios-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.ref }}
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Build scenarios
+        working-directory: right-of-way
+        run: PYTHONDONTWRITEBYTECODE=1 python -u scenarios.py
+      - name: Sizes
+        run: ls -la right-of-way/scenarios
+      - name: Commit
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
+          git add right-of-way/scenarios
+          if git diff --cached --quiet; then echo "No changes"; exit 0; fi
+          git commit -m "Right of Way: rebuild CapMetro and VIA networks (scenarios.py)"
+          for i in 1 2 3; do git pull --rebase origin "${GITHUB_REF_NAME}" && git push && exit 0; sleep 10; done; exit 1
