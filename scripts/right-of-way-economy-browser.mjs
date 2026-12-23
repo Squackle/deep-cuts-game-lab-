@@ -153,8 +153,8 @@ assert.deepEqual(fit, { nav: true, panel: true, head: "none" });
 await phone.locator("#fu0").tap();
 assert.notEqual(await phone.locator("#mf0").inputValue(), "", "fare stepper works by tap");
 assert.deepEqual(errors, []);
-// Next grant at 10k with fares under 25% of running costs: a padlock shows
-// fares now against the 25% needed, in the header and on the ladder.
+// Next grant at 10k with fares under 17% of running costs: a padlock shows
+// fares now against the 17% needed, in the header and on the ladder.
 // A fresh phone, since the open page saves its own game when it unloads.
 const held = JSON.parse(await phone.evaluate(() => localStorage.getItem("right-of-way.tx.1")));
 held.reached = [1000, 2500, 5000];
@@ -171,13 +171,13 @@ await phone.addInitScript((g) => {
 }, JSON.stringify(held));
 await phone.goto(url);
 await phone.waitForFunction(() => document.querySelector(".stat .gate"), null, { timeout: 90000 });
-assert.match(await phone.locator(".stat .gate").innerText(), /^\s*0\/25%\s*$/);
+assert.match(await phone.locator(".stat .gate").innerText(), /^\s*0\/17%\s*$/);
 assert.ok(await phone.locator("#goalbar.held").count(), "held grant colours the bar");
 const title = await phone.locator("#rides").evaluate((e) => e.parentNode.title);
-assert.match(title, /fares covering 25% of running costs, now 0%/);
+assert.match(title, /fares covering 17% of running costs, now 0%/);
 await phone.evaluate(() => document.querySelectorAll("dialog[open]").forEach((d) => d.close()));
 await phone.locator("#tab1").tap();
-assert.match(await phone.locator(".ladder .next").innerText(), /25% fares/i);
+assert.match(await phone.locator(".ladder .next").innerText(), /17% fares/i);
 await phone.screenshot({ path: process.env.SHOT_DIR ? process.env.SHOT_DIR + "/gate.png" : "/tmp/row-gate.png" });
 assert.deepEqual(errors, []);
 await browser.close();

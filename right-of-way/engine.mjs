@@ -526,6 +526,30 @@ function catchment(data, zones) {
 
 // state.traffic is last forecast's result.traffic: the share of each district's
 // commuters still driving. Fewer cars make driving there a little quicker.
+// Each zone's pull on new homes and jobs from across the region: the same sum
+// every month and every fare tried, so it is worked out once per zone.
+const pulls = new WeakMap();
+function pull(data, id) {
+  let m = pulls.get(data);
+  if (!m) pulls.set(data, (m = new Map()));
+  let t = m.get(id);
+  if (t) return t;
+  const { zones, home, work } = data,
+    [x, y] = zones[id],
+    near = new Float64Array(zones.length);
+  t = [0, 0, near];
+  for (let b = 0; b < zones.length; b++) {
+    const d = (near[b] = Math.exp(
+      -Math.hypot(zones[b][0] - x, zones[b][1] - y) / 11000,
+    ));
+    t[0] += work[b] * d;
+    t[1] += home[b] * d;
+  }
+  // About 185 KB a zone: keep the newest 64.
+  if (m.size >= 64) m.delete(m.keys().next().value);
+  m.set(id, t);
+  return t;
+}
 export function forecast(state, data) {
   const { lines, sites, owned, manager, month = 0, traffic = {}, cut } = state;
   const { zones, home, work, links } = data;
@@ -657,21 +681,15 @@ export function forecast(state, data) {
   // New projects use a separate gravity approximation, including unreachable destinations.
   for (const [id, counts] of added) {
     if (!access[id]) continue;
-    const [x, y] = zones[id];
     counts.forEach((count, k) => {
       if (!count) return;
-      let total = 0;
-      const from = k ? home : work;
-      for (let b = 0; b < zones.length; b++)
-        total +=
-          from[b] *
-          Math.exp(-Math.hypot(zones[b][0] - x, zones[b][1] - y) / 11000);
+      const from = k ? home : work,
+        p = pull(data, id),
+        total = p[k],
+        near = p[2];
       if (!total) return;
       for (const b of served) {
-        const w =
-          (from[b] *
-            Math.exp(-Math.hypot(zones[b][0] - x, zones[b][1] - y) / 11000)) /
-          total;
+        const w = (from[b] * near[b]) / total;
         assign(k ? b : id, k ? id : b, count * w);
       }
     });

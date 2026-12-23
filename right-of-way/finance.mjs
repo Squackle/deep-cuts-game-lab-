@@ -201,7 +201,7 @@ export const withFare = (lines, i, fare) =>
   lines.map((l, j) => (j === i ? { ...l, fare } : l));
 
 // points: [{ fare, net, rides, recovery }]. Most money: highest monthly net.
-// Most riders: most rides while fares still cover a quarter of running costs
+// Most riders: most rides while fares still cover the US average share of running costs
 // (what ride milestones from 10,000 need across the network).
 export function bestFares(points) {
   if (!points.length) return {};

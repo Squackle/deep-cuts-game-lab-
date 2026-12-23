@@ -9,7 +9,8 @@ let data, roads;
 self.onmessage = ({ data: m }) => {
   if (m.kind === "load") {
     data = census(m.zones, m.od);
-    roads = streets(m.graph);
+    // Max profit's extra workers only forecast, so they skip the street graph.
+    roads = m.graph ? streets(m.graph) : null;
     setOld(m.old ? { old: m.old } : null);
     return;
   }
@@ -24,6 +25,11 @@ self.onmessage = ({ data: m }) => {
       id: m.id,
       reach: compare(m.lines, m.plan, data, m.origin, m.opts),
     });
+  // Max profit: only the month's net, without build grants.
+  if (m.kind === "net") {
+    const r = forecast(m.state, data);
+    return self.postMessage({ id: m.id, net: r.net - (r.build || 0) });
+  }
   // settle: the last line is a plan, forecast at the service it would run.
   const result = (m.settle ? planned : forecast)(m.state, data);
   // Sites travel as copies, so parking results go back keyed by position.

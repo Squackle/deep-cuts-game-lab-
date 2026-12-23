@@ -7,7 +7,10 @@ export const rules = {
   rideGrant: 15, // most ride grant per weekday ride, paid on 22 days a month
   fareMatch: 3, // ride grant per $1 of fares
   rideBase: 4, // ride grant per ride once riders pay $1 on average (less below)
-  recovery: 0.25, // ride milestones from 10k need network fares covering this share of running costs
+  // Ride milestones from 10k need network fares covering this share of running
+  // costs: the US average, 17% in 2023 (APTA 2025 Fact Book from the National
+  // Transit Database: $10.59B in fares against $61.49B to run, all modes).
+  recovery: 0.17,
   buildShare: 0.6, // build grants repay up to 60% of what a line cost
   buildPerRide: 40, // ...at $40 per weekday ride delivered
   loanRate: 0.05 / 12,
@@ -225,7 +228,8 @@ export function intercity(lines, stats, data, scale = [], price = null) {
 }
 
 // Ride milestone grants from 10,000 rides on (the $500M regional grant and
-// above) need fares covering a quarter of running costs across the network.
+// above) need fares covering the US average share of running costs (rules.recovery)
+// across the network.
 export const fareGate = 10000;
 export function coversFares(results) {
   return results.farebox >= rules.recovery * results.ops;
