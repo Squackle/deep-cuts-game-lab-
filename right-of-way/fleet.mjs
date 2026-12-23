@@ -40,6 +40,9 @@ export const hold = 12;
 // Steps it tries each month: fewer vehicles, the same, more.
 export const tries = [0.67, 0.8, 1, 1.25, 1.5];
 
+// Riders left behind: the busiest hour over full, or riders who would come
+// if there were room (engine.mjs demand) above those carried.
+export const full = (t) => (t?.top || 0) > 1.05 || (t?.demand || 0) > 1.05 * (t?.rides || 0);
 const clamp = (n, [lo, hi]) => Math.min(hi, Math.max(lo, n));
 // Routes imported from a real schedule (scenario.mjs) may run as rarely as
 // they do today: hourly at most.
@@ -80,7 +83,7 @@ export function estimate(l, t, minutes) {
     fares = trips * paid,
     fleet = t.cycle ? vehicles(t.cycle, minutes) : 0,
     costs = fleet * perVehicle,
-    grant = rideGrant(trips, fares),
+    grant = rideGrant(trips, fares, costs),
     build = Math.min(left, (trips / 1e6) * rules.buildPerRide);
   return {
     every: minutes,
@@ -108,21 +111,34 @@ export function plan(l, t, held = false) {
   const mode = l.mode ?? 0,
     have = vehicles(t.cycle, now),
     fleets = new Set([have, have - 1, have + 1, ...tries.map((f) => Math.round(have / f))]);
-  const here = estimate(l, t, now).net;
+  const cur = estimate(l, t, now),
+    here = cur.net;
   let best = now,
-    top = here;
+    top = here,
+    more = null;
+  // Grants make up what a line's fares don't cover, up to a limit, so a
+  // subsidised line often earns the same at several services. Then a line
+  // leaving riders behind at the busiest hour runs the service that carries
+  // the most (2% more at least), as an agency would (Logan, Dec 23 2026: a
+  // full airport line never added vehicles); any other runs the one that
+  // needs the least grant, so quiet lines still thin out.
+  const need = Math.max(margin.least, margin.share * (t.expense || 0)),
+    crowded = full(t);
   for (const n of fleets) {
     if (n < 1 || (held && n > have)) continue;
     const m = tightest(t.cycle, n, mode, rangeOf(l));
     if (m === now || (held && vehicles(t.cycle, m) > have)) continue;
-    const v = estimate(l, t, m).net;
-    if (v > top) {
-      top = v;
+    const v = estimate(l, t, m);
+    if (v.net > top) {
+      top = v.net;
       best = m;
     }
+    if (crowded) {
+      if (m < now && v.net >= here - need && v.riders >= 1.02 * cur.riders && (!more || v.riders > more.riders)) more = v;
+    } else if (m > now && v.net >= here - 1e-6 && v.grant <= cur.grant - need && (!more || v.grant < more.grant)) more = v;
   }
-  const need = Math.max(margin.least, margin.share * (t.expense || 0));
-  return top - here >= need ? best : now;
+  if (top - here >= need) return best;
+  return more ? more.every : now;
 }
 
 // The service a line settles at once the monthly scaler has had its way: every
@@ -132,10 +148,14 @@ export function settled(l, t) {
   const mode = l.mode ?? 0,
     [lo, hi] = rangeOf(l);
   if (!t || !t.cycle) return estimate(l, t || {}, every(l));
+  // Most money first; at the same money (a grant topping fares up to the
+  // running costs), the most riders on a line leaving riders behind, as
+  // plan() does.
+  const crowded = full(t);
   let top = estimate(l, t, every(l));
   for (let m = lo; m <= hi; m += 0.5) {
     const v = estimate(l, t, m);
-    if (v.net > top.net) top = v;
+    if (v.net > top.net + 1e-6 || (crowded && v.net >= top.net - 1e-6 && v.riders > 1.02 * top.riders)) top = v;
   }
   return top;
 }
@@ -156,7 +176,10 @@ export function adjust(state, results) {
     delete l.trial;
     if (trial && trial.to === before && t.cycle && Math.abs(t.cycle - trial.cycle) < 1) {
       const need = Math.max(margin.least, margin.share * (t.expense || 0));
-      if (estimate(l, t, before).net < trial.net - need) {
+      const now = estimate(l, t, before).net;
+      // Off again when the line earns less, or earns no more and carries no
+      // more riders: vehicles that carry nobody new aren't worth a grant.
+      if (now < trial.net - need || (now <= trial.net + need && (t.rides || 0) < 1.02 * (trial.rides || 0))) {
         l.every = trial.from;
         l.hold = month + hold;
         const added = vehicles(t.cycle, trial.from) - vehicles(t.cycle, before);
@@ -170,7 +193,7 @@ export function adjust(state, results) {
     const was = vehicles(t.cycle, before),
       now = vehicles(t.cycle, next);
     l.every = next;
-    if (now > was) l.trial = { from: before, to: next, cycle: t.cycle, net: estimate(l, t, before).net };
+    if (now > was) l.trial = { from: before, to: next, cycle: t.cycle, net: estimate(l, t, before).net, rides: t.rides || 0 };
     changed.push({ line: l, added: now - was });
   });
   return changed;

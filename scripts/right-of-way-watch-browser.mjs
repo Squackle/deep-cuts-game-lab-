@@ -312,8 +312,36 @@ test("computer: fifty years at hyperspeed never rebuilds a line it closed", { ti
         !(b.month > c.month && ((near(b.a, c.a) && near(b.b, c.b)) || (near(b.a, c.b) && near(b.b, c.a)))),
         "rebuilt a line it closed in month " + c.month,
       );
-  console.log("LOOP closed " + w.closed.length + ", built " + w.built.length + " by month " + w.month);
+  console.log("LOOP closed " + w.closed.length + ", built " + w.built.length + ", fare changes " + w.fares + " by month " + w.month + ", cash " + Math.round(w.cash));
   assert.ok(w.built.length >= 5, "it keeps building with money in hand: " + w.built.length);
+  // Logan, Dec 23 2026: every line kept the default fare.
+  assert.ok(w.fares >= 1, "it tunes fares");
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+// Logan's run, Dec 23 2026: a new city built one line in 30 years, and a city
+// with $62B kept "saving up": it dropped every idea once priced, so it ran out.
+test("computer: a new city keeps building for 30 years at hyperspeed", { timeout: 600000 }, async () => {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  if (access)
+    await context.route(new URL(url).origin + "/**", (route) =>
+      route.continue({ headers: { ...route.request().headers(), ...access } }),
+    );
+  const page = await context.newPage();
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.addInitScript(() => {
+    if (!sessionStorage.getItem("seeded")) localStorage.clear(), sessionStorage.setItem("seeded", "1");
+  });
+  await page.goto(url + "?watch");
+  await ready(page);
+  await page.waitForFunction(() => document.querySelector("#jump50"), null, { timeout: 60000 });
+  await page.click("#jump50");
+  await page.waitForFunction(() => window.__rightOfWayWatch().month >= 360, null, { timeout: 480000 });
+  const w = await page.evaluate(() => window.__rightOfWayWatch());
+  console.log("FRESH built " + w.built.length + ", lines " + w.kinds.length + ", cash " + Math.round(w.cash) + ", debt " + Math.round(w.debt));
+  assert.ok(w.built.length >= 4, "it keeps building: " + w.built.length);
   assert.deepEqual(errors, []);
   await context.close();
 });

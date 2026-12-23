@@ -97,7 +97,10 @@ test("PC: the guide opens today's map at its town, career untouched", async () =
   assert.match(card, new RegExp(m.place));
   assert.match(card, /120mo/);
   assert.match(card, new RegExp("\\$" + m.cash.toLocaleString("en-US") + "M"));
-  assert.equal((await page.locator("#cash").innerText()).replace(/[^\d.]/g, ""), m.cash.toFixed(2));
+  // $1,000M and up reads in billions ($1.20B).
+  const shown = await page.locator("#cash").innerText(),
+    n = +shown.replace(/[^\d.]/g, "") * (/B/.test(shown) ? 1000 : 1);
+  assert.ok(Math.abs(n - m.cash) < (m.cash >= 1000 ? 10 : 0.01), shown + " vs " + m.cash);
   await page.waitForTimeout(500);
   await shot(page, "daily-start");
   const saved = JSON.parse(await stored(page, DAILY));

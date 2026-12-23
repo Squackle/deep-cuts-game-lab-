@@ -136,7 +136,7 @@ test("the plain address opens the menu: town, settings, then a new city there", 
   await page.click("#m-set-x");
   await Promise.all([page.waitForURL(/\?play$/), page.click("#m-new")]);
   await ready(page);
-  assert.match(await page.textContent("#cash"), /1,?200/);
+  assert.match(await page.textContent("#cash"), /1,?200|1\.20B/);
   assert.equal(await page.getAttribute("#center", "title"), "Return to Kyle");
   // Back on the menu, Continue names the town.
   await page.goto(url);
