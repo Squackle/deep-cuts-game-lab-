@@ -24,10 +24,10 @@ AGENCIES = {
 UA = {'User-Agent': 'right-of-way-scenarios/1.0'}
 # Weekday service counted from 6 am to 7 pm.
 DAY = (6 * 3600, 19 * 3600)
-# Local buses keep a stop about every 800 m, the walk a game bus stop serves (real stops
+# Local buses keep a stop about every 1 km, a little over the walk a game bus stop serves (real stops
 # are 250-400 m apart; with every one the forecast takes most of a second). Rapid and
 # rail lines keep every stop.
-THIN = 800
+THIN = 1000
 # Routes with fewer weekday daytime trips than this (peak-only expresses, school
 # trippers) are left out: the game runs every line all day.
 LEAST = 6
