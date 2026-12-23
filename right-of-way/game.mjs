@@ -1485,7 +1485,7 @@ function pickTrack(t, mode, done) {
         run = 0;
       for (let j = 1; j < path.length; j++) {
         run += distance(path[j - 1], path[j]);
-        if (run < 1200 && j < path.length - 1) continue;
+        if (run < 600 && j < path.length - 1) continue;
         const piece = path.slice(from, j + 1);
         parts.push(() => {
           const v = impact(piece, true, db, cleared, onStreet, onRailway);
