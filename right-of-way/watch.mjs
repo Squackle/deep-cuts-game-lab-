@@ -5,6 +5,9 @@
 
 export const watchOn = (search = "") =>
   new URLSearchParams(search).has("watch");
+// ?watch=mine: the computer takes over your own city from where you left it
+// (Logan, Dec 23 2026), after you confirm and a backup is saved.
+export const watchMine = (search = "") => new URLSearchParams(search).get("watch") === "mine";
 // .2: the city the first planner built is set aside (Dec 23 2026); .3 after
 // airports, regional ends and building types changed the same day.
 export const watchKey = "right-of-way.watch.3";

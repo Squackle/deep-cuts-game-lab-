@@ -655,6 +655,51 @@ dialog {
 dialog::backdrop {
   background: #0b252d88;
 }
+#takeBox {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: grid;
+  place-items: center;
+  background: #0b252d88;
+}
+#takeBox[hidden] {
+  display: none;
+}
+#takeBox > div {
+  width: min(380px, 92vw);
+  padding: 24px;
+  background: #fffefa;
+  border-radius: 14px;
+  box-shadow: var(--shadow);
+}
+#takeBox h3 {
+  margin: 0 0 8px;
+}
+#takeBox p {
+  margin: 0 0 16px;
+  color: #4a5b61;
+}
+.takeRow {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.takeRow button {
+  flex: 1;
+  padding: 10px 8px;
+  border-radius: 8px;
+  border: 1px solid #c9d5da;
+  background: white;
+  font: inherit;
+  cursor: pointer;
+}
+#takeGo {
+  background: #0b6b6b;
+  border-color: #0b6b6b;
+  color: white;
+  font-weight: 600;
+}
 #close {
   float: right;
 }
