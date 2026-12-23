@@ -345,7 +345,7 @@ function issue(s, r, n) {
 }
 
 // First-visit coach: 4 steps, each done when the player has acted.
-// ctx: {draft, playing}. A confirmed route is built over a few months, then
+// ctx: {draft, playing}. A confirmed route is built over months or years, then
 // put on a line.
 const building = (s) => (s.works || []).length > 0;
 export const coach = [

@@ -291,7 +291,7 @@ test("an open line can be extended and shortened", async () => {
   const cash = (await saved(page)).cash;
   // Build, confirm, then the new stop and track are built before use.
   await page.click("#open");
-  await page.locator("#confirmBox", { hasText: "mo" }).waitFor();
+  await page.locator("#confirmBox", { hasText: /\d (mo|yr)/ }).waitFor();
   await page.click("#open");
   let s = await saved(page);
   assert.equal(s.works.length, 1);
@@ -674,7 +674,8 @@ for (const [name, opts] of [
     await build.click();
     const box = page.locator("#confirmBox");
     await box.waitFor();
-    assert.match(await box.innerText(), /\d+ mo/);
+    // Build time in months, or years past two (rail takes years).
+    assert.match(await box.innerText(), /\d+(\.\d)? (mo|yr)/);
     await shot(page, name + "-build-confirm");
     // Back leaves the plan as it was; Build again, then Confirm.
     await page.click("#back");
@@ -700,7 +701,8 @@ for (const [name, opts] of [
     await shot(page, name + "-under-construction");
     await page.click("#sp2");
     const use = page.locator("#use", { hasText: "New line" });
-    await use.waitFor({ timeout: 40000 });
+    // A few years of construction at one second a month.
+    await use.waitFor({ timeout: 75000 });
     await page.click("#sp0");
     s = await saved(page);
     assert.ok(s.works[0].ready);
@@ -728,7 +730,7 @@ for (const [name, opts] of [
     await page.click("#open");
     await page.click("#sp2");
     const extend = page.locator(".work button", { hasText: "Extend" });
-    await extend.waitFor({ timeout: 40000 });
+    await extend.waitFor({ timeout: 75000 });
     await page.click("#sp0");
     await extend.click();
     s = await saved(page);

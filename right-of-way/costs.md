@@ -1,0 +1,79 @@
+# Right of Way: where the build costs and times come from
+
+Checked Dec 23 2026. Prices are in US dollars. Laws are left out on purpose:
+the game shows what transit can cost when it is built the way the cheapest
+high-wage countries build it, so it can be used to argue for changing how US
+agencies build.
+
+## Build costs: high-wage Europe by default
+
+The game's prices follow the Nordic countries and Switzerland. They pay high
+wages and have strong labour laws, and still build for a fraction of US
+prices. The Transit Costs Project puts the gap down to how projects are run,
+not to wages: agencies there keep experienced engineers in-house, use standard
+designs, and build stations no bigger than the trains need. In New York,
+design and management consultants came to 21% of construction costs, against
+5–10% in France and about 10% in Italy and Istanbul. Labour is 40–60% of hard
+costs in New York and 19–30% in Sweden, Italy and Turkey.
+
+| Work | Real figures (all-in, per km) | Game (per km, before fleet) |
+| --- | --- | --- |
+| Tram / light rail at ground level | Odense 14.5 km for DKK 3.3bn, about $33M/km (opened 2022). Aarhus 12 km new track for DKK 2.4bn, about $34M/km (2013–2017) | $30M/km + $3M a stop |
+| Cut-and-cover | Oslo Løren line about $90–110M/km | +$60M/km, +$14M a stop |
+| Deep tunnel | Helsinki West Metro $115M/km, Stockholm metro extensions $130M/km, Copenhagen City Circle $220M/km, Oslo Fornebu $330M/km | +$115M/km, +$32M a stop (about $180M/km all-in) |
+| Viaduct | Few Nordic examples; about half a tunnel's cost (estimate, not re-checked) | +$35M/km, +$7M a stop |
+| Regional rail | Alon Levy lists Danish double track at $4.6M/km and Swedish high-speed plans at $14M/km; new lines with stations and structures run higher (game errs dear) | $22M/km + $10M a station |
+| High speed | European new lines about $25–45M/km (not re-checked) | $35M/km + $60M a station |
+| BRT | Busways with stations, roughly $5–15M/km (not re-checked) | $9M/km + $0.8M a stop |
+
+Portals and ramps between levels were cut to match (depth.mjs). Vehicle
+prices were left as they were: a bus about $0.65M, a light rail train $5M,
+a regional train $9M, a high-speed train $32M.
+
+## US today, shown beside it
+
+The Build panel shows the same work at today's US prices (usToday in
+engine.mjs): 3× for ground-level track and stations, 3.5× for viaducts and
+cut-and-cover, 4× for deep tunnels and portals, 1.3× for vehicles (Buy America
+rules), 1.3× for bus stops and 2× for BRT. Examples behind those multiples:
+the Green Line Extension near Boston, with no tunnel at all, cost $301M/km
+(Transit Costs Project). US tunnelled lines commonly run $500M–$1B+/km and the
+Southwest LRT in Minneapolis about $120M/km at ground level (not re-checked).
+
+## Construction times
+
+A route is now built over months or years (works.mjs buildMonths), capped at
+15 years:
+
+| Example | Game | Real |
+| --- | --- | --- |
+| Bus stops | 1 month | weeks to months |
+| 10 km BRT | about 13 months | 1–3 years |
+| 12–15 km tram | about 3 years | Aarhus Sept 2013 to Dec 2017 (planned for Aug 2016) |
+| 15 km deep metro | about 6.5 years | Copenhagen City Circle 2011–2019; Helsinki West Metro 2009–2017 (not re-checked) |
+| 60 km regional line | about 5.5 years | Copenhagen–Ringsted about 7 years (not re-checked) |
+| 200 km high speed | about 9 years | 7–10 years for European new lines (not re-checked) |
+
+The game runs in monthly ticks (5 seconds a month at normal speed, 1 second
+fast), so a three-year tram line is about 36 seconds on fast.
+
+## Checked and left as they are
+
+- Starting fares: bus $1.25 (CapMetro's fare), BRT $2, light rail $2.50,
+  regional $6, high speed $25.
+- Land: from 2024 Texas county appraisal records (valuation.py, rates.mjs).
+- Buildings: hard costs about $175–238 a sq ft before height, 24% soft costs,
+  rents of $1,550 a home a month; build times of about 1.5–2 years for a
+  six-storey block. These look in range for Austin; not re-checked against
+  a source in this pass.
+- Running costs per vehicle hour (bus $155, light rail $550 a train) were not
+  re-checked against the National Transit Database in this pass.
+- The fare-recovery bar and Max profit are being reworked separately.
+
+## Sources
+
+- Transit Costs Project final report: https://transitcosts.com/?p=14795
+- Alon Levy, Construction costs in the Nordic countries: https://pedestrianobservations.com/2019/05/03/construction-costs-in-the-nordic-countries/
+- Odense light rail case study (Cambridge Connect, June 2024): https://cambridge-connect.uk/wp-content/uploads/2024/08/Case-Study-Odense-11Jun2024.pdf
+- Aarhus Letbane: https://en.wikipedia.org/wiki/Aarhus_Letbane
+- Eno Center transit construction cost summary: https://enotrans.org/?p=12102

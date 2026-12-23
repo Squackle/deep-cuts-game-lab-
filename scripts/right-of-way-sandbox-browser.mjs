@@ -134,7 +134,7 @@ test("computer: sandbox opens from the guide, builds a line at once and leaves t
   await page.mouse.click(...(await at(page, [2560, 80])));
   await page.click("#open");
   await page.waitForSelector("#confirmBox");
-  assert.match(await page.locator("#confirmBox").innerText(), /\d+ mo/);
+  assert.match(await page.locator("#confirmBox").innerText(), /\d+(\.\d)? (mo|yr)/);
   await page.click("#back");
   // The Money tab has no debt or borrowing in the sandbox.
   await page.click("#tab4");
