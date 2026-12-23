@@ -26,13 +26,14 @@ export const kindsOf = (r) =>
 // Portal and ramp structures, $M, where track changes level at a station.
 // Deep tunnels need a long ramp and a boring launch box; leaving a viaduct
 // for a tunnel needs the ramp down as well as the portal.
+// High-wage Europe prices, as for track (engine.mjs).
 const costs = {
-  "surface|cut": 20,
-  "surface|deep": 55,
-  "elevated|cut": 35,
-  "elevated|deep": 70,
-  "cut|deep": 30,
-  "surface|elevated": 10,
+  "surface|cut": 9,
+  "surface|deep": 22,
+  "elevated|cut": 14,
+  "elevated|deep": 28,
+  "cut|deep": 12,
+  "surface|elevated": 4,
 };
 // Heavier, longer structures for regional and high-speed trains.
 const scale = [0, 0, 1, 1.3, 1.6];

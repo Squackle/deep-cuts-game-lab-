@@ -152,7 +152,7 @@ test("computer: a line moves onto another line's track, pays only for new track,
   await page.mouse.click(...(await spot(page, n1)));
   // "Build changes", or "Clear & build" where the new stretch buys out buildings.
   await page.locator("#open", { hasText: /build/i }).click();
-  await page.locator("#confirmBox", { hasText: "mo" }).waitFor();
+  await page.locator("#confirmBox", { hasText: /\d (mo|yr)/ }).waitFor();
   await page.click("#open");
   const s = await stored(page);
   assert.equal(s.works.length, 1);

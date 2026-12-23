@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { reroute, section, sharedLeg, sharing, path } from "../right-of-way/reroute.mjs";
 import { repairRoute, repairSave, unspike } from "../right-of-way/repair.mjs";
-import { quote, distance } from "../right-of-way/engine.mjs";
+import { quote, distance, modes } from "../right-of-way/engine.mjs";
 import { ribbons } from "../right-of-way/ribbons.mjs";
 import { kindAt } from "../right-of-way/depth.mjs";
 
@@ -82,7 +82,7 @@ test("shared track is not paid for again", () => {
   // Red's own track and orange's are there; only the joining stretch is new.
   assert.ok(fig.off > 3 && fig.off < 4.6, "new km " + fig.off);
   assert.ok(fig.borrowed > 5, "km on orange's track " + fig.borrowed);
-  assert.ok(fig.saved > 5 * 76, "the light rail rate is saved on it: " + fig.saved);
+  assert.ok(fig.saved > 5 * modes[2][2], "the light rail rate is saved on it: " + fig.saved);
   // The line unchanged: nothing new, nothing borrowed.
   const still = sharing(red, path(red), others);
   assert.ok(still.off < 0.05 && still.borrowed < 0.05);
