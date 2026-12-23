@@ -1577,7 +1577,9 @@ function autoplayNow() {
   // Finished construction goes straight onto a new line.
   for (const w of (s.works || []).slice())
     if (w.ready && w.line == null) {
-      const l = assign(s, w, null);
+      const floor = w.floor,
+        l = assign(s, w, null);
+      if (l && floor) l.floor = true;
       if (l) {
         notify(lineName(l) + " opens · " + l.points.length + " stops");
         sound.play("open");
@@ -1599,6 +1601,7 @@ function autoplayNow() {
   if (changed) (save(), refreshLater(), worksBadge());
   measureAims();
   if (bot.busy) return;
+  if (s.month >= (bot.reviewAt || 0) && reviewLine()) return;
   const t1 = performance.now(),
     courted = courtEmployer();
   spike("court", t1);
@@ -1653,6 +1656,84 @@ function borrowFor(cost) {
   if (short <= 0) return true;
   if (short > room()) return false;
   borrow(s, seen(), short);
+  return true;
+}
+// Every line on the map, yours too, is judged in turn (Logan, Dec 23 2026:
+// "it needs to close lines or modify them at will"): every 6 months the next
+// line at least two years old is forecast as it is, closed, without its first
+// or last stop, without stops it detours to, and with its bus legs on the
+// shortest streets; the change that adds most to the network's monthly net,
+// $30k or more, is made at once, with a notice. Vehicles and frequency are
+// set for every line each month already (fleet.mjs). Your city's backup from
+// the takeover is the way back.
+function reviewLine() {
+  bot.reviewAt = s.month + 6;
+  const old = s.lines.filter(
+    (l) => s.month - (l.opened ?? 0) >= 24 && !(s.works || []).some((w) => w.line === l.id),
+  );
+  if (!old.length) return false;
+  bot.reviewed = ((bot.reviewed ?? -1) + 1) % old.length;
+  const l = old[bot.reviewed],
+    i = s.lines.indexOf(l),
+    swap = (v) => s.lines.map((o, j) => (j === i ? { ...o, ...v } : o)),
+    keep = l.mode >= 2,
+    street = (a, b) => roads.route(roads.snap(a, 0), roads.snap(b, 0), l.mode < 3 ? s.owned : null),
+    tries = [{ what: "closed", lines: s.lines.filter((o) => o !== l) }],
+    legs = l.legs?.length === l.points.length - 1 ? l.legs : l.points.slice(1).map((q, j) => [l.points[j], q]),
+    base = { points: l.points, legs, kinds: l.kinds };
+  const add = (what, v) => v && typeof v === "object" && v.points.length >= 2 && tries.push({ what, v, lines: swap(v) });
+  // A line built for a goal stays open, though it may still change.
+  if (l.floor) tries.length = 0;
+  if (l.points.length >= 3) {
+    add("shortened", removeStop(base, 0, street, keep));
+    add("shortened", removeStop(base, l.points.length - 1, street, keep));
+  }
+  // Stops the route bends far out of its way to reach.
+  const length = (path) => path.slice(1).reduce((a, p, j) => a + distance(path[j], p), 0);
+  const detours = [];
+  for (let k = 1; k < l.points.length - 1; k++) {
+    const there = length(legs[k - 1]) + length(legs[k]),
+      direct = distance(l.points[k - 1], l.points[k + 1]);
+    if (direct > 300 && there > 1.8 * direct) detours.push([there / direct, k]);
+  }
+  detours.sort((a, b) => b[0] - a[0]);
+  for (const [, k] of detours.slice(0, 2)) add("straightened", removeStop(base, k, street, keep));
+  // Buses on the shortest streets between their stops.
+  if (l.mode < 2 && roads) {
+    const direct = l.points.slice(1).map((q, j) => street(l.points[j], q));
+    if (direct.every((v) => v?.length > 1) && length(joined(direct)) < 0.85 * length(joined(legs)))
+      add("straightened", { points: l.points, legs: direct });
+  }
+  if (!tries.length) return false;
+  bot.busy = true;
+  const net = (r) => (r?.stats || []).reduce((a, v) => a + (v.revenue || 0) + (v.grant || 0) - (v.expense || 0), 0);
+  let before = null,
+    n = 0;
+  const next = () => {
+    if (n === tries.length) return decide();
+    const v = tries[n++];
+    preview({ ...s, lines: v.lines }, (r) => ((v.net = net(r)), next()), true, "review");
+  };
+  const decide = () => {
+    bot.busy = false;
+    let best = null;
+    for (const v of tries) if (v.net - before >= 0.03 && (!best || v.net > best.net)) best = v;
+    if (!best || !s.lines.includes(l)) return;
+    const name = lineName(l),
+      gain = best.net - before;
+    if (best.what === "closed") s.lines.splice(s.lines.indexOf(l), 1);
+    else {
+      Object.assign(l, best.v);
+      if (!best.v.kinds) delete l.kinds;
+    }
+    bot.fix = name + " " + best.what + " · +" + money(gain) + "/mo";
+    notify(name + " " + best.what + " · network +" + money(gain) + "/mo");
+    sound.play("place");
+    save();
+    refreshLater();
+    think();
+  };
+  preview(s, (r) => ((before = net(r)), next()), true, "review");
   return true;
 }
 // Goals (aims.mjs), measured in the worker every 6 months and when a line opens.
@@ -1712,6 +1793,7 @@ function think() {
         esc(next) +
         "</p>" +
         (bot.land ? "<p>" + esc(bot.land) + "</p>" : "") +
+        (bot.fix ? "<p>" + esc(bot.fix) + "</p>" : "") +
         "<p>" + (s.debt > 0 ? "Debt " + money(s.debt) + " at 5% · repays above " + money(reserve + 3 * rules.loanStep) : "No debt") + " · can borrow " + money(room()) + "</p>" +
         (bot.options?.length
           ? '<ul class="ideas">' +
@@ -1948,6 +2030,8 @@ function planLine() {
       km: quote(line, s.owned).km,
       slow: pace(line),
     });
+    // Lines built for a goal it must meet aren't closed for losing money.
+    if (c.floor) w.floor = true;
     bot.target = line.points[Math.floor(line.points.length / 2)];
     bot.say =
       "Building " + lineWord(mode, c.kind) + " · fares " + signed(pick.fares) + " + blocks " + signed(pick.blocks) + "/mo · ready " + readyOn(w.done);

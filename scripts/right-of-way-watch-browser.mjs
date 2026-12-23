@@ -182,7 +182,18 @@ test("computer: the computer takes over your own city after you confirm", { time
   const page = await context.newPage();
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
-  const mine = JSON.stringify({ ...JSON.parse(city), cash: 900 });
+  // A bus out in the country that nobody rides: the computer closes it.
+  const mine = JSON.stringify({
+    ...JSON.parse(city),
+    cash: 900,
+    month: 40,
+    nextLine: 2,
+    lines: [
+      { id: 1, color: "#d1495b", mode: 0, fare: 1.25, method: "road", opened: 0, renewed: 0,
+        points: [[-60000, -40000], [-55000, -40000]], legs: [[[-60000, -40000], [-55000, -40000]]] },
+    ],
+    stations: [{ p: [-60000, -40000] }, { p: [-55000, -40000] }],
+  });
   await page.addInitScript(
     ([k, v]) => {
       if (!sessionStorage.getItem("seeded"))
@@ -210,11 +221,12 @@ test("computer: the computer takes over your own city after you confirm", { time
   await page.waitForFunction(
     (k) => {
       const v = JSON.parse(localStorage.getItem(k) || "{}");
-      return v.takeover && v.month > 9;
+      return v.takeover && v.month > 40 && !v.lines.some((l) => l.id === 1);
     },
     CAREER,
     { timeout: 120000 },
   );
+  assert.match(await page.locator("#think").innerText(), /closed/i, "it says what it closed");
   await shot(page, "watch-takeover");
   await Promise.all([page.waitForEvent("load"), page.click("#watch")]);
   assert.doesNotMatch(page.url(), /watch/);
