@@ -9,10 +9,14 @@ import { railGraph } from "./rails.mjs";
 import { track } from "./ways.mjs";
 import { measure } from "./aims.mjs";
 import { setTerrain } from "./terrain.mjs";
+import { setAeroways, setAirside } from "./airports.mjs";
 let limits = null;
 let data, roads, rails, old;
 self.onmessage = ({ data: m }) => {
   if (m.kind === "load") {
+    // Airport aprons and airsides, so tracks found here keep off them too.
+    if (m.aero) setAeroways(m.aero);
+    if (m.airside) setAirside(m.airside);
     data = census(m.zones, m.od);
     // The walkable streets, built once on the main thread (walk.mjs).
     if (m.walk) data.walk = m.walk;
