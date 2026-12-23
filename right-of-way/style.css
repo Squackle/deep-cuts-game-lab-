@@ -2891,6 +2891,8 @@ body.watching #tools {
   right: auto;
 }
 body.watching #legend {
+  /* Above the thinking panel, which can reach this far down. */
+  z-index: 3;
   top: auto;
   bottom: 62px;
   left: 10px;
