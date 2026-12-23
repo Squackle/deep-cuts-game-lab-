@@ -2,6 +2,7 @@ import { advance, lease, income, labels } from "./operations.mjs";
 import { movement } from "./movement.mjs";
 let sync;
 import { streets } from "./streets.mjs";
+import { walkGraph } from "./walk.mjs";
 import * as lots from "./lot.mjs";
 import {
   area,
@@ -514,7 +515,9 @@ async function file(path) {
 async function start() {
   // rails.json also prices track on old rail corridors, so it loads with the
   // rest; the game still starts without it (no corridor discount then).
-  const [base, streetMap, zones, od, graph, buildings, rails] = await Promise.all(
+  // walk.bin marks the streets nobody can walk (walk.mjs); without it riders
+  // still walk the streets, freeways included.
+  const [base, streetMap, zones, od, graph, buildings, rails, noWalk] = await Promise.all(
     [
       "base.json",
       "road.json",
@@ -523,7 +526,10 @@ async function start() {
       "streets.z.bin",
       "buildings.bin",
       "rails.json",
-    ].map((n) => (n === "rails.json" ? file(n).catch(() => null) : file(n))),
+      "walk.bin",
+    ].map((n) =>
+      n === "rails.json" || n === "walk.bin" ? file(n).catch(() => null) : file(n),
+    ),
   );
   railData = rails;
   setOld(rails);
@@ -536,6 +542,7 @@ async function start() {
     region.counties.length +
     " counties).";
   roads = streets(graph);
+  data.walk = walkGraph(graph, noWalk ? new Uint8Array(noWalk) : null);
   db = ui.db = footprints(buildings);
   for (const site of s.sites)
     if (site.legacy) {
@@ -560,9 +567,10 @@ async function start() {
       zones,
       od,
       graph: graph.slice(0),
+      walk: data.walk,
       old: rails?.old || null,
     });
-    loadData = { kind: "load", zones, od, old: rails?.old || null };
+    loadData = { kind: "load", zones, od, walk: data.walk, old: rails?.old || null };
     own();
   } catch {
     sim = null;
