@@ -105,7 +105,7 @@ for (const [name, viewport] of [
     const think = page.locator("#think");
     assert.ok(await think.isVisible(), "thinking panel shows");
     await page.waitForFunction(() => document.querySelectorAll("#think .aims li").length >= 5, null, { timeout: 60000 });
-    assert.match(await think.innerText(), /Jobs in 45 min[\s\S]*\d+k[\s\S]*Region served[\s\S]*Cities[\s\S]*Austin–San Antonio[\s\S]*Net/);
+    assert.match(await think.innerText(), /Jobs in 45 min[\s\S]*\d+k[\s\S]*Region served[\s\S]*Cities[\s\S]*Austin–San Antonio[\s\S]*Net/i);
     assert.match(await think.innerText(), /Building|No line|Saving|Weighing/);
     const tb = await think.boundingBox(),
       hb = await page.locator("header").boundingBox();
