@@ -64,6 +64,7 @@ import {
   rampMonths,
   reachFrom,
   short,
+  speedBonus,
   where as goalPlace,
 } from "./goals.mjs";
 import { makeUpdateWatcher } from "./updates.mjs";
@@ -946,19 +947,26 @@ function goals() {
       pop($("notice"));
       sound.play("goal");
     } else if (e.type === "won") {
-      notify("⚑ " + e.text + " · +" + cash(e.reward));
+      notify(
+        "⚑ " +
+          e.text +
+          " · +" +
+          cash(e.reward) +
+          (e.bonus ? " ⚡+" + cash(e.bonus) : ""),
+      );
       pop($("goal"));
       sound.play("goal");
-    } else if (e.type === "missed") notify("⚑ Missed: " + e.text);
+    }
   }
 }
-// Challenge chip on the map: flag, task, months left, reward.
+// Challenge chip on the map: flag, task, progress, reward. No deadline: while
+// a speed bonus is left the reward shows it, with ⚡, and shrinks monthly.
 function challenge() {
   const g = s.goal,
     el = $("goal");
   el.hidden = !g || ui.coach >= 0;
   if (el.hidden) return;
-  const left = g.due - s.month;
+  const fast = speedBonus(g, s.month);
   el.className = g.over || "";
   el.innerHTML =
     "<b>⚑</b><span>" +
@@ -970,10 +978,10 @@ function challenge() {
         ? "<em>✗</em>"
         : (goalProgress(s, results, g) &&
             "<em>" + goalProgress(s, results, g) + "</em>") +
-          "<em>" +
-          left +
-          " mo</em><b>+" +
-          cash(g.reward) +
+          "<b>" +
+          (fast ? "⚡" : "") +
+          "+" +
+          cash(g.reward + fast) +
           "</b>");
   // Place goals: a tap shows the place on the map.
   const spot = goalPlace(g);
@@ -983,8 +991,13 @@ function challenge() {
     (g.over === "won" ? "Done. " : g.over ? "Missed. " : "") +
     "Challenge: " +
     describe(g) +
-    (g.over ? "" : " within " + left + " months for " + money(g.reward)) +
-    ". A new one starts next month.";
+    (g.over
+      ? ". A new one starts next month."
+      : " for " +
+        money(g.reward) +
+        (fast
+          ? ", plus " + money(fast) + " for finishing now. The extra shrinks each month."
+          : ". No time limit."));
 }
 // The Build…Money panel folds into one button at the bottom left (style.css
 // animates it). Folded, map taps only look; the button shows the open tab.
