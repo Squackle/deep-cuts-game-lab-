@@ -2947,6 +2947,15 @@ body.watching.ledger #think {
 #think .aims li.ok {
   color: white;
 }
+#think .aims li.main {
+  color: white;
+  font-weight: 600;
+}
+#think .aims li.main i,
+#think .aims li.main small {
+  color: #8fd3ff;
+  font-size: 13px;
+}
 #think .aims i {
   font-style: normal;
   color: #5fd38d;

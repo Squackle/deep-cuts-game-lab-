@@ -132,6 +132,8 @@ export function reach(lines, data, origin, opts = {}) {
     people: Math.round(people),
     zones: count,
     circles,
+    // The zones reached, when asked for (aims.mjs).
+    ...(opts.keep ? { seen } : {}),
   };
 }
 
