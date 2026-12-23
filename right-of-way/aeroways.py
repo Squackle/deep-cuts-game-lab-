@@ -97,12 +97,16 @@ def build():
         seen.add((e['type'], e['id']))
         poly = shape_of(e)
         if poly is None:
+            print('aerodrome unreadable', e['type'], e['id'], t.get('name', ''), t.get('iata', ''), len(e.get('members', [])),
+                  sorted({(m.get('type'), m.get('role')) for m in e.get('members', [])}), flush=True)
             continue
         ids = {t.get(k, '') for k in ('faa', 'ref', 'iata', 'local_ref')} | {t.get('icao', '')[1:] if t.get('icao', '').startswith('K') else ''}
         code = next((c for c in ends if c in ids), None)
         if code is None:
             code = next((c for c, rs in ends.items() if any(poly.contains(Point((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)) for a, b in rs)), None)
         if code is None:
+            if poly.area > 400 * 4046.86:
+                print('aerodrome unmatched', e['type'], e['id'], t.get('name', ''), {k: t[k] for k in ('iata', 'icao', 'faa', 'ref') if k in t}, flush=True)
             continue
         for r in flat(poly, 10):
             grounds.append({'code': code, 'ring': r})
