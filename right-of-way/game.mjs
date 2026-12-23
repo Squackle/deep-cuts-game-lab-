@@ -1312,6 +1312,7 @@ function autoplay() {
 // Forecast the shortlisted ideas one at a time in the worker, then build the
 // one that earns the most. Nothing pays: develop land and look again later.
 function planLine() {
+  if (!now()) return;
   bot.H ||= hubs(data, 60);
   bot.P ||= people(data);
   bot.D ||= downtown(bot.H);
@@ -1402,7 +1403,7 @@ function planLine() {
 // the rent earns at least 4.5% a year on what it costs, like a developer would.
 const botPlanSite = { use: 3, stories: 6, coverage: 60, share: 70 };
 function develop() {
-  if (s.cash < reserve + 40 || s.month % 2) return;
+  if (s.cash < reserve + 40 || s.month % 2 || !now()) return;
   const r = now(),
     open = s.lines.flatMap((l) => l.points),
     spots = (r.areas || [])
@@ -5118,7 +5119,8 @@ function setup() {
     const wait = () => (hold = performance.now() + 20000);
     canvas.addEventListener("pointerdown", wait);
     canvas.addEventListener("wheel", wait, { passive: true });
-    autoplay();
+    // After the first forecast, which runs once setup is done.
+    setTimeout(autoplay, 500);
     play(2);
     setInterval(tour, 9000);
   }
