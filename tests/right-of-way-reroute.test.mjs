@@ -166,3 +166,13 @@ test("section and sharedLeg read another line either way", () => {
   assert.equal(sharedLeg([host], [0, 0], [0, -2000], 2), null, "only stop to next stop");
   assert.equal(sharedLeg([host], [0, 0], [0, -1000], 0), null, "buses don't run on rail");
 });
+
+test("it never loops out along the shared track and back", () => {
+  // Red shares two stops with orange, then branches east; tapping downtown
+  // and UT sends red on to UT and across, not out to UT and back.
+  const orange = straight([[-1500, 3000], [-200, 1500], [-10, -300], [500, -2050], [300, -3800]], { mode: 3 });
+  const red = straight([[-200, 1500], [-10, -300], [1500, -800], [2400, -2600], [2600, -3600]]);
+  const out = reroute(red, orange, [-10, -300], [500, -2050]);
+  assert.deepEqual(out.points, [[-200, 1500], [-10, -300], [500, -2050], [2400, -2600], [2600, -3600]]);
+  sound({ ...red, ...out });
+});

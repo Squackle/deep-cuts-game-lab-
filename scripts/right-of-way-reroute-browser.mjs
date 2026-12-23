@@ -15,17 +15,18 @@ const url = process.env.ROW_URL || "http://127.0.0.1:4193/right-of-way/";
 const KEY = "right-of-way.tx.1";
 
 const owned = ["-1,-1", "0,-1", "-1,0", "0,0"];
-// An orange regional line runs north; a red light rail line shares its two
-// southern stops, then branches east.
+// An orange regional line runs north through downtown and UT; a red light
+// rail line shares its stops up to downtown, then branches east. The two
+// stops tapped (downtown, UT) are on land other browser checks tap too.
 const [south, shared, split, n1, n2, e1, e2, e3] = [
-  [-3000, 3000],
-  [-1500, 2000],
-  [0, 1000],
-  [300, -1000],
-  [600, -3000],
-  [1800, -200],
-  [2600, -2500],
-  [3500, -3500],
+  [-1500, 3000],
+  [-200, 1500],
+  [-10, -300],
+  [500, -2050],
+  [300, -3800],
+  [1500, -800],
+  [2400, -2600],
+  [2600, -3600],
 ];
 const line = (points, extra) => ({
   points,
@@ -125,11 +126,11 @@ async function reroute(page, tap) {
   await tap(await spot(page, split));
   await page.locator("#panel .hint", { hasText: "Regional 1" }).waitFor();
   await shot(page, "reroute-first-stop");
-  await tap(await spot(page, n2));
+  await tap(await spot(page, n1));
   await page.locator("#panel", { hasText: "On other lines' track" }).waitFor();
   const d = (await stored(page)).draft;
   assert.equal(d.editing, 2);
-  for (const p of [shared, split, n1, n2]) assert.ok(has(d.points, p), "shares " + p);
+  for (const p of [shared, split, n1]) assert.ok(has(d.points, p), "shares " + p);
   assert.ok(!has(d.points, e1), "the stop it no longer needs comes off");
   assert.equal(d.legs.length, d.points.length - 1);
   d.legs.forEach((l, i) => {
@@ -148,15 +149,15 @@ test("computer: a line moves onto another line's track, pays only for new track,
   assert.ok(has((await stored(page)).draft.points, e1), "undo restores the old route");
   await page.click("#follow");
   await page.mouse.click(...(await spot(page, split)));
-  await page.mouse.click(...(await spot(page, n2)));
+  await page.mouse.click(...(await spot(page, n1)));
   await page.locator("#open", { hasText: "Build changes" }).click();
   await page.locator("#confirmBox", { hasText: "mo" }).waitFor();
   await page.click("#open");
   const s = await stored(page);
   assert.equal(s.works.length, 1);
   assert.equal(s.works[0].line, 2);
-  // About 2 km of new light rail joins it to its own track; 4 km of orange's
-  // track and its stations are reused. Light rail is $76M a km.
+  // About 2 km of new light rail joins it to its own track; orange's track
+  // and stations to UT are reused. Light rail is $76M a km.
   assert.ok(s.works[0].km < 3, "new km " + s.works[0].km);
   assert.ok(cash - s.cash < 6 * 76, "paid " + (cash - s.cash));
   assert.deepEqual(errors, []);

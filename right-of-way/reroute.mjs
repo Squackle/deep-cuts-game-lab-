@@ -79,12 +79,17 @@ export function reroute(r, other, a, b, leg = (p, q) => [p, q]) {
     n = P.length;
   if (n < 2) return "A line needs at least 2 stops.";
   const ways = [section(other, a, b), section(other, b, a)];
+  // Stop-to-stop length of r up to each stop, for how much longer a choice
+  // makes the line: a loop out along the shared track and back is long.
+  const cum = [0];
+  for (let k = 1; k < n; k++) cum.push(cum[k - 1] + distance(P[k - 1], P[k]));
   if (!ways[0]) return "Tap two different stops on the same line.";
   const options = [];
   for (const S of ways) {
     const s0 = S.points[0],
       se = S.points.at(-1),
-      onS = P.map((p) => S.points.some((q) => same(p, q)));
+      onS = P.map((p) => S.points.some((q) => same(p, q))),
+      span = S.points.reduce((t, p, k) => (k ? t + distance(S.points[k - 1], p) : 0), 0);
     const conn = (p, q) => (same(p, q) ? 0 : distance(p, q));
     for (let i = -1; i < n; i++) {
       // Kept head stops must not be on the shared stretch, but its first.
@@ -108,8 +113,14 @@ export function reroute(r, other, a, b, leg = (p, q) => [p, q]) {
               (j < n - 1 ? BACK * (conn(se, P[j]) + distance(P[j], P[j + 1]) - distance(se, P[j + 1])) : 0);
         // Cutting off an end of the line loses its stops for good, so that
         // weighs more than skipping a few on the way.
-        const end = i < 0 || j === n ? 4 : 1;
-        if (!clash) options.push({ S, i, j, cost: head + tail + end * DROP * lost });
+        const end = i < 0 || j === n ? 10 : 1,
+          longer =
+            (i < 0 ? 0 : cum[i] + conn(P[i], s0)) +
+            span +
+            (j === n ? 0 : conn(se, P[j]) + cum[n - 1] - cum[j]) -
+            cum[n - 1];
+        if (!clash)
+          options.push({ S, i, j, cost: head + tail + Math.max(0, longer) + end * DROP * lost });
         if (j < n && !onS[j]) lost++;
       }
     }
