@@ -80,7 +80,7 @@ export function estimate(l, t, minutes) {
     fares = trips * paid,
     fleet = t.cycle ? vehicles(t.cycle, minutes) : 0,
     costs = fleet * perVehicle,
-    grant = rideGrant(trips, fares),
+    grant = rideGrant(trips, fares, costs),
     build = Math.min(left, (trips / 1e6) * rules.buildPerRide);
   return {
     every: minutes,
@@ -108,21 +108,31 @@ export function plan(l, t, held = false) {
   const mode = l.mode ?? 0,
     have = vehicles(t.cycle, now),
     fleets = new Set([have, have - 1, have + 1, ...tries.map((f) => Math.round(have / f))]);
-  const here = estimate(l, t, now).net;
+  const cur = estimate(l, t, now),
+    here = cur.net;
   let best = now,
-    top = here;
+    top = here,
+    more = null;
+  // Grants make up what a line's fares don't cover, up to a limit, so a
+  // subsidised line often earns the same at any service: then it runs the
+  // service that carries the most riders without losing money, as an agency
+  // spends its grant on service (more when riders are left behind at the
+  // busiest hour). A step must win 2% more riders.
+  const need = Math.max(margin.least, margin.share * (t.expense || 0)),
+    slack = (t.top || 0) > 1.05 ? need : 1e-6;
   for (const n of fleets) {
     if (n < 1 || (held && n > have)) continue;
     const m = tightest(t.cycle, n, mode, rangeOf(l));
     if (m === now || (held && vehicles(t.cycle, m) > have)) continue;
-    const v = estimate(l, t, m).net;
-    if (v > top) {
-      top = v;
+    const v = estimate(l, t, m);
+    if (v.net > top) {
+      top = v.net;
       best = m;
     }
+    if (m < now && v.net >= here - slack && v.riders >= 1.02 * cur.riders && (!more || v.riders > more.riders)) more = v;
   }
-  const need = Math.max(margin.least, margin.share * (t.expense || 0));
-  return top - here >= need ? best : now;
+  if (top - here >= need) return best;
+  return more ? more.every : now;
 }
 
 // The service a line settles at once the monthly scaler has had its way: every
@@ -132,10 +142,12 @@ export function settled(l, t) {
   const mode = l.mode ?? 0,
     [lo, hi] = rangeOf(l);
   if (!t || !t.cycle) return estimate(l, t || {}, every(l));
+  // Most money first; at the same money (a grant topping fares up to the
+  // running costs), the most riders, as plan() does.
   let top = estimate(l, t, every(l));
   for (let m = lo; m <= hi; m += 0.5) {
     const v = estimate(l, t, m);
-    if (v.net > top.net) top = v;
+    if (v.net > top.net + 1e-6 || (v.net >= top.net - 1e-6 && v.riders > 1.02 * top.riders)) top = v;
   }
   return top;
 }
@@ -156,7 +168,10 @@ export function adjust(state, results) {
     delete l.trial;
     if (trial && trial.to === before && t.cycle && Math.abs(t.cycle - trial.cycle) < 1) {
       const need = Math.max(margin.least, margin.share * (t.expense || 0));
-      if (estimate(l, t, before).net < trial.net - need) {
+      const now = estimate(l, t, before).net;
+      // Off again when the line earns less, or earns no more and carries no
+      // more riders: vehicles that carry nobody new aren't worth a grant.
+      if (now < trial.net - need || (now <= trial.net + need && (t.rides || 0) < 1.02 * (trial.rides || 0))) {
         l.every = trial.from;
         l.hold = month + hold;
         const added = vehicles(t.cycle, trial.from) - vehicles(t.cycle, before);
@@ -170,7 +185,7 @@ export function adjust(state, results) {
     const was = vehicles(t.cycle, before),
       now = vehicles(t.cycle, next);
     l.every = next;
-    if (now > was) l.trial = { from: before, to: next, cycle: t.cycle, net: estimate(l, t, before).net };
+    if (now > was) l.trial = { from: before, to: next, cycle: t.cycle, net: estimate(l, t, before).net, rides: t.rides || 0 };
     changed.push({ line: l, added: now - was });
   });
   return changed;

@@ -41,7 +41,7 @@ export function outlook({
   const at = (r) => {
     const riders = run.riders * r,
       fares = run.fares * r,
-      grant = rideGrant(riders * days, fares);
+      grant = rideGrant(riders * days, fares, run.costs);
     return {
       riders,
       grant,
@@ -84,7 +84,7 @@ function mature(t, grown) {
     riders = (t.rides || 0) / g,
     fares = (t.revenue || 0) / g,
     costs = t.expense || 0,
-    grant = rideGrant(riders * days, fares);
+    grant = rideGrant(riders * days, fares, costs);
   return { riders, net: fares + grant - costs };
 }
 
@@ -105,9 +105,10 @@ export function forecast(state, data) {
   lines[i] = { ...l, every: pick.every };
   const next = base({ ...state, lines }, data),
     u = next.stats[i];
-  return estimate(lines[i], u, pick.every).net > estimate(l, t, now).net
-    ? next
-    : first;
+  const a = estimate(lines[i], u, pick.every),
+    b = estimate(l, t, now);
+  // More money, or the same money and more riders (settled()).
+  return a.net > b.net + 1e-6 || (a.net >= b.net - 1e-6 && a.riders > 1.02 * b.riders) ? next : first;
 }
 
 // "8 y", "9 mo", or "100+ y" when it never pays back.

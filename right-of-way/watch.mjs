@@ -274,10 +274,13 @@ export function ideas(s, data, { skip = new Set(), H, P, D, C = [], need = [], c
       }
     }
     if (g.kind === "served" || g.kind === "downtown")
-      for (const [x, y] of g.city.gaps.slice(0, 2)) {
-        const from = stopsNear([x, y]),
-          d = near(from, [x, y]);
-        if (d >= 1500 && d <= 20000) add("cover", from, [x, y], [0], straight(from, [x, y]), 1, 500);
+      for (const [x, y] of g.city.gaps.slice(0, 3)) {
+        // From the nearest station, or from the city's own downtown when the
+        // network hasn't reached the city yet (its first line).
+        let from = stopsNear([x, y]);
+        if (near(from, [x, y]) > 20000) from = g.city.p;
+        const d = near(from, [x, y]);
+        if (d >= 1500 && d <= 20000) add("cover", from, [x, y], [0, 1], straight(from, [x, y]), 1, 500);
       }
     if (g.kind === "map")
       for (const town of g.towns || []) {
@@ -310,8 +313,12 @@ export function shortlist(list, n = { radial: 3, cross: 2, regional: 1, cover: 2
 // A network already in profit can carry a line that loses up to a quarter of
 // that profit, as real agencies cross-subsidise links that tie it together.
 export const loss = 0.1;
-export function choose(tried, net = 0, { cover = false } = {}) {
-  const room = Math.max(loss, 0.25 * net),
+// fund: a monthly loss its treasury can carry for 30 years past a $2B
+// cushion. A rich network spends on its goals instead of saving (Logan,
+// Dec 23 2026: $62B in the bank, goals unmet, still "saving up").
+export const fundOf = (cash) => Math.max(0, cash - reserve - 2000) / 360;
+export function choose(tried, net = 0, { cover = false, fund = 0 } = {}) {
+  const room = Math.max(loss, 0.25 * net, fund / 2),
     better = (v, best) =>
       !best ||
       v.o.profit > best.o.profit + 0.05 * Math.abs(best.o.profit) ||
@@ -319,7 +326,7 @@ export function choose(tried, net = 0, { cover = false } = {}) {
   if (cover) {
     let best = null;
     for (const v of tried)
-      if (v.o && v.c.floor && net + v.o.profit >= -loss && better(v, best)) best = v;
+      if (v.o && v.c.floor && net + v.o.profit >= -loss - fund && better(v, best)) best = v;
     if (best) return best;
   }
   let best = null;
