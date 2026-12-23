@@ -16,7 +16,10 @@ export function modeUrl(href, mode = "") {
   url.searchParams.delete("daily");
   url.searchParams.delete("watch");
   url.searchParams.delete("real");
-  if (mode) url.searchParams.set(mode, "");
+  if (mode) {
+    const [name, value = ""] = mode.split("=");
+    url.searchParams.set(name, value);
+  }
   return (
     url.pathname +
     url.search.replace(/(sandbox|daily|watch)=(&|$)/g, "$1$2") +
