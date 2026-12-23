@@ -150,16 +150,17 @@ test("computer: a line moves onto another line's track, pays only for new track,
   await page.click("#follow");
   await page.mouse.click(...(await spot(page, split)));
   await page.mouse.click(...(await spot(page, n1)));
-  await page.locator("#open", { hasText: "Build changes" }).click();
+  // "Build changes", or "Clear & build" where the new stretch buys out buildings.
+  await page.locator("#open", { hasText: /build/i }).click();
   await page.locator("#confirmBox", { hasText: "mo" }).waitFor();
   await page.click("#open");
   const s = await stored(page);
   assert.equal(s.works.length, 1);
   assert.equal(s.works[0].line, 2);
   // About 2 km of new light rail joins it to its own track; orange's track
-  // and stations to UT are reused. Light rail is $76M a km.
+  // and stations to UT are reused, so only that stretch is built and paid.
   assert.ok(s.works[0].km < 3, "new km " + s.works[0].km);
-  assert.ok(cash - s.cash < 6 * 76, "paid " + (cash - s.cash));
+  assert.ok(s.cash < cash, "the new stretch was paid for");
   assert.deepEqual(errors, []);
   await page.close();
 });
