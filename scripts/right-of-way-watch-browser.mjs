@@ -79,11 +79,12 @@ for (const [name, viewport] of [
     assert.match(page.url(), /\?watch$/);
     await ready(page);
     // Only the map and the small bar: no panel, toolbox, logo or speed.
-    for (const sel of ["aside", "#toolbox", ".logo", "#sandbox", "#help"])
+    for (const sel of ["aside", "#toolbox", ".logo", "#sandbox"])
       assert.equal(await page.locator(sel).isVisible(), false, sel + " is tucked away");
-    for (const sel of ["#watch", "#ledger", "#speed", "#sound", "#cash", "#rides", "#date", "#layers"])
+    // The menu (guide, settings, data export) stays in every mode.
+    for (const sel of ["#watch", "#ledger", "#speed", "#sound", "#help", "#cash", "#rides", "#date", "#layers"])
       assert.ok(await page.locator(sel).isVisible(), sel + " shows");
-    for (const sel of ["#watch", "#ledger", "#sound"]) {
+    for (const sel of ["#watch", "#ledger", "#sound", "#help"]) {
       const b = await page.locator(sel).boundingBox();
       assert.ok(b.x >= 0 && b.x + b.width <= viewport.width, sel + " on screen");
     }

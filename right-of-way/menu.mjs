@@ -4,7 +4,7 @@
 import { region } from "./region.mjs";
 import { number, today } from "./days.mjs";
 import { backup } from "./saves.mjs";
-import { presetOf, presets, readSettings, steps, writeSettings } from "./settings.mjs";
+import { clean, presetOf, presets, readSettings, steps, writeSettings } from "./settings.mjs";
 
 // The same keys as sandbox.mjs (careerKey) and game.mjs (start town), kept
 // here so the menu doesn't load the engine. A test checks they match.
@@ -219,8 +219,8 @@ export function startMenu({ store = localStorage, go = (url) => location.assign(
     tile("m-via", paths.bus, "VIA") +
     tile("m-watch", paths.watch, "Watch") +
     tile("m-saves", paths.saves, "Saves") +
-    "</div></div>" +
-    settingsHtml();
+    "</div></div>";
+  const set = settingsDialog({ store, onPaint: (p) => $("m-gear").classList.toggle("tuned", p !== "real") });
 
   const setPick = (name) => {
     pick = towns.find((t) => t.name === name) || pick;
@@ -261,7 +261,7 @@ export function startMenu({ store = localStorage, go = (url) => location.assign(
   $("m-via").onclick = () => go(url("real=via"));
   $("m-watch").onclick = () => go(url("watch"));
   $("m-saves").onclick = () => go(url("saves"));
-  wireSettings(store);
+  $("m-gear").onclick = set.open;
   // A share link pasted into this tab opens it.
   addEventListener("hashchange", () => /^#net=/.test(location.hash) && location.reload());
 }
@@ -274,10 +274,12 @@ const rows = [
   ["grants", paths.grant, "Grants"],
   ["time", paths.clock, "Build time"],
 ];
-function settingsHtml() {
+function settingsHtml(locked) {
   return (
-    '<dialog id="m-set" aria-labelledby="m-set-title"><div class="mset-top">' +
-    icon(paths.gear) +
+    '<dialog id="m-set" aria-labelledby="m-set-title"' +
+    (locked ? ' class="locked"' : "") +
+    '><div class="mset-top">' +
+    icon(locked ? "M6 11h12v10H6zM9 11V7a3 3 0 0 1 6 0v4" : paths.gear) +
     '<h2 id="m-set-title">Settings</h2><button id="m-set-x" class="mround" aria-label="Close">×</button></div>' +
     '<div class="mpresets">' +
     ["easy", "real", "hard"]
@@ -321,18 +323,27 @@ function settingsHtml() {
     "</dialog>"
   );
 }
-function wireSettings(store) {
+// The settings dialog, for the main menu and the game's own menu. locked:
+// shown but fixed at the defaults (daily map, shared links, the computer's
+// own city). onClose(changed) runs when it closes.
+export function settingsDialog({ store = localStorage, locked = false, sound: withSound = true, onPaint = () => {}, onClose = () => {} } = {}) {
+  document.body.insertAdjacentHTML("beforeend", settingsHtml(locked));
+  // In the game the header keeps its own sound button.
+  if (!withSound) $("m-sound").closest(".mrow").hidden = true;
   const box = $("m-set");
-  let t = readSettings(store);
+  let t = locked ? clean() : readSettings(store);
+  const first = JSON.stringify(t);
+  for (const el of box.querySelectorAll("input, .mseg button, [data-preset]")) el.disabled = locked;
   const paint = () => {
     for (const input of box.querySelectorAll("input[type=range]")) input.value = String(steps[input.dataset.k].indexOf(t[input.dataset.k]));
     for (const out of box.querySelectorAll("output")) out.textContent = show[out.dataset.k](t[out.dataset.k]);
     for (const b of box.querySelectorAll(".mseg button")) b.classList.toggle("active", b.dataset.v === t.prices);
     const p = presetOf(t);
     for (const b of box.querySelectorAll("[data-preset]")) b.classList.toggle("active", b.dataset.preset === p);
-    $("m-gear").classList.toggle("tuned", p !== "real");
+    onPaint(p);
   };
   const set = (next) => {
+    if (locked) return;
     t = writeSettings(next, store);
     paint();
   };
@@ -341,6 +352,7 @@ function wireSettings(store) {
     if (k && e.target.type === "range") set({ ...t, [k]: steps[k][+e.target.value] });
   };
   box.onclick = (e) => {
+    if (e.target === box) return box.close();
     const b = e.target.closest("button");
     if (!b) return;
     if (b.dataset.preset) set({ ...presets[b.dataset.preset] });
@@ -354,6 +366,7 @@ function wireSettings(store) {
     $("m-sound").checked = !muted;
     $("m-sound-i").innerHTML = icon(muted ? paths.mute : paths.sound);
   };
+  $("m-sound").disabled = false;
   $("m-sound").onchange = () => {
     muted = !$("m-sound").checked;
     try {
@@ -361,9 +374,9 @@ function wireSettings(store) {
     } catch {}
     sound();
   };
-  $("m-gear").onclick = () => box.showModal();
   $("m-set-x").onclick = () => box.close();
-  box.onclick = ((f) => (e) => (e.target === box ? box.close() : f(e)))(box.onclick);
+  box.addEventListener("close", () => onClose(JSON.stringify(t) !== first));
   sound();
   paint();
+  return { open: () => box.showModal(), tuned: () => presetOf(t) !== "real" };
 }
