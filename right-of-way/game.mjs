@@ -608,6 +608,7 @@ async function start() {
   s.cleared = [...cleared];
   mapLayers = { ...base, ...streetMap };
   map = createMap(canvas, mapLayers, data, s, ui);
+  if (watching) ui.spike = spike;
   later(buildings);
   $("notice").hidden = true;
   sync = movement(map, s, ui);
@@ -696,7 +697,22 @@ function ask(message) {
   sim.postMessage({ ...message, id });
   return id;
 }
-function heard({ data: m }) {
+// Watch mode keeps the five longest pieces of main-thread work, for the
+// smoothness check (scripts/right-of-way-watch-browser.mjs).
+const spikes = [];
+function spike(name, t0) {
+  const ms = Math.round(performance.now() - t0);
+  if (ms < 30) return;
+  spikes.push([name, ms, s.month]);
+  spikes.sort((a, b) => b[1] - a[1]);
+  spikes.length = Math.min(spikes.length, 5);
+}
+function heard(e) {
+  const t0 = performance.now();
+  heardNow(e);
+  spike("heard:" + (e.data?.track !== undefined ? "track" : e.data?.aims !== undefined ? "aims" : e.data?.result ? "forecast" : "other"), t0);
+}
+function heardNow({ data: m }) {
   if (tracking.has(m.id)) {
     const done = tracking.get(m.id);
     tracking.delete(m.id);
@@ -1440,24 +1456,63 @@ function pickTrack(t, mode, done) {
   if (!t || !t.options) return done(t);
   const legs = [],
     kinds = [],
+    hits = new Map(),
     buy = new Set();
   let more = 0,
-    i = 0;
+    i = 0,
+    work = null;
+  // Each way's strip is priced a kilometre or so at a time, so a 100 km
+  // stretch (Austin to San Antonio) never holds up a frame.
+  const start = () => {
+    const ways = t.options[i].filter((w) => rampOk(legs.at(-1), kinds.at(-1), w.leg, w.kind, mode)),
+      price = new Map(),
+      parts = [];
+    for (const w of ways) {
+      const acc = { cost: 0, hits: new Map() };
+      price.set(w, acc);
+      if (w.kind === "deep" || !db) continue;
+      const path = curve(w.leg, mode);
+      let from = 0,
+        run = 0;
+      for (let j = 1; j < path.length; j++) {
+        run += distance(path[j - 1], path[j]);
+        if (run < 1200 && j < path.length - 1) continue;
+        const piece = path.slice(from, j + 1);
+        parts.push(() => {
+          const v = impact(piece, true, db, cleared, onStreet, onRailway);
+          acc.cost += v.cost + v.clear + (w.kind === "surface" ? crossings(piece, mode) : 0);
+          for (const h of v.hits) acc.hits.set(h.id, h);
+        });
+        (from = j), (run = 0);
+      }
+    }
+    work = { ways, price, parts, k: 0 };
+  };
   const slice = () => {
     const t0 = performance.now();
-    while (i < t.options.length && performance.now() - t0 < 6) {
-      const w = pick(
-        t.options[i++].filter((w) => rampOk(legs.at(-1), kinds.at(-1), w.leg, w.kind, mode)),
-        (w) => stripCost(w.leg, w.kind, mode),
-      );
+    while (performance.now() - t0 < 6) {
+      if (!work) {
+        if (i === t.options.length) break;
+        start();
+        continue;
+      }
+      if (work.k < work.parts.length) {
+        work.parts[work.k++]();
+        continue;
+      }
+      const w = pick(work.ways, (w) => work.price.get(w).cost);
       if (!w) return done(null);
       legs.push(w.leg);
       kinds.push(w.kind);
       more += w.total - w.cost;
       w.buy.forEach((id) => buy.add(id));
+      for (const [id, h] of work.price.get(work.ways.find((v) => v.leg === w.leg && v.kind === w.kind)).hits) hits.set(id, h);
+      work = null;
+      i++;
     }
-    if (i < t.options.length) return setTimeout(slice, 0);
-    done({ points: t.points, legs, kinds, buy: [...buy], more });
+    spike("pick", t0);
+    if (work || i < t.options.length) return setTimeout(slice, 0);
+    done({ points: t.points, legs, kinds, buy: [...buy], more, hits: [...hits.values()] });
   };
   slice();
 }
@@ -1480,11 +1535,17 @@ function botPlan(mode, t) {
     line,
     need,
     buy,
+    hits: t.hits,
     cost: cost + (t.more || 0) + buy.reduce((a, id) => a + priceOf(byId(id)), 0),
     months: withBought(mine, buy, () => buildMonths(mode, pace(line), quote(line, s.owned).km)),
   };
 }
 function autoplay() {
+  const t0 = performance.now();
+  autoplayNow();
+  spike("autoplay", t0);
+}
+function autoplayNow() {
   let changed = false;
   // Finished construction goes straight onto a new line.
   for (const w of (s.works || []).slice())
@@ -1707,6 +1768,7 @@ function courtEmployer() {
 // and look again a year later.
 function planLine() {
   if (!seen()) return;
+  const t00 = performance.now();
   bot.H ||= hubs(data, 60);
   bot.P ||= people(data);
   bot.D ||= downtown(bot.H);
@@ -1722,6 +1784,7 @@ function planLine() {
     none = new Map();
   let ms = 0;
   bot.busy = true;
+  spike("ideas", t00);
   const gather = () => {
     const job = jobs.shift();
     if (!job) return weigh();
@@ -1781,6 +1844,11 @@ function planLine() {
     );
   };
   const decide = () => {
+    const t0 = performance.now();
+    decideNow();
+    spike("decide", t0);
+  };
+  const decideNow = () => {
     bot.busy = false;
     // Coverage gets its share (30%) of what lines cost while goals are unmet.
     const cover =
@@ -1814,7 +1882,11 @@ function planLine() {
     bot.aimsAt = 0;
     // Buildings in the way of track that isn't deep are bought and cleared.
     const runs = grounded(line);
-    if (runs.length && db) {
+    // The buildings each stretch's strip goes through were found while
+    // pricing it; only a plan without them is searched again.
+    if (pick.hits) {
+      if (pick.hits.length) demolish(pick.hits, track(line));
+    } else if (runs.length && db) {
       const v = impact(runs.flatMap((r, i) => (i ? [null, ...r] : r)), true, db, cleared, onStreet, onRailway);
       if (v.hits.length) demolish(v.hits, track(line));
     }
@@ -6476,7 +6548,7 @@ function setup() {
         panel();
       }
     });
-    window.__rightOfWayWatch = () => ({ log: bot.log, ms: bot.ms, slow: bot.slow, next: bot.next, busy: bot.busy, month: s.month, kinds: s.lines.concat(s.works || []).map((l) => [l.mode, ...(l.kinds || [])].join()) });
+    window.__rightOfWayWatch = () => ({ spikes, log: bot.log, ms: bot.ms, slow: bot.slow, next: bot.next, busy: bot.busy, month: s.month, kinds: s.lines.concat(s.works || []).map((l) => [l.mode, ...(l.kinds || [])].join()) });
     // After the first forecast, which runs once setup is done.
     setTimeout(autoplay, 500);
     play(2);
@@ -6491,7 +6563,9 @@ function setup() {
     tickAt = performance.now();
     if (++elapsed >= (speed === 1 ? 5 : 1)) {
       elapsed = 0;
+      const t0 = performance.now();
       month();
+      spike("month", t0);
     }
   }, 1000);
 }
