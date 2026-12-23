@@ -69,6 +69,9 @@ test("zones that cross themselves or run too big are refused", () => {
 // better when offices are around and the other way round.
 function market(room = 6000) {
   return (lot, k, add) => {
+    // Homes, offices, shops and mixed use only (the added kinds have their
+    // own test in right-of-way-kinds.test.mjs).
+    if (plans[k].use > 3) return null;
     const q = lot.qs[k],
       used = (add.n + q.residents + q.jobs) / room,
       mix = 1 + 0.5 * Math.min(1, (q.residents ? add.jobs : add.residents) / 2000),
@@ -100,7 +103,7 @@ test("a full area leaves lots open, and a chosen use is kept", () => {
   const pick = assign(lots, market(0));
   assert.equal(plans[pick[0]].use, 2, "shops, as tapped, even when full");
   assert.equal(pick[1], -1);
-  assert.deepEqual(kinds, [0, 1, 2, 3, -1]);
+  assert.deepEqual(kinds, [0, 1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, -1]);
 });
 
 test("score prefers yield, then homes and jobs", () => {
@@ -111,7 +114,40 @@ test("score prefers yield, then homes and jobs", () => {
     { plan: plans[0], q: project(2500, plans[0]), total: 10, rent: 0.05 },
     { plan: plans[2], q: project(2500, plans[2]), total: 20, rent: 0.1 },
   ]);
-  assert.deepEqual(t.by, [1, 1, 0, 0]);
+  assert.deepEqual(t.by.slice(0, 4), [1, 1, 0, 0]);
   assert.equal(t.cost, 30);
   assert.ok(Math.abs(t.yearly - (12 * 0.15) / 30) < 1e-12);
+});
+
+test("blocks: lots sit inside city blocks, lined up with their streets, never on a street", async () => {
+  const { blockAt, lotAt, lotsIn } = await import("../right-of-way/blocks.mjs");
+  // Streets every 100 m, turned 37°.
+  const rot = ([x, y]) => [x * 0.8 - y * 0.6, x * 0.6 + y * 0.8];
+  const segs = [];
+  for (let k = -400; k <= 400; k += 100) {
+    segs.push([...rot([k, -400]), ...rot([k, 400]), 7.5]);
+    segs.push([...rot([-400, k]), ...rot([400, k]), 7.5]);
+  }
+  const onStreet = (p) =>
+    segs.some(([ax, ay, bx, by, hw]) => {
+      const dx = bx - ax,
+        dy = by - ay,
+        t = Math.max(0, Math.min(1, ((p[0] - ax) * dx + (p[1] - ay) * dy) / (dx * dx + dy * dy)));
+      return Math.hypot(p[0] - ax - t * dx, p[1] - ay - t * dy) < hw - 0.5;
+    });
+  const b = blockAt(rot([50, 50]), segs);
+  assert.ok(Math.abs(area(b.ring) - 85 * 85) < 900, "one block, inside its streets: " + area(b.ring));
+  assert.ok(contains(b.ring, rot([50, 50])));
+  assert.equal(blockAt(rot([0, 50]), segs), null, "a street is no block");
+  // A big block splits into lots; the lot holds the tap.
+  const lot = lotAt(rot([30, 30]), segs, 35);
+  assert.ok(area(lot) < area(b.ring) && contains(lot, rot([30, 30])));
+  // A zone over three blocks and the streets between: lots only on blocks.
+  const zone = [rot([-60, -60]), rot([160, -60]), rot([160, 40]), rot([-60, 40])];
+  const xs = zone.map((p) => p[0]),
+    ys = zone.map((p) => p[1]);
+  const lots = lotsIn([Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)], (x, y) => contains(zone, [x, y]), segs, 50);
+  assert.ok(lots.length >= 4, "lots: " + lots.length);
+  for (const r of lots) for (const p of r) assert.ok(!onStreet(p), "corner on a street: " + p);
+  assert.equal(blockAt([0, 0], [], 100), null, "open country has no block");
 });

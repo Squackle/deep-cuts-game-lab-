@@ -8,6 +8,19 @@ export const symbols = {
   shop: { d: "M5 9h14l-1.5 11h-11zM9 9V7a3 3 0 0 1 6 0v2" },
   mixed: { d: "M3 20h18M4 20v-7l4.5-4 4.5 4v7M14 20V5h6v15" },
   parking: { d: "M9 20V4h5a4.5 4.5 0 0 1 0 9H9", w: 3 },
+  // More kinds (kinds.mjs).
+  townhouse: { d: "M3 20V11l4.5-4 4.5 4 4.5-4 4.5 4v9M3 20h18M12 20v-9" },
+  grocery: { d: "M3 4h2.5l2 11h10.5l2-8H6.5M9 20h.5M17 20h.5" },
+  school: { d: "M2 9l10-5 10 5-10 5zM6 11v5c3 2.5 9 2.5 12 0v-5M22 9v5" },
+  clinic: { d: "M4 4h16v16H4zM12 8v8M8 12h8" },
+  hotel: { d: "M3 19V6M3 15h18v4M3 11h7v4M10 11h8a3 3 0 0 1 3 3v1" },
+  warehouse: { d: "M3 20V9l9-5 9 5v11M7 20v-7h10v7M7 16h10" },
+  server: { d: "M5 4h14v5H5zM5 11h14v5H5zM8 6.5h.5M8 13.5h.5M12 20h.01M5 20h14" },
+  arena: { d: "M3 12c0-4 4-6 9-6s9 2 9 6-4 6-9 6-9-2-9-6zM7 12c0-1.5 2-2.5 5-2.5s5 1 5 2.5-2 2.5-5 2.5-5-1-5-2.5z" },
+  university: { d: "M3 9l9-5 9 5M5 10v8M9.5 10v8M14.5 10v8M19 10v8M3 20h18" },
+  factory: { d: "M3 20V10l5 3V10l5 3V10l5 3V4h3v16zM7 17h2M12 17h2" },
+  // A sky bridge between two buildings.
+  bridge: { d: "M3 6v14M21 6v14M3 11h18M3 15h18M8 11v4M13 11v4M18 11v4" },
   // Employer campuses (growth.mjs employers.kinds).
   tech: { d: "M4 5h16v11H4zM9 20h6M12 16v4" },
   chip: { d: "M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4" },
@@ -22,7 +35,7 @@ export const symbols = {
 };
 
 // Development use index (land.mjs uses) to its symbol.
-const byUse = ["home", "office", "shop", "mixed", "parking"];
+const byUse = ["home", "office", "shop", "mixed", "parking", "townhouse", "grocery", "school", "clinic", "hotel", "warehouse", "server", "arena", "university", "factory"];
 export const useSymbol = (use) => byUse[use] || "home";
 
 // Employer kind (growth.mjs) to its symbol.

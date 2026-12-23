@@ -5,6 +5,8 @@ import { streets } from "./streets.mjs";
 import { walkGraph } from "./walk.mjs";
 import * as lots from "./lot.mjs";
 import * as fills from "./fill.mjs";
+import * as blocks from "./blocks.mjs";
+import { draw as kindPull, first as kindsFirst, kindOf as buildKind } from "./kinds.mjs";
 import {
   area,
   band,
@@ -1211,6 +1213,11 @@ function month() {
     if (s.growth?.search && s.growth.search !== looking) sound.play("ask");
     ui.campusAt = -1;
     developBadge();
+    // Groceries, schools, clinics, hotels and arenas: how well the people
+    // around support each, with this year's neighbours (kinds.mjs).
+    for (const v of s.sites)
+      if (v.plan?.use >= kindsFirst && ["building", "open"].includes(v.phase))
+        v.draw = kindDraw(v.plan.use, v.p, v, [], v);
   }
   // Lines still building up riders need a fresh forecast each month.
   let change =
@@ -1628,8 +1635,22 @@ function think() {
 }
 // A lot for the computer: aligned to the nearest street, never over a road,
 // with what it costs to buy and clear. null when it can't be had.
+// Lots near one station often land on the same block piece: each is priced
+// once a month (until something is built).
+const botMemo = new Map();
 function botLot(c, side) {
-  const ring = lots.square(c, roads?.near(c, 150) || null, side);
+  // Inside a city block, lined up with its streets (a whole block only when
+  // small); a street-facing square only out in open country (it still may
+  // not cover a road).
+  const ring = blockLot(c, side, 1.4 * side * side) || lots.square(c, roads?.near(c, 150) || null, side),
+    key = ring.flat().join() + "|" + s.month + "|" + s.sites.length;
+  if (botMemo.has(key)) return botMemo.get(key);
+  if (botMemo.size > 2000) botMemo.clear();
+  const out = priceBotLot(ring);
+  botMemo.set(key, out);
+  return out;
+}
+function priceBotLot(ring) {
   if (validSite(ring, s, map.water)) return null;
   const w = roadWorks(ring);
   if (w.main || w.cap || w.closed) return null;
@@ -1856,6 +1877,16 @@ function develop() {
   let built = 0;
   const end = () => {
     bot.busy = false;
+    // Rich enough: link a new block to a neighbour across one street.
+    if (built && s.cash > 1000)
+      for (const v of s.sites.slice(-built)) {
+        const link = bridgeFrom(v);
+        if (link && link.cost < s.cash - reserve) {
+          s.cash -= link.cost;
+          addBridge(link);
+          break;
+        }
+      }
     if (built) (save(), refreshLater());
     think();
   };
@@ -1901,12 +1932,14 @@ function weighLot({ a, d, side, k }, best, added, purse) {
     u = uplift(c, s.lines, s.month),
     m2 = area(ring);
   for (const plan of botPlans) {
+    if (!roomy(plan, m2)) continue;
     const q = project(m2, plan),
       used = (a.built + a.pipeline + extra + q.residents + q.jobs) / roomWith(a, q);
     if (used > 1) continue;
+    const pull = kindDraw(plan.use, c, q);
     const total = o.total + q.cost,
       rent = rentRoll(
-        { p: c, ring, land: v.land, ...q, plan, phase: "open", occupancy: 0.94 * fit(used).cap, spent: q.cost, refit: s.month },
+        { p: c, ring, land: v.land, ...q, plan, phase: "open", occupancy: 0.94 * fit(used).cap, spent: q.cost, refit: s.month, draw: pull },
         u,
         { used },
         s.month,
@@ -1917,12 +1950,12 @@ function weighLot({ a, d, side, k }, best, added, purse) {
       score = fills.score(yearly, q),
       own = total < s.cash - reserve;
     if ((own ? yearly >= 0.045 : yearly >= 0.065 && total < purse) && (!best || score > best.score))
-      best = { a, ring, c, q, v, plan, land: o.land, total, yearly, score };
+      best = { a, ring, c, q, v, plan, land: o.land, total, yearly, score, draw: pull };
   }
   return best;
 }
 function buildBlock(best, added) {
-  const { ring, c, q, v, plan, land, total } = best;
+  const { ring, c, q, v, plan, land, total, draw } = best;
   if (s.sites.some((x) => distance(x.p, c) < 40)) return false;
   if (total > s.cash - reserve && !borrowFor(total)) return false;
   added.set(best.a, (added.get(best.a) || 0) + q.residents + q.jobs);
@@ -1944,6 +1977,9 @@ function buildBlock(best, added) {
     shops: q.shops,
     rent: q.rent,
     homes: q.homes,
+    floor: q.floor,
+    rooms: q.rooms,
+    draw: draw ?? 1,
     opens: s.month + q.time,
     months: q.time,
     spent: q.cost,
@@ -4115,11 +4151,12 @@ function dropLot(p) {
   endFill();
   ui.site = null;
   ui.drawing = true;
-  ui.ring = lots.square(p, roads?.near(p, 150) || null);
+  ui.ring = blockLot(p) || lots.square(p, roads?.near(p, 150) || null);
   ui.dropAt = performance.now();
   sound.play("place");
   // Zoomed far out, the map comes in until the lot is big enough to shape.
-  const side = distance(...ui.ring.slice(0, 2).map(map.screen));
+  const xs = ui.ring.map((q) => map.screen(q)[0]),
+    side = Math.max(...xs) - Math.min(...xs);
   if (side < 70) zoomTo(map.screen(centre(ui.ring)), 130 / Math.max(side, 1));
   lotUpdate();
 }
@@ -4149,6 +4186,54 @@ function zoomTo(at, f) {
 // for other structures. Closing a street: its land at the appraised rate plus
 // about $500 a m² to move utilities and rebuild kerbs (estimate).
 let mapLayers = null;
+// Streets near box [x0, y0, x1, y1] as blocks.mjs segments, with widths.
+function streetsIn(box) {
+  const out = [];
+  if (!mapLayers) return out;
+  for (const kind of ["road", "main", "hwy"]) {
+    const layer = mapLayers[kind],
+      hw = blocks.width[kind],
+      seen = new Set();
+    if (!layer) continue;
+    for (let a = Math.floor((box[0] - hw) / 4000); a <= Math.floor((box[2] + hw) / 4000); a++)
+      for (let c = Math.floor((box[1] - hw) / 4000); c <= Math.floor((box[3] + hw) / 4000); c++)
+        for (const line of layer[a + "," + c] || []) {
+          if (seen.has(line)) continue;
+          seen.add(line);
+          for (let i = 2; i < line.length; i += 2) {
+            const x1 = line[i - 2], y1 = line[i - 1], x2 = line[i], y2 = line[i + 1];
+            if (Math.max(x1, x2) < box[0] - hw || Math.min(x1, x2) > box[2] + hw) continue;
+            if (Math.max(y1, y2) < box[1] - hw || Math.min(y1, y2) > box[3] + hw) continue;
+            out.push([x1, y1, x2, y2, hw]);
+          }
+        }
+  }
+  return out;
+}
+// A lot that fits its city block, lined up with the block's own streets
+// (blocks.mjs): the whole block when small, else a piece about side metres
+// across. null out in open country. Blocks found are kept for the next look.
+const blockCache = [];
+function blockLot(p, side = lots.SIDE, most = 2.2 * side * side) {
+  const r = 260;
+  let b = blockCache.find((v) => v.box[0] <= p[0] && v.box[2] >= p[0] && v.box[1] <= p[1] && v.box[3] >= p[1] && contains(v.ring, p));
+  if (!b) {
+    const found = blocks.blockAt(p, streetsIn([p[0] - r, p[1] - r, p[0] + r, p[1] + r]), r);
+    if (found) {
+      b = { ...found, box: bounds(found.ring) };
+      blockCache.push(b);
+      if (blockCache.length > 300) blockCache.shift();
+    }
+  }
+  // Out in open country, the square faces the nearest street.
+  const st = b ? null : roads?.near(p, 150),
+    dir = st ? [st[1][0] - st[0][0], st[1][1] - st[0][1]] : null,
+    n = dir ? Math.hypot(...dir) || 1 : 1,
+    ring = fills.tidy(
+      blocks.lotAt(p, b ? [] : streetsIn([p[0] - 80, p[1] - 80, p[0] + 80, p[1] + 80]), side, dir && [dir[0] / n, dir[1] / n], b || null, most) || [],
+    );
+  return ring.length >= 3 && area(ring) >= 150 ? ring : null;
+}
 const capRate = 0.0038,
   closeRate = 0.0005;
 function roadWorks(ring) {
@@ -4273,6 +4358,66 @@ function reviewLot() {
   panel();
   map.render();
 }
+// Resident people ("home") or jobs ("work") within r metres of p, from the
+// census cells. Resident workers are about 47% of residents (ACS, Travis
+// County), so "home" counts are scaled up to people.
+const crowd = new Map();
+let crowdGrid = null;
+// Census cells bucketed by kilometre, with each bucket's totals, so a wide
+// catchment sums buckets and a near one only looks at nearby cells.
+function crowdIndex() {
+  if (crowdGrid) return crowdGrid;
+  const cells = new Map();
+  data.zones.forEach((z, i) => {
+    const k = Math.floor(z[0] / 1000) + "," + Math.floor(z[1] / 1000);
+    let c = cells.get(k);
+    if (!c) cells.set(k, (c = { x: Math.floor(z[0] / 1000), y: Math.floor(z[1] / 1000), ids: [], home: 0, work: 0 }));
+    c.ids.push(i);
+    c.home += data.home[i];
+    c.work += data.work[i];
+  });
+  return (crowdGrid = cells);
+}
+function peopleNear(p, r, of) {
+  const key = of + Math.round(p[0] / 250) + "," + Math.round(p[1] / 250) + "," + r;
+  if (crowd.has(key)) return crowd.get(key);
+  const v = of === "home" ? data.home : data.work,
+    grid = crowdIndex(),
+    x0 = Math.floor((p[0] - r) / 1000),
+    x1 = Math.floor((p[0] + r) / 1000),
+    y0 = Math.floor((p[1] - r) / 1000),
+    y1 = Math.floor((p[1] + r) / 1000);
+  let n = 0;
+  if (r >= 8000) {
+    // Wide: whole kilometre buckets whose middle is within reach.
+    for (const c of grid.values())
+      if (c.x >= x0 && c.x <= x1 && c.y >= y0 && c.y <= y1 && Math.hypot(c.x * 1000 + 500 - p[0], c.y * 1000 + 500 - p[1]) < r) n += c[of];
+  } else
+    for (let x = x0; x <= x1; x++)
+      for (let y = y0; y <= y1; y++) {
+        const c = grid.get(x + "," + y);
+        if (!c) continue;
+        for (const i of c.ids) {
+          const z = data.zones[i];
+          if (Math.hypot(z[0] - p[0], z[1] - p[1]) < r) n += v[i];
+        }
+      }
+  if (of === "home") n /= 0.47;
+  if (crowd.size > 4000) crowd.clear();
+  crowd.set(key, n);
+  return n;
+}
+// How well the people around p support one more building of kind `use`
+// (q: its project()), with the same kind already built and `planned` lots.
+function kindDraw(use, p, q, planned = [], self = null) {
+  if (!buildKind(use)?.catch) return 1;
+  const others = s.sites
+    .filter((v) => v !== self && v.plan?.use === use && ["building", "open"].includes(v.phase))
+    .concat(planned);
+  return kindPull(use, p, q, others, peopleNear);
+}
+// A plan fits the lot when the lot is at least the kind's least size.
+const roomy = (plan, m2) => m2 >= (buildKind(plan.use)?.least || 0);
 // Fill (fill.mjs): the zone being shaped splits into small lots and each
 // gets the building that pays best there, with the watch computer's plans
 // and score. Lots are priced a few at a time, about 6 ms a frame, so the map
@@ -4282,14 +4427,15 @@ function startFill() {
   const ring = ui.ring,
     fault = fills.zoneFault(ring);
   if (fault) return notify(fault);
-  const c = centre(ring),
-    street = roads?.near(c, 300),
-    edge = ring
-      .map((p, i) => [p, ring[(i + 1) % ring.length]])
-      .reduce((a, e) => (distance(...e) > distance(...a) ? e : a)),
-    [a, b] = street || edge,
-    pieces = fills.split(ring, [b[0] - a[0], b[1] - a[1]]);
-  if (!pieces.length) return notify("Draw a smaller zone.");
+  // Each block's part of the zone, cut into lots along the block's own
+  // streets (blocks.mjs): no lot covers a street.
+  const box = bounds(ring),
+    pieces = blocks
+      .lotsIn(box, (x, y) => contains(ring, [x, y]), streetsIn([box[0] - 40, box[1] - 40, box[2] + 40, box[3] + 40]), lots.SIDE)
+      .map(fills.tidy)
+      .filter((r) => r.length >= 3 && area(r) >= 600)
+      .slice(0, fills.MOST);
+  if (!pieces.length) return notify("No block land in this zone.");
   const job = { ring, lots: [], left: pieces, n: pieces.length, skipped: 0, busy: true, rows: [] };
   ui.fill = job;
   ui.lotText = "";
@@ -4352,7 +4498,10 @@ function fillFault(ring, p) {
 // once leased up at today's market, how full the area gets, yield on cost.
 function fillWeigh(lot, k, add) {
   const q = lot.qs[k],
-    a = lot.a,
+    plan = fills.plans[k],
+    a = lot.a;
+  if (!roomy(plan, area(lot.ring))) return null;
+  const pull = kindDraw(plan.use, lot.p, q, (add.planned || []).filter((v) => v.use === plan.use)),
     room = roomWith(a, {
       residents: add.residents + q.residents,
       jobs: add.jobs + q.jobs,
@@ -4366,17 +4515,18 @@ function fillWeigh(lot, k, add) {
         ring: lot.ring,
         land: lot.v.land,
         ...q,
-        plan: fills.plans[k],
+        plan,
         phase: "open",
         occupancy: 0.94 * fit(used).cap,
         spent: q.cost,
         refit: s.month,
+        draw: pull,
       },
       lot.u,
       { used },
       s.month,
     ).net;
-  return { rent, used, room, yearly: (12 * rent) / total, total };
+  return { rent, used, room, yearly: (12 * rent) / total, total, draw: pull };
 }
 // Picks every lot's building (nearest the station first), then prices them
 // in that order so each sees the ones before it.
@@ -4390,15 +4540,21 @@ function fillPick(job) {
       k = (lot.pick = pick[i]);
     lot.use = k < 0 ? -1 : fills.plans[k].use;
     if (k < 0) continue;
-    const add = adds.get(lot.a) || { residents: 0, jobs: 0, shops: 0, n: 0 },
+    const add = adds.get(lot.a) || { residents: 0, jobs: 0, shops: 0, n: 0, planned: [] },
       q = lot.qs[k],
-      w = fillWeigh(lot, k, add);
+      w = fillWeigh(lot, k, add) || fillWeigh(lot, k, { ...add, planned: [] });
+    if (!w) {
+      lot.pick = -1;
+      lot.use = -1;
+      continue;
+    }
     add.residents += q.residents;
     add.jobs += q.jobs;
     add.shops += q.shops || 0;
     add.n += q.residents + q.jobs;
+    add.planned.push({ use: fills.plans[k].use, p: lot.p, floor: q.floor, rooms: q.rooms });
     adds.set(lot.a, add);
-    job.rows.push({ lot, plan: fills.plans[k], q, total: w.total, rent: w.rent });
+    job.rows.push({ lot, plan: fills.plans[k], q, total: w.total, rent: w.rent, draw: w.draw });
   }
   job.sum = fills.totals(job.rows);
   // The station area most of the lots share, as full as it gets.
@@ -4430,7 +4586,8 @@ function buildFill() {
   if (!rows.length) return notify("No lot left to build.");
   pay(total, () => {
     const hits = [];
-    for (const { lot, q, plan } of rows) {
+    for (const r of rows) {
+      const { lot, q, plan } = r;
       hits.push(...lot.v.hits);
       const site = {
         p: lot.p,
@@ -4449,6 +4606,9 @@ function buildFill() {
         shops: q.shops,
         rent: q.rent,
         homes: q.homes,
+        floor: q.floor,
+        rooms: q.rooms,
+        draw: r.draw ?? 1,
         opens: s.month + q.time,
         months: q.time,
         spent: q.cost,
@@ -4491,7 +4651,8 @@ function fillPanel() {
       "<span><b>" + svg + " " + num(n) + "</b><small>" + name + "</small></span>";
   appendPanel(
     '<div class="glance" id="fillLive">' +
-      [0, 1, 2, 3]
+      t.by
+        .map((n, k) => k)
         .filter((k) => t.by[k])
         .map((k) => cell(symbolSvg(useSymbol(k), 14), t.by[k], labels[k]))
         .join("") +
@@ -4553,7 +4714,9 @@ function designer(lot) {
       button("construct", "Start construction", "primary"),
   );
   function drawBudget() {
-    $("stories").max = spec.use === 4 ? 8 : 60;
+    const kind = buildKind(spec.use),
+      most = spec.use === 4 ? 8 : kind ? kind.most : 60;
+    $("stories").max = most;
     $("labelshare").style.display = spec.use === 3 ? "flex" : "none";
     const valid = ["stories", "coverage", "share"].every(
       (k) => $(k).value && $(k).validity.valid,
@@ -4563,11 +4726,16 @@ function designer(lot) {
       $("budget").textContent =
         spec.use === 4
           ? "Choose 1–8 parking levels and 15–85% coverage."
-          : "Choose 1–60 storeys, 15–85% coverage and 10–90% housing.";
+          : "Choose 1–" + most + " storeys, 15–85% coverage" + (spec.use === 3 ? " and 10–90% housing." : ".");
       return;
     }
-    const q = project(size, spec);
-    $("stories").max = spec.use === 4 ? 8 : 60;
+    if (kind && size < kind.least) {
+      $("construct").disabled = true;
+      $("budget").textContent = kind.name + " needs " + (kind.least / 4046.86).toFixed(2) + " ac or more.";
+      return;
+    }
+    const q = project(size, spec),
+      pull = kindDraw(spec.use, lot.p, q, [], lot);
     // The station area's demand with this building added, and what it would
     // net once leased up at today's market.
     const m = now().markets?.[s.sites.indexOf(lot)],
@@ -4583,6 +4751,7 @@ function designer(lot) {
           occupancy: 0.94 * fit(used).cap,
           spent: q.cost,
           refit: s.month,
+          draw: pull,
         },
         u,
         { used },
@@ -4603,7 +4772,8 @@ function designer(lot) {
           ? '<p class="note">Retail occupies up to one floor. Remaining nonresidential space becomes offices.</p>'
           : "") +
         row("Gross floor area", num(q.floor) + " ft²") +
-        row("Homes · jobs", num(q.homes) + " · " + num(q.jobs)) +
+        (q.rooms ? row("Rooms · jobs", num(q.rooms) + " · " + num(q.jobs)) : row("Homes · jobs", num(q.homes) + " · " + num(q.jobs))) +
+        (pull !== 1 ? row("Local demand", '<span class="' + (pull < 0.8 ? "neg" : "") + '">' + num(pull * 100) + "%</span>") : "") +
         row("Hard cost / ft²", "$" + num(q.rate)) +
         row("Construction", money(q.hard)) +
         row("Soft costs · 24%", money(q.soft)) +
@@ -4629,6 +4799,9 @@ function designer(lot) {
           shops: q.shops,
           rent: q.rent,
           homes: q.homes,
+          floor: q.floor,
+          rooms: q.rooms,
+          draw: pull,
           opens: s.month + q.time,
           months: q.time,
           spent: q.cost,
@@ -4651,6 +4824,9 @@ function designer(lot) {
     $(k).value = spec[k];
     $(k).oninput = () => {
       if ($(k).value && $(k).validity.valid) spec[k] = Number($(k).value);
+      // A new kind starts at its usual storeys and coverage.
+      const kind = k === "use" && buildKind(spec.use);
+      if (kind) for (const f of ["stories", "coverage"]) $(f).value = spec[f] = kind[f];
       drawBudget();
     };
   }
@@ -4805,6 +4981,7 @@ function portfolio() {
     if (worth)
       on("sell" + i, () => {
         if (!confirm("Sell this site for " + money(worth) + "?")) return;
+        dropBridges(v);
         s.sites.splice(s.sites.indexOf(v), 1);
         s.cash += worth;
         notify("Sold for " + money(worth));
@@ -4897,7 +5074,8 @@ function glance() {
     "</i></span>";
   return (
     '<div class="glance" id="glance" title="Net a month after upkeep, tax and management · open Portfolio">' +
-    [0, 1, 2, 3, 4]
+    labels
+      .map((_, k) => k)
       .filter((k) => groups.has(k))
       .map((k) => cell(labels[k], groups.get(k), k))
       .join("") +
@@ -5285,7 +5463,72 @@ function land() {
         ),
     );
     $("projectName").textContent = lot.name;
+    // A sky bridge to a building of yours across one street.
+    const link = bridgeFrom(lot);
+    if (link) {
+      appendPanel(button("bridge", symbolSvg("bridge", 14) + " Sky bridge · " + money(link.cost)));
+      $("bridge").title = num(link.d) + " m over the street to your " + (link.to.name || "building").toLowerCase();
+      on("bridge", () => pay(link.cost, () => addBridge(link)));
+    }
   }
+}
+// Sky bridges: a covered walkway from one of your buildings to another across
+// one street (never a main road or highway), 12-45 m long. Real skyways cost
+// about $2-5M a span (Minneapolis, Calgary +15): here $0.1M a metre, $2M at
+// least. Tenants pay a little more for the link: rent +3% at each end, up to
+// two links a building.
+const bridgeRate = 0.1,
+  bridgeLeast = 2;
+function nearestPair(a, b) {
+  let best = null;
+  const seg = (p, q, r) => {
+    const f = lots.foot(q[0], q[1], p);
+    return f.q;
+  };
+  for (const [ra, rb, flip] of [[a, b, false], [b, a, true]])
+    for (const p of ra)
+      for (let i = 0; i < rb.length; i++) {
+        const q = seg(p, [rb[i], rb[(i + 1) % rb.length]]),
+          d = distance(p, q);
+        if (!best || d < best.d) best = { d, a: flip ? q : p, b: flip ? p : q };
+      }
+  return best;
+}
+const linked = (x, y) =>
+  (s.bridges || []).some((v) => (distance(v.pa, x.p) < 1 && distance(v.pb, y.p) < 1) || (distance(v.pa, y.p) < 1 && distance(v.pb, x.p) < 1));
+function bridgeFrom(lot) {
+  if (!lot?.ring || !["building", "open"].includes(lot.phase) || (lot.bridges || 0) >= 2) return null;
+  let best = null;
+  for (const v of s.sites) {
+    if (v === lot || !v.ring || !["building", "open"].includes(v.phase) || (v.bridges || 0) >= 2) continue;
+    if (distance(v.p, lot.p) > 250 || linked(lot, v)) continue;
+    const pair = nearestPair(lot.ring, v.ring);
+    if (!pair || pair.d < 12 || pair.d > 45) continue;
+    // Exactly one street between: a local street crossed, no main road or highway.
+    const box = bounds([pair.a, pair.b]),
+      roadsUnder = streetsIn(box).filter(([x1, y1, x2, y2]) => lots.touches([pair.a, pair.b, pair.a], [x1, y1], [x2, y2], 0));
+    if (!roadsUnder.length || roadsUnder.some((r) => r[4] > blocks.width.road)) continue;
+    if (!best || pair.d < best.d) best = { ...pair, to: v, from: lot, cost: Math.max(bridgeLeast, bridgeRate * pair.d) };
+  }
+  return best;
+}
+function addBridge(link) {
+  (s.bridges ||= []).push({ a: link.a.map(Math.round), b: link.b.map(Math.round), pa: link.from.p, pb: link.to.p, cost: link.cost, built: s.month });
+  link.from.bridges = (link.from.bridges || 0) + 1;
+  link.to.bridges = (link.to.bridges || 0) + 1;
+  sound.play("place");
+  notify("Sky bridge · " + money(link.cost));
+}
+// A sold or rebuilt building's bridges come down.
+function dropBridges(site) {
+  if (!s.bridges?.length) return;
+  s.bridges = s.bridges.filter((v) => {
+    const hit = distance(v.pa, site.p) < 1 ? v.pb : distance(v.pb, site.p) < 1 ? v.pa : null;
+    if (!hit) return true;
+    const other = s.sites.find((x) => distance(x.p, hit) < 1);
+    if (other) other.bridges = Math.max(0, (other.bridges || 1) - 1);
+    return false;
+  });
 }
 function panel() {
   ui.review = null;

@@ -93,14 +93,21 @@ const shot = async (page, name) => {
 const lot = (page) => page.evaluate(() => window.__rightOfWayLot.state());
 const at = (page, p) => page.evaluate((p) => window.__rightOfWayLot.at(p), p);
 const mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+// The lot's longest edge on screen: [i, a, b].
+const longest = (r) =>
+  r
+    .map((p, i) => [i, p, r[(i + 1) % r.length]])
+    .reduce((x, y) => (Math.hypot(y[2][0] - y[1][0], y[2][1] - y[1][1]) > Math.hypot(x[2][0] - x[1][0], x[2][1] - x[1][1]) ? y : x));
+const middleOf = (r) => r.reduce((a, p) => [a[0] + p[0] / r.length, a[1] + p[1] / r.length], [0, 0]);
 const acres = (t) => Number(t.match(/([\d.]+) ac/)[1]);
 const settle = (page) => page.waitForTimeout(450);
 // After a drop the map glides in until the lot is big enough to shape.
+const span = (r) => Math.max(...r.map((p) => p[0])) - Math.min(...r.map((p) => p[0]));
 const zoomed = (page) =>
   page.waitForFunction(
     () => {
       const r = window.__rightOfWayLot.state().ring;
-      return r.length && Math.hypot(r[1][0] - r[0][0], r[1][1] - r[0][1]) > 100;
+      return r.length && Math.max(...r.map((p) => p[0])) - Math.min(...r.map((p) => p[0])) > 100;
     },
     null,
     { timeout: 60000 },
@@ -150,7 +157,7 @@ async function touch(page) {
   };
 }
 
-test("computer: a click drops a square lot by the street, then corners, edges and the middle reshape it", async () => {
+test("computer: a click drops a lot that fits its city block, then corners, edges and the middle reshape it", async () => {
   const { page, errors } = await open();
   assert.match(await page.locator("#panel").innerText(), /Tap land near a station to drop a lot/);
   // Zoomed out: the lot is tiny, so the map comes in until it can be shaped.
@@ -159,16 +166,18 @@ test("computer: a click drops a square lot by the street, then corners, edges an
   await settle(page);
   let s = await lot(page);
   assert.equal(s.drawing, true);
-  assert.equal(s.ring.length, 4);
-  const side = Math.hypot(s.ring[1][0] - s.ring[0][0], s.ring[1][1] - s.ring[0][1]);
-  assert.ok(side > 100 && side < 160, "zoomed in to shape it: " + side);
-  const w = s.world,
-    edge = Math.hypot(w[1][0] - w[0][0], w[1][1] - w[0][1]);
-  assert.ok(Math.abs(edge - 50) < 1.5, "a 50 m square: " + edge);
-  assert.match(s.text, /^0\.6\d ac · \$[\d.]+[KMB]? · \d+%$/);
+  const n0 = s.ring.length;
+  assert.ok(n0 >= 3);
+  const side = span(s.ring);
+  assert.ok(side > 100 && side < 220, "zoomed in to shape it: " + side);
+  // Inside its block, off the streets: no street to close, at most about a
+  // block piece of 50 m by 50 m (2.2 times that when the block is small).
+  assert.match(s.text, /^\d\.\d\d ac · \$[\d.]+[KMB]? · \d+%$/);
+  assert.ok(acres(s.text) > 0.1 && acres(s.text) < 1.4, s.text);
   assert.equal(s.issue, "");
   const live = await page.locator("#lotLive").innerText();
-  assert.match(live, /Acres\s*0\.6\d/);
+  assert.match(live, /Acres\s*\d\.\d\d/);
+  assert.doesNotMatch(live, /Street closed/);
   assert.match(live, /Station area/);
   assert.ok(await page.locator("#review").isEnabled());
   // The lot's front is parallel to a street: not square to the map unless
@@ -177,7 +186,7 @@ test("computer: a click drops a square lot by the street, then corners, edges an
 
   // Drag a corner outward: bigger lot, new numbers.
   const before = acres(s.text),
-    centre = s.ring.reduce((a, p) => [a[0] + p[0] / 4, a[1] + p[1] / 4], [0, 0]),
+    centre = middleOf(s.ring),
     out = [s.ring[0][0] - centre[0], s.ring[0][1] - centre[1]].map((v) => v * 0.6);
   await drag(page, s.ring[0], [s.ring[0][0] + out[0], s.ring[0][1] + out[1]]);
   s = await lot(page);
@@ -185,22 +194,23 @@ test("computer: a click drops a square lot by the street, then corners, edges an
   assert.equal(s.back, 1, "the drag sits in Undo");
 
   // Click a + dot: a corner at that edge's middle.
-  await page.mouse.click(...mid(s.ring[1], s.ring[2]));
+  let [, a1, b1] = longest(s.ring);
+  await page.mouse.click(...mid(a1, b1));
   await settle(page);
   s = await lot(page);
-  assert.equal(s.ring.length, 5);
+  assert.equal(s.ring.length, n0 + 1);
   // Click elsewhere on an edge (a computer may): a corner where it lands.
-  const e = s.ring[3],
-    f = s.ring[4];
+  const [, e, f] = longest(s.ring);
   await page.mouse.click(e[0] + (f[0] - e[0]) * 0.25, e[1] + (f[1] - e[1]) * 0.25);
   await settle(page);
   s = await lot(page);
-  assert.equal(s.ring.length, 6);
+  assert.equal(s.ring.length, n0 + 2);
   // Drag a + dot: a new corner follows the pointer.
-  const dot = mid(s.ring[0], s.ring[1]);
+  [, a1, b1] = longest(s.ring);
+  const dot = mid(a1, b1);
   await drag(page, dot, [dot[0], dot[1] - 30]);
   s = await lot(page);
-  assert.equal(s.ring.length, 7);
+  assert.equal(s.ring.length, n0 + 3);
 
   // Drag the middle: every corner moves together.
   const w0 = s.world;
@@ -213,10 +223,10 @@ test("computer: a click drops a square lot by the street, then corners, edges an
   // Right-click a corner: gone. Undo brings it back.
   await page.mouse.click(...s.ring[2], { button: "right" });
   await settle(page);
-  assert.equal((await lot(page)).ring.length, 6);
+  assert.equal((await lot(page)).ring.length, n0 + 2);
   await page.click("#back");
   await settle(page);
-  assert.equal((await lot(page)).ring.length, 7);
+  assert.equal((await lot(page)).ring.length, n0 + 3);
   await shot(page, "lot-shaped-pc");
 
   // Review, then buy as before.
@@ -235,18 +245,15 @@ test("computer: Fill splits a zone into lots, picks a building for each, then bu
   await page.mouse.click(...(await at(page, [150, -700])));
   await zoomed(page);
   await settle(page);
-  // Stretch the lot into a zone about three lots long and two deep.
+  // Stretch the lot into a zone: every corner pulled out from the middle,
+  // across the streets around its block.
   let s = await lot(page);
-  const along = [s.ring[1][0] - s.ring[0][0], s.ring[1][1] - s.ring[0][1]],
-    out = [s.ring[3][0] - s.ring[0][0], s.ring[3][1] - s.ring[0][1]],
-    move = (p, v, k) => [p[0] + v[0] * k, p[1] + v[1] * k];
-  await drag(page, s.ring[1], move(s.ring[1], along, 2));
-  s = await lot(page);
-  await drag(page, s.ring[2], move(s.ring[2], along, 2));
-  s = await lot(page);
-  await drag(page, s.ring[2], move(s.ring[2], out, 1));
-  s = await lot(page);
-  await drag(page, s.ring[3], move(s.ring[3], out, 1));
+  for (let i = 0; i < s.ring.length; i++) {
+    const r = (await lot(page)).ring,
+      m = middleOf(r),
+      p = r[i];
+    await drag(page, p, [m[0] + (p[0] - m[0]) * 2.4, m[1] + (p[1] - m[1]) * 2.4]);
+  }
   s = await lot(page);
   assert.ok(acres(s.text) > 2, "a zone: " + s.text);
   assert.match(await page.locator("#fill").getAttribute("class"), /primary/, "Fill leads for a big zone");
@@ -316,8 +323,9 @@ test("phone: tap drops a lot; a finger drags corners with a zoom bubble, taps + 
   await zoomed(page);
   await settle(page);
   let s = await lot(page);
-  assert.equal(s.ring.length, 4);
-  const side = Math.hypot(s.ring[1][0] - s.ring[0][0], s.ring[1][1] - s.ring[0][1]);
+  const n0 = s.ring.length;
+  assert.ok(n0 >= 3);
+  const side = span(s.ring);
   assert.ok(side > 100, "big enough for fingers: " + side);
   // Corner handles are finger-sized: a press 14 px off still takes the corner.
   const c0 = s.ring[0],
@@ -341,17 +349,18 @@ test("phone: tap drops a lot; a finger drags corners with a zoom bubble, taps + 
     Math.abs(s.ring[0][0] - (c0[0] - 40)) < 4 && Math.abs(s.ring[0][1] - (c0[1] - 30)) < 4,
     "the corner kept its offset from the finger: " + JSON.stringify([c0, s.ring[0]]),
   );
-  // Tap a + dot: five corners.
-  await fingers.tap(mid(s.ring[1], s.ring[2]));
+  // Tap a + dot: one more corner.
+  const [, a1, b1] = longest(s.ring);
+  await fingers.tap(mid(a1, b1));
   s = await lot(page);
-  assert.equal(s.ring.length, 5);
-  // Long-press a corner, then lift: four again.
+  assert.equal(s.ring.length, n0 + 1);
+  // Long-press a corner, then lift: one fewer again.
   await fingers.hold(s.ring[2]);
   s = await lot(page);
-  assert.equal(s.ring.length, 4);
+  assert.equal(s.ring.length, n0);
   // A finger on the middle moves the lot, not the map.
   const w0 = s.world,
-    m = s.ring.reduce((a, p) => [a[0] + p[0] / 4, a[1] + p[1] / 4], [0, 0]);
+    m = middleOf(s.ring);
   await fingers.drag(m, [m[0] + 30, m[1] + 20]);
   s = await lot(page);
   assert.ok(s.world[0][0] - w0[0][0] > 10, "the lot moved");

@@ -118,6 +118,10 @@ export function rentRoll(site, uplift = 1, m = null, month = 0) {
       uplift *
       level *
       c *
+      // How well the people around support one more of its kind (kinds.mjs).
+      (site.draw ?? 1) *
+      // Sky bridges to neighbours: +3% each, two at most (game.mjs).
+      (1 + 0.03 * Math.min(2, site.bridges || 0)) *
       cycle(month),
     upkeep = full * market.upkeep,
     tax = ((land + (site.spent || 0) * c) * market.tax) / 12;
