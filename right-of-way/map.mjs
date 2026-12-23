@@ -1311,6 +1311,14 @@ export function createMap(canvas, geo, data, s, ui) {
       // Each kind of development has its own symbol (symbols.mjs).
       drawSymbol(g, park ? "parking" : useSymbol(site.plan.use), a, u, 13);
     }
+    // Sky bridges: a thin blue walkway between two buildings over a street.
+    for (const v of s.bridges || []) {
+      if (!near(v.a, l, t, r, b, pad + 100)) continue;
+      g.lineCap = "butt";
+      path([v.a, v.b], "#174f73", Math.max(4, 9 * z));
+      path([v.a, v.b], "#5bb6e8", Math.max(2, 6 * z));
+      g.lineCap = "round";
+    }
     // Each campus's mark on its lot: a round badge like the developments',
     // or a square for one with no lot outline, with its kind's symbol (a
     // cross for a hospital, a chip for a chip plant).
@@ -1347,6 +1355,7 @@ export function createMap(canvas, geo, data, s, ui) {
       ui.tab === 2 && ui.shown ? [...ui.shown()].join(";") : "",
       ui.tab === 2 ? [...ui.lines].join(";") : "",
       (s.rails || []).join(";"),
+      (s.bridges || []).length,
       ui.erasing,
       s.owned.length,
       s.stations.length,

@@ -16,9 +16,21 @@ export const plans = [
   { use: 2, stories: 2, coverage: 55, share: 0 },
   { use: 3, stories: 6, coverage: 60, share: 70 },
   { use: 3, stories: 12, coverage: 55, share: 50 },
+  // More kinds (kinds.mjs), at their usual size. Catchment kinds earn less
+  // where others of their kind already serve the people around.
+  { use: 5, stories: 3, coverage: 45, share: 0 },
+  { use: 6, stories: 1, coverage: 40, share: 0 },
+  { use: 7, stories: 2, coverage: 35, share: 0 },
+  { use: 8, stories: 3, coverage: 45, share: 0 },
+  { use: 9, stories: 10, coverage: 50, share: 0 },
+  { use: 10, stories: 1, coverage: 50, share: 0 },
+  { use: 11, stories: 2, coverage: 45, share: 0 },
+  { use: 12, stories: 3, coverage: 65, share: 0 },
+  { use: 13, stories: 6, coverage: 45, share: 0 },
+  { use: 14, stories: 1, coverage: 50, share: 0 },
 ];
-// What a tap on a lot cycles through: each use, then none.
-export const kinds = [0, 1, 2, 3, -1];
+// What a tap on a lot cycles through: each use (park & ride aside), then none.
+export const kinds = [0, 1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, -1];
 
 // Yield first; more homes and jobs by a station (more riders) break near ties.
 export const score = (yearly, q) =>
@@ -211,7 +223,7 @@ export function assign(lots, weigh, order = lots.map((_, i) => i)) {
 
 // Totals for the picked lots: [{ total, q, rent }] → counts by use and sums.
 export function totals(rows) {
-  const by = [0, 0, 0, 0];
+  const by = Array(15).fill(0);
   let cost = 0,
     rent = 0,
     homes = 0,

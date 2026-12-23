@@ -283,3 +283,14 @@ test("searches: a station's score is weighed by the kind's pull, same searches p
     assert.equal(f.best, Math.round(Math.max(...scores) * 100) / 100);
   }
 });
+
+test("hospitals and other catchment employers spread out; tech clusters", async () => {
+  const { apart } = await import("../right-of-way/growth.mjs");
+  const at = (x) => ({ p: [x, 0] });
+  const campuses = [{ kind: "Hospital", p: [0, 0] }];
+  assert.equal(apart("Hospital", at(0), campuses), 0.05);
+  assert.equal(apart("Hospital", at(4000), campuses), 0.25);
+  assert.equal(apart("Hospital", at(9000), campuses), 1);
+  assert.equal(apart("Tech campus", at(0), [{ kind: "Tech campus", p: [0, 0] }]), 1);
+  assert.equal(apart("Hospital", at(0), [{ kind: "Tech campus", p: [0, 0] }]), 1);
+});
