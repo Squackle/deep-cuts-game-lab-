@@ -159,6 +159,15 @@ for (const [name, viewport] of [
       const d = await watched(page);
       assert.ok(d.cash > 0, "cash stays above zero: " + d.cash);
       await shot(page, "watch-computer-develops");
+      // Hyperspeed: a 10-year jump runs in well under a minute, then the
+      // timelapse chart shows rides, treasury and jobs over those years.
+      const from = (await page.evaluate(() => window.__rightOfWayWatch().month)) || 0;
+      const t0 = Date.now();
+      await page.click("#jump10");
+      await page.waitForFunction((m) => window.__rightOfWayWatch().month >= m, from + 100, { timeout: 90000 });
+      console.log("HYPER 100 months in " + Math.round((Date.now() - t0) / 1000) + " s");
+      await page.waitForFunction(() => document.querySelectorAll("#think .lapse svg").length >= 2, null, { timeout: 20000 });
+      await shot(page, "watch-computer-hyper");
     }
     // Your city was not touched.
     const mine = await page.evaluate((k) => JSON.parse(localStorage.getItem(k)), CAREER);

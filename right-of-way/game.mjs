@@ -1602,6 +1602,7 @@ function autoplayNow() {
   if (changed) (save(), refreshLater(), worksBadge());
   measureAims();
   if (bot.busy) return;
+  lapse();
   if (s.month >= (bot.reviewAt || 0) && reviewLine()) return;
   const t1 = performance.now(),
     courted = courtEmployer();
@@ -1778,6 +1779,10 @@ function goalRows() {
 function think() {
   const box = $("think");
   if (!watching || !box || !data) return;
+  // At hyperspeed the panel redraws a few times a second, not every month,
+  // so its buttons stay easy to press.
+  if (ui.hyper && performance.now() - (bot.thought || 0) < 400) return;
+  bot.thought = performance.now();
   const building = (s.works || []).find((w) => !w.ready);
   const next = building
     ? "Building " + modes[building.mode][0] + " · ready " + readyOn(building.done)
@@ -1795,6 +1800,19 @@ function think() {
         "</p>" +
         (bot.land ? "<p>" + esc(bot.land) + "</p>" : "") +
         (bot.fix ? "<p>" + esc(bot.fix) + "</p>" : "") +
+        // Timelapse: rides, treasury and jobs in 45 minutes over the years.
+        ((s.timeline || []).length > 1
+          ? '<div class="lapse">' +
+            [
+              ["Rides", 1, num(s.timeline.at(-1)[1])],
+              ["$", 2, money(s.cash)],
+              ["Jobs 45", 3, bot.aims ? Math.round(bot.aims.access / 1000) + "k" : "…"],
+            ]
+              .map(([n, k, v]) => "<span>" + n + "</span>" + spark(k) + "<b>" + v + "</b>")
+              .join("") +
+            "</div>"
+          : "") +
+        '<div class="jump"><button id="jump10">⏩ 10 yr</button><button id="jump50">⏩ 50 yr</button></div>' +
         "<p>" + (s.debt > 0 ? "Debt " + money(s.debt) + " at 5% · repays above " + money(reserve + 3 * rules.loanStep) : "No debt") + " · can borrow " + money(room()) + "</p>" +
         (bot.options?.length
           ? '<ul class="ideas">' +
@@ -1803,6 +1821,12 @@ function think() {
               .join("") +
             "</ul>"
           : ""));
+  for (const y of [10, 50])
+    if ($("jump" + y))
+      $("jump" + y).onclick = () => {
+        bot.until = s.month + 12 * y;
+        play(3);
+      };
   $("thinkFold").onclick = () => {
     bot.fold = !bot.fold;
     think();
@@ -2230,15 +2254,20 @@ function play(n) {
     daily.show();
   }
   speed = ui.speed = n;
+  // Hyperspeed (watch only): no vehicles or riders, a month as soon as the
+  // last one's forecast is back, about 10 a second.
+  ui.hyper = speed === 3;
+  if (ui.hyper) hyper();
   drilling();
   $("speed").innerHTML = [
     icon("M8 5v14M16 5v14"),
     icon("M7 4l12 8-12 8z"),
     icon("M2 6l9 6-9 6zM12 6l9 6-9 6z"),
+    ...(watching ? [icon("M1 6l7 6-7 6zM8 6l7 6-7 6zM15 6l7 6-7 6z")] : []),
   ]
     .map((t, i) => button("sp" + i, t, i === speed ? "active" : ""))
     .join("");
-  ["Pause", "One month every 5 seconds", "One month per second"].forEach(
+  ["Pause", "One month every 5 seconds", "One month per second", ...(watching ? ["Hyperspeed"] : [])].forEach(
     (name, i) => {
       $("sp" + i).title = name;
       on("sp" + i, () => play(i));
@@ -3843,6 +3872,47 @@ function dial() {
     "<span>" +
     text +
     "</span>";
+}
+// Hyperspeed: the next month once the last forecast is back. A jump (10 or
+// 50 years) ends at its month, or early when the treasury goes below zero.
+let hyperOn = false;
+function hyper() {
+  if (hyperOn) return;
+  hyperOn = true;
+  const step = () => {
+    if (speed !== 3) return (hyperOn = false);
+    if (!pending) {
+      if (bot.until && (s.month >= bot.until || s.cash < 0)) {
+        notify(s.cash < 0 ? "Out of money · stopped" : "Jump done · " + readyOn(s.month));
+        bot.until = 0;
+        hyperOn = false;
+        return play(2);
+      }
+      const t0 = performance.now();
+      month();
+      spike("month", t0);
+    }
+    setTimeout(step, 16);
+  };
+  step();
+}
+// What the computer has done over time (watch): rides, treasury and jobs in
+// 45 minutes, every 3 months, for the timelapse chart in the thinking panel.
+function lapse() {
+  const r = seen();
+  if (!r || s.month % 3) return;
+  s.timeline ||= [];
+  s.timeline.push([s.month, Math.round(r.rides || 0), Math.round(s.cash), bot.aims?.access ?? null]);
+  if (s.timeline.length > 1200) s.timeline.splice(0, s.timeline.length - 1200);
+}
+// A small line for one series of the timeline, as inline SVG.
+function spark(k) {
+  const v = (s.timeline || []).map((e) => e[k]).filter((x) => x != null);
+  if (v.length < 2) return "";
+  const lo = Math.min(...v),
+    hi = Math.max(...v),
+    pts = v.map((x, i) => ((i / (v.length - 1)) * 100).toFixed(1) + "," + (22 - ((x - lo) / (hi - lo || 1)) * 20).toFixed(1));
+  return '<svg viewBox="0 0 100 24" preserveAspectRatio="none"><polyline points="' + pts.join(" ") + '"/></svg>';
 }
 // Seconds into the current month, for smooth construction progress.
 let elapsed = 0,
@@ -6908,7 +6978,7 @@ function setup() {
   setInterval(dial, 250);
   dial();
   setInterval(() => {
-    if (!speed) return;
+    if (!speed || speed === 3) return;
     tickAt = performance.now();
     if (++elapsed >= (speed === 1 ? 5 : 1)) {
       elapsed = 0;
