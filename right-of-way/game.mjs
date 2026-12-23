@@ -3881,7 +3881,12 @@ function hyper() {
   hyperOn = true;
   const step = () => {
     if (speed !== 3) return (hyperOn = false);
-    if (!pending) {
+    // While the computer weighs a plan, at most 2 months pass, so it still
+    // builds at hyperspeed rather than watching decades go by.
+    if (bot.busy) bot.waitFrom ??= s.month;
+    else bot.waitFrom = null;
+    const thinking = bot.busy && s.month - bot.waitFrom >= 2;
+    if (!pending && !thinking) {
       if (bot.until && (s.month >= bot.until || s.cash < 0)) {
         notify(s.cash < 0 ? "Out of money · stopped" : "Jump done · " + readyOn(s.month));
         bot.until = 0;
