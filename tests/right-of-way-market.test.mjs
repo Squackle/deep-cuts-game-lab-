@@ -223,3 +223,13 @@ test("fullness lists each area for the map", () => {
   assert.equal(a.built, 1500);
   assert.equal(a.fill, 1.5);
 });
+
+test("managers rebuild only with three times the cost and a 20-year payback", async () => {
+  const { worthRebuild, rebuildCost } = await import("../right-of-way/market.mjs");
+  const site = { spent: 100, opens: 0, months: 24 },
+    month = 12 * 80,
+    cost = rebuildCost(site);
+  assert.equal(worthRebuild(site, month, 3 * cost - 1, 10), false);
+  assert.equal(worthRebuild(site, month, 3 * cost + 1, 0.01), false);
+  assert.equal(worthRebuild(site, month, 3 * cost + 1, 1), true);
+});

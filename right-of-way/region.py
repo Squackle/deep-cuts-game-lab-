@@ -319,6 +319,28 @@ def towns():
     print('towns', len(out), out, flush=True)
     return [v for v in out if v[3] >= 1500]
 
+def limits():
+    """Incorporated city and town limits (TIGER 2024 places of class C, active), for the City
+    limits layer. Census-designated places are left out: they have no government. Rings are in
+    10 m units of game metres, simplified to 25 m."""
+    from shapely.ops import transform
+    r = shapefile.Reader(str(get(TIGER + 'PLACE/tl_2024_48_place.zip', 'places.zip')), encodingErrors='replace')
+    out = []
+    for rec in r.iterShapeRecords():
+        d = rec.record
+        if not d.CLASSFP.startswith('C') or d.FUNCSTAT != 'A': continue
+        g = transform(lambda lon, lat, z=None: ((lon + 97.743) * 96500, (30.267 - lat) * 110900), shape(rec.shape.__geo_interface__))
+        if not AREA.intersects(g): continue
+        g = g.simplify(25)
+        rings = []
+        for p in getattr(g, 'geoms', [g]):
+            for ring in [p.exterior, *p.interiors]:
+                c = [v for q in ring.coords for v in (round(q[0] / 10), round(q[1] / 10))]
+                if len(c) >= 6: rings.append(c)
+        if rings: out.append({'n': d.NAME, 'p': list(xy(d.INTPTLON, d.INTPTLAT)), 'r': rings})
+    Path('limits.json').write_text(json.dumps(out, separators=(',', ':')))
+    print('limits', len(out), 'places', sum(len(c) for o in out for c in o['r']) // 2, 'points', flush=True)
+
 def pack():
     """Gzipped copies the browser loads (Pages does not compress .bin files); tests read the plain ones."""
     for name in ('commutes', 'streets'):
@@ -350,7 +372,7 @@ def saved():
     return json.loads(t[t.index('{'):t.rindex('}') + 1])
 
 if __name__ == '__main__':
-    steps = sys.argv[1:] or ['towns', 'airfields', 'demand', 'geography', 'roads', 'footprints', 'valuation', 'rails']
+    steps = sys.argv[1:] or ['towns', 'airfields', 'demand', 'geography', 'roads', 'footprints', 'valuation', 'rails', 'limits']
     rings, box = write_region()
     print('region bounds', box, 'rings', [len(r) // 2 for r in rings], 'area km2', round(AREA.area / 1e6), flush=True)
     old = saved()
@@ -374,6 +396,7 @@ if __name__ == '__main__':
         rails.inside = keep
         rails.build()
     step('rails', rail)
+    step('limits', limits)
     pack()
     counties = [f'{n} County' for m in METROS.values() for n in m.values()]
     out = {'counties': counties, 'bounds': box, 'towns': town, 'buildings': files, 'rings': rings}

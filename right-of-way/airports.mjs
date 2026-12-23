@@ -31,18 +31,20 @@ export const airports = [
     year: 2025,
   },
 ];
-// The passenger airport whose terminal lies within r metres of p (a stop's
-// walking reach, engine.mjs radius[mode]), or null. Air riders board only at
-// stops that reach the terminal cell, so this is what serving an airport means.
-export function servesAirport(p, r) {
+// The passenger airport whose terminal is within a short walk of p (air.walk,
+// or r if smaller), or null. Air riders board only at stops at the terminal,
+// so this is what serving an airport means.
+export function servesAirport(p, r = air.walk) {
+  const reach = Math.min(r, air.walk);
   for (const a of airports)
-    if (Math.hypot(p[0] - a.terminal[0], p[1] - a.terminal[1]) < r) return a;
+    if (Math.hypot(p[0] - a.terminal[0], p[1] - a.terminal[1]) < reach) return a;
   return null;
 }
 // Each passenger trip spreads over the region by where people live and work,
 // fading with distance (metres). Luggage and unfamiliar routes cost transit
 // riders extra minutes against the car.
-export const air = { reach: 20000, bags: 10, min: 0.01 };
+// walk: how far a station may sit from the terminal doors and still serve it.
+export const air = { reach: 20000, bags: 10, min: 0.01, walk: 400 };
 export const daily = (a) => (a.enplaned * 2) / 365;
 // Every airfield with runways drawn here, so no black runway goes unnamed.
 // Only AUS and SAT have airline passengers.

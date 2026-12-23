@@ -5,7 +5,7 @@ import { setOld } from "../right-of-way/corridors.mjs";
 import { census, forecast, quote, tile } from "../right-of-way/engine.mjs";
 import { update as rushHour } from "../right-of-way/rush.mjs";
 import { borrow, coversFares, settle, uplift } from "../right-of-way/economy.mjs";
-import { condition, expired, rebuild, rebuildCost, refitCost } from "../right-of-way/market.mjs";
+import { condition, expired, rebuild, rebuildCost, refitCost, worthRebuild } from "../right-of-way/market.mjs";
 import { lineCondition, renew, renewCost } from "../right-of-way/renewal.mjs";
 import { advance, income } from "../right-of-way/operations.mjs";
 import { districtPrice, landRate, project, sqft } from "../right-of-way/land.mjs";
@@ -243,7 +243,7 @@ function developer(label, months, years, smart = true) {
         // rebuilds past the building's life.
         const c = condition(v, s.month);
         if (aging && expired(v, s.month)) {
-          if (c < 0.8 && s.cash > 2 * rebuildCost(v))
+          if (c < 0.8 && worthRebuild(v, s.month, s.cash, income(v)))
             (s.cash -= rebuildCost(v)), (rebuilds += rebuildCost(v)), rebuild(v, s.month);
         } else if (c < 0.8 && s.cash > 2 * refitCost(v, s.month))
           (s.cash -= refitCost(v, s.month)), (v.refit = s.month);
