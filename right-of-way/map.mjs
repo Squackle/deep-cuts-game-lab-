@@ -64,9 +64,9 @@ function runsOf(f) {
   const out = [];
   for (let j = 0; j < f.h; j++)
     for (let i = 0; i < f.w; i++) {
-      if (!f.air[j * f.w + i]) continue;
+      if (!(f.air[j * f.w + i] & 1)) continue;
       let k = i;
-      while (k + 1 < f.w && f.air[j * f.w + k + 1]) k++;
+      while (k + 1 < f.w && f.air[j * f.w + k + 1] & 1) k++;
       out.push([f.x0 + i * f.cell, f.y0 + j * f.cell, (k - i + 1) * f.cell]);
       i = k;
     }
