@@ -1558,8 +1558,9 @@ function borrowFor(cost) {
 }
 // Goals (aims.mjs), measured in the worker every 6 months and when a line opens.
 function measureAims() {
-  if (!sim || bot.measuring || s.month < (bot.aimsAt || 0)) return;
-  bot.measuring = true;
+  // A reply that never comes doesn't stop it measuring again.
+  if (!sim || (bot.measuring && performance.now() - bot.measuring < 20000) || s.month < (bot.aimsAt || 0)) return;
+  bot.measuring = performance.now();
   bot.aimsAt = s.month + 6;
   const lines = [...s.lines, ...(s.works || []).filter((w) => w.ready)].map((l) => ({
     mode: l.mode,

@@ -34,8 +34,13 @@ self.onmessage = ({ data: m }) => {
   }
   // Watch mode's goals (aims.mjs), with the city limits fetched once.
   if (m.kind === "aims") {
-    const run = () =>
-      self.postMessage({ id: m.id, aims: measure(m.lines, data, limits || null, { owned: m.owned }) });
+    const run = () => {
+      let aims = null;
+      try {
+        aims = measure(m.lines, data, limits || null, { owned: m.owned });
+      } catch {}
+      self.postMessage({ id: m.id, aims, track: null });
+    };
     if (limits) return run();
     return fetch(new URL("limits.json", import.meta.url))
       .then((r) => r.json())
