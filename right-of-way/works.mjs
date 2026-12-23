@@ -1,4 +1,4 @@
-// Construction. A confirmed route is built over a few months, then the player
+// Construction. A confirmed route is built over months or years, then the player
 // puts the finished track and stations on a line: a new one, or one it extends.
 // Pure state logic, so node tests can run it without a map or a page.
 import { distance } from "./engine.mjs";
@@ -6,12 +6,17 @@ import { create } from "./lines.mjs";
 import { kindsOf, tidy } from "./depth.mjs";
 import { oldAlong, reuse } from "./corridors.mjs";
 
-// Months to build: a base per service plus months per km of new track,
-// slower underground and in the air. Bus stops take a month. method may be a
+// Months to build, close to real projects: set-up (utility moves, depots,
+// stations) plus months per km of new track, slower underground and in the
+// air. Bus stops take a month; BRT a year or two; a 15 km tram line about three
+// years (Aarhus, Odense, Tampere); a deep metro of that length about six
+// (Copenhagen, Helsinki); a new regional line five or more; high speed eight
+// to ten. Extensions pay the set-up again, as real ones do. method may be a
 // construction kind or, for a line that mixes them, a pace from pace().
-const base = [1, 2, 3, 4, 6],
-  perKm = [0, 0.3, 0.6, 0.4, 0.2],
-  slower = { surface: 1, road: 1, elevated: 1.25, cut: 1.4, deep: 1.7 };
+const base = [1, 9, 24, 30, 48],
+  perKm = [0, 0.4, 1, 0.6, 0.3],
+  slower = { surface: 1, road: 1, elevated: 1.25, cut: 1.5, deep: 2 };
+export const longest = 180;
 export function buildMonths(mode, method, km) {
   const m = (base[mode] ?? 2) + (perKm[mode] ?? 0.4) * Math.max(0, km || 0);
   const k =
@@ -20,7 +25,7 @@ export function buildMonths(mode, method, km) {
       : typeof method === "number"
         ? method
         : (slower[method] ?? 1);
-  return Math.max(1, Math.min(24, Math.round(m * k)));
+  return Math.max(1, Math.min(longest, Math.round(m * k)));
 }
 
 // How much slower than ground-level track a route's new legs build, weighted

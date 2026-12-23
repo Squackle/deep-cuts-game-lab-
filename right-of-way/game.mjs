@@ -180,6 +180,8 @@ const key = viewing
   num = (n) => Math.round(n).toLocaleString("en-US");
 // Whole millions drop the ".00" (rewards, milestones).
 const cash = (n) => money(n).replace(".00M", "M");
+// Build time: months up to two years, then years.
+const span = (m) => (m < 24 ? m + " mo" : +(m / 12).toFixed(1) + " yr");
 const money = (n) =>
   (n < 0 ? "−" : "") +
   "$" +
@@ -2469,6 +2471,13 @@ function build() {
           ? row("New track, platforms & fleet", money(works))
           : row("Track, platforms & fleet", money(Math.max(0, q.cost - q.rights * 2 - share.saved))) +
             (q.rights ? row("Corridor rights", money(q.rights * 2)) : "")) +
+        // Prices follow high-wage Europe; the same work at US prices today.
+        (works > 0 && q.cost > 0
+          ? row(
+              '<span title="Prices here follow the Nordic countries and Switzerland. This is the same work at today\'s US prices.">US today</span>',
+              money(works * (q.us / q.cost)),
+            )
+          : "") +
         (review
           ? "<hr><small>20 m right of way</small>" + impactRows(review)
           : "")
@@ -2490,8 +2499,8 @@ function build() {
         money(sum) +
         "</span><span>" +
         icon(clock) +
-        months +
-        " mo</span><span>" +
+        span(months) +
+        "</span><span>" +
         icon(crane) +
         readyOn(s.month + months) +
         "</span></div>" +
@@ -2520,7 +2529,7 @@ function build() {
         : "") +
     '<p class="note">' +
     (line
-      ? "New track and stops are paid when you confirm, built over a few months, then added to the line in Lines. Removed track is not refunded."
+      ? "New track and stops are paid when you confirm, built over months or years, then added to the line in Lines. Removed track is not refunded."
       : "Plan stations and track for free. Confirm to pay and start building; once it is built, put it on a line in Lines. Changing service resets the route but keeps stations.") +
     (d.mode >= 2
       ? " Construction can change at any station; going into a tunnel needs a portal."
@@ -2771,7 +2780,7 @@ function monthPart() {
 }
 ui.part = monthPart;
 const monthsLeft = (w) =>
-  Math.max(1, w.done - s.month) + " mo · " + readyOn(w.done);
+  span(Math.max(1, w.done - s.month)) + " · " + readyOn(w.done);
 // Construction under way, and finished track and stations waiting for a line.
 function worksPanel() {
   if (!s.works.length) return "";

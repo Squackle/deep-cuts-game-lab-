@@ -10,6 +10,25 @@ import { lineCondition, renew, renewCost } from "../right-of-way/renewal.mjs";
 import { advance, income } from "../right-of-way/operations.mjs";
 import { districtPrice, landRate, project, sqft } from "../right-of-way/land.mjs";
 import { yearly } from "../right-of-way/growth.mjs";
+import { buildMonths } from "../right-of-way/works.mjs";
+// Lines open once built (works.mjs); --instant opens them on the day they are
+// paid for, as the sim did before Dec 23 2026.
+const instant = process.argv.includes("--instant");
+const building = new WeakMap();
+// Pays for line l now and opens it once its build time has passed.
+function begin(s, l, km) {
+  const done = s.month + (instant ? 0 : buildMonths(l.mode, l.method, km));
+  if (!building.has(s)) building.set(s, []);
+  building.get(s).push({ ...l, opened: done });
+}
+// Lines whose build time is up join the network.
+function finish(s) {
+  const list = building.get(s) || [];
+  for (const l of list.filter((v) => v.opened <= s.month)) {
+    s.lines.push(l);
+    list.splice(list.indexOf(l), 1);
+  }
+}
 // Regional growth pool (growth.mjs); --no-pool keeps the old per-stop growth.
 const pool = !process.argv.includes("--no-pool");
 
@@ -114,10 +133,11 @@ function play(label, { old = false, pricing = "set", loans = false, homes = 0, m
       s.cash -= cost;
       if (need.length) s.owned = [...s.owned, ...need];
       land += price;
-      s.lines.push({ ...l, cost: cost - price, opened: s.month });
+      begin(s, { ...l, cost: cost - price }, quote(l, s.owned).km);
       queue.shift();
-      r = forecast(s, data);
     }
+    finish(s);
+    r = forecast(s, data);
     // Mixed-use blocks next to regional rail stops, started once cash allows.
     const rail = s.lines.find((l) => l.mode === 3);
     if (rail && s.sites.length < homes && s.cash > 300) {
@@ -192,10 +212,11 @@ function developer(label, months, years, smart = true) {
       while (s.cash < cost && borrow(s, r)) r = forecast(s, data);
       if (s.cash < cost) break;
       s.cash -= cost;
-      s.lines.push({ ...l, cost, opened: s.month });
+      begin(s, { ...l, cost }, quote(l, s.owned).km);
       queue.shift();
-      r = forecast(s, data);
     }
+    finish(s);
+    r = forecast(s, data);
     const stops = s.lines.flatMap((l) => l.points);
     for (let tries = 0; !queue.length && tries < stops.length && s.cash > 300; tries++) {
       const k = turn++ % stops.length,

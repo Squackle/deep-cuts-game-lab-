@@ -202,7 +202,11 @@ test("intercity trips fill an Austin–San Antonio fast train", () => {
     ],
   };
   assert.ok(!run([regional]).stats[0].intercity);
-  assert.ok(quote(fast, owned).cost > 5000);
+  // About $39M/km at high-wage European prices, nearly three times that at
+  // US prices today.
+  const q = quote(fast, owned);
+  assert.ok(q.cost > 4000, "cost " + q.cost);
+  assert.ok(q.us > 2.5 * q.cost, "US today " + q.us);
 });
 
 test("ride milestones from 10,000 need fares covering a quarter of running costs", () => {
