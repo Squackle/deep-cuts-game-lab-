@@ -136,3 +136,14 @@ test("the network plan: radials only from big downtowns, parallel lines extend i
   assert.ok(!later.some((c) => c.kind === "radial" && near(c.b, far.p) < 1), "no parallel radial");
   assert.ok(later.some((c) => c.kind === "extend" && c.extend === 7), "extends the line instead");
 });
+
+test("a line it closed isn't offered again for 20 years", () => {
+  const H = hubs(data, 60),
+    D = downtown(H),
+    first = ideas({ lines: [], works: [], month: 100 }, data, { H, D }).find((c) => c.kind === "radial");
+  const closed = [{ a: first.b, b: first.a, month: 90 }];
+  const again = ideas({ lines: [], works: [], month: 100 }, data, { H, D, closed });
+  assert.ok(!again.some((c) => c.id === first.id), "not rebuilt soon after closing");
+  const later = ideas({ lines: [], works: [], month: 90 + 241 }, data, { H, D, closed });
+  assert.ok(later.some((c) => c.id === first.id), "offered again 20 years on");
+});

@@ -280,3 +280,33 @@ test("computer: a scenario can be taken over too, and the eye goes back to it", 
   assert.deepEqual(errors, []);
   await context.close();
 });
+
+test("computer: fifty years at hyperspeed never rebuilds a line it closed", { timeout: 600000 }, async () => {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  if (access)
+    await context.route(new URL(url).origin + "/**", (route) =>
+      route.continue({ headers: { ...route.request().headers(), ...access } }),
+    );
+  const page = await context.newPage();
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.addInitScript(() => {
+    if (!sessionStorage.getItem("seeded")) localStorage.clear(), sessionStorage.setItem("seeded", "1");
+  });
+  await page.goto(url + "?watch");
+  await ready(page);
+  await page.waitForFunction(() => document.querySelector("#jump50"), null, { timeout: 60000 });
+  await page.click("#jump50");
+  await page.waitForFunction(() => window.__rightOfWayWatch().month >= 360, null, { timeout: 480000 });
+  const w = await page.evaluate(() => window.__rightOfWayWatch());
+  const near = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1]) < 1500;
+  for (const c of w.closed)
+    for (const b of w.built)
+      assert.ok(
+        !(b.month > c.month && ((near(b.a, c.a) && near(b.b, c.b)) || (near(b.a, c.b) && near(b.b, c.a)))),
+        "rebuilt a line it closed in month " + c.month,
+      );
+  console.log("LOOP closed " + w.closed.length + ", built " + w.built.length + " by month " + w.month);
+  assert.deepEqual(errors, []);
+  await context.close();
+});

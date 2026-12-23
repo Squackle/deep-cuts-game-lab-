@@ -122,7 +122,11 @@ export const apart = 3000;
 // builds the one that earns the most.
 // C: the cities with goals of their own [{ name, pop, p }] (aims.mjs).
 // need: the goals not yet met (aims.mjs short()).
-export function ideas(s, data, { skip = new Set(), H, P, D, C = [], need = [] } = {}) {
+// closed: lines the computer closed [{ a, b, month }]; one between the same
+// ends isn't offered again for 20 years, so it never builds and closes the
+// same line over and over.
+export const reopen = 240;
+export function ideas(s, data, { skip = new Set(), H, P, D, C = [], need = [], closed = [] } = {}) {
   H ||= hubs(data, 60);
   P ||= people(data);
   D ||= downtown(H);
@@ -162,6 +166,8 @@ export function ideas(s, data, { skip = new Set(), H, P, D, C = [], need = [] } 
   const add = (kind, a, b, modes, points, bonus, least = 3000) => {
     const id = kind + ":" + a.join() + ">" + b.join();
     if (skip.has(id)) return;
+    const same = (p, q) => near(p, q) < 1500;
+    if (closed.some((c) => s.month - c.month < reopen && ((same(c.a, a) && same(c.b, b)) || (same(c.a, b) && same(c.b, a))))) return;
     const pts = points(modes[0]);
     const by = kind === "extend" ? null : beside(pts, modes[0]);
     if (by) {
