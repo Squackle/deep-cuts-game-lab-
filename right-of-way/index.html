@@ -50,6 +50,7 @@
         <button id="saves-go" title="Saves" aria-label="Saves"></button>
         <button id="watch" title="Watch"></button>
         <button id="real-go" title="Real networks"></button>
+        <button id="ledger" title="Finances" aria-label="Finances"></button>
         <button id="sound" title="Sound on" aria-label="Sound"></button>
         <button id="help" title="Guide and data sources">?</button>
       </div>
@@ -97,6 +98,7 @@
         </div>
         <label><input type="checkbox" id="rails" /> Real rail</label>
         <span class="aside">Rail bends on it follow the track</span>
+        <label><input type="checkbox" id="limits" /> City limits</label>
         <hr />
         <div class="shows">
           <label><input type="checkbox" id="showLines" checked /> Lines</label>
@@ -143,6 +145,7 @@
         </button>
       </div>
       <div id="inspect" hidden></div>
+      <div id="think" role="status" hidden></div>
       <div id="scale"></div>
       <a
         id="credit"
@@ -164,7 +167,8 @@
       ><small>Field guide &nbsp; / &nbsp; 02</small>
       <h2>Right of Way</h2>
       <p>
-        Start with four 4 km tiles in Austin. Try a bus between South Congress,
+        Start with no land: pick up to five 4 km tiles free in Expand. Try a
+        bus between South Congress,
         Downtown and UT. Plan stations, choose Connect and tap the numbered
         dots in order. Set the fare, tap Build and confirm, then press play.
         Buses start in a month; rail takes years to build. Once it is built, put it on a new
@@ -297,7 +301,8 @@
         <a href="https://www2.census.gov/geo/tiger/TIGER2024/"
           >2024 TIGER/Line</a
         >
-        roads, landmarks and water in eight counties. Reference lines use the
+        roads, landmarks and water in eight counties, and the limits of
+        incorporated cities and towns (places, not census-designated ones). Reference lines use the
         most frequent shape per route in
         <a href="https://data.texas.gov/download/r4v4-vz24/application/zip"
           >CapMetro</a

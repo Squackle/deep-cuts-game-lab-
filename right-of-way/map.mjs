@@ -2,7 +2,7 @@ import { inside, radius as reachOf, service, tile } from "./engine.mjs";
 import { corridors, owns, priceOf } from "./corridors.mjs";
 import { track } from "./lines.mjs";
 import { curve, slow } from "./curves.mjs";
-import { airports, fieldLabels, runways, servesAirport } from "./airports.mjs";
+import { air, airports, fieldLabels, runways, servesAirport } from "./airports.mjs";
 import { sharpness } from "./sharp.mjs";
 import { below, changes, kindAt } from "./depth.mjs";
 import { region } from "./region.mjs";
@@ -1439,6 +1439,7 @@ export function createMap(canvas, geo, data, s, ui) {
   }
   const scale = document.querySelector("#scale");
   let scaleText = "";
+  let limitPath = null;
   function paint() {
     dirty = false;
     frame++;
@@ -1463,6 +1464,17 @@ export function createMap(canvas, geo, data, s, ui) {
     reached();
     ox = cx - x * z;
     oy = cy - y * z;
+    // City limits: incorporated cities and towns, a dashed outline.
+    if (ui.limits && limitPath) {
+      c.save();
+      c.translate(ox, oy);
+      c.scale(z * 10, z * 10);
+      c.strokeStyle = "#7b4fa6b0";
+      c.lineWidth = 1.6 / (z * 10);
+      c.setLineDash([7 / (z * 10), 4 / (z * 10)]);
+      c.stroke(limitPath);
+      c.restore();
+    }
     g = c;
     c.lineCap = "round";
     c.lineJoin = "round";
@@ -1485,7 +1497,7 @@ export function createMap(canvas, geo, data, s, ui) {
     // reaches an airport terminal, so air riders board there.
     if (ui.tab === 0 && ui.placing && !ui.erasing)
       for (const a of airports)
-        dot(a.terminal, reachOf[draft.mode] * z, "#5cc46b33", "#2f9a4499", 2);
+        dot(a.terminal, Math.min(reachOf[draft.mode], air.walk) * z, "#5cc46b33", "#2f9a4499", 2);
     if (ui.tab === 0 && ui.shift) switching(left, top, right, bottom);
     // The leg being drawn: through any tunnel bends to the hovered station
     // or the pointer.
@@ -1633,6 +1645,17 @@ export function createMap(canvas, geo, data, s, ui) {
     render();
   }
   return {
+    // City limits (limits.json from region.py): one path in 10 m units.
+    limits(list) {
+      limitPath = new Path2D();
+      for (const { r } of list)
+        for (const ring of r) {
+          limitPath.moveTo(ring[0], ring[1]);
+          for (let i = 2; i < ring.length; i += 2) limitPath.lineTo(ring[i], ring[i + 1]);
+          limitPath.closePath();
+        }
+      render();
+    },
     go,
     pan,
     buildings,

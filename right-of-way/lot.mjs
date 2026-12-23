@@ -134,3 +134,73 @@ export function bubble(x, y, size, w, h, lift = 84) {
   top = Math.max(4, Math.min(h - size - 4, top));
   return [Math.round(left), Math.round(top)];
 }
+
+// Streets and highways under a lot. data holds the map's polylines by 4 km
+// tile (road: local streets, main: arterials, hwy: highways), each a flat
+// [x0, y0, x1, y1, …] list. A lot may never cover a main road. Over a
+// highway it becomes a cap, a deck over the road (frontage roads and ramps
+// beside it go under the deck too); over a local street the street is closed
+// and bought. Areas in m², sampled every 6 m.
+export const halfWidth = { road: 4, main: 8, hwy: 22 };
+// Width of land a closed local street frees, kerb to kerb with sidewalks.
+export const streetWidth = 15;
+const pointSeg = (p, a, b) => {
+  const dx = b[0] - a[0],
+    dy = b[1] - a[1],
+    t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (dx * dx + dy * dy || 1)));
+  return Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy);
+};
+const cross = (a, b, c) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+const meets = (a, b, c, d) =>
+  cross(a, b, c) * cross(a, b, d) < 0 && cross(c, d, a) * cross(c, d, b) < 0;
+const segSeg = (a, b, c, d) =>
+  meets(a, b, c, d)
+    ? 0
+    : Math.min(pointSeg(a, c, d), pointSeg(b, c, d), pointSeg(c, a, b), pointSeg(d, a, b));
+// Does the segment p–q touch the ring, within hw metres?
+export const touches = (ring, p, q, hw = 0) => {
+  if (contains(ring, p) || contains(ring, q)) return true;
+  for (let j = 0; j < ring.length; j++)
+    if (segSeg(p, q, ring[j], ring[(j + 1) % ring.length]) <= hw) return true;
+  return false;
+};
+export function onRoads(ring, data) {
+  let l = Infinity,
+    t = Infinity,
+    r = -Infinity,
+    b = -Infinity;
+  for (const [x, y] of ring) (l = Math.min(l, x)), (t = Math.min(t, y)), (r = Math.max(r, x)), (b = Math.max(b, y));
+  const under = { road: [], main: [], hwy: [] };
+  for (const kind of ["road", "main", "hwy"]) {
+    const layer = data?.[kind];
+    if (!layer) continue;
+    const hw = halfWidth[kind],
+      seen = new Set();
+    for (let a = Math.floor((l - hw) / 4000); a <= Math.floor((r + hw) / 4000); a++)
+      for (let c = Math.floor((t - hw) / 4000); c <= Math.floor((b + hw) / 4000); c++)
+        for (const line of layer[a + "," + c] || []) {
+          if (seen.has(line)) continue;
+          seen.add(line);
+          for (let i = 2; i < line.length; i += 2) {
+            const p = [line[i - 2], line[i - 1]],
+              q = [line[i], line[i + 1]];
+            if (Math.max(p[0], q[0]) < l - hw || Math.min(p[0], q[0]) > r + hw) continue;
+            if (Math.max(p[1], q[1]) < t - hw || Math.min(p[1], q[1]) > b + hw) continue;
+            if (touches(ring, p, q, hw)) under[kind].push([p, q]);
+          }
+        }
+  }
+  // Frontage roads and ramps beside a highway go under its cap too.
+  const mid = ([p, q]) => [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2],
+    beside = (s) => under.hwy.some(([p, q]) => pointSeg(mid(s), p, q) < 45),
+    local = under.road.filter((s) => !beside(s));
+  const out = { main: under.main.some((s) => !beside(s)), cap: 0, closed: 0 };
+  if (under.hwy.length || local.length)
+    for (let x = l + 3; x < r; x += 6)
+      for (let y = t + 3; y < b; y += 6) {
+        if (!contains(ring, [x, y])) continue;
+        if (under.hwy.some(([p, q]) => pointSeg([x, y], p, q) < halfWidth.hwy)) out.cap += 36;
+        else if (local.some(([p, q]) => pointSeg([x, y], p, q) < streetWidth / 2)) out.closed += 36;
+      }
+  return out;
+}

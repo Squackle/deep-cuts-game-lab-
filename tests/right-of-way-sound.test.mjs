@@ -123,16 +123,40 @@ test("the game plays sounds at key moments and has a sound button", () => {
   assert.match(page, /<button id="sound"/);
 });
 
-test("an employer search asks with a soft lift, like a calm question", () => {
+test("an employer search rings a vibraphone ding-dong, its own voice", () => {
   const r = recipes.ask;
-  assert.ok(r && r.notes.length === 2);
+  assert.ok(r && r.vibe && r.notes.length === 2);
   const [first, second] = r.notes;
-  assert.ok(second[0] > first[0], "rises");
-  assert.ok(second[4] > second[0] && second[4] / second[0] < 1.2, "lifts a little at the end");
+  assert.ok(second[0] < first[0], "falls, like a doorbell");
   const { Context, made } = fakeAudio();
   const sound = createSound({ storage: store(), Context, clock: () => 0 });
   assert.equal(sound.play("ask"), true);
-  assert.equal(made.oscillators, 4);
+  assert.equal(made.oscillators, 6, "two notes, each sine + triangle, and a slow swell");
   const quiet = createSound({ storage: store({ "right-of-way.sound": "off" }), Context, clock: () => 0 });
   assert.equal(quiet.play("ask"), false);
+});
+
+test("each kind of moment has a distinct voice", () => {
+  const voice = (r) => r.tone || (r.vibe ? "vibe" : "bell:" + r.notes.map((n) => Math.round(n[0])).join("-"));
+  const all = Object.values(recipes).map(voice);
+  assert.equal(new Set(all).size, all.length, all.join(" "));
+  for (const name of ["coin", "warn", "built", "update"]) assert.ok(recipes[name], name);
+  const { Context } = fakeAudio();
+  let t = 0;
+  const sound = createSound({ storage: store(), Context, clock: () => (t += 5) });
+  for (const name of Object.keys(recipes)) assert.equal(sound.play(name), true, name);
+});
+
+test("a soft jackhammer runs only while switched on, and never when muted", () => {
+  const { Context } = fakeAudio();
+  const sound = createSound({ storage: store(), Context, clock: () => 0 });
+  assert.equal(sound.drilling, false);
+  sound.drill(true);
+  assert.equal(sound.drilling, true);
+  sound.drill(false);
+  assert.equal(sound.drilling, false);
+  const game = readFileSync(new URL("../right-of-way/game.mjs", import.meta.url), "utf8");
+  assert.match(game, /sound\.drill\(speed > 0 && \(s\.works \|\| \[\]\)\.some\(\(w\) => !w\.ready\)\)/);
+  for (const name of ["coin", "warn", "dig", "ask"])
+    assert.match(game, new RegExp('sound\\.play\\("' + name + '"\\)'));
 });

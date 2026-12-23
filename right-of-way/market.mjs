@@ -79,6 +79,14 @@ export function refitCost(site, month = 0) {
     : ((site.spent || 0) * market.refit * (1 - c)) / (1 - market.worn);
 }
 export const rebuildCost = (site) => (site.spent || 0) * market.rebuild;
+// A manager rebuilds only when cash covers three times the cost and the
+// building, new again, pays the rebuild back within 20 years. rent: what it
+// earns now (worn), scaled back up by its condition.
+export function worthRebuild(site, month, cash, rent) {
+  const cost = rebuildCost(site),
+    c = Math.max(condition(site, month), market.worn);
+  return cost > 0 && cash > 3 * cost && (Math.max(0, rent) / c) * 12 * 20 >= cost;
+}
 // Start a rebuild: no rent while it is built again, then a new building.
 export function rebuild(site, month = 0) {
   site.phase = "building";

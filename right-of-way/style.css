@@ -2820,7 +2820,6 @@ body.watching header > a,
 body.watching .logo,
 body.watching .stat:has(#net),
 body.watching .goalbar,
-body.watching #speed,
 body.watching #daily-go,
 body.watching #sandbox,
 body.watching #saves-go,
@@ -2842,6 +2841,28 @@ body.watching header small {
 body.watching #watch {
   color: #ff693d;
 }
+/* The finances button only shows in watch. Opened, the Money tab shows
+   on its own, to read: nothing in it can be pressed. */
+#ledger {
+  display: none;
+}
+body.watching #ledger {
+  display: inline-block;
+}
+body.watching.ledger #ledger {
+  color: #ff693d;
+}
+body.watching.ledger aside {
+  display: block !important;
+  transform: none;
+  opacity: 1;
+}
+body.watching.ledger #tabs {
+  display: none;
+}
+body.watching aside :is(button, input, select, label) {
+  pointer-events: none;
+}
 body.watching #notice {
   top: auto;
   bottom: 34px;
@@ -2855,5 +2876,94 @@ body.watching #notice {
   body.real #watch,
   body.real #daily-go {
     display: none;
+  }
+}
+@media (max-width: 760px) {
+  body.watching header {
+    gap: 8px;
+    padding-left: 10px;
+  }
+  body.watching header small {
+    display: none;
+  }
+}
+
+/* Watch: what the computer is thinking, top left. Its four priorities tick
+   off; under them, what it does next and the ideas it last weighed. */
+#think {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  width: 250px;
+  padding: 8px 12px 10px;
+  border-radius: 14px;
+  background: #132d38e6;
+  color: white;
+  font-size: 12px;
+  line-height: 1.35;
+  z-index: 2;
+}
+#think[hidden],
+body:not(.watching) #think,
+body.watching.ledger #think {
+  display: none;
+}
+#thinkFold {
+  background: none;
+  border: none;
+  color: #9fb1b9;
+  font: inherit;
+  font-size: 10px;
+  letter-spacing: 0.8px;
+  text-transform: uppercase;
+  padding: 0;
+}
+#think .aims {
+  list-style: none;
+  margin: 6px 0;
+  padding: 0;
+}
+#think .aims li {
+  display: grid;
+  grid-template-columns: 16px 1fr auto;
+  gap: 4px;
+  align-items: baseline;
+  color: #c9d5da;
+}
+#think .aims li.ok {
+  color: white;
+}
+#think .aims i {
+  font-style: normal;
+  color: #5fd38d;
+}
+#think .aims small {
+  color: #9fb1b9;
+  font-size: 11px;
+}
+#think p {
+  margin: 4px 0 0;
+}
+#think .ideas {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 6px 0 0;
+  border-top: 1px solid #ffffff22;
+  color: #9fb1b9;
+}
+#think .ideas li {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+#think .ideas li.pick {
+  color: #ff9d75;
+}
+@media (max-width: 760px) {
+  #think {
+    top: 84px;
+    left: 8px;
+    width: min(240px, calc(100% - 16px));
+    font-size: 11px;
   }
 }

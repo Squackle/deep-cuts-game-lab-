@@ -1015,11 +1015,12 @@ test("runways are black and only tunnels go under them", async () => {
 // Logan: an airplane badge shows on a station that serves an airport, also
 // while planning, and the station planner shades light green where one must go.
 test("stations that serve an airport get a plane badge; the planner shades the zone", async () => {
-  // AUS terminal is [7250, 7750]. One planned station 500 m north (inside a
-  // bus stop's 800 m reach), one 2,250 m north (inside high speed's 3 km only).
-  const near = [7250, 7250],
+  // AUS terminal is [7250, 7750]. One planned station 300 m north (at the
+  // terminal doors), one 2,250 m north: no service there, whatever the mode
+  // (Logan, Dec 23 2026: a station a walk away doesn't serve the airport).
+  const near = [7250, 7450],
     far = [7250, 5500],
-    zone = [7250, 8250];
+    zone = [7250, 7950];
   const { page, errors } = await open(
     save([], { cash: 9000, stations: [{ p: near, plan: true }, { p: far, plan: true }] }),
   );
@@ -1082,7 +1083,8 @@ test("stations that serve an airport get a plane badge; the planner shades the z
   await shot(page, "airport-planner-bus");
   await page.click("#mode4");
   await settle();
-  assert.ok((await badge(far)) > 20, "high speed reaches from the far station");
+  assert.ok((await badge(near)) > 20, "high speed badge at the terminal");
+  assert.ok((await badge(far)) < 5, "high speed doesn't reach from the far station");
   await shot(page, "airport-planner-high-speed");
   await page.click("#connect");
   await settle();

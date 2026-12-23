@@ -350,6 +350,12 @@ function issue(s, r, n) {
 const building = (s) => (s.works || []).length > 0;
 export const coach = [
   {
+    // A new city has no land yet: its first 5 tiles are free.
+    text: "Open Expand and pick up to 5 free tiles",
+    target: () => "tab2",
+    done: (s) => s.owned.length > 0 || s.lines.length > 0 || building(s),
+  },
+  {
     text: "Tap near a street to plan 2 stations",
     target: () => "place",
     done: (s, c) => s.lines.length > 0 || building(s) || s.stations.length >= 2,
