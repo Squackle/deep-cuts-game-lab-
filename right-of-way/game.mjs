@@ -169,7 +169,8 @@ import { backup, fit as fitStore } from "./saves.mjs";
 import { repairSave } from "./repair.mjs";
 import { networkLeg, reroute, shares, sharedLeg, sharing, path as trackPath } from "./reroute.mjs";
 import { choose, downtown, hubs, ideas, people, reserve, shortlist, watchKey, watchMine, watchOn } from "./watch.mjs";
-import { setTerrain } from "./terrain.mjs";
+import { relief, setTerrain } from "./terrain.mjs";
+let reliefMade = false;
 import { aims as goalBars, cities as goalCities, short as unmet } from "./aims.mjs";
 import { agencies, keepService, realOn, realState, realUrl } from "./scenario.mjs";
 const $ = (id) => document.getElementById(id);
@@ -6819,6 +6820,7 @@ function setup() {
     "heat",
     "rails",
     "limits",
+    "relief",
     "showLines",
     "showStations",
     "showVehicles",
@@ -6834,6 +6836,16 @@ function setup() {
       if (name === "rails") {
         localStorage.setItem("right-of-way.rails", ui.rails ? "on" : "off");
         showRails();
+      }
+      // Elevation: the same heights that price track, drawn once when first shown.
+      if (name === "relief" && ui.relief && !reliefMade) {
+        const r = relief();
+        if (!r) {
+          ui.relief = e.target.checked = false;
+          return notify("Elevation didn't load. Try again later.");
+        }
+        reliefMade = true;
+        map.relief(r);
       }
       if (name === "limits" && ui.limits && !limitsLoaded) {
         limitsLoaded = true;

@@ -121,6 +121,45 @@ export function works(path, kind, mode, rates) {
   return out;
 }
 
+// The Elevation layer: the height grid as one picture, a pixel a cell, with
+// hills shaded from the northwest and a light tint from low green to high
+// brown, mostly see-through so the streets still read. RGBA bytes, rows north
+// to south, or null with no terrain.
+export function relief() {
+  if (!grid) return null;
+  const { w, h, v, cell } = grid,
+    out = new Uint8ClampedArray(w * h * 4);
+  let lo = Infinity,
+    hi = -Infinity;
+  for (let i = 0; i < v.length; i++) (lo = Math.min(lo, v[i])), (hi = Math.max(hi, v[i]));
+  const span = Math.max(1, hi - lo),
+    // Light from the northwest, 45 degrees up; slopes in decimetres per cell.
+    lx = -Math.SQRT1_2 * Math.SQRT1_2,
+    ly = -Math.SQRT1_2 * Math.SQRT1_2,
+    lz = Math.SQRT1_2,
+    k = (1 / (cell * 10)) * 6;
+  const at = (i, j) => v[Math.max(0, Math.min(h - 1, j)) * w + Math.max(0, Math.min(w - 1, i))];
+  for (let j = 0; j < h; j++)
+    for (let i = 0; i < w; i++) {
+      const dx = (at(i + 1, j) - at(i - 1, j)) * k,
+        dy = (at(i, j + 1) - at(i, j - 1)) * k,
+        n = Math.hypot(dx, dy, 1),
+        light = (-dx * lx - dy * ly + lz) / n,
+        e = (at(i, j) - lo) / span,
+        o = (j * w + i) * 4;
+      // Low ground a pale green, high ground a warm brown, darker in shadow.
+      const r = 150 + 60 * e,
+        g = 172 - 20 * e,
+        b = 120 - 30 * e,
+        s = 0.45 + 0.75 * light;
+      out[o] = r * s;
+      out[o + 1] = g * s;
+      out[o + 2] = b * s;
+      out[o + 3] = 60 + 150 * Math.abs(light - lz) + 50 * e;
+    }
+  return { pixels: out, w, h, x0: grid.x0, y0: grid.y0, cell };
+}
+
 // Steepest the ground makes a stretch between two stations at one level
 // (deep and cut track keep their depth below the street): rise over run.
 export function steepest(path) {

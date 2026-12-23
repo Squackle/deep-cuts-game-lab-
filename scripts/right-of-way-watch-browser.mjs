@@ -129,6 +129,12 @@ for (const [name, viewport] of [
     await page.waitForTimeout(2500);
     assert.equal(await month(), held, "paused");
     await page.click("#sp2");
+    // Elevation from Layers: shaded hills, and it stays smooth with it on.
+    await page.click("#layers");
+    await page.check("#relief");
+    await page.click("#layers");
+    await page.waitForTimeout(500);
+    await shot(page, "watch-" + name + "-elevation");
     // Smooth (Logan: "buttery smooth, like 60 frames per second. OK, maybe
     // like 45"): frame times over 20 s at full speed while the computer
     // plans, builds and opens blocks. Long frames are stutters.

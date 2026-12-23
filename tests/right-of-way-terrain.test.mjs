@@ -48,3 +48,17 @@ test("a steep hill puts the track in a tunnel, a valley on a viaduct", () => {
   assert.ok(g.tunnel > 0 || g.viaduct > 0);
   setTerrain(null);
 });
+
+test("the Elevation layer: one shaded pixel a cell, see-through", async () => {
+  const { relief } = await import("../right-of-way/terrain.mjs");
+  setTerrain(null);
+  assert.equal(relief(), null);
+  hill();
+  const r = relief();
+  assert.equal(r.pixels.length, r.w * r.h * 4);
+  for (let i = 3; i < r.pixels.length; i += 4) assert.ok(r.pixels[i] < 255, "never opaque");
+  // The hill's sunny and shady sides differ.
+  const px = (i, j) => r.pixels[(j * r.w + i) * 4];
+  assert.notEqual(px(17, 20), px(23, 20));
+  setTerrain(null);
+});

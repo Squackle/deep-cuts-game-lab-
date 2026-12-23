@@ -133,6 +133,7 @@ export function createMap(canvas, geo, data, s, ui) {
     y = a[1] - (p[1] - cy) / z;
     pan(0, 0);
   }
+  let reliefImage = null;
   function render() {
     moved = performance.now();
     sharp.busy();
@@ -1573,6 +1574,16 @@ export function createMap(canvas, geo, data, s, ui) {
       if (ui.heat === "work") campusHeat();
       blit(ui.heat);
     }
+    // Elevation: the shaded height picture, stretched over the map.
+    if (ui.relief && reliefImage) {
+      const { img, x0, y0, cell, w: rw, h: rh } = reliefImage;
+      c.save();
+      c.translate(cx - x * z, cy - y * z);
+      c.scale(z, z);
+      c.imageSmoothingEnabled = true;
+      c.drawImage(img, x0 - cell / 2, y0 - cell / 2, rw * cell, rh * cell);
+      c.restore();
+    }
     if (ui.rails && layers.freight) blit("rails");
     if (ui.actual) blit("transit", ui.opacity);
     reached();
@@ -1777,6 +1788,15 @@ export function createMap(canvas, geo, data, s, ui) {
     render();
   }
   return {
+    // Elevation layer (terrain.mjs relief()): the picture, drawn each frame.
+    relief(r) {
+      const can = document.createElement("canvas");
+      can.width = r.w;
+      can.height = r.h;
+      can.getContext("2d").putImageData(new ImageData(r.pixels, r.w, r.h), 0, 0);
+      reliefImage = { img: can, x0: r.x0, y0: r.y0, cell: r.cell, w: r.w, h: r.h };
+      render();
+    },
     // City limits (limits.json from region.py): one path in 10 m units.
     limits(list) {
       limitPath = new Path2D();
