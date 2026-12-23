@@ -23,6 +23,15 @@ const city = JSON.stringify({
   stations: [],
 });
 
+// The live Lab sits behind Cloudflare Access: CI's service token goes only
+// to the Lab's own origin.
+const access =
+  process.env.CF_ACCESS_CLIENT_ID && process.env.CF_ACCESS_CLIENT_SECRET
+    ? {
+        "CF-Access-Client-Id": process.env.CF_ACCESS_CLIENT_ID,
+        "CF-Access-Client-Secret": process.env.CF_ACCESS_CLIENT_SECRET,
+      }
+    : null;
 let browser;
 test.before(async () => (browser = await chromium.launch()));
 test.after(() => browser?.close());
@@ -46,7 +55,12 @@ for (const [name, viewport] of [
   ["phone", { width: 390, height: 844 }],
 ])
   test(name + ": watch mode plays a city of its own", { timeout: 420000 }, async () => {
-    const page = await browser.newPage({ viewport });
+    const context = await browser.newContext({ viewport });
+    if (access)
+      await context.route(new URL(url).origin + "/**", (route) =>
+        route.continue({ headers: { ...route.request().headers(), ...access } }),
+      );
+    const page = await context.newPage();
     const errors = [];
     page.on("pageerror", (e) => errors.push(e.message));
     await page.addInitScript(
@@ -87,5 +101,5 @@ for (const [name, viewport] of [
     await ready(page);
     assert.ok(await page.locator(".logo").isVisible());
     assert.deepEqual(errors, []);
-    await page.close();
+    await context.close();
   });
