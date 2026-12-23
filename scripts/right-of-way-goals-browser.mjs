@@ -93,9 +93,8 @@ for (const [name, options] of Object.entries(sizes))
       null,
       { timeout: 30000 },
     );
-    // The guide may open for new players; close it to reach the coach.
-    if (await page.locator("dialog[open]").count())
-      await page.locator("#close").click();
+    // First visit uses the map tutorial; the full guide stays on help.
+    assert.equal(await page.locator("dialog[open]").count(), 0);
     const coach = page.locator("#coach");
     await coach.filter({ hasText: "1/5" }).waitFor();
     assert.equal((await coach.innerText()).match(/\d\/5/g).length, 1);
@@ -204,12 +203,14 @@ for (const [name, options] of Object.entries(sizes))
     await open.click();
     await page.locator("#sp2").click();
     await coach.filter({ hasText: "5/5" }).waitFor();
-    // Once built, put it on a new line from the Lines tab.
-    const use = page.locator("#use");
-    await use.waitFor({ timeout: 20000 });
+    // Once built, a first route starts service on its own.
+    await page.waitForFunction(
+      () => JSON.parse(localStorage.getItem("right-of-way.tx.1")).lines.length === 1,
+      null,
+      { timeout: 20000 },
+    );
     await page.locator("#sp0").click();
     await shot("2c-built");
-    await use.click();
     await page.locator("#sp2").click();
     await coach.waitFor({ state: "hidden" });
     const goal = page.locator("#goal");
@@ -223,6 +224,7 @@ for (const [name, options] of Object.entries(sizes))
     // Opening a line switches to the Lines tab; a second tap would fold it.
     if (!(await page.locator("#tab1.active").count()))
       await page.locator("#tab1").click();
+    await page.locator("#details").click();
     await page.locator(".ladder .next").waitFor();
     // Seven grant steps, then stars at 150k, 250k and 400k.
     assert.equal(await page.locator(".ladder span").count(), 10);
@@ -244,6 +246,7 @@ for (const [name, options] of Object.entries(sizes))
     assert.ok(saved.goal);
     // First challenge shows its progress next to the reward.
     assert.match(await goal.innerText(), /\d\/1\.5k/);
+    assert.match(await page.locator("#rides").innerText(), /\/\s*1\.5k/);
 
     // Place goals: a real place, how far off it is, and a tap shows it.
     await page.addInitScript(() => {

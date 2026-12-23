@@ -116,6 +116,15 @@ export const lateOpen = (s) =>
 export function nextMilestone(s) {
   return milestones.find(([n]) => !(s.reached || []).includes(n)) || null;
 }
+// One goal at a time: an open ride challenge is the current target, otherwise
+// the next weekday-ride milestone. Header and chip both read this.
+export function currentGoal(s) {
+  const g = s.goal;
+  if (g && !g.over && g.id === "grow" && Number.isFinite(g.target))
+    return { kind: "challenge", target: g.target, reward: g.reward || 0 };
+  const m = nextMilestone(s);
+  return m ? { kind: "milestone", target: m[0], reward: m[1] } : null;
+}
 
 const shared = (lines) =>
   lines.some((a, i) =>
@@ -344,30 +353,30 @@ function issue(s, r, n) {
   return g;
 }
 
-// First-visit coach: 4 steps, each done when the player has acted.
+// First-visit coach: short map steps, each done when the player has acted.
 // ctx: {draft, playing}. A confirmed route is built over months or years, then
-// put on a line.
+// service starts on its own when the route has only one place to go.
 const building = (s) => (s.works || []).length > 0;
 export const coach = [
   {
     // A new city has no land yet: its first 5 tiles are free.
-    text: "Open Expand and pick up to 5 free tiles",
+    text: "Pick up to 5 free tiles in Expand",
     target: () => "tab2",
     done: (s) => s.owned.length > 0 || s.lines.length > 0 || building(s),
   },
   {
-    text: "Tap near a street to plan 2 stations",
+    text: "Plan stops: tap near a street",
     target: () => "place",
     done: (s, c) => s.lines.length > 0 || building(s) || s.stations.length >= 2,
   },
   {
-    text: "Tap Connect, then your stations in order",
+    text: "Connect: tap your stops in order",
     target: () => "connect",
     done: (s, c) =>
       s.lines.length > 0 || building(s) || c.draft.points.length >= 2,
   },
   {
-    text: "Tap Build, confirm, then press play",
+    text: "Build, confirm, then press play",
     target: (s) => (s.lines.length || building(s) ? "sp1" : "open"),
     // Done once time runs with a build under way, or has already run.
     done: (s, c) =>
@@ -378,9 +387,9 @@ export const coach = [
   {
     text: (s) =>
       (s.works || []).some((w) => w.ready)
-        ? "Built! Put it on a line in Lines"
-        : "Building… keep time running",
-    target: (s) => ((s.works || []).some((w) => w.ready) ? "use" : "sp1"),
+        ? "Built! Start service if the route is waiting"
+        : "Keep time running until the route opens",
+    target: (s) => ((s.works || []).some((w) => w.ready) ? "startGo" : "sp1"),
     done: (s) => s.lines.length > 0,
   },
 ];

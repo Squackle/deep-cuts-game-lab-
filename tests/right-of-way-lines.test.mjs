@@ -219,8 +219,13 @@ test("the game numbers lines by id and offers editing", () => {
   assert.match(game, /on\("edit" \+ i, \(\) => editLine\(l\)\)/);
   assert.match(
     game,
+    /on\("help", \(\) => \{\n    play\(0\);\n    document\.querySelector\("dialog"\)\.showModal\(\);/,
+    "the full guide stays behind the help button",
+  );
+  assert.doesNotMatch(
+    game,
     /if \(fresh\) document\.querySelector\("dialog"\)\.showModal\(\)/,
-    "new players see the guide",
+    "first visit uses the map tutorial, not the full guide",
   );
   assert.match(
     game,

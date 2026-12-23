@@ -107,8 +107,12 @@ async function at(page, [px, py]) {
 const saved = (page) =>
   page.evaluate((key) => JSON.parse(localStorage.getItem(key)), KEY);
 
-test("a new player starts with the guide open; a returning one does not", async () => {
+test("a new player starts with the map tutorial; the full guide stays on help", async () => {
   const first = await open(null);
+  assert.equal(await first.page.locator("dialog").evaluate((d) => d.open), false);
+  await first.page.locator("#coach").waitFor({ state: "visible" });
+  assert.match(await first.page.locator("#coach").innerText(), /Expand|Plan stops|Connect|Build/);
+  await first.page.click("#help");
   assert.ok(await first.page.locator("dialog").evaluate((d) => d.open));
   await first.page.click("#close");
   assert.deepEqual(first.errors, []);
@@ -300,7 +304,11 @@ test("an open line can be extended and shortened", async () => {
   assert.ok(s.cash < cash, "the extension was paid for");
   assert.ok(await page.locator("#edit0[disabled]").count(), "no edits meanwhile");
   await page.click("#sp2");
-  await page.locator("#use", { hasText: "Add to" }).click({ timeout: 15000 });
+  await page.waitForFunction(
+    () => JSON.parse(localStorage.getItem("right-of-way.tx.1")).lines[0].points.length === 3,
+    null,
+    { timeout: 15000 },
+  );
   await page.click("#sp0");
   s = await saved(page);
   assert.equal(s.works.length, 0);
@@ -437,13 +445,16 @@ test("building plays soft sounds, and the sound button mutes and is remembered",
   // Finishing it chimes.
   const dug = await tones();
   await page.click("#sp2");
-  await page.locator("#use").waitFor({ timeout: 15000 });
+  await page.waitForFunction(
+    () => JSON.parse(localStorage.getItem("right-of-way.tx.1")).works.length === 0,
+    null,
+    { timeout: 15000 },
+  );
   await page.click("#sp0");
   assert.ok((await tones()) > dug, "finished construction chimes");
   await sound.click();
   assert.equal(await sound.getAttribute("aria-pressed"), "false");
   const quiet = await tones();
-  await page.click("#use");
   await page.click("#tab0");
   await page.click("#place");
   await page.mouse.click(...(await at(page, [300, 900])));
@@ -700,21 +711,18 @@ for (const [name, opts] of [
     await page.waitForTimeout(2500);
     await shot(page, name + "-under-construction");
     await page.click("#sp2");
-    const use = page.locator("#use", { hasText: "New line" });
-    // A few years of construction at one second a month.
-    await use.waitFor({ timeout: 75000 });
+    // A few years of construction at one second a month. The finished
+    // route starts service on its own when it has nowhere else to go.
+    await page.waitForFunction(
+      () => JSON.parse(localStorage.getItem("right-of-way.tx.1")).lines.length === 1,
+      null,
+      { timeout: 75000 },
+    );
     await page.click("#sp0");
     s = await saved(page);
-    assert.ok(s.works[0].ready);
-    assert.ok(s.stations.every((v) => !v.plan), "stations are built");
-    assert.match(
-      (await page.locator("#tab1").getAttribute("class")) || "",
-      /badge/,
-    );
-    await shot(page, name + "-built");
-    await use.click();
-    s = await saved(page);
     assert.equal(s.works.length, 0);
+    assert.ok(s.stations.every((v) => !v.plan), "stations are built");
+    await shot(page, name + "-built");
     assert.equal(s.lines.length, 1);
     assert.equal(s.lines[0].mode, 2);
     assert.equal(s.lines[0].points.length, 3);
@@ -1183,6 +1191,7 @@ test("old rail corridors are bought whole in Expand, then track on them is cheap
   // Yours now: no rights, cheaper track, and freight pays to use it.
   await page.click("#tab0");
   await page.locator("#panel .row", { hasText: "Old rail" }).filter({ hasText: "−$" }).waitFor();
+  await page.click("#details");
   text = await page.locator("#panel .row", { hasText: "Freight" }).innerText();
   assert.match(text, /\+\$/);
   await shot(page, "old-rail-owned");
@@ -1193,6 +1202,7 @@ test("old rail corridors are bought whole in Expand, then track on them is cheap
   delete line.via;
   const next = await open(save([line], { cash: 9000, rails: s.rails }));
   await next.page.click("#tab1");
+  await next.page.click("#details");
   const row = next.page.locator("#panel .row", { hasText: "Freight" });
   await row.waitFor();
   assert.match(await row.innerText(), /last train/);
@@ -1259,6 +1269,7 @@ test("PC: hovering track shows how deep it runs, and Lines names the portal", as
   await page.mouse.move(...(await spot(page, [-3500, 3500])));
   await tag.waitFor({ state: "hidden" });
   await page.click("#tab1");
+  await page.click("#details");
   await page
     .locator("#panel .row", { hasText: /Alignment.*1 portal/ })
     .waitFor();

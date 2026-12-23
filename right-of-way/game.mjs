@@ -60,6 +60,7 @@ import {
   checkGoals,
   coach,
   coachStep,
+  currentGoal,
   describe,
   held,
   jobMinutes,
@@ -124,6 +125,7 @@ import {
   assign,
   buildMonths,
   migrateWorks,
+  openReady,
   pace,
   planned,
   progress,
@@ -397,6 +399,7 @@ const mended = repairSave(s);
 migrate(s);
 migrateFares(s);
 migrateWorks(s);
+openReady(s);
 s.stations ??= s.lines.flatMap((l) => l.points.map((p) => ({ p })));
 const cleared = new Set(s.cleared || []);
 let roads, db;
@@ -984,14 +987,17 @@ function status() {
   // Watch: what the computer has spent so far, in the treasury's own label.
   if (watching) $("cash").previousElementSibling.textContent = "Treasury · " + money((s.spent || 0) - (s.takeover?.spent || 0)) + " spent";
   $("cash").style.color = s.cash < 0 ? "#ff9678" : "";
-  const goal = sandbox ? null : nextMilestone(s),
-    gate = gated(goal, results);
+  const shown = sandbox ? null : currentGoal(s),
+    goal = shown ? [shown.target, shown.reward] : null,
+    gate = shown?.kind === "milestone" ? gated(nextMilestone(s), results) : null;
   tick(results.rides, goal, gate);
   $("goalbar").style.width =
     (goal ? Math.min(100, (100 * results.rides) / goal[0]) : 100) + "%";
   $("goalbar").classList.toggle("held", gate != null);
   $("rides").parentNode.title = sandbox
     ? "Sandbox · no milestones"
+    : shown?.kind === "challenge"
+    ? "Current goal: " + num(shown.target) + " weekday rides"
     : goal
     ? (results.rides < goal[0]
         ? num(goal[0] - results.rides) + " more weekday rides for a "
@@ -1161,6 +1167,7 @@ function coachUpdate() {
     .querySelectorAll(".glow")
     .forEach((el) => el.classList.remove("glow"));
   $("coach").hidden = i < 0 || document.querySelector("dialog").open;
+  startCard();
   if (i < 0) {
     challenge();
     return save();
@@ -1174,6 +1181,8 @@ function coachUpdate() {
     // A new city's free tiles are picked in Expand.
     if (ui.tab === 2 && !collapsed) $("buy")?.classList.add("glow");
     else $("tab2").classList.add("glow");
+  } else if (target === "startGo") {
+    $("startGo")?.classList.add("glow");
   } else if (target === "use") {
     // Finished work is put on a line from the Lines tab.
     if (ui.tab === 1 && !collapsed) $("use")?.classList.add("glow");
@@ -1324,14 +1333,17 @@ function month() {
       }
     }
   const finished = advanceWorks(s);
+  const opened = startReady();
+  if (opened.length) change = true;
   for (const w of finished)
-    notify(
-      "Built · " +
-        (w.line != null ? "add it to its line" : "put it on a line") +
-        " in Lines",
-    );
+    if ((s.works || []).includes(w))
+      notify(
+        "Built · " +
+          (w.line != null ? "add it to its line" : "put it on a line") +
+          " · tap Start service",
+      );
   if (finished.length) {
-    sound.play("ready");
+    sound.play(opened.length ? "open" : "ready");
     worksBadge();
   }
   for (const lot of s.sites)
@@ -3280,7 +3292,9 @@ function build() {
     (line
       ? '<span style="color:' + ink(line) + '">●</span> Edit ' + lineName(line)
       : "Build a line") +
-    '</h2><div class="pair steps">' +
+    "</h2>" +
+    detailsButton() +
+    '<div class="pair steps">' +
     button(
       "place",
       "1 · Plan stations",
@@ -3358,8 +3372,8 @@ function build() {
         ) +
         "</div>"
       : "") +
-    row("Guideway / km", money(q.rate)) +
-    row("Platform / stop", money(q.station)) +
+    (ui.details ? row("Guideway / km", money(q.rate)) : "") +
+    (ui.details ? row("Platform / stop", money(q.station)) : "") +
     (q.levels.length
       ? row(
           '<span title="Tunnel portals and ramps where the track changes level">Portals · ' +
@@ -3495,7 +3509,7 @@ function build() {
     '<p class="note">' +
     (line
       ? "New track and stops are paid when you confirm, built over months or years, then added to the line in Lines. Removed track is not refunded."
-      : "Plan stations and track for free. Confirm to pay and start building; once it is built, put it on a line in Lines. Changing service resets the route but keeps stations.") +
+      : "Plan stations and track for free. Confirm to pay and start building; once it is built, service starts on its own unless the route can extend another line. Changing service resets the route but keeps stations.") +
     (d.mode >= 2
       ? " Construction can change at any station; going into a tunnel needs a portal."
       : "") +
@@ -3534,6 +3548,7 @@ function build() {
     map.render();
   }
   $("erase").title = $("erase").ariaLabel = "Delete stations";
+  wireDetails();
   if (sandbox) {
     $("instant").title = s.instant
       ? "Lines open as soon as you build them"
@@ -3885,6 +3900,69 @@ function worksBadge() {
   $("tab1")?.classList.toggle("badge", n > 0);
   if ($("tab1")) $("tab1").dataset.count = n || "";
 }
+// One-choice routes start service as soon as they are built.
+function startReady() {
+  if (watching) return [];
+  const opened = openReady(s);
+  for (const l of opened)
+    notify(lineName(l) + " open · " + num(l.points.length) + " stops");
+  if (opened.length) {
+    worksBadge();
+    save();
+  }
+  startCard();
+  return opened;
+}
+// Several ways to run a finished route: a large Start service card on the map.
+function startCard() {
+  const el = $("start");
+  if (!el) return;
+  const waiting = (s.works || []).filter(
+    (w) => w.ready && targets(s, w).length > 1,
+  );
+  el.hidden = !waiting.length || watching || viewing;
+  if (el.hidden) return;
+  const w = waiting[0];
+  $("startText").textContent =
+    modes[w.mode][0] +
+    " · " +
+    w.points.length +
+    " stops is built. Choose where it runs.";
+  $("startChoices").innerHTML = targets(s, w)
+    .map((t, j) => {
+      const target = t == null ? null : s.lines.find((v) => v.id === t);
+      const id = j ? "startGo" + j : "startGo";
+      return button(
+        id,
+        target
+          ? (w.line === t ? "Add to " : "Extend ") + lineName(target)
+          : "Start service",
+        j ? "" : "primary",
+      );
+    })
+    .join("");
+  targets(s, w).forEach((t, j) => {
+    const id = j ? "startGo" + j : "startGo";
+    on(id, () => {
+      const l = assign(s, w, t);
+      if (!l) return notify("That line has changed · pick again");
+      notify(lineName(l) + " open · " + num(l.points.length) + " stops");
+      sound.play(t == null ? "open" : "update");
+      worksBadge();
+      refresh();
+      coachUpdate();
+    });
+  });
+}
+function detailsButton() {
+  return button("details", ui.details ? "Hide details" : "Details");
+}
+function wireDetails() {
+  on("details", () => {
+    ui.details = !ui.details;
+    panel();
+  });
+}
 // Late goals: big projects for a star each, no money.
 function lateList(r) {
   if (!lateOpen(s)) return "";
@@ -3931,8 +4009,9 @@ function network() {
         "</span>"
       : "") +
     "</h2>" +
+    detailsButton() +
     row(icon(car) + " Cars off the road", num(r.cars)) +
-    (sandbox
+    (sandbox || !ui.details
       ? ""
       : '<div class="ladder" title="Weekday ride milestones and their grants">' +
     milestones
@@ -3958,7 +4037,7 @@ function network() {
       )
       .join("") +
     "</div>") +
-    lateList(r) +
+    (ui.details ? lateList(r) : "") +
     worksPanel() +
     (worn.length > 1
       ? button("renewAll", "Renew " + worn.length + " lines · " + money(renewAll))
@@ -3977,9 +4056,9 @@ function network() {
           " · " +
           t.km.toFixed(1) +
           " km</h3>" +
-          (l.mode >= 2 ? alignment(l) : "") +
+          (ui.details && l.mode >= 2 ? alignment(l) : "") +
           fare(l, "fare" + i) +
-          row("Potential commuters", num(t.market)) +
+          (ui.details ? row("Potential commuters", num(t.market)) : "") +
           row(
             "Weekday rides",
             adopted(t) > t.rides
@@ -3989,7 +4068,7 @@ function network() {
                   "</span>"
               : num(t.rides),
           ) +
-          (t.transfers ? row("Changing lines", num(t.transfers)) : "") +
+          (ui.details && t.transfers ? row("Changing lines", num(t.transfers)) : "") +
           row(
             icon(vehicle) + " Vehicles",
             '<span title="Every ' +
@@ -4007,16 +4086,17 @@ function network() {
               money(t.expense) +
               "/mo</span>",
           ) +
-          rushRows(t) +
-          freightRow(l, t, i) +
-          row(
-            "Fares cover",
-            num((t.recovery || 0) * 100) +
-              "% · grant $" +
-              (t.rides ? (t.grant * 1e6) / (t.rides * 22) : 0).toFixed(2) +
-              "/ride",
-          ) +
-          (t.condition < 1
+          (ui.details ? rushRows(t) + freightRow(l, t, i) : "") +
+          (ui.details
+            ? row(
+                "Fares cover",
+                num((t.recovery || 0) * 100) +
+                  "% · grant $" +
+                  (t.rides ? (t.grant * 1e6) / (t.rides * 22) : 0).toFixed(2) +
+                  "/ride",
+              )
+            : "") +
+          (ui.details && t.condition < 1
             ? row(
                 "Condition",
                 '<span class="' +
@@ -4028,8 +4108,8 @@ function network() {
                   "%</span>",
               )
             : "") +
-          (t.intercity ? row("Intercity trips", num(t.intercity)) : "") +
-          (t.air ? row("✈ Air passengers", num(t.air)) : "") +
+          (ui.details && t.intercity ? row("Intercity trips", num(t.intercity)) : "") +
+          (ui.details && t.air ? row("✈ Air passengers", num(t.air)) : "") +
           '<div class="row">' +
           button("show" + i, "Locate") +
           button(
@@ -4051,6 +4131,7 @@ function network() {
       })
       .join("");
   worksWire();
+  wireDetails();
   if (s.lines.length) {
     on("share", shareNetwork);
     on("gif", () => saveMap("gif"));
@@ -6809,8 +6890,8 @@ function setup() {
     play(2);
     setInterval(tour, 9000);
   }
-  // New players start with the guide open.
-  if (fresh) document.querySelector("dialog").showModal();
+  // New players get the map tutorial. The full guide stays on the help button.
+  if (fresh) coachUpdate();
   setInterval(dial, 250);
   dial();
   setInterval(() => {

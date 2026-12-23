@@ -1,5 +1,6 @@
-// Construction. A confirmed route is built over months or years, then the player
-// puts the finished track and stations on a line: a new one, or one it extends.
+// Construction. A confirmed route is built over months or years. When it has
+// only one place to go, service starts on its own; otherwise the player picks
+// a new line or one it extends.
 // Pure state logic, so node tests can run it without a map or a page.
 import { distance } from "./engine.mjs";
 import { create } from "./lines.mjs";
@@ -208,4 +209,18 @@ export function assign(s, w, target) {
   }
   s.works.splice(k, 1);
   return l;
+}
+
+// Finished work with a single target starts service without another tap.
+// Several targets (new line or an extension) wait for the player to choose.
+export function openReady(s) {
+  const opened = [];
+  for (const w of (s.works || []).slice()) {
+    if (!w.ready) continue;
+    const opts = targets(s, w);
+    if (opts.length !== 1) continue;
+    const l = assign(s, w, opts[0]);
+    if (l) opened.push(l);
+  }
+  return opened;
 }

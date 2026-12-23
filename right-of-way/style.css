@@ -729,11 +729,12 @@ a {
 }
 @media (max-width: 760px) {
   header {
-    height: 102px;
+    height: auto;
+    min-height: 148px;
     display: grid;
     grid-template-columns: auto 1fr 1fr 1fr auto;
-    gap: 0 6px;
-    padding: 6px 10px;
+    gap: 4px 6px;
+    padding: 6px 10px 8px;
   }
   .logo {
     grid-column: 2/4;
@@ -779,13 +780,15 @@ a {
     height: 13px;
   }
   .clock button {
-    height: 24px;
-    width: 28px;
+    height: 44px;
+    width: 44px;
   }
   .corner {
-    grid-column: 5;
-    grid-row: 1;
-    gap: 4px;
+    grid-column: 1 / -1;
+    grid-row: 3;
+    gap: 6px;
+    justify-content: flex-end;
+    flex-wrap: wrap;
   }
   #help,
   #saves-go,
@@ -793,16 +796,20 @@ a {
   #sound,
   #sandbox,
   #real-go,
-  #daily-go {
-    width: 28px;
-    height: 28px;
+  #daily-go,
+  #ledger {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+    flex-shrink: 0;
   }
   aside {
     top: auto;
     left: 8px;
     bottom: 64px;
     width: calc(100% - 16px);
-    max-height: 38%;
+    max-height: 32%;
     display: flex;
     flex-direction: column;
   }
@@ -816,6 +823,7 @@ a {
   nav button {
     flex-direction: row;
     padding: 7px 0;
+    min-height: 44px;
   }
   nav svg {
     width: 16px;
@@ -844,6 +852,8 @@ a {
   #tools > * {
     padding: 6px;
     font-size: 12px;
+    min-height: 44px;
+    min-width: 44px;
   }
   #markers {
     padding: 3px;
@@ -871,9 +881,9 @@ a {
     transition: bottom 0.5s cubic-bezier(0.22, 1.1, 0.36, 1);
   }
   #toolbox {
-    bottom: calc(38% + 72px);
+    bottom: calc(32% + 72px);
     right: 8px;
-    width: 44px;
+    width: 52px;
   }
   body.folded #toolbox {
     bottom: 8px;
@@ -883,11 +893,13 @@ a {
     height: 44px;
   }
   #tray button {
-    width: 36px;
-    height: 36px;
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
   }
   #scale {
-    bottom: calc(38% + 72px);
+    bottom: calc(32% + 72px);
     left: 10px;
   }
   body.folded #scale {
@@ -897,7 +909,7 @@ a {
   #credit {
     right: auto;
     left: 10px;
-    bottom: calc(38% + 58px);
+    bottom: calc(32% + 58px);
     transition: bottom 0.5s cubic-bezier(0.22, 1.1, 0.36, 1);
   }
   body.folded #credit {
@@ -911,7 +923,7 @@ a {
     overflow: auto;
   }
   #notice {
-    top: 105px;
+    top: 156px;
     left: 50%;
     width: max-content;
   }
@@ -931,7 +943,7 @@ a {
 }
 @media (max-width: 760px) {
   #inspect {
-    top: 104px;
+    top: 156px;
     bottom: auto;
     left: 50%;
     transform: translateX(-50%);
@@ -1193,7 +1205,8 @@ a {
     margin-top: 2px;
   }
   #goal,
-  #coach {
+  #coach,
+  #start {
     top: 52px;
     left: 8px;
     right: auto;
@@ -1288,8 +1301,47 @@ a {
   }
 }
 #goal[hidden],
-#coach[hidden] {
+#coach[hidden],
+#start[hidden] {
   display: none;
+}
+#start {
+  position: absolute;
+  top: 20px;
+  left: calc(50% + 160px);
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  background: #fffefa;
+  box-shadow: var(--shadow);
+  border-radius: 16px;
+  padding: 12px 14px;
+  font-size: 14px;
+  z-index: 4;
+  min-width: 220px;
+  max-width: min(320px, calc(100% - 24px));
+}
+#start b {
+  font-size: 18px;
+}
+#start p {
+  margin: 0;
+}
+#startChoices {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+#startChoices button {
+  min-height: 48px;
+  font-size: 16px;
+}
+#details {
+  width: 100%;
+  margin: 0 0 10px;
+  min-height: 44px;
 }
 #update {
   position: absolute;
@@ -2294,7 +2346,7 @@ nav button.badge.alert::after {
 @media (max-width: 760px) {
   #reach {
     left: 50%;
-    top: 104px;
+    top: 156px;
     bottom: auto;
     max-width: calc(100% - 96px);
     font-size: 12px;
@@ -3051,4 +3103,152 @@ body.watching.ledger #think {
 }
 #fillLive.glance {
   cursor: default;
+}
+
+/* Short screens, including phone landscape: keep the panel tall enough to
+   scroll its content, and keep the goal chip off the tabs. */
+@media (max-height: 520px) {
+  header {
+    height: 56px;
+    min-height: 56px;
+    gap: 8px;
+    padding: 0 8px;
+  }
+  header .logo {
+    font-size: 15px;
+    white-space: nowrap;
+  }
+  header .logo svg {
+    width: 28px;
+    height: 28px;
+  }
+  header .logo small,
+  header .stat small {
+    display: none;
+  }
+  header .stat {
+    margin-right: 8px;
+  }
+  header .stat b {
+    font-size: 13px;
+    white-space: nowrap;
+  }
+  header .corner {
+    flex-shrink: 0;
+  }
+  header button,
+  #help,
+  #saves-go,
+  #watch,
+  #sound,
+  #sandbox,
+  #real-go,
+  #daily-go,
+  #ledger {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+  }
+  .clock button {
+    width: 44px;
+    height: 44px;
+  }
+  aside,
+  aside.wide {
+    top: 8px;
+    left: 8px;
+    right: auto;
+    bottom: 56px;
+    width: min(340px, calc(100% - 16px));
+    max-height: none;
+    height: auto;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  nav {
+    flex-shrink: 0;
+    overflow-x: auto;
+  }
+  nav button {
+    flex: 0 0 auto;
+    min-width: 52px;
+    white-space: nowrap;
+  }
+  aside section {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    padding: 12px 14px;
+  }
+  #goal,
+  #coach,
+  #start {
+    top: 8px;
+    left: auto;
+    right: 8px;
+    transform: none;
+    max-width: min(280px, calc(100% - 360px));
+    white-space: normal;
+  }
+  #tools {
+    top: 56px;
+    left: auto;
+    right: 8px;
+  }
+  #legend {
+    top: 108px;
+  }
+  #scale,
+  #credit {
+    display: none;
+  }
+}
+@media (max-height: 520px) and (max-width: 760px) {
+  header {
+    height: auto;
+    min-height: 56px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+  .logo {
+    margin-right: auto;
+  }
+  .corner {
+    grid-column: auto;
+    grid-row: auto;
+  }
+  aside,
+  aside.wide {
+    top: 8px;
+    bottom: 56px;
+    width: min(340px, calc(100% - 88px));
+    max-height: none;
+  }
+  #tools {
+    top: auto;
+    bottom: 8px;
+    left: auto;
+    right: 8px;
+  }
+  #goal,
+  #coach,
+  #start {
+    top: 8px;
+    right: 8px;
+    left: auto;
+    max-width: min(220px, calc(100% - 356px));
+    white-space: nowrap;
+    font-size: 11px;
+    padding: 6px 8px;
+  }
+  #scale,
+  #credit {
+    display: none;
+  }
+  nav button span {
+    font-size: 11px;
+  }
 }
