@@ -1,8 +1,9 @@
 // Money rules for Right of Way. Every function here is pure or only touches the
 // state object it is given, so the forecast can run off the main thread.
 // Capital in millions USD, rides are weekday trips, months have 22 weekdays.
-// No imports: goals.mjs and engine.mjs both read these rules.
+// Only imports the settings: goals.mjs and engine.mjs both read these rules.
 
+import { tune } from "./settings.mjs";
 export const rules = {
   rideGrant: 15, // most ride grant per weekday ride, paid on 22 days a month
   fareMatch: 3, // ride grant per $1 of fares
@@ -46,11 +47,13 @@ export function rideGrant(trips, fares) {
   if (!(trips > 0) || !(fares > 0)) return 0;
   const paid = (fares * 1e6) / trips,
     each = Math.min(rules.rideGrant, rules.rideBase * Math.min(1, paid) + rules.fareMatch * paid);
-  return (trips / 1e6) * each;
+  return (trips / 1e6) * each * tune.grants;
 }
 // Share of the most ride grant a line earns (1 = full grant).
 export const grantShare = (trips, fares) =>
-  trips ? rideGrant(trips, fares) / ((trips / 1e6) * rules.rideGrant) : 0;
+  trips && tune.grants
+    ? rideGrant(trips, fares) / ((trips / 1e6) * rules.rideGrant * tune.grants)
+    : 0;
 
 // Build grant: 60% of the cost of a line comes back over time, paid per ride
 // delivered.
@@ -62,7 +65,7 @@ export function grants(lines, stats) {
       monthly = (t.rides * days) / 1e6;
     t.grant = rideGrant(t.rides * days, t.revenue);
     t.recovery = t.expense ? t.revenue / t.expense : 0;
-    const left = Math.max(0, rules.buildShare * (l.cost || 0) - (l.granted || 0));
+    const left = Math.max(0, rules.buildShare * tune.grants * (l.cost || 0) - (l.granted || 0));
     t.build = Math.min(left, monthly * rules.buildPerRide);
     ride += t.grant;
     build += t.build;

@@ -16,7 +16,7 @@ test("watch flag and links", () => {
   assert.ok(watchOn("?watch"));
   assert.ok(!watchOn("?sandbox"));
   assert.equal(modeUrl("https://lab.dev/right-of-way/", "watch"), "/right-of-way/?watch");
-  assert.equal(modeUrl("https://lab.dev/right-of-way/?watch", ""), "/right-of-way/");
+  assert.equal(modeUrl("https://lab.dev/right-of-way/?watch", ""), "/right-of-way/?play");
 });
 
 test("downtown is Austin's core and stops are evenly spaced", () => {

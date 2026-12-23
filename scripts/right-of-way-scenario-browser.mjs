@@ -38,7 +38,7 @@ async function open(path, opts = {}) {
     },
     [CAREER, career],
   );
-  await page.goto(url + path);
+  await page.goto(url + (path || "?play"));
   await ready(page);
   return { page, errors };
 }

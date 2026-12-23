@@ -70,7 +70,7 @@ for (const [name, viewport] of [
       },
       [CAREER, city],
     );
-    await page.goto(url);
+    await page.goto(url + "?play");
     await ready(page);
     // From your own city the eye asks first: take over this city, or its own.
     await page.click("#watch");
@@ -216,7 +216,7 @@ test("computer: the computer takes over your own city after you confirm", { time
     },
     [CAREER, mine],
   );
-  await page.goto(url);
+  await page.goto(url + "?play");
   await ready(page);
   // Cancel leaves everything as it was.
   await page.click("#watch");

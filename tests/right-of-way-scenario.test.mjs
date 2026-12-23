@@ -15,7 +15,7 @@ test("the address picks a real network, and only a known one", () => {
   assert.equal(realOn("?real=nowhere"), null);
   assert.equal(realOn("?real=constructor"), null);
   assert.equal(realUrl("https://a.test/row/?sandbox&k=1", "via"), "/row/?k=1&real=via");
-  assert.equal(realUrl("https://a.test/row/?real=via", ""), "/row/");
+  assert.equal(realUrl("https://a.test/row/?real=via", ""), "/row/?play");
   assert.equal(modeUrl("https://a.test/row/?real=via", "sandbox"), "/row/?sandbox");
 });
 

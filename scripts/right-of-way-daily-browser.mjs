@@ -52,7 +52,7 @@ async function open(path = "", opts = {}, seed = {}) {
     }
     HTMLCanvasElement.prototype.setPointerCapture = () => {};
   }, { [CAREER]: career, ...seed });
-  await page.goto(url + path);
+  await page.goto(url + (path || "?play"));
   await ready(page);
   return { page, errors };
 }

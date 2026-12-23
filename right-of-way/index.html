@@ -12,8 +12,9 @@
     <link rel="stylesheet" href="style.css" />
   </head>
   <body>
+    <section id="menu"></section>
     <header>
-      <a href="/" title="Back to Game Lab" aria-label="Back to Game Lab">‹</a>
+      <a href="./" title="Menu" aria-label="Menu">‹</a>
       <div class="logo">
         <svg viewBox="0 0 40 40" width="40">
           <rect width="40" height="40" rx="10" fill="#ff693d" />
@@ -163,200 +164,99 @@
         Loading Texas streets, buildings & commutes…
       </div>
     </main>
-    <dialog>
+    <dialog class="guide">
       <button id="close" aria-label="Close">×</button
-      ><small>Field guide &nbsp; / &nbsp; 02</small>
+      ><small>Field guide &nbsp; / &nbsp; 03</small>
       <h2>Right of Way</h2>
-      <p>
-        Start with no land: pick up to five 4 km tiles free in Expand. Try a
-        bus between South Congress,
-        Downtown and UT. Plan stations, choose Connect and tap the numbered
-        dots in order. Set the fare, tap Build and confirm, then press play.
-        Buses start in a month; rail takes years to build. Once it is built, put it on a new
-        line or one it extends in Lines. Your first
-        goal is 1,000 weekday trips. Reach 10,000 to earn a one-time $500M
-        regional grant.
-      </p>
-      <p>
-        Drag to pan and scroll or pinch to zoom. Use Layers to compare worker
-        homes with jobs and the real system. The toolbox holds zoom, the travel-time
-        map and the pencil: tap a colour to sketch anywhere,
-        then tap it again to stop. The button at the bottom left folds the
-        panel away to see the whole network. Drawings and progress save in
-        this browser.
-      </p>
-      <p>
-        Expand to buy districts: tap tiles, or drag with Drag to pick on, then
-        buy them all at once. A district costs 1.5% of its 2024 appraised land
-        value, or $1M per 1,000 residents and jobs if more. Regional and high-speed trains can cross locked
-        land for $2M/km in corridor rights. Unlock a distant tile for the
-        station. Bus and BRT stops snap to Census road nodes within 180 m and
-        follow the shortest mapped road path. Rail stations go anywhere on
-        land. Roads
-        are treated as two-way. Existing lines in older saves keep their
-        original geometry.
-      </p>
-      <p>
-        Between stations, tap the map to add bends: rail track runs straight
-        from bend to bend, so it can skirt buildings or follow a real rail
-        corridor, and buses follow the streets through each one. Price, travel
-        time and runway checks follow the drawn track. Construction can change
-        at any station: ground level, elevated (+8 m), cut &amp; cover (−10 m) or
-        deep tunnel (−28 m). Track going into a tunnel needs a portal ($20M to
-        $70M for light rail, more for heavier trains); hover or tap track to see
-        its depth. Ground-level stretches purchase a 20 m strip and remove
-        intersecting buildings. The
-        model omits grade, bridges, easements and utility engineering.
-      </p>
-      <p>
-        To develop near a line, tap land in Develop and a lot drops in beside
-        the nearest street. Drag a corner to reshape it, drag the middle to
-        move it, and tap a + dot (or click an edge) to add a corner.
-        Long-press a corner and lift, or right-click it, to remove it. Keep its centre within
-        900 m of an open stop.
-        Acquire the site, clear it, then set the use, height and coverage.
-        Buyouts include a 10% premium. Construction estimates include 24% for
-        design, contingency and other soft costs.
-      </p>
-      <p>
-        Each year the Austin and San Antonio region adds about 150,000 homes
-        and jobs, and your station areas compete for them. Areas with more jobs
-        within 30 minutes, more riders and more already built win more, so
-        strong stations keep growing. The region grows faster when transit
-        brings jobs closer and when you build homes. Now and then a big
-        employer looks for a campus site: offer it cleared land near a
-        station that fits.
-      </p>
-      <h3>Buildings &amp; prices</h3>
-      <p>
-        Microsoft
-        <a href="https://github.com/microsoft/GlobalMLBuildingFootprints"
-          >Global ML Building Footprints</a
-        >
-        · February 2026 extract, modified under
-        <a href="buildings-license.txt">CDLA Permissive 2.0</a>. Imagery and
-        heights can be incomplete. Heights are converted to storeys at 3.5 m
-        each. Where unavailable, the model assumes one or two floors.
-      </p>
-      <p>
-        Land rates use sampled
-        <a
-          href="https://services2.arcgis.com/iDGPUUUgFO4fjN9P/arcgis/rest/services/Texas_Land_Parcels/FeatureServer/0"
-          >2024 Texas parcel data</a
-        >
-        in 5,133 two-kilometre cells with five or more usable records (thin
-        rural cells beyond the I-35 corridor share their 4 km square's
-        median). Other locations, including central Austin, use a
-        distance-based estimate. The map covers the 13 counties of the Austin
-        and San Antonio metro areas. The
-        game models site boundaries and costs, not legal ownership or actual
-        offers.
-      </p>
-      <p>
-        Existing structures are valued at $85–190 per ft². Demolition uses $8–24
-        per ft² with a $10,000 minimum per building. New construction starts at
-        $175–238 per ft² before height adjustments. These are scenario
-        assumptions in US dollars. New projects add demand over the historical
-        baseline. Grants and rental income arrive monthly.
-      </p>
-      <h3>Operations</h3>
-      <p>
-        Press play to run vehicles. Zoom in to see riders walk between nearby
-        buildings and stops, and between nearby stations when they change
-        lines. The dots represent sampled trips on a compressed
-        clock. The map draws up to 3,000 people at once and reduces detail under
-        load.
-      </p>
-      <p>
-        Each development has its own symbol: a house for apartments, a tower
-        for offices, a bag for shops, house and tower for mixed use, P for
-        parking. Employer campuses show theirs too, like a cross for a
-        hospital. Open Develop → Portfolio to adjust rents,
-        market vacancies or hire a manager. Higher rents reduce occupancy. Renew
-        in the final three months.
-      </p>
-      <p>
-        Park &amp; rides use
-        <a href="https://citydata.mesaaz.gov/d/aene-h56a"
-          >Mesa’s FY25–26 survey</a
-        >
-        as a proxy. Across 48 observations, 1,840 of 12,192 spaces were
-        occupied. The game adjusts this ratio for fees, fares and distance,
-        assigning two weekday trips per parked car to one nearby service with
-        available capacity. Operating cost is $6 per space monthly. No traffic
-        is simulated.
-      </p>
-      <h3>About the data</h3>
-      <p id="source"></p>
-      <p>
-        Only trips with both ends in the study area count. Each pair chooses the
-        fastest route including access, half a headway of waiting and 3
-        minutes per dollar. Riders change lines at stations up to 800 m apart,
-        walking at 80 m a minute with 2 minutes added for the change, only when
-        that is faster. A comparison with driving estimates uptake, capped by
-        capacity. We assume 80% weekday attendance and two trips. New
-        development uses distance-weighted job and home counts. No leisure
-        trips or validated mode shares. This is a game estimate.
-      </p>
-      <p>
-        <a href="https://www2.census.gov/geo/tiger/TIGER2024/"
-          >2024 TIGER/Line</a
-        >
-        roads, landmarks and water in eight counties, and the limits of
-        incorporated cities and towns (places, not census-designated ones). Reference lines use the
-        most frequent shape per route in
-        <a href="https://data.texas.gov/download/r4v4-vz24/application/zip"
-          >CapMetro</a
-        >
-        and
-        <a href="https://www.viainfo.net/BusService/google_transit.zip">VIA</a>
-        GTFS snapshots via Mobility Database. Unofficial and simplified. Check
-        agency schedules for travel. Real rail lines are railways from
-        <a href="https://www.openstreetmap.org/copyright"
-          >© OpenStreetMap contributors</a
-        >
-        (ODbL), without yards and sidings.
-      </p>
-      <h3>Sandbox</h3>
-      <p>
-        Design with no budget: every district is open, money never runs out
-        and lines open the moment you build them (switch Build time to Real
-        for construction months). Milestones, grants and challenges are off.
-        The sandbox has its own save, so your city is never touched.
-      </p>
-      <h3 id="real-help">Real networks</h3>
-      <p>
-        Start as CapMetro in Austin or VIA in San Antonio as they run today:
-        every bus and train route from their published schedules, how often it
-        runs on a weekday, and the cash, debt and sales tax in their latest
-        budgets and annual reports. Paratransit is a monthly cost the game
-        doesn't run. There are no milestone or challenge rewards: grow the
-        network, keep the books healthy and see how far the money goes. Each
-        has its own save, so your city is never touched.
-      </p>
+      <ol class="gsteps">
+        <li><svg aria-hidden="true" width="26" height="26" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3h8v8H3zM13 3h8v8h-8zM3 13h8v8H3zM13 13h8v8h-8z"/></svg><b>Expand</b><span>5 tiles free</span></li>
+        <li><svg aria-hidden="true" width="26" height="26" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s-6-5.5-6-11a6 6 0 0 1 12 0c0 5.5-6 11-6 11zM12 10h.01"/></svg><b>Plan</b><span>tap stops</span></li>
+        <li><svg aria-hidden="true" width="26" height="26" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M5 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4M19 9a2 2 0 1 0 0-4 2 2 0 0 0 0 4M6.5 15.5l11-8"/></svg><b>Connect</b><span>in order</span></li>
+        <li><svg aria-hidden="true" width="26" height="26" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M4 21h8M7 21V4l13 3M7 4l5 3M20 7v4M18 11h4v3h-4zM7 9h5"/></svg><b>Build</b><span>bus 1 mo · rail years</span></li>
+        <li><svg aria-hidden="true" width="26" height="26" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4l13 8-13 8z"/></svg><b>Play</b><span>riders come</span></li>
+      </ol>
+      <div class="ggoal" aria-label="Goals: 1,000 rides, then 10,000 rides for a one-time $500M grant">
+        <span><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M9 7a3 3 0 1 0 6 0a3 3 0 1 0-6 0M5 21v-1a7 7 0 0 1 14 0v1"/></svg>1k</span><i></i><span><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"/></svg>10k <b>+$500M</b></span>
+      </div>
+      <ul class="gtools">
+        <li><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M8 13V5a1.5 1.5 0 0 1 3 0v6M11 11V4a1.5 1.5 0 0 1 3 0v7M14 11V5.5a1.5 1.5 0 0 1 3 0V13M17 9.5a1.5 1.5 0 0 1 3 0V15a6 6 0 0 1-6 6h-2a6 6 0 0 1-5-2.7L4 14a1.5 1.5 0 0 1 2.5-1.6L8 14"/></svg><b>Drag</b><span>pan</span></li>
+        <li><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M10 17a7 7 0 1 0 0-14 7 7 0 0 0 0 14M21 21l-6-6M7 10h6M10 7v6"/></svg><b>Pinch</b><span>zoom</span></li>
+        <li><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M2 7l10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5"/></svg><b>Layers</b><span>homes · jobs · real lines</span></li>
+        <li><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 1 0 0-18M12 7v5l3 2"/></svg><b>Clock</b><span>travel time</span></li>
+        <li><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20l4-1L19 8l-3-3L5 16zM14 7l3 3"/></svg><b>Pencil</b><span>sketch</span></li>
+        <li><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h10M4 18h6"/></svg><b>Fold</b><span>see it all</span></li>
+      </ul>
+      <h3>Track</h3>
+      <svg class="gdepth" viewBox="0 0 460 116" role="img" aria-label="Track levels: elevated +8 m, ground 0, cut and cover −10 m, deep tunnel −28 m">
+          <rect x="0" y="36" width="460" height="80" fill="#efe6d6"/>
+          <path d="M0 36H460" stroke="#8d7b5d" stroke-width="2"/>
+          <path d="M14 18H118" stroke="#ff693d" stroke-width="5"/><path d="M36 20V36M96 20V36" stroke="#ff693d" stroke-width="3"/>
+          <path d="M118 18L140 36H230" stroke="#0b6b6b" stroke-width="5" fill="none"/>
+          <path d="M230 36L250 58H330" stroke="#7a52b3" stroke-width="5" fill="none"/>
+          <path d="M330 58L356 96H450" stroke="#3b3d3f" stroke-width="5" fill="none" stroke-dasharray="9 5"/>
+          <circle cx="230" cy="36" r="7" fill="#3b3d3f"/><circle cx="330" cy="58" r="7" fill="#3b3d3f"/>
+          <text x="16" y="12">+8 m</text><text x="170" y="28">0</text><text x="262" y="76">−10 m</text><text x="384" y="112">−28 m</text>
+        </svg>
+      <p class="gnote">Change level at any station. Tunnels need a portal ($20–70M). Ground track buys a 20 m strip. Tap between stops to bend.</p>
+      <h3>Develop</h3>
+      <div class="gdev">
+        <svg class="glot" viewBox="0 0 150 110" role="img" aria-label="A lot beside a street, within 900 m of a stop">
+          <circle cx="44" cy="58" r="40" fill="#0b6b6b14" stroke="#0b6b6b" stroke-dasharray="4 3"/>
+          <circle cx="44" cy="58" r="6" fill="white" stroke="#ff693d" stroke-width="4"/>
+          <path d="M0 96H150" stroke="#c8c3b8" stroke-width="8"/>
+          <path d="M86 30H136V84H92z" fill="#ffd9c9" stroke="#de4920" stroke-width="2"/>
+          <g fill="white" stroke="#de4920" stroke-width="2"><circle cx="86" cy="30" r="4"/><circle cx="136" cy="30" r="4"/><circle cx="136" cy="84" r="4"/><circle cx="92" cy="84" r="4"/></g>
+          <text x="22" y="14">900 m</text>
+        </svg>
+        <ol>
+          <li>Tap land: a lot drops in</li>
+          <li>Drag corners to shape</li>
+          <li>Buy · clear · build</li>
+        </ol>
+      </div>
+      <p class="gnote"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M3 20h18M6 20v-5M11 20v-9M16 20v-6M21 4l-6 6-4-3-7 6"/></svg> The region adds ~150k homes and jobs a year. Busy, well-linked stations win more.</p>
+      <h3 id="real-help">Modes</h3>
+      <ul class="gtools gmodes">
+        <li><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h16M6 20l2-9h8l2 9M9 11V7a3 3 0 0 1 6 0v4"/></svg><b>Sandbox</b><span>no budget</span></li>
+        <li><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M6 4h12a2 2 0 0 1 2 2v10H4V6a2 2 0 0 1 2-2M4 11h16M8 19v2M16 19v2M4 16h16v3H4z"/></svg><b>Real</b><span>CapMetro · VIA today</span></li>
+        <li><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16v14H4zM4 10h16M8 3v4M16 3v4"/></svg><b>Daily</b><span>one map a day</span></li>
+        <li><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a3 3 0 1 0 0-6 3 3 0 0 0 0 6M6 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6M18 22a3 3 0 1 0 0-6 3 3 0 0 0 0 6M8.6 13.5l6.8 4M15.4 6.5l-6.8 4"/></svg><b>Share</b><span>link from Lines</span></li>
+      </ul>
       <div class="modes-row">
         <button id="real-capmetro">Austin · CapMetro</button>
         <button id="real-via">San Antonio · VIA</button>
       </div>
-      <h3>Daily map</h3>
-      <p>
-        One start a day for everyone: the same town, four districts and cash.
-        Play ten years; your score is cash less debt plus what your property
-        would sell for. Doing nothing scores the starting cash. Only your first
-        finished run of the day counts. It has its own save, so your city is
-        never touched. A new map comes at midnight Central time.
-      </p>
-      <h3>Share</h3>
-      <p>
-        Share on the Lines tab makes a link with your network and its stats
-        inside it. Opening one shows that network without touching your own
-        saves; Remix copies it into your sandbox to change.
-      </p>
       <div class="modes-row">
         <button id="day-go" class="primary">Daily map</button>
         <button id="mode">Open sandbox</button>
         <button id="reset">Reset local game</button>
       </div>
+      <details class="gdata">
+        <summary>Data &amp; sources</summary>
+        <p id="source"></p>
+        <p>
+          Buildings: Microsoft
+          <a href="https://github.com/microsoft/GlobalMLBuildingFootprints">Global ML Building Footprints</a>,
+          February 2026, modified under
+          <a href="buildings-license.txt">CDLA Permissive 2.0</a>; 3.5 m a storey, one or two where unknown.
+          Land: sampled
+          <a href="https://services2.arcgis.com/iDGPUUUgFO4fjN9P/arcgis/rest/services/Texas_Land_Parcels/FeatureServer/0">2024 Texas parcel data</a>
+          in 2 km cells, a distance estimate elsewhere. Map: 13 counties of the Austin and San Antonio metro areas.
+        </p>
+        <p>
+          Roads, water and city limits: <a href="https://www2.census.gov/geo/tiger/TIGER2024/">2024 TIGER/Line</a>.
+          Real lines: <a href="https://data.texas.gov/download/r4v4-vz24/application/zip">CapMetro</a> and
+          <a href="https://www.viainfo.net/BusService/google_transit.zip">VIA</a> GTFS, simplified; check agency schedules for travel.
+          Rail: <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a> (ODbL).
+          Park &amp; ride use: <a href="https://citydata.mesaaz.gov/d/aene-h56a">Mesa FY25–26 survey</a>.
+        </p>
+        <p>
+          Riders take the fastest trip counting walk, half a wait and 3 minutes a dollar, change lines within 800 m,
+          and weigh it against driving. Only trips with both ends on the map count. Building costs $175–238 per ft²,
+          demolition $8–24 per ft², buyouts +10%. Prices follow the Nordic countries and Switzerland. A game estimate,
+          not a forecast or legal advice on land.
+        </p>
+      </details>
     </dialog>
     <div id="takeBox" role="dialog" aria-modal="true" aria-labelledby="takeTitle" hidden>
       <div>
@@ -367,6 +267,6 @@
         </div>
       </div>
     </div>
-    <script type="module" src="game.mjs"></script>
+    <script type="module" src="boot.mjs"></script>
   </body>
 </html>

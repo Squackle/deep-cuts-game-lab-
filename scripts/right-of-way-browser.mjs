@@ -86,7 +86,7 @@ async function open(state, { init, ...opts } = {}) {
     },
     [KEY, state],
   );
-  await page.goto(url);
+  await page.goto(url + "?play");
   await ready(page);
   return { page, errors };
 }
@@ -119,6 +119,31 @@ test("a new player starts with the guide open; a returning one does not", async 
     false,
   );
   await back.page.close();
+});
+
+test("the plain address opens the menu: town, settings, then a new city there", async () => {
+  const page = await browser.newPage({ viewport: { width: 390, height: 800 } });
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  page.on("dialog", (d) => d.accept());
+  await page.goto(url);
+  await page.waitForSelector("#m-new");
+  assert.equal(await page.locator("header").isVisible(), false);
+  await page.click('.mtowns button[data-town="Kyle"]');
+  await page.click("#m-gear");
+  await page.click('[data-preset="easy"]');
+  assert.match(await page.locator('output[data-k="cash"]').textContent(), /1\.2B/);
+  await page.click("#m-set-x");
+  await Promise.all([page.waitForURL(/\?play$/), page.click("#m-new")]);
+  await ready(page);
+  assert.match(await page.textContent("#cash"), /1,?200/);
+  assert.equal(await page.getAttribute("#center", "title"), "Return to Kyle");
+  // Back on the menu, Continue names the town.
+  await page.goto(url);
+  await page.waitForSelector("#m-continue");
+  assert.match(await page.textContent("#m-continue"), /Kyle/);
+  assert.deepEqual(errors, []);
+  await page.close();
 });
 
 test("a new deploy shows the reload popup, and Reload keeps the save", async () => {

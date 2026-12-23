@@ -6,6 +6,7 @@
 // Pure helpers, so node tests can run them without a page. Money in $M.
 import { inside, tile } from "./engine.mjs";
 import { palette } from "./lines.mjs";
+import { settle } from "./days.mjs";
 
 // Both agencies run on a dedicated local sales tax; fares cover well under a
 // tenth of their costs. Neither starts in deep debt, so neither gets a grant:
@@ -141,5 +142,5 @@ export function realUrl(href, id) {
   const url = new URL(href);
   for (const k of ["sandbox", "daily", "watch", "real"]) url.searchParams.delete(k);
   if (id) url.searchParams.set("real", id);
-  return url.pathname + url.search.replace(/(sandbox|daily|watch)=(&|$)/g, "$1$2") + url.hash;
+  return settle(url);
 }

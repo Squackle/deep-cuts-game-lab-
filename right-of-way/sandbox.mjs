@@ -4,6 +4,7 @@
 // Pure helpers, so node tests can run them without a page.
 import { inside } from "./engine.mjs";
 import { region } from "./region.mjs";
+import { settle } from "./days.mjs";
 
 export const careerKey = "right-of-way.tx.1";
 export const sandboxKey = "right-of-way.sandbox.1";
@@ -19,9 +20,7 @@ export function switchTo(href, on) {
   const url = new URL(href);
   if (on) url.searchParams.set("sandbox", "");
   else url.searchParams.delete("sandbox");
-  return (
-    url.pathname + url.search.replace(/sandbox=(&|$)/, "sandbox$1") + url.hash
-  );
+  return settle(url);
 }
 
 // Every 4 km district in the study area.

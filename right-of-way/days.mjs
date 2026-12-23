@@ -9,6 +9,28 @@ export const isDay = (d) => DAY.test(d || "");
 export const dailyOn = (search = "") =>
   new URLSearchParams(search).has("daily");
 
+// Modes have their own address flag. With none, ?play opens your own city;
+// with no flag at all the page opens on the main menu (menu.mjs).
+const modes = ["sandbox", "daily", "watch", "real"];
+// An address once its mode flags changed: your city gets ?play, a mode drops it.
+export function settle(url) {
+  if (modes.some((k) => url.searchParams.has(k))) url.searchParams.delete("play");
+  else url.searchParams.set("play", "");
+  return (
+    url.pathname +
+    url.search.replace(/(sandbox|daily|watch|play)=(&|$)/g, "$1$2") +
+    url.hash
+  );
+}
+// Whether this address opens the main menu: no mode, no ?play, no ?saves and
+// no shared network (#net=).
+export function wantsMenu(search = "", hash = "") {
+  const p = new URLSearchParams(search);
+  return (
+    ![...modes, "play", "saves"].some((k) => p.has(k)) && !/^#net=/.test(hash)
+  );
+}
+
 // The same page in another mode (city, sandbox, daily or watch), keeping other flags.
 export function modeUrl(href, mode = "") {
   const url = new URL(href);
@@ -20,11 +42,7 @@ export function modeUrl(href, mode = "") {
     const [name, value = ""] = mode.split("=");
     url.searchParams.set(name, value);
   }
-  return (
-    url.pathname +
-    url.search.replace(/(sandbox|daily|watch)=(&|$)/g, "$1$2") +
-    url.hash
-  );
+  return settle(url);
 }
 
 // Today's date in Central time, as YYYY-MM-DD.

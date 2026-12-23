@@ -24,8 +24,8 @@ test("the sandbox has its own save slot and address flag", () => {
   assert.equal(sandboxOn(""), false);
   assert.equal(sandboxOn("?sand"), false);
   assert.equal(switchTo("https://lab.dev/right-of-way/", true), "/right-of-way/?sandbox");
-  assert.equal(switchTo("https://lab.dev/right-of-way/?sandbox", false), "/right-of-way/");
-  assert.equal(switchTo("https://lab.dev/right-of-way/?perf=1&sandbox#x", false), "/right-of-way/?perf=1#x");
+  assert.equal(switchTo("https://lab.dev/right-of-way/?sandbox", false), "/right-of-way/?play");
+  assert.equal(switchTo("https://lab.dev/right-of-way/?perf=1&sandbox#x", false), "/right-of-way/?perf=1&play#x");
 });
 
 test("every district in the study area is open", () => {

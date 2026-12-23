@@ -12,6 +12,7 @@ import { rideGrant, rules } from "./economy.mjs";
 import { forecast as base } from "./engine.mjs";
 import { estimate, every, settled } from "./fleet.mjs";
 import { ramp } from "./goals.mjs";
+import { tune } from "./settings.mjs";
 
 const days = 22;
 // Longest payback worth counting, in years. Past it the line never pays back.
@@ -51,7 +52,7 @@ export function outlook({
   const full = at(1);
   // Build grants the change can still earn: 60% of what it costs, at $40 a
   // weekday ride gained.
-  let left = rules.buildShare * spend,
+  let left = rules.buildShare * tune.grants * spend,
     total = -spend,
     payback = null;
   for (let m = months; m < horizon * 12; m++) {
