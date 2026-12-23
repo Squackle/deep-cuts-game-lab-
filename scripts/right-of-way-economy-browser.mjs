@@ -41,11 +41,13 @@ await page.waitForFunction(() => /\$/.test(document.getElementById("cash")?.text
 await page.evaluate(() => document.querySelectorAll("dialog[open]").forEach((d) => d.close()));
 // Lines tab: each line's fare cover and the ride grant it earns per ride.
 await page.locator("#tab1").click();
+await page.locator("#details").click();
 const linesTab = await page.locator("#panel").innerText();
 assert.match(linesTab, /Fares cover\s*\d+% · grant \$\d+\.\d\d\/ride/);
 assert.ok(linesTab.includes("grant $0.00/ride"), "the free bus earns no grant");
 // Money tab: monthly picture, in and out, debt and an account per line.
 await page.locator("#tab4").click();
+if (!(await page.locator("#borrow").count())) await page.locator("#details").click();
 const ledger = await page.locator("#panel").innerText();
 console.log(ledger.slice(0, 900));
 for (const text of ["Ride grants", "Build grants", "Fares", "Running lines", "per month", "fares cover", "Borrow"])
@@ -179,6 +181,7 @@ const title = await phone.locator("#rides").evaluate((e) => e.parentNode.title);
 assert.match(title, /fares covering 17% of running costs, now 0%/);
 await phone.evaluate(() => document.querySelectorAll("dialog[open]").forEach((d) => d.close()));
 await phone.locator("#tab1").tap();
+await phone.locator("#details").tap();
 assert.match(await phone.locator(".ladder .next").innerText(), /17% fares/i);
 await phone.screenshot({ path: process.env.SHOT_DIR ? process.env.SHOT_DIR + "/gate.png" : "/tmp/row-gate.png" });
 assert.deepEqual(errors, []);

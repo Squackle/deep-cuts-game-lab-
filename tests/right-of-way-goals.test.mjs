@@ -5,6 +5,7 @@ import {
   checkGoals,
   coach,
   coachStep,
+  currentGoal,
   nextMilestone,
   describe,
   challengeOf,
@@ -130,7 +131,18 @@ test("speed bonus shrinks monthly and old saves carry over", () => {
   assert.equal(s.goal.start, 30);
 });
 
-test("coach walks free tiles, plan, connect, build and play, then putting it on a line", () => {
+test("the current goal is the open ride challenge, otherwise the next milestone", () => {
+  const s = state();
+  assert.deepEqual(currentGoal(s), { kind: "milestone", target: 1000, reward: 15 });
+  s.lines.push({ points: [points[0], points[1]], mode: 0, opened: 0 });
+  checkGoals(s, { rides: 400, farebox: 0, ops: 1 });
+  assert.equal(s.goal.target, 1500);
+  assert.deepEqual(currentGoal(s), { kind: "challenge", target: 1500, reward: 20 });
+  s.goal.over = "won";
+  assert.deepEqual(currentGoal(s), { kind: "milestone", target: 1000, reward: 15 });
+});
+
+test("coach walks free tiles, plan, connect, build and play, then opening service", () => {
   const s = state();
   const owned = s.owned;
   s.owned = [];
@@ -150,10 +162,10 @@ test("coach walks free tiles, plan, connect, build and play, then putting it on 
   ctx.playing = true;
   assert.equal(coachStep(s, ctx), 4);
   assert.equal(coach[4].target(s), "sp1");
-  assert.match(coach[4].text(s), /Building/);
+  assert.match(coach[4].text(s), /time running/);
   s.works[0].ready = true;
-  assert.equal(coach[4].target(s), "use");
-  assert.match(coach[4].text(s), /line/);
+  assert.equal(coach[4].target(s), "startGo");
+  assert.match(coach[4].text(s), /service/i);
   s.works = [];
   s.lines.push({ points });
   assert.equal(coachStep(s, ctx), -1);

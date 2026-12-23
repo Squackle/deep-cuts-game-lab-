@@ -465,7 +465,9 @@ export function createMoney(ctx) {
             "How much more you can borrow",
           )) +
       "</div>" +
-      '<div class="seg">' +
+      button("details", ui.details ? "Hide details" : "Details") +
+      (ui.details
+        ? '<div class="seg">' +
       [
         ["net", "In / out"],
         ["cash", "Cash"],
@@ -534,7 +536,8 @@ export function createMoney(ctx) {
       rules.fareMatch +
       " for every $1 of fares, up to $" +
       rules.rideGrant +
-      " a ride, so free fares earn the least. Build grants repay 60% of a line over time, per ride. Lines add vehicles only where the riders they win pay for them, and drop them when they run near empty at a loss, so running costs follow riders. Added vehicles that don't pay come off a month later. Long trips between cities barely care how often trains run. Riders who change lines pay only the difference when the next fare is higher. A fare can be one price, by distance, or by zone (6 km rings around each downtown), each with an off-peak discount that brings more riders and frees room at the peak. Higher fares bring in more per ride but lose riders, most on short trips that compete with driving. Ride milestones from 10,000 also need fares covering " + Math.round(rules.recovery * 100) + "% across the network, the US average in 2023. Buildings pay upkeep and 1.8% property tax a year. The area around each stop takes a set number of new homes and jobs, more as riders use it and more each year it is open. Homes and offices at the same stop add room for each other. Build past that and leases and rents fall.</p></details>" +
+      " a ride, so free fares earn the least. Build grants repay 60% of a line over time, per ride. Lines add vehicles only where the riders they win pay for them, and drop them when they run near empty at a loss, so running costs follow riders. Added vehicles that don't pay come off a month later. Long trips between cities barely care how often trains run. Riders who change lines pay only the difference when the next fare is higher. A fare can be one price, by distance, or by zone (6 km rings around each downtown), each with an off-peak discount that brings more riders and frees room at the peak. Higher fares bring in more per ride but lose riders, most on short trips that compete with driving. Ride milestones from 10,000 also need fares covering " + Math.round(rules.recovery * 100) + "% across the network, the US average in 2023. Buildings pay upkeep and 1.8% property tax a year. The area around each stop takes a set number of new homes and jobs, more as riders use it and more each year it is open. Homes and offices at the same stop add room for each other. Build past that and leases and rents fall.</p></details>"
+        : "") +
       "<hr>" +
       (s.lines.length
         ? '<div class="allfares"><h3>Lines</h3>' +
@@ -559,11 +562,17 @@ export function createMoney(ctx) {
           "</div>"
         : "<p>Open a line in Build to set its fare here.</p>");
 
+    on("details", () => {
+      ui.details = !ui.details;
+      ctx.panel();
+    });
     for (const k of ["net", "cash", "rides"])
       if (document.getElementById("mv" + k))
         on("mv" + k, () => ((v.view = k), ctx.panel()));
-    for (const k of [24, 0]) on("ms" + k, () => ((v.span = k), ctx.panel()));
-    if (!s.sandbox) {
+    for (const k of [24, 0])
+      if (document.getElementById("ms" + k))
+        on("ms" + k, () => ((v.span = k), ctx.panel()));
+    if (!s.sandbox && ui.details) {
       on("borrow", () => {
         const n = borrow(s, r);
         if (n) ctx.notify("Borrowed " + money(n));

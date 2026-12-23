@@ -7,6 +7,7 @@ import {
   join,
   migrateWorks,
   progress,
+  openReady,
   startWork,
   targets,
   workAt,
@@ -180,6 +181,26 @@ test("if its line was retired, an edit can still open as a new line", () => {
   advanceWorks(s);
   assert.deepEqual(targets(s, w), [null]);
   assert.equal(assign(s, w, null).id, 7);
+});
+
+test("a finished route with one target starts service on its own", () => {
+  const s = state();
+  const w = startWork(s, { ...bus([a, b]), cost: 1, km: 1 });
+  s.month = w.done;
+  advanceWorks(s);
+  assert.deepEqual(targets(s, w), [null]);
+  const opened = openReady(s);
+  assert.equal(opened.length, 1);
+  assert.equal(s.works.length, 0);
+  assert.equal(s.lines.length, 1);
+  const first = s.lines[0];
+  const extra = startWork(s, { ...bus([b, c]), cost: 1, km: 1 });
+  s.month = extra.done;
+  advanceWorks(s);
+  assert.ok(targets(s, extra).length > 1, "a route that can extend waits");
+  assert.equal(openReady(s).length, 0);
+  assert.equal(s.works.length, 1);
+  assert.equal(s.lines[0], first);
 });
 
 test("construction has its own gentle sounds", () => {
