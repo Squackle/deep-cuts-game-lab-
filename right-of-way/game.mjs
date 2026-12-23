@@ -163,7 +163,7 @@ import { fit as fitStore } from "./saves.mjs";
 import { repairSave } from "./repair.mjs";
 import { reroute, shares, sharedLeg, sharing, path as trackPath } from "./reroute.mjs";
 import { choose, downtown, hubs, ideas, people, reserve, shortlist, watchKey, watchOn } from "./watch.mjs";
-import { agencies, realOn, realState, realUrl } from "./scenario.mjs";
+import { agencies, keepService, realOn, realState, realUrl } from "./scenario.mjs";
 const $ = (id) => document.getElementById(id);
 // #net=… opens someone's shared network in a copy that is never saved. It
 // runs like the sandbox, without reading or writing either save.
@@ -347,7 +347,7 @@ if (dailyMode) {
 }
 // The sandbox skips the guide; it has its own paragraph there.
 if (sandbox) (prepare(s), (fresh = false));
-if (real) fresh = false;
+if (real) (fresh = false), keepService(s);
 // Watch needs no guide or tips: nobody is playing.
 if (watching) (fresh = false), (s.coached = true), (s.manager = true);
 // A visit that ended without leaving the page (the tab crashed or ran out of
@@ -1974,7 +1974,11 @@ function eraseStation(v) {
     Object.assign(d, withoutStation(d, v.p));
     d.via = [];
   }
-  for (const l of using) tidy(Object.assign(l, withoutStation(l, v.p)));
+  // An edited real route is yours: the vehicle scaler runs it from now on.
+  for (const l of using) {
+    delete l.kept;
+    tidy(Object.assign(l, withoutStation(l, v.p)));
+  }
   for (let i = s.lines.length - 1; i >= 0; i--)
     if (s.lines[i].points.length < 2) s.lines.splice(i, 1);
   s.stations.splice(s.stations.indexOf(v), 1);
@@ -3071,6 +3075,7 @@ function build() {
         if (review) demolish(review.hits, track(d));
         if (line) line.fare = d.fare;
         if (!adds) {
+          delete line.kept;
           Object.assign(line, {
             points: d.points,
             legs: d.legs,
