@@ -129,8 +129,8 @@ const shared = (lines) =>
   );
 const openSites = (s) => s.sites.filter((v) => v.phase === "open").length;
 
-// Short challenges, issued in rotation once the first line opens. Each lasts
-// 12 game months. `text` stays short: it sits in a chip on the map.
+// Short challenges, issued in rotation once the first line opens. They stay
+// open until done; finishing fast pays a speed bonus (speedBonus). `text` stays short: it sits in a chip on the map.
 // Optional: fits(s, r) (skip when false), setup(s, r) (fields saved on the
 // goal), progress(s, r, g) (a few characters for the chip) and where(g) (the
 // map spot a tap on the chip shows). Place goals name real places.
@@ -254,8 +254,18 @@ export function reachFrom(s) {
   if (g && !g.over) return g.id === "jobs" ? g.place : null;
   return hubPlace(s);
 }
-export const challengeMonths = 12;
 export const challengeReward = (i) => 20 + 5 * Math.min(6, Math.floor(i / 6));
+
+// Goals never run out. Finishing fast adds up to half the reward again; the
+// extra shrinks each month from issue and is gone after bonusMonths. Goals
+// from saves without a start month get none.
+export const bonusMonths = 12;
+export const speedBonus = (g, month) =>
+  g && !g.over && Number.isFinite(g.start) && g.reward > 0
+    ? Math.round(
+        g.reward * 0.5 * Math.max(0, 1 - (month - g.start) / bonusMonths),
+      )
+    : 0;
 
 export function describe(g) {
   return challengeOf(g).text(g);
@@ -269,7 +279,8 @@ export function where(g) {
 }
 
 // Advance milestones and challenges. Mutates `s` (cash, reached, goal) and
-// returns events for the UI: {type: "milestone"|"won"|"missed"|"new", ...}.
+// returns events for the UI: {type: "milestone"|"late"|"won"|"new", ...}.
+// Older saves can hold a goal marked "missed"; it is replaced next month.
 export function checkGoals(s, r) {
   const events = [];
   s.reached ??= s.bonus ? [10000] : [];
@@ -293,15 +304,13 @@ export function checkGoals(s, r) {
   if (g && !g.over) {
     const c = challengeOf(g);
     if (c.done(s, r, g)) {
+      const bonus = speedBonus(g, s.month);
       g.over = "won";
       g.closed = s.month;
-      s.cash += g.reward;
+      g.bonus = bonus;
+      s.cash += g.reward + bonus;
       s.wins = (s.wins || 0) + 1;
-      events.push({ type: "won", text: describe(g), reward: g.reward });
-    } else if (s.month > g.due) {
-      g.over = "missed";
-      g.closed = s.month;
-      events.push({ type: "missed", text: describe(g) });
+      events.push({ type: "won", text: describe(g), reward: g.reward, bonus });
     }
   }
   // A finished challenge stays on screen until the next month ticks over.
@@ -328,7 +337,6 @@ function issue(s, r, n) {
     n,
     id: c.id,
     start: s.month,
-    due: s.month + challengeMonths,
     reward: challengeReward(n),
     base: { owned: s.owned.length, lines: s.lines.length, sites: openSites(s) },
   };
