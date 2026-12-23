@@ -1,0 +1,117 @@
+// Fill in Develop (right-of-way/fill.mjs): a zone splits into lots and each
+// lot gets the plan that scores best, with the station area's room shared.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { assign, clip, kinds, middle, plans, score, split, tidy, totals, zoneFault } from "../right-of-way/fill.mjs";
+import { area, contains, project } from "../right-of-way/land.mjs";
+
+const rect = (w, h) => [
+  [0, 0],
+  [w, 0],
+  [w, h],
+  [0, h],
+];
+
+test("a rectangle splits into whole lots about 50 m a side, covering it", () => {
+  const lots = split(rect(200, 100));
+  assert.equal(lots.length, 8);
+  assert.equal(lots.reduce((a, l) => a + area(l), 0), 20000);
+  // Stretched to fit: 230 m by 110 m makes 5 by 2 lots of 46 by 55 m.
+  const odd = split(rect(230, 110));
+  assert.equal(odd.length, 10);
+  for (const l of odd) assert.ok(Math.abs(area(l) - 2530) < 2, area(l));
+});
+
+test("an L-shaped zone keeps its shape and leaves slivers open", () => {
+  const L = [
+    [0, 0],
+    [200, 0],
+    [200, 100],
+    [100, 100],
+    [100, 200],
+    [0, 200],
+  ];
+  const lots = split(L);
+  const sum = lots.reduce((a, l) => a + area(l), 0);
+  assert.equal(sum, area(L));
+  for (const l of lots) assert.ok(contains(L, middle(l)));
+  // Turned 30°: edges cut cells, and the small corners stay open space.
+  const turned = split(L, [Math.cos(0.52), Math.sin(0.52)]);
+  const kept = turned.reduce((a, l) => a + area(l), 0);
+  assert.ok(kept <= area(L) + 5 && kept > 0.8 * area(L), kept);
+  for (const l of turned) assert.ok(area(l) >= 600 && l.length >= 3);
+});
+
+test("clip and tidy give clean lots", () => {
+  const half = clip(rect(100, 100), [
+    [50, -10],
+    [150, -10],
+    [150, 110],
+    [50, 110],
+  ]);
+  assert.equal(area(half), 5000);
+  assert.deepEqual(tidy([[0, 0], [1, 0], [50, 0], [100, 0.2], [100, 100], [0, 100]]), [
+    [0, 0],
+    [100, 0],
+    [100, 100],
+    [0, 100],
+  ]);
+});
+
+test("zones that cross themselves or run too big are refused", () => {
+  assert.equal(zoneFault(rect(200, 100)), "");
+  assert.match(zoneFault([[0, 0], [100, 100], [100, 0], [0, 100]]), /crosses itself/);
+  assert.match(zoneFault(rect(800, 800)), /30 hectares/);
+  assert.equal(split(rect(1800, 1800)).length, 0, "too many lots");
+});
+
+// A toy market: each lot's area has room for 6,000 homes + jobs; homes rent
+// better when offices are around and the other way round.
+function market(room = 6000) {
+  return (lot, k, add) => {
+    const q = lot.qs[k],
+      used = (add.n + q.residents + q.jobs) / room,
+      mix = 1 + 0.5 * Math.min(1, (q.residents ? add.jobs : add.residents) / 2000),
+      rent = (q.residents + q.jobs) * 0.001 * mix * (used > 1 ? 0.5 : 1),
+      total = q.cost + 5;
+    return { rent, used, yearly: (12 * rent) / total };
+  };
+}
+const lotsOf = (n, a = {}) =>
+  Array.from({ length: n }, () => ({ area: a, qs: plans.map((p) => project(2500, p)) }));
+
+test("every lot gets a plan, and the area's room is shared", () => {
+  const lots = lotsOf(8),
+    pick = assign(lots, market());
+  assert.equal(pick.length, 8);
+  const used = pick.reduce((a, k, i) => a + (k < 0 ? 0 : lots[i].qs[k].residents + lots[i].qs[k].jobs), 0);
+  assert.ok(used <= 6000, "stays within the area's room: " + used);
+  assert.ok(pick.some((k) => k >= 0));
+  // Mixing pays in this market, so not every lot gets the same use.
+  const uses = new Set(pick.filter((k) => k >= 0).map((k) => plans[k].use));
+  assert.ok(uses.size >= 2, [...uses].join());
+});
+
+test("a full area leaves lots open, and a chosen use is kept", () => {
+  const lots = lotsOf(6);
+  assert.ok(assign(lots, market(0)).every((k) => k === -1));
+  lots[0].choice = 2;
+  lots[1].choice = -1;
+  const pick = assign(lots, market(0));
+  assert.equal(plans[pick[0]].use, 2, "shops, as tapped, even when full");
+  assert.equal(pick[1], -1);
+  assert.deepEqual(kinds, [0, 1, 2, 3, -1]);
+});
+
+test("score prefers yield, then homes and jobs", () => {
+  const q = { residents: 3000, jobs: 0 };
+  assert.ok(score(0.06, q) > score(0.06, { residents: 0, jobs: 100 }));
+  assert.ok(score(0.07, { residents: 0, jobs: 0 }) > score(0.06, q));
+  const t = totals([
+    { plan: plans[0], q: project(2500, plans[0]), total: 10, rent: 0.05 },
+    { plan: plans[2], q: project(2500, plans[2]), total: 20, rent: 0.1 },
+  ]);
+  assert.deepEqual(t.by, [1, 1, 0, 0]);
+  assert.equal(t.cost, 30);
+  assert.ok(Math.abs(t.yearly - (12 * 0.15) / 30) < 1e-12);
+});

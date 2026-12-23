@@ -15,6 +15,8 @@ export const symbols = {
   hospital: { d: "M12 5v14M5 12h14", w: 5 },
   battery: { d: "M3 8h15v8H3zM18 10.5h2.5v3H18M11.5 9.5 9 12h4l-2.5 2.5" },
   film: { d: "M3 7h12v10H3zM15 11l6-3.5v9L15 13" },
+  // Fill in Develop: a zone split into lots.
+  lots: { d: "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z" },
   // Any other campus.
   campus: { d: "M5 5h14v14H5zM5 12h14M12 5v14" },
 };

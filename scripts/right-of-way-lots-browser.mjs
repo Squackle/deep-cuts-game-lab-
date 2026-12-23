@@ -230,6 +230,58 @@ test("computer: a click drops a square lot by the street, then corners, edges an
   await page.close();
 });
 
+test("computer: Fill splits a zone into lots, picks a building for each, then builds them all", async () => {
+  const { page, errors } = await open();
+  await page.mouse.click(...(await at(page, [150, -700])));
+  await zoomed(page);
+  await settle(page);
+  // Stretch the lot into a zone about three lots long and two deep.
+  let s = await lot(page);
+  const along = [s.ring[1][0] - s.ring[0][0], s.ring[1][1] - s.ring[0][1]],
+    out = [s.ring[3][0] - s.ring[0][0], s.ring[3][1] - s.ring[0][1]],
+    move = (p, v, k) => [p[0] + v[0] * k, p[1] + v[1] * k];
+  await drag(page, s.ring[1], move(s.ring[1], along, 2));
+  s = await lot(page);
+  await drag(page, s.ring[2], move(s.ring[2], along, 2));
+  s = await lot(page);
+  await drag(page, s.ring[2], move(s.ring[2], out, 1));
+  s = await lot(page);
+  await drag(page, s.ring[3], move(s.ring[3], out, 1));
+  s = await lot(page);
+  assert.ok(acres(s.text) > 2, "a zone: " + s.text);
+  assert.match(await page.locator("#fill").getAttribute("class"), /primary/, "Fill leads for a big zone");
+  await page.click("#fill");
+  await page.waitForFunction(() => window.__rightOfWayLot.state().fill?.busy === false, null, { timeout: 60000 });
+  s = await lot(page);
+  assert.ok(s.fill.n >= 4, "split into lots: " + s.fill.n);
+  assert.ok(s.fill.built >= 1, "at least one lot gets a building: " + JSON.stringify(s.fill));
+  const panelText = await page.locator("#panel").innerText();
+  assert.match(panelText, /Cost/);
+  assert.match(panelText, /Net \/ month/);
+  assert.match(panelText, /Return\s*[\d.]+% \/ yr/);
+  assert.match(await page.locator("#fillGo").innerText(), /Build · \$/);
+  await shot(page, "fill-zone-pc");
+  // A tap on a lot changes its use.
+  const first = s.fill.lots.find((l) => l.use >= 0);
+  await page.mouse.click(...first.p);
+  await settle(page);
+  const after = (await lot(page)).fill.lots.find((l) => l.p[0] === first.p[0] && l.p[1] === first.p[1]);
+  assert.notEqual(after.use, first.use, "the tapped lot changed use");
+  s = await lot(page);
+  const built = s.fill.built,
+    before = s.sites.length;
+  await page.click("#fillGo");
+  await settle(page);
+  s = await lot(page);
+  assert.equal(s.fill, null);
+  assert.equal(s.drawing, false);
+  assert.equal(s.sites.length, before + built, "every picked lot is under construction");
+  assert.ok(s.sites.every(([phase]) => phase === "building"));
+  await shot(page, "fill-built-pc");
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
 test("computer: a lot far from a station turns red and Review waits", async () => {
   const { page, errors } = await open();
   // Owned land, but 3 km from the nearest station.

@@ -901,6 +901,7 @@ export function createMap(canvas, geo, data, s, ui) {
   // cost and how full the station area gets. A new lot settles in from a
   // little larger, as if dropped onto the map.
   function lotMarks() {
+    if (ui.drawing && ui.fill) return fillMarks();
     const shaping = ui.drawing && ui.ring.length > 0;
     let ring = shaping
       ? ui.ring
@@ -965,6 +966,25 @@ export function createMap(canvas, geo, data, s, ui) {
     g.fillStyle = "#fff";
     g.fillText(text, x, y);
     g.textAlign = "start";
+  }
+  // Fill: the zone's lots, each tinted by the use picked for it, with its
+  // symbol; open lots stay light. Lots still being priced show grey.
+  const useFill = ["#2f8f7fd9", "#3b6fd1d9", "#d98a1fd9", "#8a55c7d9"],
+    useDark = ["#17594f", "#1f4596", "#985a0a", "#58308a"];
+  function fillMarks() {
+    const f = ui.fill;
+    polygon(f.ring, "#ffad3814", "#c35018", 2);
+    for (const lot of f.lots) {
+      const k = f.busy ? -1 : lot.use;
+      polygon(lot.ring, k >= 0 ? useFill[k] : "#ffffff70", k >= 0 ? "#ffffff" : "#9a8f84", k >= 0 ? 1.5 : 1);
+      if (k < 0) continue;
+      const xs = lot.ring.map((p) => sp(p)[0]),
+        w = Math.max(...xs) - Math.min(...xs);
+      if (w < 26) continue;
+      const [x, y] = sp(lot.p);
+      dot(lot.p, 10, useDark[k], "white", 1.5);
+      drawSymbol(g, useSymbol(k), x, y, 12);
+    }
   }
   const near = (p, l, t, r, b, pad) =>
     p[0] >= l - pad && p[0] <= r + pad && p[1] >= t - pad && p[1] <= b + pad;
