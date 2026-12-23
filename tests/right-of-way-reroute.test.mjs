@@ -176,3 +176,19 @@ test("it never loops out along the shared track and back", () => {
   assert.deepEqual(out.points, [[-200, 1500], [-10, -300], [500, -2050], [2400, -2600], [2600, -3600]]);
   sound({ ...red, ...out });
 });
+
+test("rail lines find their way over the track already built", async () => {
+  const { networkLeg } = await import("../right-of-way/reroute.mjs");
+  const A = [0, 0], B = [1000, 0], C = [1000, 1000], D = [0, 1000];
+  const lines = [
+    { mode: 2, points: [A, B, C], legs: [[A, [500, 50], B], [B, C]], kinds: ["deep", "elevated"] },
+    { mode: 3, points: [C, D], method: "surface" },
+  ];
+  // Through another line's station, keeping its bends; built mostly deep.
+  const r = networkLeg(lines, A, C, 2);
+  assert.deepEqual(r.leg, [A, [500, 50], B, C]);
+  assert.equal(r.kind, "deep");
+  // A detour three times the straight line isn't taken; buses don't use it.
+  assert.equal(networkLeg(lines, A, D, 2), null);
+  assert.equal(networkLeg(lines, A, C, 0), null);
+});
