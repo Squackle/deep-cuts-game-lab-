@@ -1065,7 +1065,7 @@ a {
   padding: 6px 6px 6px 14px;
   z-index: 3;
 }
-#coach b {
+#coach > b {
   color: #ff9d7c;
   font-variant-numeric: tabular-nums;
 }
