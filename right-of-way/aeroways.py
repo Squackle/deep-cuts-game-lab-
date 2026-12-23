@@ -34,7 +34,7 @@ def fetch(bbox):
     box = ','.join(f'{v:.4f}' for v in bbox)
     query = f"""[out:json][timeout:600];
 (way["aeroway"="aerodrome"]({box});relation["aeroway"="aerodrome"]({box}););
-out tags geom;
+out body geom;
 (way["aeroway"="aerodrome"]({box});relation["aeroway"="aerodrome"]({box});)->.ad;
 .ad map_to_area->.a;
 (way["building"](area.a);way["aeroway"~"^(terminal|hangar|apron)$"](area.a););
