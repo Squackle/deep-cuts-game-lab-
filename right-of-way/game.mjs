@@ -116,7 +116,7 @@ import { lineCondition, renew, renewal, renewCost } from "./renewal.mjs";
 import { fares, migrateFares, record } from "./finance.mjs";
 import { fareOf, kindOf } from "./fares.mjs";
 import { createMoney } from "./money.mjs";
-import { createStations, keyOf, nameAll } from "./stations.mjs";
+import { createStations, keyOf, nameAll, placeName } from "./stations.mjs";
 import { adjust, standardFleet } from "./fleet.mjs";
 import { clockText, day as serviceDay, hourOf, rush as rushHours, update as rushHour } from "./rush.mjs";
 import {
@@ -1618,8 +1618,12 @@ function autoplayNow() {
   for (const w of (s.works || []).slice())
     if (w.ready && w.line == null) {
       const floor = w.floor,
-        l = assign(s, w, null);
+        route = w.route,
+        onto = w.extend != null && targets(s, w).includes(w.extend) ? w.extend : null,
+        l = assign(s, w, onto);
       if (l && floor) l.floor = true;
+      if (l && (route || onto != null))
+        l.route = onto != null ? placeName(l.points[0]) + "–" + placeName(l.points.at(-1)) : route;
       if (l) {
         notify(lineName(l) + " opens · " + l.points.length + " stops");
         sound.play("open");
@@ -1642,6 +1646,11 @@ function autoplayNow() {
   measureAims();
   if (bot.busy) return;
   lapse();
+  // Stations no line or work stops at any more are cleared once a year.
+  if (s.month % 12 === 0) {
+    const used = [...s.lines, ...(s.works || [])].flatMap((l) => l.points);
+    s.stations = s.stations.filter((st) => used.some((p) => distance(p, st.p) < 1));
+  }
   if (s.month >= (bot.reviewAt || 0) && reviewLine()) return;
   const t1 = performance.now(),
     courted = courtEmployer();
@@ -1660,6 +1669,7 @@ function autoplayNow() {
 // next and the ideas it last weighed with their profit a month.
 const kindWord = { radial: "to downtown", cross: "crosstown", regional: "regional", cover: "coverage", hsr: "intercity" };
 // "Light rail to downtown", "Regional rail" (not "Regional regional").
+const routeOf = (c) => placeName(c.a) + "–" + placeName(c.b);
 const lineWord = (mode, kind) => (kind === "regional" ? modes[mode][0] + " rail" : modes[mode][0] + " " + kindWord[kind]);
 const signed = (v) => (v < 0 ? "−" : "+") + money(Math.abs(v || 0));
 // Rail plus property, as Hong Kong's MTR does it: a line is judged with the
@@ -2071,13 +2081,15 @@ function planLine() {
       .filter((v) => v.o)
       .sort((a, b) => b.o.profit - a.o.profit)
       .slice(0, 3)
-      .map((v) => ({ text: lineWord(v.mode, v.c.kind), profit: v.o.profit, pick: v === pick }));
+      .map((v) => ({ text: modes[v.mode][0] + " " + routeOf(v.c), profit: v.o.profit, pick: v === pick }));
     // Past its own cash it borrows, only when the line with its blocks still
     // earns after 5% a year on the line's cost.
     const fits =
       pick &&
       (pick.cost <= s.cash - reserve ||
-        (!pick.c.floor && pick.o.profit - pick.cost * rules.loanRate > 0 && borrowFor(pick.cost)));
+        // A goal long unmet is worth a loan while the network as a whole
+        // earns; other lines borrow only when they beat the loan rate.
+        ((pick.c.floor ? (base.net || 0) > 0 : pick.o.profit - pick.cost * rules.loanRate > 0) && borrowFor(pick.cost)));
     if (!fits) {
       bot.next = s.month + 6;
       bot.say = "No line pays yet · looks again " + readyOn(bot.next);
@@ -2119,14 +2131,17 @@ function planLine() {
     });
     // Lines built for a goal it must meet aren't closed for losing money.
     if (c.floor) w.floor = true;
+    // Named by route; an extension goes onto the line it continues.
+    w.route = routeOf(c);
+    if (c.extend != null) w.extend = c.extend;
     bot.target = line.points[Math.floor(line.points.length / 2)];
     bot.say =
-      "Building " + lineWord(mode, c.kind) + " · fares " + signed(pick.fares) + " + blocks " + signed(pick.blocks) + "/mo · ready " + readyOn(w.done);
+"Building " + modes[mode][0] + " " + w.route + " · fares " + signed(pick.fares) + " + blocks " + signed(pick.blocks) + "/mo · ready " + readyOn(w.done);
     bot.next = s.month + 3;
     notify(
       modes[mode][0] +
         " · " +
-        kindWord[c.kind] +
+        w.route +
         " · " +
         money(cost) +
         " · +" +
@@ -2663,8 +2678,9 @@ function resetRoute() {
 // Station dots are small; fingers need a wider catch radius than a mouse.
 const reach = matchMedia("(pointer: coarse)").matches ? 34 : 18;
 // Real routes keep their own number (scenario.mjs).
+// The computer names its lines by route ("Light rail Downtown–The Domain").
 const lineName = (l) =>
-  modes[l.mode][0] + " " + (l.name ? String(l.name).slice(0, 12) : l.id | 0);
+  modes[l.mode][0] + " " + (l.route || (l.name ? String(l.name).slice(0, 12) : l.id | 0));
 // How a rail line is built, most track first, and its tunnel portals.
 function alignment(l) {
   const legs = l.legs?.length === l.points.length - 1 ? l.legs : null;
