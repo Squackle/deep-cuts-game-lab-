@@ -25,7 +25,10 @@ h1 em,.game-title em{color:var(--gold);font-style:italic}
 .lab-signal{flex:none;height:6px;width:6px;display:inline-block;background:#a4d29d;border-radius:50%;box-shadow:0 0 13px #a4d29d55}
 
 /* Desktop: two even rows, capped on tall screens. */
-.game-grid{flex:1;min-height:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:repeat(2,minmax(0,400px));align-content:start;gap:14px}
+.game-grid{flex:1;min-height:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:repeat(2,minmax(0,400px)) auto 118px;align-content:start;gap:14px}
+/* MTG games first, then a thin labelled rule and the other games. */
+.game-split{grid-column:1/-1;margin:0;display:flex;align-items:center;gap:10px;color:#9bb3a0;font:700 10px/1 ui-monospace,monospace;letter-spacing:.1em;text-transform:uppercase}
+.game-split::after{content:"";flex:1;height:1px;background:linear-gradient(90deg,#d8bd8070,#526c5400)}
 .game-card{position:relative;display:flex;flex-direction:column;min-width:0;min-height:0;border:1px solid #55725c;background:linear-gradient(160deg,#244335,#152b22);border-radius:10px;overflow:hidden;transition:transform .18s ease,border-color .18s ease,box-shadow .18s ease}
 .game-card:hover,.game-card:focus-visible{transform:translateY(-2px);border-color:#d8bd80;box-shadow:0 8px 28px #0007}
 .game-card:focus-visible{outline:3px solid #f5d78e;outline-offset:3px}
@@ -46,7 +49,7 @@ h1 em,.game-title em{color:var(--gold);font-style:italic}
 .lab-footer a{color:#edcf90;font-weight:800;text-decoration:underline;text-underline-offset:3px;white-space:nowrap}
 
 /* Big monitors: widen the column so the cards fill the screen instead of floating. */
-@media(min-width:1700px) and (min-height:1000px){.lab-shell{width:min(1600px,calc(100% - 64px))}.game-grid{grid-template-rows:repeat(2,minmax(0,520px))}}
+@media(min-width:1700px) and (min-height:1000px){.lab-shell{width:min(1600px,calc(100% - 64px))}.game-grid{grid-template-rows:repeat(2,minmax(0,520px)) auto 140px}}
 /* Tablet: same grid, tighter text. */
 @media(max-width:900px){.game-line{font-size:12px}.game-body{padding:10px 12px 12px;padding-right:12px}.play-cue{display:none}.lab-footer{padding-right:130px}}
 
@@ -59,7 +62,8 @@ h1 em,.game-title em{color:var(--gold);font-style:italic}
  .lab-pc-long,.lab-pc-arrow{display:none}.lab-actions{flex-wrap:wrap;min-width:0;row-gap:6px}
  .lab-intro{flex-direction:column;align-items:flex-start;padding:14px 0 12px}
  .lab-summary{font-size:9.5px;letter-spacing:.07em}
- .game-grid{grid-template-columns:1fr;grid-template-rows:repeat(7,minmax(74px,94px));gap:9px}
+ .game-grid{grid-template-columns:1fr;grid-template-rows:repeat(6,minmax(74px,94px)) auto minmax(74px,94px);gap:9px}
+ .game-split{font-size:9px}
  .game-card{flex-direction:row;align-items:stretch}
  .game-art{flex:0 0 36%;min-height:0;border-bottom:0;border-right:1px solid #71826e6b}
  .status{top:6px;left:6px;padding:3px 6px;font-size:8px}
@@ -78,16 +82,14 @@ h1 em,.game-title em{color:var(--gold);font-style:italic}
 @media(max-width:620px) and (max-height:620px){.game-index{display:none}}
 @media(max-width:620px) and (max-height:540px){.game-line{-webkit-line-clamp:1}.lab-intro{padding:10px 0 9px}h1{font-size:27px}}
 /* Very short landscape screens: let the page scroll instead of crushing cards. */
-@media(min-width:621px) and (max-height:520px){.lab-shell{height:auto;min-height:100dvh}.game-grid{grid-template-rows:repeat(2,230px)}}
+@media(min-width:621px) and (max-height:520px){.lab-shell{height:auto;min-height:100dvh}.game-grid{grid-template-rows:repeat(2,230px) auto 118px}}
 @media(prefers-reduced-motion:reduce){.game-card,.play-cue,.game-cover{transition:none}.game-card:hover,.game-card:hover .game-cover{transform:none}}
 @media(min-width:621px){
- .game-grid{grid-template-columns:repeat(12,minmax(0,1fr))}
- .game-card{grid-column:span 3}
- .game-card:nth-child(n+5){grid-column:span 4}
- .game-card:nth-child(-n+4) .game-body{padding-right:12px}
- .game-card:nth-child(-n+4) .play-cue{display:none}
+ .game-split~.game-card{grid-column:1/-1;flex-direction:row}
+ .game-split~.game-card .game-art{flex:0 0 clamp(180px,26%,300px);border-bottom:0;border-right:1px solid #71826e6b}
+ .game-split~.game-card .game-body{flex:1;min-width:0;justify-content:center}
 }
 @media(min-width:621px) and (max-width:900px){
  .game-grid{gap:8px}.game-title{font-size:18px}.game-index{font-size:9px}
 }
-@media(max-width:620px){.lab-shell{min-height:780px}.game-grid{min-height:572px}}
+@media(max-width:620px){.lab-shell{min-height:780px}.game-grid{min-height:600px}}
