@@ -201,7 +201,7 @@ test("computer: the computer takes over your own city after you confirm", { time
   const mine = JSON.stringify({
     ...JSON.parse(city),
     cash: 900,
-    month: 40,
+    month: 80,
     nextLine: 2,
     lines: [
       { id: 1, color: "#d1495b", mode: 0, fare: 1.25, method: "road", opened: 0, renewed: 0,
@@ -236,7 +236,7 @@ test("computer: the computer takes over your own city after you confirm", { time
   await page.waitForFunction(
     (k) => {
       const v = JSON.parse(localStorage.getItem(k) || "{}");
-      return v.takeover && v.month > 40 && !v.lines.some((l) => l.id === 1);
+      return v.takeover && v.month > 80 && !v.lines.some((l) => l.id === 1);
     },
     CAREER,
     { timeout: 120000 },
@@ -290,9 +290,14 @@ test("computer: fifty years at hyperspeed never rebuilds a line it closed", { ti
   const page = await context.newPage();
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
-  await page.addInitScript(() => {
-    if (!sessionStorage.getItem("seeded")) localStorage.clear(), sessionStorage.setItem("seeded", "1");
-  });
+  // A rich city, so it builds many lines in 30 years and has lines to judge.
+  await page.addInitScript(
+    ([k, v]) => {
+      if (!sessionStorage.getItem("seeded"))
+        localStorage.clear(), localStorage.setItem(k, v), sessionStorage.setItem("seeded", "1");
+    },
+    [WATCH, JSON.stringify({ ...JSON.parse(city), cash: 20000, month: 0 })],
+  );
   await page.goto(url + "?watch");
   await ready(page);
   await page.waitForFunction(() => document.querySelector("#jump50"), null, { timeout: 60000 });
@@ -307,6 +312,7 @@ test("computer: fifty years at hyperspeed never rebuilds a line it closed", { ti
         "rebuilt a line it closed in month " + c.month,
       );
   console.log("LOOP closed " + w.closed.length + ", built " + w.built.length + " by month " + w.month);
+  assert.ok(w.built.length >= 5, "it keeps building with money in hand: " + w.built.length);
   assert.deepEqual(errors, []);
   await context.close();
 });
