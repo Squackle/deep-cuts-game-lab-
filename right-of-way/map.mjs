@@ -796,13 +796,17 @@ export function createMap(canvas, geo, data, s, ui) {
           g.restore();
           stroke(v.runs, "#294246", 10);
         }
-      for (const v of groups) stroke(v.runs, "#fff", 8);
+      // Deep tunnels sit under a soft grey band (Logan: "a dashed line ...
+      // an opaque gray filter"); other track keeps its white casing.
+      for (const v of groups) stroke(v.runs, v.k === "deep" ? "#9aa1a9b0" : "#fff", v.k === "deep" ? 10 : 8);
     }
     if (phase === "under") return;
     for (const v of groups) {
       if (dashed) g.setLineDash([9, 5]);
-      else if (below(v.k)) g.setLineDash(v.k === "cut" ? [14, 3] : [3, 4]);
+      else if (below(v.k)) g.setLineDash(v.k === "cut" ? [14, 3] : [10, 7]);
       stroke(v.runs, col, 5);
+      // A grey wash over a deep tunnel's dashes, so it reads as underground.
+      if (v.k === "deep" && !dashed) stroke(v.runs, "rgba(110,118,128,0.5)", 5);
       g.setLineDash([]);
     }
     g.lineDashOffset = 0;
