@@ -1320,10 +1320,69 @@ function autoplay() {
   }
   if (changed) (save(), refresh(), worksBadge());
   if (bot.busy) return;
-  if (courtEmployer()) return;
-  const building = (s.works || []).some((w) => !w.ready);
-  if (!building && s.month >= bot.next && s.cash > reserve) planLine();
-  else develop();
+  if (!courtEmployer()) {
+    const building = (s.works || []).some((w) => !w.ready);
+    if (!building && s.month >= bot.next && s.cash > reserve) planLine();
+    else develop();
+  }
+  think();
+}
+// The thinking panel (watch only, top left): Logan's four priorities, ticked
+// off as the computer reaches a bar for each, then what it is doing next and
+// the ideas it last weighed with their profit a month.
+const kindWord = { radial: "to downtown", cross: "crosstown", regional: "regional" };
+function priorities() {
+  const D = (bot.D ||= downtown((bot.H ||= hubs(data, 60)))),
+    r = now(),
+    dirs = new Set();
+  let cross = 0,
+    regional = 0;
+  for (const l of s.lines) {
+    const far = l.points.reduce((a, p) => (distance(p, D) > distance(a, D) ? p : a), l.points[0]);
+    if (l.mode >= 3 && distance(far, D) > 20000) regional++;
+    else if (l.points.some((p) => distance(p, D) < 900))
+      // Four directions out of downtown: north, east, south, west.
+      dirs.add(Math.round(Math.atan2(far[1] - D[1], far[0] - D[0]) / (Math.PI / 2)) & 3);
+    else cross++;
+  }
+  const net = r?.net ?? 0;
+  return [
+    ["Profit", net > 0, (net < 0 ? "−" : "+") + money(Math.abs(net)) + "/mo"],
+    ["Travel time to downtown", dirs.size >= 4, dirs.size + "/4 directions"],
+    ["Citywide connectivity", cross >= 2, Math.min(cross, 2) + "/2 crosstown"],
+    ["Regional connectivity", regional >= 1, Math.min(regional, 1) + "/1 regional"],
+  ];
+}
+function think() {
+  const box = $("think");
+  if (!watching || !box || !data) return;
+  const building = (s.works || []).find((w) => !w.ready);
+  const next = building
+    ? "Building " + modes[building.mode][0] + " · ready " + readyOn(building.done)
+    : bot.say || "Weighing its first line";
+  box.innerHTML =
+    '<button id="thinkFold" aria-expanded="' + !bot.fold + '">Thinking</button>' +
+    (bot.fold
+      ? ""
+      : '<ol class="aims">' +
+        priorities()
+          .map(([name, ok, v]) => '<li class="' + (ok ? "ok" : "") + '"><i>' + (ok ? "✓" : "") + "</i>" + esc(name) + "<small>" + esc(v) + "</small></li>")
+          .join("") +
+        "</ol><p>" +
+        esc(next) +
+        "</p>" +
+        (bot.land ? "<p>" + esc(bot.land) + "</p>" : "") +
+        (bot.options?.length
+          ? '<ul class="ideas">' +
+            bot.options
+              .map((o) => '<li class="' + (o.pick ? "pick" : "") + '">' + esc(o.text) + "<b>" + (o.profit < 0 ? "−" : "+") + money(Math.abs(o.profit)) + "/mo</b></li>")
+              .join("") +
+            "</ul>"
+          : ""));
+  $("thinkFold").onclick = () => {
+    bot.fold = !bot.fold;
+    think();
+  };
 }
 // A lot for the computer: aligned to the nearest street, never over a road,
 // with what it costs to buy and clear. null when it can't be had.
@@ -1354,7 +1413,10 @@ function courtEmployer() {
       }
   // No lot fits: leave this employer. Not enough cash: look again in 6 months.
   if (!best) return ((bot.courted = f.from), false);
-  if (best.total > s.cash - reserve) return ((bot.courtAt = s.month + 6), false);
+  if (best.total > s.cash - reserve) {
+    bot.land = "Saving " + money(best.total) + " for land for " + f.kind;
+    return ((bot.courtAt = s.month + 6), false);
+  }
   bot.courted = f.from;
   const { ring, p, v, land, total } = best;
   s.cash -= total;
@@ -1368,6 +1430,7 @@ function courtEmployer() {
     notify("Bought land for " + kind + " · " + money(total));
   } else {
     bot.target = p;
+    bot.land = kind + " took its land · +" + money(paid);
     notify(kind + " · took the computer's site · +" + money(paid));
     sound.play("built");
   }
@@ -1394,7 +1457,11 @@ function planLine() {
     if (!any && c.modes.every((m) => !botPlan(c, m))) bot.skip.add(c.id);
   }
   bot.log = ["no plan within budget", Math.round(budget)];
-  if (!tries.length) return ((bot.next = s.month + 6), develop());
+  if (!tries.length) {
+    bot.next = s.month + 6;
+    bot.say = "Saving up for its next line · looks again " + readyOn(bot.next);
+    return develop();
+  }
   bot.busy = true;
   const base = now(),
     net = (t) => (t.revenue || 0) + (t.grant || 0) - (t.expense || 0),
@@ -1429,8 +1496,16 @@ function planLine() {
     const pick = choose(tries);
     // What it weighed, for the browser check.
     bot.log = tries.map((v) => [v.c.kind, v.mode, Math.round(v.cost), v.o ? +v.o.profit.toFixed(2) : null, v.o?.payback ?? null]);
+    // The ideas it weighed, best first, for the thinking panel.
+    bot.options = tries
+      .filter((v) => v.o)
+      .sort((a, b) => b.o.profit - a.o.profit)
+      .slice(0, 3)
+      .map((v) => ({ text: modes[v.mode][0] + " " + kindWord[v.c.kind], profit: v.o.profit, pick: v === pick }));
     if (!pick || pick.cost > s.cash - reserve) {
       bot.next = s.month + 12;
+      bot.say = "No line pays yet · looks again " + readyOn(bot.next);
+      think();
       return;
     }
     const { c, mode, line, need, cost, months } = pick;
@@ -1452,6 +1527,7 @@ function planLine() {
       slow: pace(line),
     });
     bot.target = line.points[Math.floor(line.points.length / 2)];
+    bot.say = "Building " + modes[mode][0] + " " + kindWord[c.kind] + " · ready " + readyOn(w.done);
     notify(
       modes[mode][0] +
         " · " +
@@ -1532,6 +1608,7 @@ function develop() {
     phase: "building",
   });
   bot.target = c;
+  bot.land = "Built " + q.name.toLowerCase() + " by a station · " + money(total);
   notify(q.name + " · " + num(q.homes) + " homes · " + money(total));
   sound.play("place");
   save();
@@ -5258,6 +5335,7 @@ function setup() {
     const wait = () => (hold = performance.now() + 20000);
     canvas.addEventListener("pointerdown", wait);
     canvas.addEventListener("wheel", wait, { passive: true });
+    $("think").hidden = false;
     // Finances: the Money tab, to read only, over the map.
     $("ledger").innerHTML = icon(coins);
     on("ledger", () => {

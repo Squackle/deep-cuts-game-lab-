@@ -98,6 +98,15 @@ for (const [name, viewport] of [
     assert.ok(w.month > 0, "time runs on its own");
     assert.ok(w.cash < 850 + 500, "it spends its own money");
     await shot(page, "watch-" + name + "-open");
+    // Thinking: Logan's four priorities and what the computer does next.
+    const think = page.locator("#think");
+    assert.ok(await think.isVisible(), "thinking panel shows");
+    assert.equal(await page.locator("#think .aims li").count(), 4);
+    assert.match(await think.innerText(), /Profit[\s\S]*Travel time to downtown[\s\S]*Citywide connectivity[\s\S]*Regional connectivity/);
+    assert.match(await think.innerText(), /Building|No line|Saving|Weighing/);
+    const tb = await think.boundingBox(),
+      hb = await page.locator("header").boundingBox();
+    assert.ok(tb.y >= hb.y + hb.height - 1 || tb.x + tb.width <= hb.x + 1, "clear of the bar");
     // Finances: the Money tab opens to read, and closes again.
     await page.click("#ledger");
     await page.locator("aside").waitFor();
