@@ -396,6 +396,11 @@ if __name__ == '__main__':
         rails.inside = keep
         rails.build()
     step('rails', rail)
+    def aero():
+        import rails, aeroways
+        rails.inside = keep
+        aeroways.build()
+    step('aeroways', aero)
     step('limits', limits)
     pack()
     counties = [f'{n} County' for m in METROS.values() for n in m.values()]

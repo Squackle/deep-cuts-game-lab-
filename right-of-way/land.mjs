@@ -3,6 +3,7 @@ import { region } from "./region.mjs";
 import { rules } from "./economy.mjs";
 import { kindAt } from "./depth.mjs";
 import { curve } from "./curves.mjs";
+import { onGrounds } from "./airports.mjs";
 export const sqft = 10.76391;
 export function area(p) {
   let a = 0;
@@ -105,6 +106,8 @@ export function validSite(p, s, water) {
     return "An employer's campus stands here.";
   if (s.stations.some((v) => contains(p, v.p)))
     return "Keep the station outside your project.";
+  const port = onGrounds(p);
+  if (port) return port + " airport land · build beside it.";
   for (const line of s.lines)
     if (
       grounded(line).some((t) => t.some((v, i) => i && band(t[i - 1], v, p)))

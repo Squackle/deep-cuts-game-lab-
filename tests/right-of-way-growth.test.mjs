@@ -1,6 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  areaScores,
+  starsFor,
+  starText,
   access,
   employers,
   fitFor,
@@ -126,6 +129,16 @@ test("employers: a search opens, a fitting cleared lot wins it, or it goes elsew
   assert.ok(opened.jobs >= employers.jobs[0] && opened.jobs <= employers.jobs[1]);
   assert.equal(opened.need, Math.round(need(opened.jobs) * 100) / 100);
   assert.ok(opened.fits.length > 0, "busy stations fit");
+  // Every area keeps its stars for Develop's map labels; the fits are the
+  // ones at or above the need.
+  assert.equal(opened.stars.length, list.length);
+  assert.equal(opened.stars.filter((v) => v[2] >= opened.need).length, opened.fits.length);
+  assert.equal(starsFor(state.growth, list), opened.stars);
+  const old = { search: { ...opened, stars: undefined } };
+  assert.deepEqual(starsFor(old, list, areaScores(state, list, opened.kind)), opened.stars, "old saves score their areas once");
+  assert.equal(starText(2.46, 2), "2.5★");
+  assert.equal(starText(1.96, 2), "1.96★", "two decimals where one would round up past the need");
+  assert.equal(starText(2.04, 2.01), "2.04★", "and where it would round down below it");
   const lot = { p: [0, 100], ring: [], cost: 10, clear: 2, phase: "ready" };
   const far = { ...lot, p: [0, 5000] };
   state.sites.push(lot, far);
