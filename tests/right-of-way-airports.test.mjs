@@ -364,8 +364,20 @@ test("the airfield is airside: no surface or elevated track or station on it, th
   // viaduct: refused; in a deep tunnel: fine.
   const across = [[[4500, 7100], aus.terminal]];
   const r = blocked(across, 2, "elevated");
-  assert.ok(r, "elevated over the airfield is refused");
+  assert.ok(r, "elevated over the airfield's tarmac is refused");
   assert.equal(blocked(across, 2, "deep"), null);
+  // Logan: viaducts may cross the airfield's grass and roads, not its tarmac
+  // or buildings. Somewhere airside but off the tarmac, a viaduct passes and
+  // track on the ground doesn't.
+  const { aeroways, AIRSIDE, TARMAC } = await import("../right-of-way/airports.mjs");
+  const f = aeroways.airside.find((v) => v.code === "AUS");
+  const k = f.air.findIndex((v) => (v & AIRSIDE) && !(v & TARMAC) && true);
+  assert.ok(k >= 0, "AUS has airside grass");
+  const g = [f.x0 + ((k % f.w) + 0.5) * f.cell, f.y0 + (Math.floor(k / f.w) + 0.5) * f.cell];
+  const step = [[g, [g[0] + 1, g[1] + 1]]];
+  assert.ok(blocked(step, 2, "surface"), "ground track stays off the airside");
+  assert.equal(blocked(step, 2, "elevated"), null, "a viaduct may pass over grass");
+  assert.ok(airsideAt([6300, 7500], TARMAC), "runway side is tarmac");
   // From the north, down the terminal road, it reaches the doors.
   assert.equal(blocked([[[aus.terminal[0], aus.terminal[1] - 900], aus.terminal]], 2, "surface"), null, "north approach is landside");
   assert.equal(airsideAt([sat.terminal[0], sat.terminal[1] - 1200]), "SAT", "SAT runways' side");
