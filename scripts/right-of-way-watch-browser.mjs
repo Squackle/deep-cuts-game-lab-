@@ -10,7 +10,7 @@ import { mkdirSync } from "node:fs";
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || "playwright-core");
 const url = process.env.ROW_URL || "http://127.0.0.1:4190/right-of-way/";
 const CAREER = "right-of-way.tx.1",
-  WATCH = "right-of-way.watch.2";
+  WATCH = "right-of-way.watch.3";
 const city = JSON.stringify({
   cash: 123,
   owned: ["-1,-1", "0,-1", "-1,0", "0,0"],
