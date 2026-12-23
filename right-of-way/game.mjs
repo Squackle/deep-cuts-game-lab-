@@ -1086,6 +1086,7 @@ function month() {
     if (t.top >= 1 && !l.packed) {
       l.packed = true;
       notify(lineName(l) + " is packed at rush hour");
+      sound.play("warn");
     } else if (t.top < 0.85 && l.packed) delete l.packed;
   });
   if (moved.length) {
@@ -1185,6 +1186,7 @@ function month() {
       if (c < 0.8 && !l.worn) {
         l.worn = true;
         notify(lineName(l) + " is wearing out · renew it in Lines");
+        sound.play("warn");
       }
     }
   const finished = advanceWorks(s);
@@ -1227,6 +1229,7 @@ function month() {
       panel();
   }
   worksTick();
+  drilling();
   if (finished.length) coachUpdate();
   if (daily && over(s) && !s.daily.done) endDaily();
   if (watching) autoplay();
@@ -1405,6 +1408,7 @@ function planLine() {
         readyOn(w.done),
     );
     sound.play("dig");
+    drilling();
     save();
     refresh();
     worksBadge();
@@ -1510,6 +1514,7 @@ function play(n) {
     daily.show();
   }
   speed = ui.speed = n;
+  drilling();
   $("speed").innerHTML = [
     icon("M8 5v14M16 5v14"),
     icon("M7 4l12 8-12 8z"),
@@ -1526,6 +1531,10 @@ function play(n) {
   coachUpdate();
 }
 // Why a payment can't be made now, or "" when it can.
+// A soft jackhammer plays while track is under construction and time runs.
+function drilling() {
+  sound.drill(speed > 0 && (s.works || []).some((w) => !w.ready));
+}
 function shortfall(cost) {
   if (!Number.isFinite(cost) || cost < 0) return "Please check the estimate.";
   if (s.cash < 0) return "Cash is below zero · borrow or sell first";
@@ -1535,7 +1544,7 @@ function shortfall(cost) {
 }
 function pay(cost, action) {
   const short = shortfall(cost);
-  if (short) return notify(short);
+  if (short) return (sound.play("warn"), notify(short));
   s.cash -= cost;
   action();
   refresh();
@@ -2856,6 +2865,7 @@ function build() {
                 (speed ? "" : " · press play"),
             );
             sound.play("dig");
+            drilling();
           }
         }
         resetRoute();
@@ -3361,7 +3371,7 @@ function checkout(picks, cost, rails = [], free = 0) {
   if (!picks.length && !rails.length) return;
   const total = cost + rails.reduce((a, c) => a + priceOf(c), 0);
   const short = shortfall(total);
-  if (short) return notify(short);
+  if (short) return (sound.play("warn"), notify(short));
   s.cash -= total;
   s.owned.push(...picks);
   if (free) s.free -= free;
@@ -3371,7 +3381,7 @@ function checkout(picks, cost, rails = [], free = 0) {
   }
   ui.picks.clear();
   ui.lines.clear();
-  sound.play("built");
+  sound.play("coin");
   const parts = [];
   if (picks.length)
     parts.push(picks.length === 1 ? "District" : picks.length + " districts");
