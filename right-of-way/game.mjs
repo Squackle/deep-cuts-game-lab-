@@ -1471,7 +1471,16 @@ function pickTrack(t, mode, done) {
       const acc = { cost: 0, hits: new Map() };
       price.set(w, acc);
       if (w.kind === "deep" || !db) continue;
-      const path = curve(w.leg, mode);
+      // Straight stretches are cut into points every kilometre first.
+      const path = [];
+      for (const [j, p] of curve(w.leg, mode).entries()) {
+        const q = path.at(-1);
+        if (j && q) {
+          const n = Math.ceil(distance(q, p) / 1000);
+          for (let k = 1; k < n; k++) path.push([q[0] + ((p[0] - q[0]) * k) / n, q[1] + ((p[1] - q[1]) * k) / n]);
+        }
+        path.push(p);
+      }
       let from = 0,
         run = 0;
       for (let j = 1; j < path.length; j++) {
