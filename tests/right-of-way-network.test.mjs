@@ -93,7 +93,9 @@ test("riders switch to a new line over months and fewer cars ease traffic", () =
   assert.ok(fresh.rides < old.rides * 0.45);
   assert.ok(fresh.stats.every((s, i) => s.potential === old.stats[i].rides));
   assert.equal(fresh.settled, old.settled);
-  assert.equal(old.cars, Math.round(old.rides / 1.6));
+  assert.equal(old.cars, Math.round(old.trips / 1.6));
+  // Rides count each boarding, like the agencies; trips count journeys.
+  assert.ok(old.rides >= old.trips);
   const shares = Object.values(old.traffic);
   assert.ok(shares.length && shares.every((v) => v < 1 && v >= 0));
   const calmer = run(grid, { traffic: old.traffic });

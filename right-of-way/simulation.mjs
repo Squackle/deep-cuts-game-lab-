@@ -17,7 +17,7 @@ self.onmessage = ({ data: m }) => {
     // Airport aprons and airsides, so tracks found here keep off them too.
     if (m.aero) setAeroways(m.aero);
     if (m.airside) setAirside(m.airside);
-    data = census(m.zones, m.od);
+    data = census(m.zones, m.od, m.trips ? new Uint8Array(m.trips) : null);
     // The walkable streets, built once on the main thread (walk.mjs).
     if (m.walk) data.walk = m.walk;
     // Max profit's extra workers only forecast, so they skip the street graph.
