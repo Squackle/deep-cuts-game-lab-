@@ -154,6 +154,7 @@ import { clip, deliver, still } from "./picture.mjs";
 import { createSaves, disk } from "./saves-ui.mjs";
 import { fit as fitStore } from "./saves.mjs";
 import { repairSave } from "./repair.mjs";
+import { hubs, ideas, people, reserve, watchKey, watchOn } from "./watch.mjs";
 const $ = (id) => document.getElementById(id);
 // #net=… opens someone's shared network in a copy that is never saved. It
 // runs like the sandbox, without reading or writing either save.
@@ -161,14 +162,18 @@ const shared = await fromHash(location.hash);
 const viewing = !!shared && !shared.error;
 // ?sandbox opens the no-budget sandbox, in its own save slot.
 const sandbox = sandboxOn(location.search) || viewing;
+// ?watch: the computer plays a city of its own, saved apart (watch.mjs).
+const watching = !sandbox && watchOn(location.search);
 // ?daily opens today's shared map, in its own save slot (see daily.mjs).
-const dailyMode = !sandbox && dailyOn(location.search),
+const dailyMode = !sandbox && !watching && dailyOn(location.search),
   day = dailyMode ? today() : "";
 const key = viewing
     ? null
     : sandbox
       ? sandboxKey
-      : dailyMode
+      : watching
+        ? watchKey
+        : dailyMode
         ? dailyKey
         : careerKey,
   num = (n) => Math.round(n).toLocaleString("en-US");
@@ -271,7 +276,7 @@ const initial = {
 // Slots and automatic backups for the city and the sandbox (saves-ui.mjs).
 // After a crash, the backups are offered here, before the save is read.
 const saves =
-  viewing || dailyMode
+  viewing || dailyMode || watching
     ? null
     : createSaves({
         store: localStorage,
@@ -313,6 +318,8 @@ if (dailyMode) {
 }
 // The sandbox skips the guide; it has its own paragraph there.
 if (sandbox) (prepare(s), (fresh = false));
+// Watch needs no guide or tips: nobody is playing.
+if (watching) (fresh = false), (s.coached = true);
 // A visit that ended without leaving the page (the tab crashed or ran out of
 // memory) leaves this mark behind. The next visit then sets aside the route
 // that was open for editing, which is the likeliest cause, and starts paused.
@@ -1210,6 +1217,156 @@ function month() {
   worksTick();
   if (finished.length) coachUpdate();
   if (daily && over(s) && !s.daily.done) endDaily();
+  if (watching) autoplay();
+}
+// Watch (watch.mjs): the computer builds its own network with its own money,
+// one line at a time, the best kind it can pay for. Never borrows.
+const bot = { skip: new Set(), H: null, P: null, target: null };
+const straight = (points) => points.slice(1).map((p, i) => [points[i], p]);
+function botLine(mode, points, legs) {
+  const method = mode < 2 ? "road" : "elevated";
+  return { mode, points, legs, method, kinds: legs.map(() => method) };
+}
+// Districts a line's track crosses that the computer doesn't own yet.
+function botTiles(line) {
+  const out = new Set();
+  for (const leg of line.legs)
+    for (let j = 1; j < leg.length; j++) {
+      const a = leg[j - 1],
+        b = leg[j],
+        n = Math.max(1, Math.ceil(distance(a, b) / 250));
+      for (let k = 0; k <= n; k++)
+        out.add(tile(a.map((v, i) => v + ((b[i] - v) * k) / n)));
+    }
+  return [...out].filter((k) => !s.owned.includes(k));
+}
+function botPrice(line) {
+  const need = botTiles(line);
+  return {
+    need,
+    cost:
+      quote(line, [...s.owned, ...need]).cost +
+      need.reduce((a, k) => a + district(k).cost, 0),
+  };
+}
+function autoplay() {
+  let changed = false;
+  // Finished construction goes straight onto a new line.
+  for (const w of (s.works || []).slice())
+    if (w.ready && w.line == null) {
+      const l = assign(s, w, null);
+      if (l) {
+        notify(lineName(l) + " opens · " + l.points.length + " stops");
+        sound.play("open");
+        changed = true;
+      }
+    }
+  // Worn lines are renewed once cash covers twice the cost.
+  for (const l of s.lines) {
+    const cost = renewCost(l, quote(l, s.owned), s.month);
+    if (lineCondition(l, s.month) < 0.8 && s.cash > 2 * cost + reserve) {
+      s.cash -= cost;
+      renew(l, s.month);
+      notify(lineName(l) + " renewed · " + money(cost));
+      changed = true;
+    }
+  }
+  const busy = (s.works || []).some((w) => !w.ready);
+  if (!busy && s.cash > reserve) {
+    bot.H ||= hubs(data);
+    bot.P ||= people(data);
+    const budget = s.cash - reserve,
+      list = ideas(s, data, {
+        budget,
+        skip: bot.skip,
+        H: bot.H,
+        P: bot.P,
+        // Streets wind, so road routes run about a quarter longer.
+        price: (mode, points) =>
+          botPrice(botLine(mode, points, straight(points))).cost * (mode < 2 ? 1.25 : 1),
+      });
+    for (const c of list.slice(0, 3)) {
+      let points = c.points,
+        legs = straight(points);
+      // Buses and BRT follow the streets.
+      if (c.mode < 2) {
+        const at = points
+          .map((p) => roads.snap(p, 400))
+          .filter((v, i, a) => v >= 0 && v !== a[i - 1]);
+        points = at.map((i) => roads.point(i));
+        legs = [];
+        for (let i = 1; i < at.length && legs; i++) {
+          const r = roads.route(at[i - 1], at[i], null);
+          if (r?.length > 1) legs.push(r);
+          else legs = null;
+        }
+        if (!legs || points.length < 2) {
+          bot.skip.add(c.id);
+          continue;
+        }
+      }
+      const line = botLine(c.mode, points, legs);
+      if (blocked(legs, c.mode, line.method)) {
+        bot.skip.add(c.id);
+        continue;
+      }
+      const { need, cost } = botPrice(line);
+      if (cost > budget) continue;
+      s.cash -= cost;
+      s.owned.push(...need);
+      for (const p of points)
+        if (!s.stations.some((v) => distance(v.p, p) < 1))
+          s.stations.push({ p, plan: true });
+      const w = startWork(s, {
+        points,
+        legs,
+        kinds: line.kinds,
+        mode: c.mode,
+        method: line.method,
+        fare: fares[c.mode],
+        cost,
+        km: quote(line, s.owned).km,
+        slow: pace(line),
+      });
+      bot.target = points[Math.floor(points.length / 2)];
+      notify(
+        "Building " + modes[c.mode][0] + " · " + money(cost) + " · ready " + readyOn(w.done),
+      );
+      sound.play("dig");
+      changed = true;
+      break;
+    }
+  }
+  if (changed) {
+    save();
+    refresh();
+    worksBadge();
+  }
+}
+// Watch: the view drifts to what is being built, or along the network.
+// A drag or zoom by the viewer holds it still for 20 seconds.
+let hold = 0;
+function glide(p) {
+  const t0 = performance.now();
+  const step = () => {
+    if (performance.now() < hold) return;
+    const [x, y] = map.screen(p),
+      dx = canvas.clientWidth / 2 - x,
+      dy = canvas.clientHeight / 2 - y;
+    map.pan(dx * 0.05, dy * 0.05);
+    if (Math.hypot(dx, dy) > 3 && performance.now() - t0 < 6000)
+      requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+function tour() {
+  if (performance.now() < hold) return;
+  const stops = s.lines.flatMap((l) => l.points),
+    p =
+      bot.target ||
+      (stops.length ? stops[Math.floor(Math.random() * stops.length)] : null);
+  bot.target = null;
+  if (p) glide(p);
 }
 function play(n) {
   // The daily map stops after ten years; play shows the results again.
@@ -3774,6 +3931,8 @@ function panel() {
   coachUpdate();
 }
 function click(p) {
+  // Watch: taps only move the map.
+  if (watching) return;
   // Travel time: the tap picks the spot instead.
   if (ui.timing) return timing.tap(p);
   if (collapsed) return;
@@ -4522,6 +4681,21 @@ function setup() {
       sandbox ? "" : "sandbox",
     );
   };
+  // Watch in and out: the eye in the header.
+  document.body.classList.toggle("watching", watching);
+  $("watch").innerHTML = watching
+    ? icon("M3 11l9-8 9 8M5 10v10h14V10M10 20v-6h4v6")
+    : icon("M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 9a3 3 0 1 0 0 6 3 3 0 1 0 0-6");
+  $("watch").title = $("watch").ariaLabel = watching
+    ? "Back to my city"
+    : "Watch · the computer plays its own city";
+  on("watch", () => {
+    save();
+    location.href = modeUrl(
+      viewing ? location.href.split("#")[0] : location.href,
+      watching ? "" : "watch",
+    );
+  });
   // Daily map in and out: the header calendar and the guide's button.
   document.body.classList.toggle("daily", dailyMode);
   const toDaily = () => {
@@ -4615,6 +4789,17 @@ function setup() {
   };
   watchUpdates();
   play(0);
+  if (watching) {
+    // Watch starts at full speed, framed on downtown Austin.
+    map.focus([[0, 0]]);
+    map.zoom(0.3);
+    const wait = () => (hold = performance.now() + 20000);
+    canvas.addEventListener("pointerdown", wait);
+    canvas.addEventListener("wheel", wait, { passive: true });
+    autoplay();
+    play(2);
+    setInterval(tour, 9000);
+  }
   // New players start with the guide open.
   if (fresh) document.querySelector("dialog").showModal();
   setInterval(dial, 250);
