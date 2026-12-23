@@ -357,13 +357,15 @@
         <button id="reset">Reset local game</button>
       </div>
     </dialog>
-    <dialog id="takeBox">
-      <h3>The computer takes over this city</h3>
-      <p>It builds on from here. Your city is backed up first, in Saves.</p>
-      <div class="takeRow">
-        <button id="takeGo">Confirm</button><button id="takeOwn">Its own city</button><button id="takeNo">Cancel</button>
+    <div id="takeBox" role="dialog" aria-modal="true" aria-labelledby="takeTitle" hidden>
+      <div>
+        <h3 id="takeTitle">The computer takes over this city</h3>
+        <p>It builds on from here. Your city is backed up first, in Saves.</p>
+        <div class="takeRow">
+          <button id="takeGo">Confirm</button><button id="takeOwn">Its own city</button><button id="takeNo">Cancel</button>
+        </div>
       </div>
-    </dialog>
+    </div>
     <script type="module" src="game.mjs"></script>
   </body>
 </html>

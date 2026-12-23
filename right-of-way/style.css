@@ -656,7 +656,22 @@ dialog::backdrop {
   background: #0b252d88;
 }
 #takeBox {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: grid;
+  place-items: center;
+  background: #0b252d88;
+}
+#takeBox[hidden] {
+  display: none;
+}
+#takeBox > div {
   width: min(380px, 92vw);
+  padding: 24px;
+  background: #fffefa;
+  border-radius: 14px;
+  box-shadow: var(--shadow);
 }
 #takeBox h3 {
   margin: 0 0 8px;

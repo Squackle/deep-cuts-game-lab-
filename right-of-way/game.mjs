@@ -6433,9 +6433,10 @@ function setup() {
     save();
     // From your own city it asks first: the computer can take it over.
     if (watching || viewing || sandbox || real || dailyMode || !saves) return go(watching ? "" : "watch");
-    $("takeBox").showModal();
+    $("takeBox").hidden = false;
+    $("takeGo").focus();
   });
-  on("takeNo", () => $("takeBox").close());
+  on("takeNo", () => ($("takeBox").hidden = true));
   on("takeOwn", () => go("watch"));
   on("takeGo", async () => {
     $("takeGo").disabled = true;
