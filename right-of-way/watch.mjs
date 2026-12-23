@@ -5,7 +5,8 @@
 
 export const watchOn = (search = "") =>
   new URLSearchParams(search).has("watch");
-export const watchKey = "right-of-way.watch";
+// .2: the city the first planner built is set aside (Dec 23 2026).
+export const watchKey = "right-of-way.watch.2";
 
 // Stop spacing in metres for bus, BRT and light rail.
 export const gaps = [700, 1000, 1200];
