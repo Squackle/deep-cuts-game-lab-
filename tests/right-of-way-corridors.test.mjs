@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { census, forecast, quote, tile } from "../right-of-way/engine.mjs";
+import { census, forecast, modes, quote, tile } from "../right-of-way/engine.mjs";
 import { buildMonths, pace } from "../right-of-way/works.mjs";
 import {
   byId,
@@ -104,8 +104,8 @@ test("only a corridor you own skips rights and districts and cheapens surface tr
   assert.equal(after.spare, 0);
   assert.equal(after.rights, 0);
   assert.equal(after.locked, 0, "it reaches districts not yet unlocked");
-  // Light rail $76M/km base: 30% off plus $2M/km rights over 10 km.
-  const want = 10 * (76 * reuse.surface + 2);
+  // Light rail $30M/km base: 30% off plus $2M/km rights over 10 km.
+  const want = 10 * (modes[2][2] * reuse.surface + 2);
   assert.ok(Math.abs(before.cost - after.cost - want) < 1, String(before.cost - after.cost));
   assert.ok(Math.abs(after.saved - want) < 1);
   // A parallel line 1 km away pays full price.
@@ -133,7 +133,7 @@ test("tunnels and viaducts on your corridor save the rights only; buses save not
   const mine = [];
   for (let j = -3; j <= 0; j++) mine.push(tile([20000, j * 4000]));
   const inside = quote(line(3, "surface", along), mine);
-  assert.ok(Math.abs(inside.saved - 10 * 32 * reuse.surface) < 0.5);
+  assert.ok(Math.abs(inside.saved - 10 * modes[3][2] * reuse.surface) < 0.5);
   reset();
 });
 
@@ -145,7 +145,7 @@ test("surface rail on your corridor builds faster", () => {
   setBought([corridors[0].id]);
   assert.ok(Math.abs(pace(r) - (1 - reuse.faster)) < 0.01);
   assert.ok(buildMonths(2, pace(r), 10) < buildMonths(2, "surface", 10));
-  assert.equal(pace({ ...r, kinds: ["deep"], method: "deep" }), 1.7);
+  assert.equal(pace({ ...r, kinds: ["deep"], method: "deep" }), 2);
   reset();
 });
 

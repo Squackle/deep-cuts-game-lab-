@@ -43,7 +43,12 @@ test("build time grows with length and is slower underground", () => {
   assert.ok(buildMonths(2, "cut", 6) > buildMonths(2, "cut", 1));
   assert.ok(buildMonths(2, "deep", 4) > buildMonths(2, "surface", 4));
   assert.ok(buildMonths(2, "elevated", 4) > buildMonths(2, "surface", 4));
-  assert.ok(buildMonths(4, "surface", 400) <= 24, "never past two years");
+  assert.ok(buildMonths(4, "surface", 400) <= 180, "never past fifteen years");
+  // Close to real projects: a 15 km tram line takes about three years, the
+  // same in a deep tunnel about six, a BRT line one to two.
+  assert.ok(buildMonths(2, "surface", 15) >= 30 && buildMonths(2, "surface", 15) <= 48);
+  assert.ok(buildMonths(2, "deep", 15) >= 60 && buildMonths(2, "deep", 15) <= 96);
+  assert.ok(buildMonths(1, "road", 10) >= 9 && buildMonths(1, "road", 10) <= 24);
   assert.ok(buildMonths(1, "road", 0) >= 1);
 });
 

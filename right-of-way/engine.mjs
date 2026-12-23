@@ -12,13 +12,18 @@ import { curve, slowdown } from "./curves.mjs";
 import { lineWear } from "./renewal.mjs";
 import { corridorAt, freight, freightFee, owns, reuse } from "./corridors.mjs";
 // Distances in metres, capital in millions USD, time in minutes.
+// Build costs follow high-wage Europe (the Nordic countries and Switzerland),
+// where transit is built for a fraction of US prices with strong labour laws:
+// mostly in-house engineers, standard designs and stations no bigger than the
+// trains. usToday gives the same line at today's US prices. Sources and the
+// figures behind them: right-of-way/costs.md.
 export const modes = [
   // name, km/h including stops, $M/km, $M/stop, minutes between departures, $/vehicle hour, capacity
   ["Bus", 19, 0.4, 0.08, 15, 155, 60],
-  ["BRT", 29, 16, 1, 10, 200, 105],
-  ["Light rail", 36, 76, 6, 10, 550, 380],
-  ["Regional", 85, 32, 12, 30, 970, 600],
-  ["High speed", 205, 68, 100, 60, 2650, 740],
+  ["BRT", 29, 9, 0.8, 10, 200, 105],
+  ["Light rail", 36, 30, 3, 10, 550, 380],
+  ["Regional", 85, 22, 10, 30, 970, 600],
+  ["High speed", 205, 35, 60, 60, 2650, 740],
 ];
 // Running speed between stops (km/h) and minutes each stop adds (dwell, braking, pulling out).
 // Close stops reach more people but slow everyone riding through them.
@@ -51,8 +56,22 @@ export const corridor = ([x, y]) =>
   y < 116000 &&
   Math.abs(x + Math.min(72000, Math.max(0, y * 0.78))) < 24000;
 // Guideway $M per km and extra station $M for each way rail track is built.
-export const guideway = { surface: 0, cut: 140, deep: 320, elevated: 85 };
-export const platform = { surface: 0, cut: 32, deep: 75, elevated: 16 };
+export const guideway = { surface: 0, cut: 60, deep: 115, elevated: 35 };
+export const platform = { surface: 0, cut: 14, deep: 32, elevated: 7 };
+// What the same work costs in the US today, as a multiple of the above: about
+// 3× for track at ground level, 3.5× on viaducts and in cut-and-cover, 4× in
+// deep tunnels (bigger stations, consultants, slow procurement), 1.3× for
+// vehicles (Buy America). Bus stops and lanes cost much the same.
+export const usToday = {
+  road: [1.3, 2],
+  surface: 3,
+  cut: 3.5,
+  elevated: 3.5,
+  deep: 4,
+  portal: 4,
+  fleet: 1.3,
+};
+const usOf = (mode, k) => (mode < 2 ? usToday.road[mode] : (usToday[k] ?? 3));
 // The 13 counties of the Austin-Round Rock-San Marcos and San Antonio-New
 // Braunfels metro areas (region.mjs). Edges are bucketed into 1 km rows so a
 // point only casts its ray against the few edges in its row.
@@ -85,6 +104,7 @@ export function quote(line, owned) {
   let km = 0,
     rights = 0,
     track = 0,
+    usTrack = 0,
     old = 0,
     saved = 0,
     locked = 0,
@@ -118,6 +138,7 @@ export function quote(line, owned) {
         length = distance(a, b) / 1000;
       km += length;
       track += length * rate;
+      usTrack += length * rate * usOf(mode, kind);
       const n = Math.ceil(length * 50);
       for (let k = 0; k < n; k++) {
         const x = a[0] + ((b[0] - a[0]) * (k + 0.5)) / n,
@@ -127,6 +148,7 @@ export function quote(line, owned) {
         if (c && owns(c)) {
           old += length / n;
           track -= (length / n) * cut;
+          usTrack -= (length / n) * cut * usOf(mode, kind);
           saved += (length / n) * (cut + (free ? 0 : 2));
           if (haul) carried[c.id] = (carried[c.id] || 0) + length / n;
           continue;
@@ -140,13 +162,21 @@ export function quote(line, owned) {
     }
     times.push((km * 60) / cruise + i * dwell + lost);
   }
-  let stations = 0;
-  for (let i = 0; i < points.length; i++)
-    stations += Math.max(
-      i > 0 ? stationOf(kindAt(line, i - 1)) : 0,
-      i < points.length - 1 ? stationOf(kindAt(line, i)) : 0,
-      points.length < 2 ? stationOf(kindAt(line, 0)) : 0,
-    );
+  let stations = 0,
+    usStations = 0;
+  for (let i = 0; i < points.length; i++) {
+    const at = [
+      i > 0 ? kindAt(line, i - 1) : null,
+      i < points.length - 1 ? kindAt(line, i) : null,
+      points.length < 2 ? kindAt(line, 0) : null,
+    ].filter(Boolean);
+    let best = 0,
+      us = 0;
+    for (const k of at)
+      if (stationOf(k) >= best) (best = stationOf(k)), (us = best * usOf(mode, k));
+    stations += best;
+    usStations += us;
+  }
   const levels = changes(line),
     portals = levels.reduce((a, v) => a + v.cost, 0);
   // Per-km and per-stop figures average over the line; before any track they
@@ -186,6 +216,13 @@ export function quote(line, owned) {
       portals +
       rights * 2 +
       fleet * [0.65, 1, 5, 9, 32][mode],
+    // The same line at today's US prices.
+    us:
+      usTrack +
+      usStations +
+      portals * usToday.portal +
+      rights * 2 +
+      fleet * [0.65, 1, 5, 9, 32][mode] * usToday.fleet,
     expense: (running * hour * (16 - late) * 30) / 1e6,
     // Riders a day that fill the busiest rush hour (rush.mjs). An off-peak
     // discount spreads riders out, so more fit.
