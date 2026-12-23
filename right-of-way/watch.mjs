@@ -65,45 +65,121 @@ function around(points) {
   return out;
 }
 
-// Ranked ideas for the next line: [{ a, b, mode, points, reach }]. `budget`
-// is what the computer can spend; `price(mode, points)` estimates a line.
-// Lines join the network once there is one, so riders can transfer.
-export function ideas(s, data, { budget, price, skip = new Set(), H, P }) {
-  H ||= hubs(data);
+// Distance from p to the segment a–b, in metres.
+function toSegment(p, a, b) {
+  const dx = b[0] - a[0],
+    dy = b[1] - a[1],
+    k = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (dx * dx + dy * dy || 1)));
+  return near(p, [a[0] + k * dx, a[1] + k * dy]);
+}
+
+// Downtown: the busy place with the most people within 2 km, weighted to
+// the biggest cluster (Austin's core on this map).
+export function downtown(H) {
+  let best = H[0],
+    most = -1;
+  for (const h of H) {
+    const w = H.reduce((a, o) => a + (near(o.p, h.p) < 2500 ? o.w : 0), 0);
+    if (w > most) (most = w), (best = h);
+  }
+  return best.p;
+}
+
+// Ideas for the next line, the way a planner would draw them, in Logan's
+// order: radials that cut travel time to downtown, crosstown lines that tie
+// existing lines together, then regional rail to the next towns. Each idea is
+// [{ id, kind, a, b, modes, points(mode) }]; game.mjs prices them, forecasts
+// the money and builds the one that earns the most (profit comes first).
+// Ideas mostly duplicating stations already built are left out.
+export const spacing = [500, 800, 1000, 5000];
+export function ideas(s, data, { skip = new Set(), H, P, D } = {}) {
+  H ||= hubs(data, 60);
   P ||= people(data);
+  D ||= downtown(H);
   const built = [
     ...s.lines.flatMap((l) => l.points),
     ...(s.works || []).flatMap((w) => w.points),
   ];
   const served = around(built);
-  const joins = (p) => !built.length || built.some((v) => near(v, p) < 900);
-  const list = [];
-  for (let i = 0; i < H.length; i++)
-    for (let j = i + 1; j < H.length; j++) {
-      const a = H[i].p,
-        b = H[j].p,
-        d = near(a, b);
-      if (d < 3000 || d > 15000 || skip.has(i + "|" + j)) continue;
-      // Start from the end already on the network, if either is.
-      const [from, to] = joins(b) && !joins(a) ? [b, a] : [a, b];
-      if (!joins(from)) continue;
-      let reach = 0;
-      for (const k of around(stops(from, to, 800)))
-        if (!served.has(k)) reach += P.get(k) || 0;
-      if (reach < 2000) continue;
-      list.push({ id: i + "|" + j, a: from, b: to, reach, score: reach / Math.sqrt(d) });
-    }
-  list.sort((x, y) => y.score - x.score);
+  const onNet = (p) => built.some((v) => near(v, p) < 900);
+  // Homes + jobs near the stops not yet within walking distance of a station.
+  const reach = (pts) => {
+    let n = 0;
+    for (const k of around(pts)) if (!served.has(k)) n += P.get(k) || 0;
+    return n;
+  };
+  // Mostly on top of what is built: a parallel line, not a new one.
+  const doubled = (pts) =>
+    pts.length > 2 &&
+    pts.slice(1, -1).filter((p) => built.some((v) => near(v, p) < 600)).length >
+      0.4 * (pts.length - 2);
   const out = [];
-  // Light rail once there are two lines, then BRT, then bus: the best kind
-  // the budget allows for each of the top ideas.
-  for (const c of list.slice(0, 10))
-    for (let mode = s.lines.length >= 2 ? 2 : 1; mode >= 0; mode--) {
-      const points = stops(c.a, c.b, gaps[mode]);
-      if (price(mode, points) <= budget) {
-        out.push({ ...c, mode, points });
-        break;
+  const add = (kind, a, b, modes, points, bonus) => {
+    const id = kind + ":" + a.join() + ">" + b.join();
+    if (skip.has(id)) return;
+    const pts = points(modes[0]);
+    if (doubled(pts)) return;
+    const r = reach(pts);
+    if (r < 3000) return;
+    out.push({ id, kind, a, b, modes, points, reach: r, score: (bonus * r) / Math.sqrt(near(a, b)) });
+  };
+  const straight = (a, b) => (mode) => stops(a, b, spacing[mode]);
+  // Radials: downtown out to a busy place 3–15 km away.
+  for (const h of H) {
+    const d = near(D, h.p);
+    if (d >= 3000 && d <= 15000) add("radial", D, h.p, [0, 1, 2], straight(D, h.p), 1.3);
+  }
+  // Crosstown: two busy places already on the network, around downtown.
+  if (s.lines.length >= 2)
+    for (let i = 0; i < H.length; i++)
+      for (let j = i + 1; j < H.length; j++) {
+        const a = H[i].p,
+          b = H[j].p,
+          d = near(a, b);
+        if (d < 4000 || d > 14000 || toSegment(D, a, b) < 2000) continue;
+        if (!onNet(a) || !onNet(b)) continue;
+        add("cross", a, b, [0, 1], straight(a, b), 1);
       }
+  // Regional rail: downtown to a town 20–110 km out, stopping only at the
+  // busy places along the way, at least 4 km apart.
+  if (s.lines.length >= 3)
+    for (const h of H) {
+      const d = near(D, h.p);
+      if (d < 20000 || d > 110000) continue;
+      const along = H.filter(
+        (o) => o !== h && near(o.p, D) > 4000 && near(o.p, D) < d && toSegment(o.p, D, h.p) < 2500,
+      ).sort((x, y) => near(x.p, D) - near(y.p, D));
+      const pts = [D];
+      for (const o of along) if (near(o.p, pts.at(-1)) >= 4000) pts.push(o.p);
+      if (near(h.p, pts.at(-1)) < 4000) pts.pop();
+      pts.push(h.p);
+      add("regional", D, h.p, [3], () => pts, 0.8);
     }
-  return out;
+  return out.sort((x, y) => y.score - x.score);
+}
+
+// The few ideas worth a forecast: the best radials, crosstown lines and one
+// regional line, so every kind gets a look.
+export function shortlist(list, n = { radial: 3, cross: 2, regional: 1 }) {
+  const left = { ...n };
+  return list.filter((c) => left[c.kind]-- > 0);
+}
+
+// Picks the idea to build from forecasts: [{ c, mode, o, cost }] with o from
+// outlook.mjs. Profit comes first; downtown, citywide and regional links break
+// near ties. Fares and grants rarely cover a line on their own, as in real
+// cities, so a line may lose up to $100k a month: the station areas it opens
+// are where the money is made (develop() in game.mjs).
+export const weight = { radial: 1.15, cross: 1.1, regional: 1.05 };
+export const loss = 0.1;
+export function choose(tried) {
+  let best = null;
+  for (const v of tried) {
+    if (!v.o || v.o.profit < -loss) continue;
+    // Profit, nudged toward the higher priorities: a loss shrinks less for them.
+    const k = weight[v.c.kind],
+      score = v.o.profit >= 0 ? v.o.profit * k : v.o.profit / k;
+    if (!best || score > best.score) best = { ...v, score };
+  }
+  return best;
 }
