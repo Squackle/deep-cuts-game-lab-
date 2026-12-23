@@ -42,8 +42,9 @@ const career = JSON.stringify({
   month: 14,
   bonus: false,
   coached: true,
-  // Already paid for its first milestone, so loading it pays nothing new.
-  reached: [1000],
+  // Already paid for the milestones it carries (errand riders included), so
+  // loading it pays nothing new.
+  reached: [1000, 2500, 5000],
   stations: [{ p: downtown }, { p: ut }, { p: east }],
 });
 // Someone else's sandbox, with one line, that a remix replaces after asking.
