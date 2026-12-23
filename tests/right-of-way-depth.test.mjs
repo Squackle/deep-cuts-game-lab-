@@ -55,7 +55,8 @@ test("going into a tunnel needs a portal, paid once per change of level", () => 
   const q = quote(mixed, owned);
   assert.equal(q.levels.length, 2);
   assert.ok(q.levels.every((v) => v.portal));
-  assert.equal(q.portals, 2 * portalCost("surface", "deep", 2));
+  // Portals plus the ramps down to the tunnel (depth.mjs ramps).
+  assert.ok(q.portals > 2 * portalCost("surface", "deep", 2));
   // Mixed sits between all-surface and all-deep, and the portals are on top
   // of each stretch's own price.
   const flat = quote(rail([a, b, c, e], "surface"), owned).cost,
@@ -158,4 +159,20 @@ test("a mixed route is built at its pace and opens as one line", () => {
   const joined = assign(s, one, l.id);
   assert.deepEqual(joined.kinds, [...kinds, "cut"]);
   assert.equal(quote(joined, owned).levels.length, 3);
+});
+
+test("a change of level needs room for its ramp at the trains' grade", async () => {
+  const { ramps } = await import("../right-of-way/depth.mjs");
+  // Viaduct (+8 m) into a deep station (-28 m): 36 m at 2.5% is 1.44 km.
+  const km = (lengths) => (i) => lengths[i];
+  const r = { mode: 3, points: [[0, 0], [1000, 0], [5000, 0]], kinds: ["elevated", "deep"] };
+  const [one] = ramps(r, km([1, 4]));
+  assert.equal(one.need, 1440);
+  assert.equal(one.leg, 0, "the ramp is in the stretch nearer the street");
+  assert.equal(one.ok, false);
+  assert.equal(ramps(r, km([2, 4]))[0].ok, true);
+  // Light rail climbs 5%: 720 m.
+  assert.equal(ramps({ ...r, mode: 2 }, km([1, 4]))[0].ok, true);
+  const q = quote({ ...r, legs: [[[0, 0], [1000, 0]], [[1000, 0], [5000, 0]]] }, owned);
+  assert.equal(q.steep.length, 1);
 });

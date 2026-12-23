@@ -53,7 +53,7 @@ import { compare, reach as jobsWithin } from "./reach.mjs";
 import { createTiming } from "./timing.mjs";
 import { blocked, runwayAt, setAeroways, why } from "./airports.mjs";
 import { pick, track as trackOf, withBought } from "./ways.mjs";
-import { below, kindAt, kindsOf, levels, names, summary, tidy } from "./depth.mjs";
+import { below, kindAt, kindsOf, levels, names, ramps, summary, tidy } from "./depth.mjs";
 import {
   checkGoals,
   coach,
@@ -166,6 +166,7 @@ import { fit as fitStore } from "./saves.mjs";
 import { repairSave } from "./repair.mjs";
 import { networkLeg, reroute, shares, sharedLeg, sharing, path as trackPath } from "./reroute.mjs";
 import { choose, downtown, hubs, ideas, people, reserve, shortlist, watchKey, watchOn } from "./watch.mjs";
+import { setTerrain } from "./terrain.mjs";
 import { aims as goalBars, cities as goalCities, short as unmet } from "./aims.mjs";
 import { agencies, keepService, realOn, realState, realUrl } from "./scenario.mjs";
 const $ = (id) => document.getElementById(id);
@@ -560,7 +561,8 @@ async function start() {
   // still walk the streets, freeways included.
   // aeroways.json: airport grounds, buildings and aprons (airports.mjs); the
   // game starts without it, with grounds drawn around the runways.
-  const [base, streetMap, zones, od, graph, buildings, rails, noWalk, aero] = await Promise.all(
+  // elevation.z.bin: ground heights (terrain.mjs); without it the ground is flat.
+  const [base, streetMap, zones, od, graph, buildings, rails, noWalk, aero, heights] = await Promise.all(
     [
       "base.json",
       "road.json",
@@ -571,11 +573,14 @@ async function start() {
       "rails.json",
       "walk.bin",
       "aeroways.json",
+      "elevation.z.bin",
     ].map((n) =>
-      ["rails.json", "walk.bin", "aeroways.json"].includes(n) ? file(n).catch(() => null) : file(n),
+      ["rails.json", "walk.bin", "aeroways.json", "elevation.z.bin"].includes(n) ? file(n).catch(() => null) : file(n),
     ),
   );
   setAeroways(aero);
+  const ground = heights && region.terrain ? new Int16Array(heights) : null;
+  setTerrain(ground && region.terrain, ground);
   railData = rails;
   setOld(rails);
   own();
@@ -618,8 +623,10 @@ async function start() {
       walk: data.walk,
       old: rails?.old || null,
       rails: rails ? { freight: rails.freight, passenger: rails.passenger } : null,
+      terrain: ground && region.terrain,
+      heights: ground,
     });
-    loadData = { kind: "load", zones, od, walk: data.walk, old: rails?.old || null };
+    loadData = { kind: "load", zones, od, walk: data.walk, old: rails?.old || null, terrain: ground && region.terrain, heights: ground };
     own();
   } catch {
     sim = null;
@@ -1389,8 +1396,37 @@ function onRailway(a, b) {
 }
 function stripCost(leg, kind, mode) {
   if (kind === "deep" || !db) return 0;
-  const v = impact(curve(leg, mode), true, db, cleared, onStreet, onRailway);
-  return v.cost + v.clear;
+  const path = curve(leg, mode),
+    v = impact(path, true, db, cleared, onStreet, onRailway);
+  return v.cost + v.clear + (kind === "surface" ? crossings(path, mode) : 0);
+}
+// Track on the ground crosses every street on its way: light rail at gates
+// ($0.6M each), regional and high-speed trains on a bridge ($6M each), as new
+// lines for fast trains have no level crossings. A working railway's own
+// crossings are there already, except for high speed.
+function crossings(path, mode) {
+  let n = 0,
+    on = true;
+  for (let i = 1; i < path.length; i++) {
+    const [ax, ay] = path[i - 1],
+      [bx, by] = path[i],
+      steps = Math.ceil(distance(path[i - 1], path[i]) / 50);
+    if (mode < 4 && onRailway(path[i - 1], path[i])) continue;
+    for (let k = 1; k <= steps; k++) {
+      const now = onStreet([ax + ((bx - ax) * k) / steps, ay + ((by - ay) * k) / steps]);
+      if (now && !on) n++;
+      on = now;
+    }
+  }
+  return n * (mode >= 3 ? 6 : 0.6);
+}
+// Whether a stretch of kind can follow one of prevKind: a change of level
+// needs its ramp inside the stretch nearer the street (depth.mjs ramps).
+const legKm = (leg) => leg.slice(1).reduce((a, p, i) => a + distance(leg[i], p), 0) / 1000;
+function rampOk(prevLeg, prevKind, leg, kind, mode) {
+  if (!prevLeg || mode < 2 || prevKind === kind) return true;
+  const km = [legKm(prevLeg), legKm(leg)];
+  return ramps({ mode, points: [0, 0, 0], kinds: [prevKind, kind] }, (i) => km[i]).every((v) => v.ok);
 }
 // Picks each stretch's way with its strip priced, about 6 ms a frame.
 function pickTrack(t, mode, done) {
@@ -1403,7 +1439,10 @@ function pickTrack(t, mode, done) {
   const slice = () => {
     const t0 = performance.now();
     while (i < t.options.length && performance.now() - t0 < 6) {
-      const w = pick(t.options[i++], (w) => stripCost(w.leg, w.kind, mode));
+      const w = pick(
+        t.options[i++].filter((w) => rampOk(legs.at(-1), kinds.at(-1), w.leg, w.kind, mode)),
+        (w) => stripCost(w.leg, w.kind, mode),
+      );
       if (!w) return done(null);
       legs.push(w.leg);
       kinds.push(w.kind);
@@ -2132,7 +2171,9 @@ function autoStretch(pos) {
     plan = key();
   botTrack(d.mode, [last, pos], (t) => {
     if (plan !== key()) return ((ui.autoQueue = []), next());
-    const ways = (t?.options?.[0] || []).filter((w) => !w.buy.length),
+    const ways = (t?.options?.[0] || []).filter(
+        (w) => !w.buy.length && rampOk(d.legs.at(-1), d.kinds.at(-1), w.leg, w.kind, d.mode),
+      ),
       w = pick(ways, (w) => stripCost(w.leg, w.kind, d.mode));
     if (!w) notify("No way to build track between these stations.");
     else if (attachRail(pos, w.leg, w.kind)) {
@@ -2152,10 +2193,17 @@ function attachRail(pos, leg, kind) {
   d.legs.push(leg);
   d.kinds.push(kind);
   d.points.push(pos);
-  if (d.mode < 3 && quote(d, s.owned).locked) {
+  const q = quote(d, s.owned),
+    // Changing level at a station needs a ramp at the trains' grade.
+    steep = q.steep.find((v) => v.at === d.points.length - 2);
+  if ((d.mode < 3 && q.locked) || steep) {
     d.points.pop();
     d.legs.pop();
     d.kinds.pop();
+    if (steep) {
+      crossed = d.points.at(-1);
+      return conflict("Needs " + (steep.need / 1000).toFixed(1) + " km to change level here."), false;
+    }
     return notify("Unlock the districts between stations first."), false;
   }
   d.method = kind;
@@ -3172,6 +3220,16 @@ function build() {
     row("Connected · " + q.km.toFixed(2) + " km", d.points.length) +
     (q.curves >= 0.05
       ? row("Curves", "+" + q.curves.toFixed(1) + " min")
+      : "") +
+    // What the hills add: earthworks, and viaduct or tunnel where the
+    // ground is steeper than the trains climb (terrain.mjs).
+    (q.earth >= 0.5
+      ? row(
+          '<span title="Fill, cuts, viaducts and tunnels where the ground is steeper than the trains climb">Ground</span>',
+          "+" + money(q.earth) +
+            (q.viaduct >= 0.1 ? " · " + q.viaduct.toFixed(1) + " km viaduct" : "") +
+            (q.bored >= 0.1 ? " · " + q.bored.toFixed(1) + " km tunnel" : ""),
+        )
       : "") +
     // Track on an old rail corridor you own: no rights or districts, cheaper
     // and quicker at surface. On one you don't own yet: a nudge to Expand.

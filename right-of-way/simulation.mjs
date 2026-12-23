@@ -8,6 +8,7 @@ import { setBought, setOld } from "./corridors.mjs";
 import { railGraph } from "./rails.mjs";
 import { track } from "./ways.mjs";
 import { measure } from "./aims.mjs";
+import { setTerrain } from "./terrain.mjs";
 let limits = null;
 let data, roads, rails, old;
 self.onmessage = ({ data: m }) => {
@@ -21,6 +22,8 @@ self.onmessage = ({ data: m }) => {
     // Working and old rail lines, for watch mode's track search (ways.mjs).
     rails = m.rails ? railGraph(m.rails) : null;
     old = m.old ? railGraph({ old: m.old }) : null;
+    // Ground heights, so track is priced with the hills (terrain.mjs).
+    setTerrain(m.terrain || null, m.heights || null);
     return;
   }
   if (m.kind === "bought") return setBought(m.ids);
