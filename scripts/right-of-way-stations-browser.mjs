@@ -141,9 +141,12 @@ test("computer: the Stations tab is a table, sorts, and opens a station from the
   assert.match(await page.locator(".stn.open").innerText(), /UT Austin/);
   // Lines shows each line's vehicles, minutes between them and running cost.
   await page.click("#tab1");
-  const linesTab = await page.locator("#panel").innerText();
-  assert.match(linesTab, /Vehicles\s*\d+[^\n]*· [\d.]+ min · \$[\d.]+[kM]\/mo/);
+  const simpleTab = await page.locator("#panel").innerText();
+  assert.match(simpleTab, /Vehicles\s*\d+[^\n]*· [\d.]+ min · \$[\d.]+[kM]\/mo/);
+  assert.doesNotMatch(simpleTab, /Rush hour\s*\d+%/);
   // How full each line runs at its busiest rush hour (rush.mjs).
+  await page.click("#details");
+  const linesTab = await page.locator("#panel").innerText();
   assert.match(linesTab, /Rush hour\s*\d+%/);
   assert.deepEqual(errors, []);
   await page.close();

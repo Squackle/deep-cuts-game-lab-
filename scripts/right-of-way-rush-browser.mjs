@@ -54,6 +54,8 @@ async function open(viewport) {
   const { page, errors } = await open({ width: 1280, height: 860 });
   // Lines tab: rush hour bars with an amber busiest hour, lateness and breakdowns.
   await page.click("#tab1");
+  assert.equal(await page.locator(".rush .bars i").count(), 0, "rush bars stay behind Details");
+  await page.click("#details");
   await page.waitForSelector(".rush .bars i");
   const rush = await page.evaluate(() => ({
     bars: document.querySelectorAll(".rush .bars i").length,

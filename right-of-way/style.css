@@ -2346,10 +2346,12 @@ nav button.badge.alert::after {
 }
 @media (max-width: 760px) {
   #reach {
-    left: 50%;
-    top: 156px;
+    left: 8px;
+    right: auto;
+    top: 100px;
     bottom: auto;
-    max-width: calc(100% - 96px);
+    transform: none;
+    max-width: calc(100% - 72px);
     font-size: 12px;
     padding-left: 8px;
   }
@@ -2908,6 +2910,7 @@ body.watching header {
   top: 10px;
   right: 10px;
   height: auto;
+  min-height: 0;
   display: flex;
   gap: 14px;
   padding: 6px 8px 6px 16px;
@@ -2994,9 +2997,16 @@ body.watching #notice {
   body.watching header {
     gap: 8px;
     padding-left: 10px;
+    min-height: 0;
+    max-width: calc(100% - 20px);
+    flex-wrap: wrap;
+    justify-content: flex-end;
   }
   body.watching header small {
     display: none;
+  }
+  body.watching #think {
+    top: 156px;
   }
 }
 
@@ -3145,17 +3155,20 @@ body.watching.ledger #think {
 }
 
 /* Short screens, including phone landscape: keep the panel tall enough to
-   scroll its content, and keep the goal chip off the tabs. */
+   scroll its content, keep clock and speed apart, and keep every tab clear. */
 @media (max-height: 520px) {
   header {
-    height: 56px;
-    min-height: 56px;
-    gap: 8px;
-    padding: 0 8px;
+    height: auto;
+    min-height: 52px;
+    gap: 6px 8px;
+    padding: 4px 8px;
+    flex-wrap: wrap;
+    align-items: center;
   }
   header .logo {
     font-size: 15px;
     white-space: nowrap;
+    margin-right: auto;
   }
   header .logo svg {
     width: 28px;
@@ -3166,14 +3179,31 @@ body.watching.ledger #think {
     display: none;
   }
   header .stat {
-    margin-right: 8px;
+    margin-right: 6px;
   }
   header .stat b {
     font-size: 13px;
     white-space: nowrap;
   }
-  header .corner {
+  .clock {
+    flex-direction: row;
+    align-items: center;
+    gap: 8px;
+    padding: 0;
+    border: none;
     flex-shrink: 0;
+  }
+  .when {
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 0;
+    line-height: 1.15;
+  }
+  header .corner {
+    flex: 1 0 100%;
+    justify-content: flex-end;
+    flex-wrap: nowrap;
+    gap: 4px;
   }
   header button,
   #help,
@@ -3198,8 +3228,8 @@ body.watching.ledger #think {
     top: 8px;
     left: 8px;
     right: auto;
-    bottom: 56px;
-    width: min(340px, calc(100% - 16px));
+    bottom: 36px;
+    width: min(392px, calc(100% - 16px));
     max-height: none;
     height: auto;
     display: flex;
@@ -3209,17 +3239,18 @@ body.watching.ledger #think {
   nav {
     flex-shrink: 0;
     overflow-x: auto;
+    background: #fffefa;
   }
   nav button {
-    flex: 0 0 auto;
-    min-width: 52px;
+    flex: 1 0 auto;
+    min-width: 58px;
     white-space: nowrap;
   }
   aside section {
     flex: 1;
     min-height: 0;
     overflow: auto;
-    padding: 12px 14px;
+    padding: 10px 12px 16px;
   }
   #goal,
   #coach,
@@ -3228,16 +3259,33 @@ body.watching.ledger #think {
     left: auto;
     right: 8px;
     transform: none;
-    max-width: min(280px, calc(100% - 360px));
+    max-width: min(250px, calc(100% - 416px));
     white-space: normal;
   }
   #tools {
-    top: 56px;
+    top: auto;
+    bottom: 8px;
     left: auto;
     right: 8px;
   }
   #legend {
-    top: 108px;
+    top: auto;
+    bottom: 64px;
+    right: 8px;
+  }
+  #deck {
+    left: auto;
+    right: 8px;
+    bottom: 68px;
+    width: 44px;
+    height: 44px;
+  }
+  .tiles {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .hint {
+    margin-top: 8px;
+    padding: 8px 10px;
   }
   #scale,
   #credit {
@@ -3246,8 +3294,6 @@ body.watching.ledger #think {
 }
 @media (max-height: 520px) and (max-width: 760px) {
   header {
-    height: auto;
-    min-height: 56px;
     display: flex;
     flex-wrap: wrap;
     align-items: center;
@@ -3262,8 +3308,8 @@ body.watching.ledger #think {
   aside,
   aside.wide {
     top: 8px;
-    bottom: 56px;
-    width: min(340px, calc(100% - 88px));
+    bottom: 36px;
+    width: min(392px, calc(100% - 16px));
     max-height: none;
   }
   #tools {
@@ -3278,7 +3324,7 @@ body.watching.ledger #think {
     top: 8px;
     right: 8px;
     left: auto;
-    max-width: min(220px, calc(100% - 356px));
+    max-width: min(220px, calc(100% - 416px));
     white-space: nowrap;
     font-size: 11px;
     padding: 6px 8px;

@@ -3433,7 +3433,6 @@ function build() {
       ? '<span style="color:' + ink(line) + '">●</span> Edit ' + lineName(line)
       : "Build a line") +
     "</h2>" +
-    detailsButton() +
     '<div class="pair steps">' +
     button(
       "place",
@@ -3475,6 +3474,7 @@ function build() {
             ? "Tap stations in travel order. Tap a street between them to steer the route."
             : "Tap a station, tap the map to bend the track around buildings or along a rail corridor, then tap the next station. Drag bends to ease tight curves.") +
     "</div>" +
+    detailsButton() +
     (line
       ? row(
           "Service",
@@ -4195,35 +4195,6 @@ function network() {
         "</span>"
       : "") +
     "</h2>" +
-    detailsButton() +
-    row(icon(car) + " Cars off the road", num(r.cars)) +
-    (sandbox || !ui.details
-      ? ""
-      : '<div class="ladder" title="Weekday ride milestones and their grants">' +
-    milestones
-      .map(
-        ([n, reward]) =>
-          '<span class="' +
-          ((s.reached || []).includes(n)
-            ? "got"
-            : nextMilestone(s)?.[0] === n
-              ? "next"
-              : "") +
-          '"><b>' +
-          short(n) +
-          "</b>" +
-          (reward ? cash(reward) : "★") +
-          (!(s.reached || []).includes(n) && held([n, reward], r)
-            ? '<i class="gate">' +
-              icon(lock) +
-              Math.round(rules.recovery * 100) +
-              "% fares</i>"
-            : "") +
-          "</span>",
-      )
-      .join("") +
-    "</div>") +
-    (ui.details ? lateList(r) : "") +
     worksPanel() +
     (worn.length > 1
       ? button("renewAll", "Renew " + worn.length + " lines · " + money(renewAll))
@@ -4315,7 +4286,36 @@ function network() {
           "</div>"
         );
       })
-      .join("");
+      .join("") +
+    detailsButton() +
+    row(icon(car) + " Cars off the road", num(r.cars)) +
+    (sandbox || !ui.details
+      ? ""
+      : '<div class="ladder" title="Weekday ride milestones and their grants">' +
+    milestones
+      .map(
+        ([n, reward]) =>
+          '<span class="' +
+          ((s.reached || []).includes(n)
+            ? "got"
+            : nextMilestone(s)?.[0] === n
+              ? "next"
+              : "") +
+          '"><b>' +
+          short(n) +
+          "</b>" +
+          (reward ? cash(reward) : "★") +
+          (!(s.reached || []).includes(n) && held([n, reward], r)
+            ? '<i class="gate">' +
+              icon(lock) +
+              Math.round(rules.recovery * 100) +
+              "% fares</i>"
+            : "") +
+          "</span>",
+      )
+      .join("") +
+    "</div>") +
+    (ui.details ? lateList(r) : "");
   worksWire();
   wireDetails();
   if (s.lines.length) {
