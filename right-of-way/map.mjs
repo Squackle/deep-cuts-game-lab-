@@ -1514,6 +1514,10 @@ export function createMap(canvas, geo, data, s, ui) {
       // Points that follow real track sit between the tapped bends.
       for (const v of via) if (v.length < 3) dot(v, 4, "white", "#18a46f", 2);
     }
+    // A track error: a red ring over where the track runs into a project.
+    if (ui.fault && performance.now() < ui.fault.until) {
+      dot(ui.fault.p, 26, "rgba(214,40,40,0.18)", "#d62828", 4);
+    }
     // An end station dragged toward another station: the stretch it would add.
     if (ui.stretch) {
       c.setLineDash([6, 6]);

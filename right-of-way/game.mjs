@@ -2003,12 +2003,27 @@ const tunnelling = () =>
   (!d.editing || d.mode >= 2) &&
   d.points.length > 0;
 // Surface track can't run through a project. kind: how the path is built.
-const crossesSite = (path, kind = d.method) =>
-  d.mode >= 2 &&
-  kind === "surface" &&
-  s.sites.some(
-    (l) => l.ring && path.some((v, i) => i && band(path[i - 1], v, l.ring)),
-  );
+// Does track on this path run into one of your developments? The spot it
+// first does is kept, so the error can show it (crossed).
+let crossed = null;
+const crossesSite = (path, kind = d.method) => {
+  if (d.mode < 2 || kind !== "surface") return false;
+  for (const l of s.sites)
+    if (l.ring && path.some((v, i) => i && band(path[i - 1], v, l.ring)))
+      return ((crossed = centre(l.ring)), true);
+  return false;
+};
+// A track error: the notice, plus a red ring over the spot the track runs
+// into a development, with the map zoomed to it (Logan, Dec 23 2026).
+function conflict(text) {
+  notify(text);
+  if (!crossed) return;
+  ui.fault = { p: crossed, until: performance.now() + 6000 };
+  hold = performance.now() + 20000;
+  map.focus([crossed]);
+  setTimeout(() => map.render(), 6100);
+}
+const tell = (text) => (/^Track (conflicts|now crosses)/.test(text) ? conflict : notify)(text);
 // Old rail corridors you own (s.rails, ids from corridors.mjs): every one in
 // the sandbox and shared views. The worker keeps its own copy.
 let oldNet = null;
@@ -2091,7 +2106,7 @@ function autoStretch(pos) {
 // Adds a rail stretch and its end station to the route being drawn; false
 // (with a notice) when it can't be built.
 function attachRail(pos, leg, kind) {
-  if (crossesSite(curve(leg, d.mode))) return notify("Track conflicts with a project. Bend around it."), false;
+  if (crossesSite(curve(leg, d.mode))) return conflict("Track conflicts with a project. Bend around it."), false;
   const strip = blocked([curve(leg, d.mode)], d.mode, kind);
   if (strip) return notify(why(strip, d.mode)), false;
   d.legs.push(leg);
@@ -2134,7 +2149,7 @@ function bend(p) {
     }
     const piece = [from, ...along, pos];
     if (crossesSite(piece))
-      return notify("Track conflicts with a project. Bend around it.");
+      return conflict("Track conflicts with a project. Bend around it.");
     const strip = blocked([piece], d.mode, d.method);
     if (strip) return notify(why(strip, d.mode));
     if (
@@ -2294,7 +2309,7 @@ function editStop(pos) {
       : addStop(d, pos, insertion(d.points, pos), leg, d.mode >= 2);
   if (typeof next === "string") return notify(next);
   if (grounded({ ...d, ...next }).some((t) => crossesSite(t, "surface")))
-    return notify("Track conflicts with a project. Choose another alignment.");
+    return conflict("Track conflicts with a project. Choose another alignment.");
   // Only new track is checked; older saves may already cross a runway.
   for (const [i, v] of next.legs.entries()) {
     if (d.legs.includes(v)) continue;
@@ -2360,7 +2375,7 @@ function shareTap(p) {
   const fault = routeFault(next);
   if (fault) {
     ui.sharing = {};
-    return notify(fault);
+    return tell(fault);
   }
   saves?.guard();
   ui.edits.push({ points: d.points, legs: d.legs, kinds: d.kinds });
@@ -2521,7 +2536,7 @@ function stretchTo(hold) {
 // A new set of stops for the route, checked like a tapped station.
 function keepStops(next) {
   if (grounded({ ...d, ...next }).some((t) => crossesSite(t, "surface")))
-    return (notify("Track conflicts with a project. Choose another alignment."), true);
+    return (conflict("Track conflicts with a project. Choose another alignment."), true);
   for (const [i, v] of next.legs.entries()) {
     if (d.legs.includes(v)) continue;
     const strip = blocked([curve(v, d.mode)], d.mode, kindAt({ ...d, ...next }, i));
@@ -2554,7 +2569,7 @@ function shaped(hold, before, dragged) {
     const fault = shapeFault([hold.j, hold.j + 1]);
     if (fault) {
       Object.assign(d, before);
-      notify(fault);
+      tell(fault);
     } else {
       ui.edits.push({ points: before.points, legs: before.legs, kinds: before.kinds });
       notify("Station added to the route");
@@ -2580,7 +2595,7 @@ function shaped(hold, before, dragged) {
   const fault = changed.length ? shapeFault(changed) : "";
   if (fault) {
     Object.assign(d, before);
-    notify(fault);
+    tell(fault);
   } else {
     if (hold.via == null)
       ui.edits.push({ points: before.points, legs: before.legs, kinds: d.kinds });
@@ -2674,7 +2689,7 @@ function selectStation(p) {
             "No connected road path. Check unlocked districts and station locations.",
           );
         if (crossesSite(curve(leg, d.mode)))
-          return notify("Track conflicts with a project. Bend around it.");
+          return conflict("Track conflicts with a project. Bend around it.");
         const strip = blocked([curve(leg, d.mode)], d.mode, d.method);
         if (strip) return notify(why(strip, d.mode));
         d.legs.push(leg);
@@ -3325,7 +3340,7 @@ function build() {
             b = last.leg.at(-1),
             w = pick(last.ways.filter((v) => v.kind === k)),
             leg = w ? w.leg : [a, b];
-          if (crossesSite(curve(leg, d.mode))) notify("Track conflicts with a project. Bend around it.");
+          if (crossesSite(curve(leg, d.mode))) conflict("Track conflicts with a project. Bend around it.");
           else if (blocked([curve(leg, d.mode)], d.mode, k)) notify(why(blocked([curve(leg, d.mode)], d.mode, k), d.mode));
           else {
             d.legs[d.legs.length - 1] = leg;
@@ -3379,7 +3394,7 @@ function build() {
     on("open", () => {
       if (!readFare("ticket", d)) return;
       if (review && grounded(d).some((t) => crossesSite(t, "surface")))
-        return notify("Track now crosses a development. Change the alignment.");
+        return conflict("Track now crosses a development. Change the alignment.");
       if (
         review &&
         review.hits.some((v) =>
