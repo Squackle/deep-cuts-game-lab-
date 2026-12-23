@@ -267,9 +267,11 @@ function notify(t) {
   $("notice").hidden = false;
   message = setTimeout(() => ($("notice").hidden = true), 3400);
 }
+// A new city starts with no land: the first 5 tiles in Expand are free.
 const initial = {
   cash: 850,
-  owned: ["-1,-1", "0,-1", "-1,0", "0,0"],
+  owned: [],
+  free: 5,
   lines: [],
   sites: [],
   drawings: [],
@@ -1045,7 +1047,11 @@ function coachUpdate() {
   $("coachText").textContent =
     typeof step.text === "function" ? step.text(s) : step.text;
   const target = step.target(s);
-  if (target === "use") {
+  if (target === "tab2") {
+    // A new city's free tiles are picked in Expand.
+    if (ui.tab === 2 && !collapsed) $("buy")?.classList.add("glow");
+    else $("tab2").classList.add("glow");
+  } else if (target === "use") {
     // Finished work is put on a line from the Lines tab.
     if (ui.tab === 1 && !collapsed) $("use")?.classList.add("glow");
     else $("tab1").classList.add("glow");
@@ -1247,12 +1253,13 @@ function botTiles(line) {
   return [...out].filter((k) => !s.owned.includes(k));
 }
 function botPrice(line) {
-  const need = botTiles(line);
+  const need = botTiles(line),
+    prices = need.map((k) => district(k).cost).sort((a, b) => b - a);
+  // The computer's city starts with 5 free tiles too.
+  prices.splice(0, s.free || 0);
   return {
     need,
-    cost:
-      quote(line, [...s.owned, ...need]).cost +
-      need.reduce((a, k) => a + district(k).cost, 0),
+    cost: quote(line, [...s.owned, ...need]).cost + prices.reduce((a, v) => a + v, 0),
   };
 }
 // A planned line on real streets (bus, BRT) or straight elevated track, with
@@ -1370,6 +1377,7 @@ function planLine() {
     const { c, mode, line, need, cost, months } = pick;
     s.cash -= cost;
     s.owned.push(...need);
+    if (s.free) s.free = Math.max(0, s.free - need.length);
     for (const p of line.points)
       if (!s.stations.some((v) => distance(v.p, p) < 1))
         s.stations.push({ p, plan: true });
@@ -3274,11 +3282,19 @@ function expand() {
     h += v.h;
     w += v.w;
   }
+  // Free tiles (a new city's first 5) go to the dearest picks.
+  const free = Math.min(s.free || 0, picks.length);
+  cost -= picks
+    .map((k) => district(k).cost)
+    .sort((a, b) => b - a)
+    .slice(0, free)
+    .reduce((a, v) => a + v, 0);
   const railCost = rails.reduce((a, c) => a + priceOf(c), 0),
     count = picks.length + rails.length;
   $("panel").innerHTML =
     "<h2>Expand territory</h2>" +
     row("Owned districts", s.owned.length) +
+    (s.free ? row("Free tiles", s.free) : "") +
     (corridors.length
       ? row(
           '<span title="Abandoned rail lines you can buy whole">' + icon(railIcon) + " Old rail</span>",
@@ -3315,7 +3331,7 @@ function expand() {
           .join("") +
         button(
           "buy",
-          "Buy " + count + " · " + money(cost + railCost),
+          "Buy " + count + " · " + (cost + railCost > 0 ? money(cost + railCost) : "Free"),
           "primary",
         ) +
         "</div>"
@@ -3337,15 +3353,16 @@ function expand() {
     panel();
     map.render();
   });
-  if (count) on("buy", () => checkout(picks, cost, rails));
+  if (count) on("buy", () => checkout(picks, cost, rails, free));
 }
-function checkout(picks, cost, rails = []) {
+function checkout(picks, cost, rails = [], free = 0) {
   if (!picks.length && !rails.length) return;
   const total = cost + rails.reduce((a, c) => a + priceOf(c), 0);
   const short = shortfall(total);
   if (short) return notify(short);
   s.cash -= total;
   s.owned.push(...picks);
+  if (free) s.free -= free;
   if (rails.length) {
     s.rails = [...(s.rails || []), ...rails.map((c) => c.id)];
     own();

@@ -97,8 +97,8 @@ for (const [name, options] of Object.entries(sizes))
     if (await page.locator("dialog[open]").count())
       await page.locator("#close").click();
     const coach = page.locator("#coach");
-    await coach.filter({ hasText: "1/4" }).waitFor();
-    assert.equal((await coach.innerText()).match(/\d\/4/g).length, 1);
+    await coach.filter({ hasText: "1/5" }).waitFor();
+    assert.equal((await coach.innerText()).match(/\d\/5/g).length, 1);
     assert.match(await page.locator("#rides").innerText(), /0\s*\/\s*1k/);
     await shot("1-coach");
 
@@ -116,8 +116,28 @@ for (const [name, options] of Object.entries(sizes))
     }, stops);
     const tap = ([x, y]) =>
       options.hasTouch ? page.touchscreen.tap(x, y) : page.mouse.click(x, y);
+    // A new city has no land: pick the four tiles around downtown in
+    // Expand, free (the first 5 are).
+    assert.ok(await page.locator("#tab2.glow").count(), "Expand is highlighted");
+    await page.locator("#tab2").click();
+    const tiles = await page.evaluate((pts) => {
+      const c = document.getElementById("map").getBoundingClientRect();
+      const phone = c.width <= 760;
+      const z = Math.min((phone ? c.width * 0.94 : c.width - 340) / 8800, c.height / 8500);
+      const cx = phone ? c.width / 2 : (c.width + 320) / 2,
+        cy = c.height * (phone ? 0.37 : 0.5);
+      return pts.map(([a, b]) => [c.left + cx + a * z, c.top + cy + b * z]);
+    }, [[-600, -600], [600, -600], [-600, 600], [600, 600]]);
+    for (const p of tiles) await tap(p);
+    const buy = page.locator("#buy");
+    await buy.filter({ hasText: "Free" }).waitFor();
+    await buy.click();
+    const land = await page.evaluate(() => JSON.parse(localStorage.getItem("right-of-way.tx.1") || "{}"));
+    assert.deepEqual([land.owned?.length, land.free, land.cash], [4, 1, 850], "four free tiles");
+    await page.locator("#tab0").click();
+    await coach.filter({ hasText: "2/5" }).waitFor();
     for (const p of toScreen) await tap(p);
-    await coach.filter({ hasText: "2/4" }).waitFor();
+    await coach.filter({ hasText: "3/5" }).waitFor();
     assert.ok(
       await page.locator("#connect.glow").count(),
       "Connect is highlighted",
@@ -138,7 +158,7 @@ for (const [name, options] of Object.entries(sizes))
     await tap(toScreen[1]);
     const open = page.locator("#open");
     await open.waitFor();
-    await coach.filter({ hasText: "3/4" }).waitFor();
+    await coach.filter({ hasText: "4/5" }).waitFor();
     // The estimate arrives from the background forecast worker.
     await page
       .locator("#openRides")
@@ -183,7 +203,7 @@ for (const [name, options] of Object.entries(sizes))
     await shot("2b-confirm");
     await open.click();
     await page.locator("#sp2").click();
-    await coach.filter({ hasText: "4/4" }).waitFor();
+    await coach.filter({ hasText: "5/5" }).waitFor();
     // Once built, put it on a new line from the Lines tab.
     const use = page.locator("#use");
     await use.waitFor({ timeout: 20000 });
