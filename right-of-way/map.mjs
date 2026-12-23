@@ -813,18 +813,17 @@ export function createMap(canvas, geo, data, s, ui) {
           g.restore();
           stroke(v.runs, "#294246", 10);
         }
-      // Deep tunnels sit in a soft grey band instead of white casing (Logan).
-      for (const v of groups) stroke(v.runs, v.k === "deep" && !dashed ? "#7d878f59" : "#fff", v.k === "deep" && !dashed ? 11 : 8);
+      // Deep tunnels sit under a soft grey band (Logan: "a dashed line ...
+      // an opaque gray filter"); other track keeps its white casing.
+      for (const v of groups) stroke(v.runs, v.k === "deep" ? "#9aa1a9b0" : "#fff", v.k === "deep" ? 10 : 8);
     }
     if (phase === "under") return;
     for (const v of groups) {
-      const deep = v.k === "deep" && !dashed;
       if (dashed) g.setLineDash([9, 5]);
-      else if (deep) g.setLineDash([12, 7]);
-      else if (below(v.k)) g.setLineDash([14, 3]);
+      else if (below(v.k)) g.setLineDash(v.k === "cut" ? [14, 3] : [10, 7]);
       stroke(v.runs, col, 5);
-      // Deep: a grey veil over the dashes, so the line reads as underground.
-      if (deep) stroke(v.runs, "#8c959c8c", 5);
+      // A grey wash over a deep tunnel's dashes, so it reads as underground.
+      if (v.k === "deep" && !dashed) stroke(v.runs, "rgba(110,118,128,0.5)", 5);
       g.setLineDash([]);
     }
     g.lineDashOffset = 0;
@@ -1569,6 +1568,17 @@ export function createMap(canvas, geo, data, s, ui) {
       }
       // Points that follow real track sit between the tapped bends.
       for (const v of via) if (v.length < 3) dot(v, 4, "white", "#18a46f", 2);
+    }
+    // A track error: a red ring over where the track runs into a project.
+    if (ui.fault && performance.now() < ui.fault.until) {
+      dot(ui.fault.p, 26, "rgba(214,40,40,0.18)", "#d62828", 4);
+    }
+    // An end station dragged toward another station: the stretch it would add.
+    if (ui.stretch) {
+      c.setLineDash([6, 6]);
+      path(ui.stretch, "#18a46f", 4);
+      c.setLineDash([]);
+      dot(ui.stretch[1], 6, "white", "#18a46f", 2);
     }
     // Sharing track: the line to share glows under the draft and the stop
     // tapped first is ringed until the second.
