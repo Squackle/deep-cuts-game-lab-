@@ -109,7 +109,7 @@ export function validSite(p, s, water) {
     if (
       grounded(line).some((t) => t.some((v, i) => i && band(t[i - 1], v, p)))
     )
-      return "Keep clear of surface track.";
+      return "Keep clear of track above the ground or in cut and cover.";
   return "";
 }
 
@@ -215,7 +215,10 @@ export function districtPrice(k, people = 0) {
     Math.round(people / rules.districtPeople),
   );
 }
-// A rail line's ground-level track, as one path per run of surface legs.
+// A rail line's track that needs its own strip of land, as one path per run
+// of legs: at ground level, in cut and cover and on a viaduct alike, every
+// building in the way is bought and knocked down. Only a deep tunnel passes
+// under them (Logan, Dec 23 2026: price track by what it crosses).
 export function grounded(line) {
   if (line.mode < 2) return [];
   const legs =
@@ -225,14 +228,20 @@ export function grounded(line) {
   const out = [];
   let run = null;
   legs.forEach((leg, i) => {
-    if (kindAt(line, i) !== "surface") return (run = null);
+    if (kindAt(line, i) === "deep") return (run = null);
     if (!run) out.push((run = [leg[0]]));
     run.push(...curve(leg, line.mode).slice(1));
   });
   return out;
 }
 // Buyout review. A rail path may hold nulls between runs of surface track.
-export function impact(path, rail, db, cleared) {
+// street(p): true where a rail strip runs along a public street, whose land
+// costs nothing to use (cut and cover or a viaduct along a wide road is how
+// real lines are built cheaply).
+// beside(a, b): true where a stretch runs on a real railway's right of way
+// (working or abandoned): the buildings beside the track stay, since the
+// railway's own strip is already clear (Logan, Dec 23 2026).
+export function impact(path, rail, db, cleared, street = null, beside = null) {
   const hits = new Map();
   let land = 0;
   if (rail) {
@@ -240,10 +249,15 @@ export function impact(path, rail, db, cleared) {
       const a = path[i - 1],
         b = path[i];
       if (!a || !b) continue;
+      const m = Math.ceil(distance(a, b) / 100);
+      for (let j = 0; j < m; j++) {
+        const p = a.map((v, k) => v + ((b[k] - v) * (j + 0.5)) / m);
+        if (!street?.(p)) land += (landRate(p) * distance(a, b) * 20 * sqft) / m;
+      }
+      if (beside?.(a, b)) continue;
       const n = Math.ceil(distance(a, b) / 500);
       for (let j = 0; j < n; j++) {
         const p = a.map((v, k) => v + ((b[k] - v) * (j + 0.5)) / n);
-        land += (landRate(p) * distance(a, b) * 20 * sqft) / n;
         db.query([p[0] - 260, p[1] - 260, p[0] + 260, p[1] + 260], (v) => {
           if (!cleared.has(v.id) && !hits.has(v.id) && band(a, b, v.ring))
             hits.set(v.id, v);

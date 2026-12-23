@@ -117,10 +117,34 @@ for (const [name, viewport] of [
     await page.locator("aside").waitFor({ state: "hidden" });
     // Speed: pause holds the month, fast plays on.
     await page.click("#sp0");
-    const held = (await watched(page)).month;
+    // The month from the page itself: watch saves only every few seconds.
+    const month = () => page.evaluate(() => window.__rightOfWayWatch().month);
+    const held = await month();
     await page.waitForTimeout(2500);
-    assert.equal((await watched(page)).month, held, "paused");
+    assert.equal(await month(), held, "paused");
     await page.click("#sp2");
+    // Smooth (Logan: "buttery smooth, like 60 frames per second. OK, maybe
+    // like 45"): frame times over 20 s at full speed while the computer
+    // plans, builds and opens blocks. Long frames are stutters.
+    await page.evaluate(() => {
+      const f = (window.__frames = []);
+      let last = performance.now();
+      const tick = (now) => {
+        f.push(now - last);
+        last = now;
+        if (f.length < 100000) requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+    });
+    await page.waitForTimeout(20000);
+    const frames = await page.evaluate(() => window.__frames.slice(1).sort((a, b) => a - b));
+    const pct = (q) => Math.round(frames[Math.floor(q * (frames.length - 1))]),
+      slow = frames.filter((v) => v > 50).length / frames.length;
+    console.log(
+      "FRAMES " + name + ": " + frames.length + " in 20 s, median " + pct(0.5) + " ms, p95 " + pct(0.95) + " ms, max " + Math.round(frames.at(-1)) + " ms, over 50 ms " + (slow * 100).toFixed(1) + "% · " + JSON.stringify(await page.evaluate(() => window.__rightOfWayWatch?.())).slice(0, 300),
+    );
+    assert.ok(slow < 0.05, "fewer than 5% of frames over 50 ms: " + (slow * 100).toFixed(1) + "%");
+    assert.ok(frames.at(-1) < 400, "no long stall: " + Math.round(frames.at(-1)) + " ms");
     if (name === "computer") {
       // Like a developer, it builds by its busy stations, and stays solvent.
       await page.waitForFunction((k) => JSON.parse(localStorage.getItem(k) || "{}").sites?.length > 0, WATCH, {

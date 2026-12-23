@@ -51,6 +51,7 @@ import {
 import { compare, reach as jobsWithin } from "./reach.mjs";
 import { createTiming } from "./timing.mjs";
 import { blocked, runwayAt, why } from "./airports.mjs";
+import { pick, track as trackOf, withBought } from "./ways.mjs";
 import { below, kindAt, kindsOf, levels, names, summary, tidy } from "./depth.mjs";
 import {
   checkGoals,
@@ -401,7 +402,18 @@ for (const lot of s.sites)
   if (lot.phase === "open") (lot.refit ??= s.month), (lot.built ??= s.month);
 if (!sandbox) for (const l of s.lines) l.renewed ??= s.month;
 let resetting = false;
+// Watch saves at most every 3 seconds: writing the whole city each month
+// can take longer than a frame.
+let saveLater = 0;
 function save() {
+  if (resetting || !key) return;
+  if (watching) {
+    saveLater ||= setTimeout(() => ((saveLater = 0), write()), 3000);
+    return;
+  }
+  write();
+}
+function write() {
   if (resetting || !key) return;
   try {
     // Old backups make way when storage is full.
@@ -567,6 +579,8 @@ async function start() {
     region.counties.length +
     " counties).";
   roads = streets(graph);
+  // Build the street lookup grid while idle, not on the first tap.
+  (window.requestIdleCallback || setTimeout)(() => roads.snap([0, 0], 1));
   data.walk = walkGraph(graph, noWalk ? new Uint8Array(noWalk) : null);
   db = ui.db = footprints(buildings);
   for (const site of s.sites)
@@ -595,6 +609,7 @@ async function start() {
       graph: graph.slice(0),
       walk: data.walk,
       old: rails?.old || null,
+      rails: rails ? { freight: rails.freight, passenger: rails.passenger } : null,
     });
     loadData = { kind: "load", zones, od, walk: data.walk, old: rails?.old || null };
     own();
@@ -665,6 +680,11 @@ function ask(message) {
   return id;
 }
 function heard({ data: m }) {
+  if (tracking.has(m.id)) {
+    const done = tracking.get(m.id);
+    tracking.delete(m.id);
+    return done(m.track || null);
+  }
   if (pending?.id === m.id) {
     const p = pending;
     pending = null;
@@ -711,7 +731,8 @@ function finish(quiet) {
     return;
   }
   status();
-  panel();
+  // Watch keeps the side panel hidden unless the finances are open.
+  if (!watching || document.body.classList.contains("ledger")) panel();
   map.render();
   save();
 }
@@ -1121,8 +1142,10 @@ function coachUpdate() {
 }
 function month() {
   s.month++;
+  // Watch runs fast: a forecast still in the worker isn't forced here on the
+  // main thread (that stalled frames); last month's stands in.
   const cut = s.cut,
-    booked = now();
+    booked = watching && pending && results ? results : now();
   // Vehicles follow last month's riders; running costs follow the vehicles.
   const fleet = adjust(s, booked),
     // Lines that only ran their vehicles more often add none: no notice.
@@ -1293,12 +1316,10 @@ function month() {
 // one line at a time, the best kind it can pay for. It borrows when a project
 // returns more a year than the loan costs and the bank allows it, and repays
 // once cash is comfortable.
+// The latest forecast the worker sent, without forcing a new one on the main
+// thread (now() would run a whole forecast here and stall the frame).
+const seen = () => results;
 const bot = { skip: new Set(), H: null, P: null, D: null, target: null, next: 0, busy: false };
-const straight = (points) => points.slice(1).map((p, i) => [points[i], p]);
-function botLine(mode, points, legs) {
-  const method = mode < 2 ? "road" : "elevated";
-  return { mode, points, legs, method, kinds: legs.map(() => method), fare: fares[mode] };
-}
 // Districts a line's track crosses that the computer doesn't own yet.
 function botTiles(line) {
   const out = new Set();
@@ -1322,131 +1343,89 @@ function botPrice(line) {
     cost: quote(line, [...s.owned, ...need]).cost + prices.reduce((a, v) => a + v, 0),
   };
 }
-// A planned line on real streets (bus, BRT) or straight elevated track, with
-// what it costs, or null when it can't be built.
-function botPlan(c, mode) {
-  let points = c.points(mode),
-    legs = straight(points);
-  if (mode < 2) {
-    const at = points
-      .map((p) => roads.snap(p, 300))
-      .filter((v, i, a) => v >= 0 && v !== a[i - 1]);
-    points = at.map((i) => roads.point(i));
-    legs = [];
-    for (let i = 1; i < at.length && legs; i++) {
-      const r = roads.route(at[i - 1], at[i], null);
-      if (r?.length > 1) legs.push(r);
-      else legs = null;
-    }
-    // A street route over 1.3 times the straight line zigzags: not a line.
-    const km = (legs || []).reduce((a, g) => a + g.slice(1).reduce((b, v, j) => b + distance(g[j], v), 0), 0);
-    if (!legs || points.length < 2 || km > 1.3 * distance(points[0], points.at(-1)))
-      return null;
+// A planned line's track comes from ways.mjs, in the worker when there is
+// one so the map keeps moving: bus and BRT on real streets, rail stretch by
+// stretch the cheapest realistic way. done(track or null).
+let botRails = null,
+  botOld = null;
+const tracking = new Map();
+function botTrack(mode, points, done) {
+  const owned = [...s.owned],
+    mine = s.rails || [];
+  if (sim) {
+    const id = ask({ kind: "track", mode, points, owned, mine });
+    tracking.set(id, done);
+    return;
   }
-  let line = botLine(mode, points, legs),
-    buy = [];
-  if (mode >= 2) {
-    // Rail: each stretch takes the cheapest realistic way (railWay).
-    const ways = [];
-    for (let i = 1; i < points.length; i++) {
-      const w = railWay(points[i - 1], points[i], mode);
-      if (!w) return null;
-      ways.push(w);
+  if (railData) {
+    botRails ||= railGraph({ freight: railData.freight, passenger: railData.passenger });
+    botOld ||= railData.old ? railGraph({ old: railData.old }) : null;
+  }
+  done(trackOf({ roads, rails: botRails, old: botOld, owned, mine }, mode, points));
+}
+// What a stretch's own strip costs: the land (free along a public street)
+// and every building in the way, bought and knocked down, unless it runs in
+// a deep tunnel under them (land.mjs impact, grounded).
+const onStreet = (p) => !!roads?.near(p, 10);
+// On a real railway's right of way (within 25 m of its track at both ends
+// and the middle), or along an old corridor: nothing beside it is knocked down.
+function onRailway(a, b) {
+  if (!railData) return false;
+  const g = railNet || (botRails ||= railGraph({ freight: railData.freight, passenger: railData.passenger })),
+    m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2],
+    on = (p) => !!(nearest(g, p, 25) || corridorAt(p[0], p[1]));
+  return on(a) && on(b) && on(m);
+}
+function stripCost(leg, kind, mode) {
+  if (kind === "deep" || !db) return 0;
+  const v = impact(curve(leg, mode), true, db, cleared, onStreet, onRailway);
+  return v.cost + v.clear;
+}
+// Picks each stretch's way with its strip priced, about 6 ms a frame.
+function pickTrack(t, mode, done) {
+  if (!t || !t.options) return done(t);
+  const legs = [],
+    kinds = [],
+    buy = new Set();
+  let more = 0,
+    i = 0;
+  const slice = () => {
+    const t0 = performance.now();
+    while (i < t.options.length && performance.now() - t0 < 6) {
+      const w = pick(t.options[i++], (w) => stripCost(w.leg, w.kind, mode));
+      if (!w) return done(null);
+      legs.push(w.leg);
+      kinds.push(w.kind);
+      more += w.total - w.cost;
+      w.buy.forEach((id) => buy.add(id));
     }
-    buy = [...new Set(ways.flatMap((w) => w.buy))];
-    const kinds = ways.map((w) => w.kind),
-      count = (k) => kinds.filter((v) => v === k).length;
+    if (i < t.options.length) return setTimeout(slice, 0);
+    done({ points: t.points, legs, kinds, buy: [...buy], more });
+  };
+  slice();
+}
+// What a track costs to build, with the districts and old corridors it needs.
+function botPlan(mode, t) {
+  if (!t) return null;
+  const count = (k) => t.kinds.filter((v) => v === k).length,
     line = {
-      ...line,
-      legs: ways.map((w) => w.leg),
-      kinds,
-      method: ["surface", "cut", "deep", "elevated"].reduce((a, k) => (count(k) > count(a) ? k : a)),
-    };
-  } else if (blocked(legs, mode, line.method)) return null;
-  const { need, cost } = withBought(buy, () => botPrice(line));
+      mode,
+      points: t.points,
+      legs: t.legs,
+      kinds: t.kinds,
+      method: mode < 2 ? "road" : ["surface", "cut", "deep", "elevated"].reduce((a, k) => (count(k) > count(a) ? k : a)),
+      fare: fares[mode],
+    },
+    mine = s.rails || [],
+    buy = t.buy || [];
+  const { need, cost } = withBought(mine, buy, () => botPrice(line));
   return {
     line,
     need,
     buy,
-    cost: cost + buy.reduce((a, id) => a + priceOf(byId(id)), 0),
-    months: withBought(buy, () => buildMonths(mode, pace(line), quote(line, s.owned).km)),
+    cost: cost + (t.more || 0) + buy.reduce((a, id) => a + priceOf(byId(id)), 0),
+    months: withBought(mine, buy, () => buildMonths(mode, pace(line), quote(line, s.owned).km)),
   };
-}
-// Prices as if these old corridors were bought too.
-function withBought(ids, fn) {
-  if (!ids.length) return fn();
-  setBought([...(s.rails || []), ...ids]);
-  try {
-    return fn();
-  } finally {
-    setBought(sandbox ? "all" : s.rails || []);
-  }
-}
-// One stretch of rail between two stations, the way an agency would: along
-// an old (abandoned) rail corridor or beside a working railway where one
-// runs, cut and cover under the streets, or a deep tunnel straight under
-// everything (or elevated straight above). Of the ways within 15% of the
-// fastest, the cheapest wins. A way over 1.35 times the straight distance is
-// a detour and isn't weighed.
-let botRails = null;
-const wayCache = new Map();
-function railWay(a, b, mode) {
-  const id = a.join() + ">" + b.join() + ":" + mode + ":" + (s.rails || []).length;
-  if (!wayCache.has(id)) {
-    if (wayCache.size > 2000) wayCache.clear();
-    wayCache.set(id, findWay(a, b, mode));
-  }
-  return wayCache.get(id);
-}
-function findWay(a, b, mode) {
-  const straightKm = distance(a, b),
-    ways = [];
-  const length = (leg) => leg.slice(1).reduce((s2, v, j) => s2 + distance(leg[j], v), 0);
-  const tryLeg = (leg, kind, buy = []) => {
-    leg = leg.map((p) => p.map(Math.round));
-    if (leg.length < 2 || length(leg) > 1.35 * straightKm + 200) return;
-    if (blocked([leg], mode, kind)) return;
-    const l = { mode, points: [a, b], legs: [leg], kinds: [kind], method: kind, fare: fares[mode] },
-      q = withBought(buy, () => quote(l, s.owned));
-    ways.push({
-      leg,
-      kind,
-      buy,
-      cost: q.cost + buy.reduce((s2, id) => s2 + priceOf(byId(id)), 0),
-      time: q.times.at(-1),
-    });
-  };
-  // Old corridors: buy the ones the stretch runs on.
-  const old = corridorNet(),
-    o = old && follow(old, a, b, 400);
-  if (o) {
-    const ids = new Set();
-    for (const [x, y] of o) {
-      const c = corridorAt(x, y);
-      if (c && !owns(c)) ids.add(c.id);
-    }
-    tryLeg([a, ...o, b], "surface", [...ids]);
-  }
-  // Beside a working railway, on its right of way.
-  if (railData) {
-    botRails ||= railGraph(railData);
-    const r = follow(botRails, a, b, 400);
-    if (r) tryLeg([a, ...r, b], "surface");
-  }
-  // Cut and cover under the streets (city stretches, up to 8 km).
-  const i = straightKm < 8000 ? roads.snap(a, 300) : -1,
-    j = i >= 0 ? roads.snap(b, 300) : -1;
-  if (i >= 0 && j >= 0 && i !== j) {
-    const r = roads.route(i, j, null);
-    if (r?.length > 1) tryLeg([a, ...r, b], "cut");
-  }
-  tryLeg([a, b], "deep");
-  tryLeg([a, b], "elevated");
-  if (!ways.length) return null;
-  const fast = Math.min(...ways.map((w) => w.time));
-  return ways
-    .filter((w) => w.time <= fast * 1.15 + 0.5)
-    .reduce((x, y) => (y.cost < x.cost ? y : x));
 }
 function autoplay() {
   let changed = false;
@@ -1472,7 +1451,7 @@ function autoplay() {
   }
   // Repay a loan step once cash sits well above the reserve.
   if (s.debt > 0 && s.cash > reserve + 3 * rules.loanStep && repay(s)) changed = true;
-  if (changed) (save(), refresh(), worksBadge());
+  if (changed) (save(), refreshLater(), worksBadge());
   if (bot.busy) return;
   if (!courtEmployer()) {
     // Two lines may be built at once, three once the treasury is large.
@@ -1510,7 +1489,7 @@ function devGain(areas, points, before) {
 // What the computer's open buildings earn a year on what they cost (rent less
 // tax and upkeep), 4.5–12%; 6% before it has any.
 function portfolioYield() {
-  const r = now(),
+  const r = seen(),
     open = s.sites.filter((v) => v.phase === "open" && v.spent),
     spent = open.reduce((a, v) => a + v.spent + (v.cost || 0) + (v.clear || 0), 0);
   if (!r || spent < 50) return 0.06;
@@ -1518,17 +1497,17 @@ function portfolioYield() {
 }
 // What the computer could borrow now, and whether a project earning profit a
 // month on cost beats the loan rate with a margin.
-const room = () => (now() ? credit(s, now()) : 0);
+const room = () => (seen() ? credit(s, seen()) : 0);
 function borrowFor(cost) {
   const short = Math.ceil((cost + reserve - s.cash) / rules.loanStep) * rules.loanStep;
   if (short <= 0) return true;
   if (short > room()) return false;
-  borrow(s, now(), short);
+  borrow(s, seen(), short);
   return true;
 }
 function priorities() {
   const D = (bot.D ||= downtown((bot.H ||= hubs(data, 60)))),
-    r = now(),
+    r = seen(),
     dirs = new Set();
   let cross = 0,
     regional = 0;
@@ -1632,21 +1611,21 @@ function courtEmployer() {
     sound.play("built");
   }
   save();
-  refresh();
+  refreshLater();
   return true;
 }
 // Forecast the shortlisted ideas one at a time in the worker, then build the
 // one that earns the most (choose() in watch.mjs). Nothing fits: develop land
 // and look again a year later.
 function planLine() {
-  if (!now()) return;
+  if (!seen()) return;
   bot.H ||= hubs(data, 60);
   bot.P ||= people(data);
   bot.D ||= downtown(bot.H);
   const budget = s.cash - reserve + room(),
     tries = [],
-    // Plans are worked out one idea and service at a time, a frame apart,
-    // so the map keeps moving while the computer thinks.
+    // Tracks are searched one idea and service at a time in the worker, so
+    // the map keeps moving while the computer thinks.
     jobs = shortlist(ideas(s, data, { skip: bot.skip, H: bot.H, P: bot.P, D: bot.D })).flatMap((c) =>
       c.modes.map((mode) => ({ c, mode })),
     ),
@@ -1656,16 +1635,18 @@ function planLine() {
   const gather = () => {
     const job = jobs.shift();
     if (!job) return weigh();
-    const t0 = performance.now(),
-      plan = botPlan(job.c, job.mode);
-    ms += performance.now() - t0;
-    bot.slow = Math.max(bot.slow || 0, Math.round(performance.now() - t0));
-    if (plan && plan.cost <= budget) tries.push({ c: job.c, mode: job.mode, ...plan });
-    // An idea no service can build at all is dropped for good.
-    const left = (none.get(job.c) ?? job.c.modes.length) - (plan ? job.c.modes.length : 1);
-    none.set(job.c, left);
-    if (left === 0) bot.skip.add(job.c.id);
-    setTimeout(gather, 0);
+    botTrack(job.mode, job.c.points(job.mode), (raw) => pickTrack(raw, job.mode, (t) => {
+      const t0 = performance.now(),
+        plan = botPlan(job.mode, t);
+      ms += performance.now() - t0;
+      bot.slow = Math.max(bot.slow || 0, Math.round(performance.now() - t0));
+      if (plan && plan.cost <= budget) tries.push({ c: job.c, mode: job.mode, ...plan });
+      // An idea no service can build at all is dropped for good.
+      const left = (none.get(job.c) ?? job.c.modes.length) - (plan ? job.c.modes.length : 1);
+      none.set(job.c, left);
+      if (left === 0) bot.skip.add(job.c.id);
+      setTimeout(gather, 0);
+    }));
   };
   const weigh = () => {
   bot.busy = false;
@@ -1677,7 +1658,7 @@ function planLine() {
     return develop();
   }
   bot.busy = true;
-  const base = now(),
+  const base = seen(),
     net = (t) => (t.revenue || 0) + (t.grant || 0) - (t.expense || 0),
     before = base.stats.reduce((a, t) => a + net(t), 0);
   let i = 0;
@@ -1734,6 +1715,12 @@ function planLine() {
     }
     const { c, mode, line, need, cost, months, buy } = pick;
     s.cash -= cost;
+    // Buildings in the way of track that isn't deep are bought and cleared.
+    const runs = grounded(line);
+    if (runs.length && db) {
+      const v = impact(runs.flatMap((r, i) => (i ? [null, ...r] : r)), true, db, cleared, onStreet, onRailway);
+      if (v.hits.length) demolish(v.hits, track(line));
+    }
     s.owned.push(...need);
     if (buy?.length) (s.rails = [...(s.rails || []), ...buy]), own();
     if (s.free) s.free = Math.max(0, s.free - need.length);
@@ -1769,7 +1756,7 @@ function planLine() {
     sound.play("dig");
     drilling();
     save();
-    refresh();
+    refreshLater();
     worksBadge();
   };
   step();
@@ -1791,59 +1778,86 @@ const botPlans = [
   { use: 3, stories: 12, coverage: 55, share: 50 },
 ];
 function develop() {
-  if (!now()) return;
+  if (!seen() || bot.busy) return;
   const many = s.cash > 2000 ? 3 : s.cash > 600 ? 2 : 1;
   if (many === 1 && s.month % 2) return;
+  // Lots are weighed a few at a time, about 6 ms a frame, so the map keeps
+  // moving; the forecast after the new blocks runs once, in the worker.
+  bot.busy = true;
   const added = new Map();
-  for (let i = 0; i < many && developOne(added); i++);
+  let built = 0;
+  const end = () => {
+    bot.busy = false;
+    if (built) (save(), refreshLater());
+    think();
+  };
+  const round = () => {
+    const c = built < many && lotJobs(added);
+    if (!c) return end();
+    let best = null;
+    const slice = () => {
+      const t0 = performance.now();
+      while (c.jobs.length && performance.now() - t0 < 6) best = weighLot(c.jobs.pop(), best, added, c.purse);
+      if (c.jobs.length) return setTimeout(slice, 0);
+      if (best && buildBlock(best, added)) (built++, round());
+      else end();
+    };
+    slice();
+  };
+  round();
 }
-function developOne(added) {
-  const r = now(),
+// Lots to weigh around the busiest stations with room: two distances, two
+// lot sizes, eight directions each.
+function lotJobs(added) {
+  const r = seen(),
     open = s.lines.flatMap((l) => l.points),
-    // Each block on its own lot, clear of the others (no overlap).
-    near = (p, d) => s.sites.some((v) => distance(v.p, p) < d),
     extra = (a) => added.get(a) || 0,
-    spots = (r.areas || [])
-      .filter((a) => a.built + a.pipeline + extra(a) + 600 < roomWith(a) && open.some((p) => distance(p, a.p) < 100))
-      .sort((a, b) => b.riders - a.riders)
-      .slice(0, 6),
     purse = s.cash - reserve + room();
-  if (purse < 40) return false;
-  let best = null;
-  for (const a of spots)
-    for (const d of [110, 190])
-      for (const side of [60, 85])
-        for (let k = 0; k < 8; k++) {
-          const ang = (k * Math.PI) / 4 + d,
-            o = botLot([a.p[0] + d * Math.cos(ang), a.p[1] + d * Math.sin(ang)], side);
-          if (!o || near(o.p, side + 40)) continue;
-          const { ring, p: c, v } = o,
-            u = uplift(c, s.lines, s.month),
-            m2 = area(ring);
-          for (const plan of botPlans) {
-            const q = project(m2, plan),
-              used = (a.built + a.pipeline + extra(a) + q.residents + q.jobs) / roomWith(a, q);
-            if (used > 1) continue;
-            const total = o.total + q.cost,
-              rent = rentRoll(
-                { p: c, ring, land: v.land, ...q, plan, phase: "open", occupancy: 0.94 * fit(used).cap, spent: q.cost, refit: s.month },
-                u,
-                { used },
-                s.month,
-              ).net,
-              yearly = (rent * 12) / total,
-              // Yield first; more homes and jobs by a station (more riders)
-              // break near ties.
-              score = yearly * (1 + 0.1 * Math.min(1, (q.residents + q.jobs) / 3000)),
-              own = total < s.cash - reserve;
-            if ((own ? yearly >= 0.045 : yearly >= 0.065 && total < purse) && (!best || score > best.score))
-              best = { a, ring, c, q, v, plan, land: o.land, total, yearly, score };
-          }
-        }
-  if (!best) return false;
+  if (!r || purse < 40) return null;
+  const spots = (r.areas || [])
+    .filter((a) => a.built + a.pipeline + extra(a) + 600 < roomWith(a) && open.some((p) => distance(p, a.p) < 100))
+    .sort((a, b) => b.riders - a.riders)
+    .slice(0, 6);
+  const jobs = [];
+  for (const a of spots) for (const d of [110, 190]) for (const side of [60, 85]) for (let k = 0; k < 8; k++) jobs.push({ a, d, side, k });
+  return jobs.length ? { jobs: jobs.reverse(), purse } : null;
+}
+// One lot, every block kind on it; returns the better of it and best.
+function weighLot({ a, d, side, k }, best, added, purse) {
+  const ang = (k * Math.PI) / 4 + d,
+    o = botLot([a.p[0] + d * Math.cos(ang), a.p[1] + d * Math.sin(ang)], side);
+  // Each block on its own lot, clear of the others (no overlap).
+  if (!o || s.sites.some((v) => distance(v.p, o.p) < side + 40)) return best;
+  const extra = added.get(a) || 0,
+    { ring, p: c, v } = o,
+    u = uplift(c, s.lines, s.month),
+    m2 = area(ring);
+  for (const plan of botPlans) {
+    const q = project(m2, plan),
+      used = (a.built + a.pipeline + extra + q.residents + q.jobs) / roomWith(a, q);
+    if (used > 1) continue;
+    const total = o.total + q.cost,
+      rent = rentRoll(
+        { p: c, ring, land: v.land, ...q, plan, phase: "open", occupancy: 0.94 * fit(used).cap, spent: q.cost, refit: s.month },
+        u,
+        { used },
+        s.month,
+      ).net,
+      yearly = (rent * 12) / total,
+      // Yield first; more homes and jobs by a station (more riders) break
+      // near ties.
+      score = yearly * (1 + 0.1 * Math.min(1, (q.residents + q.jobs) / 3000)),
+      own = total < s.cash - reserve;
+    if ((own ? yearly >= 0.045 : yearly >= 0.065 && total < purse) && (!best || score > best.score))
+      best = { a, ring, c, q, v, plan, land: o.land, total, yearly, score };
+  }
+  return best;
+}
+function buildBlock(best, added) {
   const { ring, c, q, v, plan, land, total } = best;
+  if (s.sites.some((x) => distance(x.p, c) < 40)) return false;
   if (total > s.cash - reserve && !borrowFor(total)) return false;
-  added.set(best.a, extra(best.a) + q.residents + q.jobs);
+  added.set(best.a, (added.get(best.a) || 0) + q.residents + q.jobs);
   s.cash -= total;
   if (v.hits.length) demolish(v.hits, ring);
   s.sites.push({
@@ -1871,8 +1885,6 @@ function developOne(added) {
   bot.land = "Built " + q.name.toLowerCase() + " by a station · " + money(total) + " · " + (best.yearly * 100).toFixed(1) + "% a year";
   notify(q.name + " · " + (q.homes ? num(q.homes) + " homes · " : num(q.jobs) + " jobs · ") + money(total));
   sound.play("place");
-  save();
-  refresh();
   return true;
 }
 // Watch: the view drifts to what is being built, or along the network.
@@ -2046,6 +2058,56 @@ const railBeside = (p) =>
 function railTail(from, pos) {
   if (!railBeside(pos) || !railNet || !nearest(railNet, from, 2)) return [];
   return follow(railNet, from, pos, 150) || [];
+}
+// Auto rail (click): the stretch from the route's last station to pos, the
+// cheapest realistic way, worked out in the worker. Taps that come while one
+// is worked out wait their turn, so quick taps all land in order.
+function autoStretch(pos) {
+  ui.autoQueue ||= [];
+  if (ui.autoBusy) return ui.autoQueue.push(pos);
+  const last = d.points.at(-1);
+  const next = () => {
+    ui.autoBusy = false;
+    const p = ui.autoQueue.shift();
+    if (p) autoStretch(p);
+  };
+  if (!last || distance(last, pos) < 150 || d.points.some((a) => distance(a, pos) < 1)) return next();
+  ui.autoBusy = true;
+  const key = () => [drafts, d.points.length, String(d.points.at(-1)), d.mode].join(),
+    plan = key();
+  botTrack(d.mode, [last, pos], (t) => {
+    if (plan !== key()) return ((ui.autoQueue = []), next());
+    const ways = (t?.options?.[0] || []).filter((w) => !w.buy.length),
+      w = pick(ways, (w) => stripCost(w.leg, w.kind, d.mode));
+    if (!w) notify("No way to build track between these stations.");
+    else if (attachRail(pos, w.leg, w.kind)) {
+      ui.lastWays = { leg: w.leg, ways };
+      notify(methods[w.kind] + " · the cheapest realistic way here");
+      panel();
+    }
+    next();
+  });
+}
+// Adds a rail stretch and its end station to the route being drawn; false
+// (with a notice) when it can't be built.
+function attachRail(pos, leg, kind) {
+  if (crossesSite(curve(leg, d.mode))) return notify("Track conflicts with a project. Bend around it."), false;
+  const strip = blocked([curve(leg, d.mode)], d.mode, kind);
+  if (strip) return notify(why(strip, d.mode)), false;
+  d.legs.push(leg);
+  d.kinds.push(kind);
+  d.points.push(pos);
+  if (d.mode < 3 && quote(d, s.owned).locked) {
+    d.points.pop();
+    d.legs.pop();
+    d.kinds.pop();
+    return notify("Unlock the districts between stations first."), false;
+  }
+  d.method = kind;
+  d.via = [];
+  sound.play("place");
+  save();
+  return true;
 }
 function bend(p) {
   const via = d.via,
@@ -2556,6 +2618,14 @@ function selectStation(p) {
         d.kinds[d.kinds.length - 1] = along.kind;
       return;
     }
+    // Auto: rail between two stations takes the cheapest realistic way (Logan:
+    // rail corridors first, then cut and cover along roads, then deep under
+    // everything, by cost): beside a working railway or on an old corridor you
+    // own, cut and cover under the streets, deep or elevated straight, each
+    // with the buildings in its way. Drag its bends to move it; the stretch
+    // buttons change its method.
+    if (last && d.mode >= 2 && d.auto !== false && !d.via.length && !sharedLeg(others(), last, pos, d.mode))
+      return autoStretch(pos);
     if (!last || !routed())
       return attach(
         last
@@ -2812,7 +2882,7 @@ function build() {
     ready = d.points.length >= 2;
   ui.hovered = null;
   $("gain").hidden = true;
-  // Only ground-level stretches buy out a 20 m right of way.
+  // Every stretch but a deep tunnel buys out a 20 m strip (free along streets).
   const runs = ready ? grounded(d) : [];
   const surface = runs.length > 0;
   const path = runs.flatMap((r, i) => (i ? [null, ...r] : r));
@@ -2820,7 +2890,7 @@ function build() {
   // The buyout review only changes when the route or clearances change.
   if (strip !== reviewed) {
     reviewed = strip;
-    reviewCache = surface ? impact(path, true, db, cleared) : null;
+    reviewCache = surface ? impact(path, true, db, cleared, onStreet, onRailway) : null;
   }
   const review = (ui.review = surface ? reviewCache : null);
   const before = line ? quote(line, s.owned) : null;
@@ -2917,13 +2987,14 @@ function build() {
           .join("") +
         "</div>") +
     (d.mode >= 2
-      ? '<small>Next stretch</small><div class="pair methods">' +
+      ? '<small>Stretch</small><div class="pair methods">' +
+        button("autoWay", "Auto <small>cheapest</small>", d.auto !== false ? "active" : "") +
         Object.entries(methods)
           .map(([k, v]) =>
             button(
               k,
               v + " <small>" + level(k) + "</small>",
-              d.method === k ? "active" : "",
+              d.auto === false && d.method === k ? "active" : "",
             ),
           )
           .join("") +
@@ -3152,16 +3223,38 @@ function build() {
       }),
     );
   // Construction applies to the next stretch drawn; the route stays.
-  if (d.mode >= 2)
+  if (d.mode >= 2) {
+    on("autoWay", () => {
+      d.auto = true;
+      save();
+      update();
+    });
+    // A method by hand: next stretches use it, and the stretch Auto just drew
+    // is rebuilt that way (its route for that method, or straight).
     for (const k of Object.keys(methods))
       on(k, () => {
-        if (k !== d.method) {
-          d.method = k;
-          ui.confirm = "";
-          save();
-          update();
+        if (k === d.method && d.auto === false) return;
+        d.auto = false;
+        d.method = k;
+        ui.confirm = "";
+        const last = ui.lastWays;
+        if (last && d.legs.at(-1) === last.leg) {
+          const a = last.leg[0],
+            b = last.leg.at(-1),
+            w = pick(last.ways.filter((v) => v.kind === k)),
+            leg = w ? w.leg : [a, b];
+          if (crossesSite(curve(leg, d.mode))) notify("Track conflicts with a project. Bend around it.");
+          else if (blocked([curve(leg, d.mode)], d.mode, k)) notify(why(blocked([curve(leg, d.mode)], d.mode, k), d.mode));
+          else {
+            d.legs[d.legs.length - 1] = leg;
+            d.kinds[d.kinds.length - 1] = k;
+            ui.lastWays = { leg, ways: last.ways };
+          }
         }
+        save();
+        update();
       });
+  }
   $("ticket").oninput = () => {
     const n = $("ticket").valueAsNumber;
     if (Number.isFinite(n) && n >= 0 && n <= 250) {
@@ -5840,6 +5933,8 @@ function watchUpdates() {
   };
 }
 addEventListener("pagehide", save);
+// Watch holds saves back a few seconds: write what is waiting now.
+addEventListener("pagehide", write);
 // Leaving the page normally clears the boot mark; a crash leaves it.
 addEventListener("pagehide", () => {
   try {
@@ -5847,7 +5942,7 @@ addEventListener("pagehide", () => {
   } catch {}
 });
 document.addEventListener("visibilitychange", () => {
-  if (document.hidden) save();
+  if (document.hidden) write();
   else if (window.__rightOfWay) window.__rightOfWay.checkForUpdate();
 });
 start().catch((e) => {

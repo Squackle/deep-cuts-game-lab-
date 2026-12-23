@@ -111,13 +111,15 @@ test("edits keep each stretch's construction in step with its legs", () => {
   assert.equal(addStop(rail([a, b], "cut"), c, 2, (p, q) => [p, q]).kinds, undefined);
 });
 
-test("only ground-level stretches need a right of way", () => {
+test("every stretch but a deep tunnel needs its own strip of land", () => {
   const r = rail([a, b, c, e], "surface", ["surface", "deep", "surface"]);
   const runs = grounded(r);
   assert.equal(runs.length, 2);
   assert.deepEqual(runs[0], [a, b]);
   assert.deepEqual(runs[1], [c, e]);
   assert.deepEqual(grounded(rail([a, b], "deep")), []);
+  // Viaducts and cut and cover knock down what is in the way too.
+  assert.equal(grounded(rail([a, b, c], "elevated", ["elevated", "cut"])).length, 1);
   assert.deepEqual(grounded({ mode: 0, points: [a, b], method: "road" }), []);
 });
 

@@ -5,7 +5,9 @@ import { streets } from "./streets.mjs";
 import { forecast as planned } from "./outlook.mjs";
 import { compare } from "./reach.mjs";
 import { setBought, setOld } from "./corridors.mjs";
-let data, roads;
+import { railGraph } from "./rails.mjs";
+import { track } from "./ways.mjs";
+let data, roads, rails, old;
 self.onmessage = ({ data: m }) => {
   if (m.kind === "load") {
     data = census(m.zones, m.od);
@@ -14,9 +16,17 @@ self.onmessage = ({ data: m }) => {
     // Max profit's extra workers only forecast, so they skip the street graph.
     roads = m.graph ? streets(m.graph) : null;
     setOld(m.old ? { old: m.old } : null);
+    // Working and old rail lines, for watch mode's track search (ways.mjs).
+    rails = m.rails ? railGraph(m.rails) : null;
+    old = m.old ? railGraph({ old: m.old }) : null;
     return;
   }
   if (m.kind === "bought") return setBought(m.ids);
+  // Watch mode: where a planned line's track runs (ways.mjs).
+  if (m.kind === "track") {
+    const done = track({ roads, rails, old, owned: m.owned, mine: m.mine }, m.mode, m.points);
+    return self.postMessage({ id: m.id, track: done });
+  }
   if (m.kind === "route")
     return self.postMessage({
       id: m.id,
