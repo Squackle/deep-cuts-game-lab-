@@ -669,6 +669,8 @@ for (const [name, opts] of [
     );
     await page.click("#connect");
     for (const v of s.stations) await tap(v.p);
+    await page.waitForTimeout(4000);
+    console.log("AUTO " + JSON.stringify(await page.evaluate(() => window.__rightOfWayAuto?.())) + " " + JSON.stringify(errors));
     const build = page.locator("#open", { hasText: "Build" });
     await build.waitFor();
     await build.click();

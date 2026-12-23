@@ -2064,7 +2064,9 @@ function autoStretch(pos) {
   ui.autoBusy = true;
   const key = () => [drafts, d.points.length, String(d.points.at(-1)), d.mode].join(),
     plan = key();
+  ui.autoLog = ["ask", plan];
   botTrack(d.mode, [last, pos], (t) => {
+    ui.autoLog = ["heard", plan, key(), t?.options?.[0]?.length ?? null];
     if (plan !== key()) return ((ui.autoQueue = []), next());
     const ways = (t?.options?.[0] || []).filter((w) => !w.buy.length),
       w = pick(ways, (w) => stripCost(w.leg, w.kind, d.mode));
@@ -5917,6 +5919,7 @@ function watchUpdates() {
   setInterval(() => updates.check(), 5 * 60 * 1000);
   addEventListener("focus", () => updates.check());
   addEventListener("online", () => updates.check());
+  window.__rightOfWayAuto = () => ({ busy: ui.autoBusy, queue: ui.autoQueue?.length, log: ui.autoLog, points: d.points.length, sim: !!sim, notice: document.querySelector("#notice")?.textContent });
   window.__rightOfWay = {
     checkForUpdate: () => updates.check({ force: true }),
   };
