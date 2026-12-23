@@ -4884,7 +4884,8 @@ function markStars() {
       if (e < d) (d = e), (best = v);
     }
     a.star = best ? starText(best[2], f.need) : "";
-    a.meets = !!best && best[2] >= f.need;
+    // Meeting the need goes by the search's own fits, as offers do.
+    a.meets = !!best && best[2] >= f.need && !!fitFor(s.growth, { p: a.p });
   }
 }
 // Each press of the pin moves the map to the next spot; a lot opens.

@@ -1228,8 +1228,9 @@ export function createMap(canvas, geo, data, s, ui) {
             );
           // An employer is looking: the area's stars, a shade darker than
           // its tint, under the station (fuller where it meets the need).
+          // Inside the area's bottom rim, clear of the station's name.
           if (z > 0.03 && a.star)
-            text(a.star, [a.p[0], a.p[1] + 26 / z], a.meets ? 12 : 11, a.meets ? "#0b4a43" : "#2f6b63");
+            text(a.star, [a.p[0], a.p[1] + Math.max(44 / z, 900 - 12 / z)], a.meets ? 12 : 11, a.meets ? "#0b4a43" : "#2f6b63");
         }
     // Lines sharing track sit side by side (ribbons.mjs): every line's bed
     // and casing first, then the colours, then the stations once.
