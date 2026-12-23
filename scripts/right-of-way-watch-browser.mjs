@@ -78,13 +78,15 @@ for (const [name, viewport] of [
     // Only the map and the small bar: no panel, toolbox, logo or speed.
     for (const sel of ["aside", "#toolbox", ".logo", "#sandbox", "#help"])
       assert.equal(await page.locator(sel).isVisible(), false, sel + " is tucked away");
-    for (const sel of ["#watch", "#ledger", "#speed", "#sound", "#cash", "#rides", "#date"])
+    for (const sel of ["#watch", "#ledger", "#speed", "#sound", "#cash", "#rides", "#date", "#layers"])
       assert.ok(await page.locator(sel).isVisible(), sel + " shows");
     for (const sel of ["#watch", "#ledger", "#sound"]) {
       const b = await page.locator(sel).boundingBox();
       assert.ok(b.x >= 0 && b.x + b.width <= viewport.width, sel + " on screen");
     }
     assert.equal(await page.locator("dialog[open]").count(), 0, "no guide");
+    // The treasury's label carries what the computer has spent so far.
+    assert.match(await page.locator("#cash").evaluate((b) => b.previousElementSibling.textContent), /spent/);
     // The computer starts building straight away and opens a line by itself.
     const why = async () => JSON.stringify([await page.evaluate(() => window.__rightOfWayWatch?.()), errors]);
     await page.waitForTimeout(8000);

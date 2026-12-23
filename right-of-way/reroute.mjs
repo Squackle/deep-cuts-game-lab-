@@ -231,6 +231,79 @@ export function sharedLeg(lines, a, b, mode) {
   return null;
 }
 
+// Rail lines run over one shared network of track (Logan, Dec 23 2026: lines
+// are the stations you tap; each finds the best path over the track already
+// built and only builds what's missing). The track between two stations over
+// every rail line's track, through other lines' stations where they meet:
+// { leg, kind } (kind: how most of it is built), or null when there's no path
+// or it runs over 1.6 times the straight distance. Two lines meet where a
+// stop or a bend of one is within 1 m of the other's.
+function network(lines) {
+  const id = new Map(),
+    pts = [],
+    edges = [];
+  const node = (p) => {
+    const k = Math.round(p[0]) + "," + Math.round(p[1]);
+    if (!id.has(k)) {
+      id.set(k, pts.length);
+      pts.push([p[0], p[1]]);
+      edges.push([]);
+    }
+    return id.get(k);
+  };
+  for (const l of lines) {
+    if (l.mode < 2 || !(l.points?.length > 1)) continue;
+    legsOf(l).forEach((leg, i) => {
+      const kind = built(l, i);
+      for (let j = 1; j < leg.length; j++) {
+        const a = node(leg[j - 1]),
+          b = node(leg[j]),
+          w = distance(leg[j - 1], leg[j]);
+        if (a === b) continue;
+        edges[a].push([b, w, kind]);
+        edges[b].push([a, w, kind]);
+      }
+    });
+  }
+  return { id, pts, edges };
+}
+export function networkLeg(lines, a, b, mode) {
+  if (mode < 2) return null;
+  const g = network(lines.filter((l) => l.mode >= 2)),
+    key = (p) => Math.round(p[0]) + "," + Math.round(p[1]),
+    s = g.id.get(key(a)),
+    e = g.id.get(key(b));
+  if (s == null || e == null || s === e) return null;
+  const limit = 1.6 * distance(a, b) + 200,
+    dist = new Map([[s, 0]]),
+    prev = new Map(),
+    heap = [[0, s]];
+  while (heap.length) {
+    let m = 0;
+    for (let i = 1; i < heap.length; i++) if (heap[i][0] < heap[m][0]) m = i;
+    const [d, u] = heap.splice(m, 1)[0];
+    if (d > (dist.get(u) ?? Infinity) || d > limit) continue;
+    if (u === e) break;
+    for (const [v, w, kind] of g.edges[u]) {
+      const nd = d + w;
+      if (nd < (dist.get(v) ?? Infinity)) dist.set(v, nd), prev.set(v, [u, kind, w]), heap.push([nd, v]);
+    }
+  }
+  if (!prev.has(e) || dist.get(e) > limit) return null;
+  const leg = [copy(b)],
+    by = {};
+  for (let v = e; v !== s; ) {
+    const [u, kind, w] = prev.get(v);
+    by[kind] = (by[kind] || 0) + w;
+    leg.push(copy(g.pts[u]));
+    v = u;
+  }
+  leg.reverse();
+  leg[0] = copy(a);
+  const kind = Object.entries(by).sort((x, y) => y[1] - x[1])[0][0];
+  return { leg, kind };
+}
+
 // What a route's track costs that isn't built yet. own: the line's present
 // track when it is being edited; others: lines already open. Track within
 // 15 m of a line that can carry this one is already there. Returns

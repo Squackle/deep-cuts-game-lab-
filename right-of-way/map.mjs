@@ -1503,6 +1503,13 @@ export function createMap(canvas, geo, data, s, ui) {
       for (const a of airports)
         dot(a.terminal, Math.min(reachOf[draft.mode], air.walk) * z, "#5cc46b33", "#2f9a4499", 2);
     if (ui.tab === 0 && ui.shift) switching(left, top, right, bottom);
+    // Drawing rail: the track already built glows, since a line between two
+    // stations on it runs on it at no track cost.
+    if (ui.tab === 0 && draft.mode >= 2 && !ui.sharing?.from) {
+      c.globalAlpha = 0.22;
+      for (const l of s.lines) if (l.mode >= 2) path(track(l), "#1f2933", 14);
+      c.globalAlpha = 1;
+    }
     // The leg being drawn: through any tunnel bends to the hovered station
     // or the pointer.
     if (ui.tab === 0 && draft.points.length) {

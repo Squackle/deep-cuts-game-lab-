@@ -2826,8 +2826,6 @@ body.watching #saves-go,
 body.watching #help,
 body.watching aside,
 body.watching #deck,
-body.watching #tools,
-body.watching #legend,
 body.watching #toolbox,
 body.watching #coach,
 body.watching #goal,
@@ -2837,6 +2835,22 @@ body.watching #inspect {
 }
 body.watching header small {
   font-size: 10px;
+}
+/* Layers (and the map menu) at the bottom left in watch, clear of the bar
+   and the thinking panel. */
+body.watching #tools {
+  top: auto;
+  bottom: 12px;
+  left: 10px;
+  right: auto;
+}
+body.watching #legend {
+  top: auto;
+  bottom: 62px;
+  left: 10px;
+  right: auto;
+  max-height: calc(100% - 160px);
+  overflow: auto;
 }
 body.watching #watch {
   color: #ff693d;

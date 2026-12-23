@@ -163,7 +163,7 @@ import { clip, deliver, still } from "./picture.mjs";
 import { createSaves, disk } from "./saves-ui.mjs";
 import { fit as fitStore } from "./saves.mjs";
 import { repairSave } from "./repair.mjs";
-import { reroute, shares, sharedLeg, sharing, path as trackPath } from "./reroute.mjs";
+import { networkLeg, reroute, shares, sharedLeg, sharing, path as trackPath } from "./reroute.mjs";
 import { choose, downtown, hubs, ideas, people, reserve, shortlist, watchKey, watchOn } from "./watch.mjs";
 import { agencies, keepService, realOn, realState, realUrl } from "./scenario.mjs";
 const $ = (id) => document.getElementById(id);
@@ -932,6 +932,8 @@ function status() {
   const results = now();
   pinCash(s);
   $("cash").textContent = sandbox ? "∞" : money(s.cash);
+  // Watch: what the computer has spent so far, in the treasury's own label.
+  if (watching) $("cash").previousElementSibling.textContent = "Treasury · " + money(s.spent || 0) + " spent";
   $("cash").style.color = s.cash < 0 ? "#ff9678" : "";
   const goal = sandbox ? null : nextMilestone(s),
     gate = gated(goal, results);
@@ -1222,7 +1224,7 @@ function month() {
         // until then it waits, with nothing for the player to do.
         if (c < 0.8 && worthRebuild(lot, s.month, s.cash, income(lot))) {
           rebuildSpend += rebuildCost(lot);
-          s.cash -= rebuildCost(lot);
+          spend(rebuildCost(lot));
           rebuild(lot, s.month);
           rebuilds++;
           change = true;
@@ -1233,7 +1235,7 @@ function month() {
       }
     } else if (c < 0.8 && s.manager && s.cash > refitCost(lot, s.month) * 2) {
       refitSpend += refitCost(lot, s.month);
-      s.cash -= refitCost(lot, s.month);
+      spend(refitCost(lot, s.month));
       lot.refit = s.month;
       refits++;
       change = true;
@@ -1443,7 +1445,7 @@ function autoplay() {
   for (const l of s.lines) {
     const cost = renewCost(l, quote(l, s.owned), s.month);
     if (lineCondition(l, s.month) < 0.8 && s.cash > 2 * cost + reserve) {
-      s.cash -= cost;
+      spend(cost);
       renew(l, s.month);
       notify(lineName(l) + " renewed · " + money(cost));
       changed = true;
@@ -1595,7 +1597,7 @@ function courtEmployer() {
   }
   bot.courted = f.from;
   const { ring, p, v, land, total } = best;
-  s.cash -= total;
+  spend(total);
   if (v.hits.length) demolish(v.hits, ring);
   const lot = { p, ring, land: v.land, cost: land, clear: v.clear, phase: "ready", occupied: v.hits.length > 0 };
   s.sites.push(lot);
@@ -1714,7 +1716,7 @@ function planLine() {
       return;
     }
     const { c, mode, line, need, cost, months, buy } = pick;
-    s.cash -= cost;
+    spend(cost);
     // Buildings in the way of track that isn't deep are bought and cleared.
     const runs = grounded(line);
     if (runs.length && db) {
@@ -1858,7 +1860,7 @@ function buildBlock(best, added) {
   if (s.sites.some((x) => distance(x.p, c) < 40)) return false;
   if (total > s.cash - reserve && !borrowFor(total)) return false;
   added.set(best.a, (added.get(best.a) || 0) + q.residents + q.jobs);
-  s.cash -= total;
+  spend(total);
   if (v.hits.length) demolish(v.hits, ring);
   s.sites.push({
     p: c,
@@ -1947,10 +1949,16 @@ function shortfall(cost) {
     return "Insufficient funds · need " + money(cost - s.cash) + " more";
   return "";
 }
+// Money spent building and buying, all told (watch shows it beside the
+// treasury: Logan wants to see what the computer spent to get where it is).
+function spend(v) {
+  s.cash -= v;
+  s.spent = (s.spent || 0) + v;
+}
 function pay(cost, action) {
   const short = shortfall(cost);
   if (short) return (sound.play("warn"), notify(short));
-  s.cash -= cost;
+  spend(cost);
   action();
   refresh();
 }
@@ -2087,6 +2095,12 @@ function autoStretch(pos) {
     if (p) autoStretch(p);
   };
   if (!last || distance(last, pos) < 150 || d.points.some((a) => distance(a, pos) < 1)) return next();
+  // Track already built between the two stations: the line runs on it.
+  const net = onTrack(last, pos);
+  if (net) {
+    if (attachRail(pos, net.leg, net.kind)) panel();
+    return next();
+  }
   ui.autoBusy = true;
   const key = () => [drafts, d.points.length, String(d.points.at(-1)), d.mode].join(),
     plan = key();
@@ -2276,7 +2290,7 @@ function withDraft() {
   return { ...s, lines: [...s.lines.filter((v) => v !== l), d] };
 }
 function leg(a, b) {
-  const along = d.mode >= 2 && sharedLeg(others(), a, b, d.mode);
+  const along = d.mode >= 2 && onTrack(a, b);
   if (along) return along.leg;
   return routed()
     ? roads.route(
@@ -2328,6 +2342,9 @@ function editStop(pos) {
   sound.play("place");
   save();
 }
+// Rail between two stations over the track already built (open lines and
+// track under construction), when it's there: { leg, kind } or null.
+const onTrack = (a, b) => networkLeg([...others(), ...(s.works || [])], a, b, d.mode);
 // Open lines other than the one being edited.
 const others = () => s.lines.filter((l) => l.id !== d.editing);
 // Lines through the station at p whose track this route could share.
@@ -2707,7 +2724,15 @@ function selectStation(p) {
       save();
     };
     // From one stop of another line to its next, the route runs on its track.
-    const along = last && !d.via.length && sharedLeg(others(), last, pos, d.mode);
+    // Auto: rail between two stations takes the cheapest realistic way (Logan:
+    // rail corridors first, then cut and cover along roads, then deep under
+    // everything, by cost): beside a working railway or on an old corridor you
+    // own, cut and cover under the streets, deep or elevated straight, each
+    // with the buildings in its way. Drag its bends to move it; the stretch
+    // buttons change its method.
+    if (last && d.mode >= 2 && d.auto !== false && !d.via.length)
+      return autoStretch(pos);
+    const along = last && !d.via.length && (d.mode >= 2 ? onTrack(last, pos) : sharedLeg(others(), last, pos, d.mode));
     if (along) {
       attach(along.leg);
       // Built as the shared track is, not as the next stretch would be.
@@ -2715,14 +2740,6 @@ function selectStation(p) {
         d.kinds[d.kinds.length - 1] = along.kind;
       return;
     }
-    // Auto: rail between two stations takes the cheapest realistic way (Logan:
-    // rail corridors first, then cut and cover along roads, then deep under
-    // everything, by cost): beside a working railway or on an old corridor you
-    // own, cut and cover under the streets, deep or elevated straight, each
-    // with the buildings in its way. Drag its bends to move it; the stretch
-    // buttons change its method.
-    if (last && d.mode >= 2 && d.auto !== false && !d.via.length && !sharedLeg(others(), last, pos, d.mode))
-      return autoStretch(pos);
     if (!last || !routed())
       return attach(
         last
@@ -3969,7 +3986,7 @@ function checkout(picks, cost, rails = [], free = 0) {
   const total = cost + rails.reduce((a, c) => a + priceOf(c), 0);
   const short = shortfall(total);
   if (short) return (sound.play("warn"), notify(short));
-  s.cash -= total;
+  spend(total);
   s.owned.push(...picks);
   if (free) s.free -= free;
   if (rails.length) {
