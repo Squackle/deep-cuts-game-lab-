@@ -44,7 +44,7 @@ async function open(seed, opts = {}, wait = true) {
       sessionStorage.setItem("seeded", "1");
     }
   }, seed);
-  await page.goto(url);
+  await page.goto(url + "?play");
   if (wait) await ready(page);
   return { page, errors };
 }

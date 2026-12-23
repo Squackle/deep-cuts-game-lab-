@@ -1,3 +1,4 @@
+import { tune } from "./settings.mjs";
 import { parking } from "./operations.mjs";
 import { grants, interest, intercity, rules, uplift } from "./economy.mjs";
 import { areas, cycle, fullness, rentRoll, siteMarkets } from "./market.mjs";
@@ -278,6 +279,15 @@ export function quote(line, owned) {
     hauled = Object.values(carried).reduce((a, v) => a + v, 0),
     // Freight takes the last hour: no trains then (rush.mjs night).
     late = hauled >= freight.least ? night.hours : 0;
+  const eu =
+      (track + stations + portals + rights * 2 + fleet * [0.65, 1, 5, 9, 32][mode]) * tune.cost,
+    us =
+      (usTrack +
+        usStations +
+        portals * usToday.portal +
+        rights * 2 +
+        fleet * [0.65, 1, 5, 9, 32][mode] * usToday.fleet) *
+      tune.cost;
   return {
     km,
     rate,
@@ -301,19 +311,12 @@ export function quote(line, owned) {
     earth,
     viaduct,
     bored,
-    cost:
-      track +
-      stations +
-      portals +
-      rights * 2 +
-      fleet * [0.65, 1, 5, 9, 32][mode],
-    // The same line at today's US prices.
-    us:
-      usTrack +
-      usStations +
-      portals * usToday.portal +
-      rights * 2 +
-      fleet * [0.65, 1, 5, 9, 32][mode] * usToday.fleet,
+    // Settings (settings.mjs) pick the price basis and scale the work; the
+    // defaults are high-wage Europe prices as they are.
+    cost: tune.prices === "us" ? us : eu,
+    // The same line at today's US prices, and at high-wage Europe prices.
+    us,
+    eu,
     expense: (running * hour * (16 - late) * 30) / 1e6,
     // Riders a day that fill the busiest rush hour (rush.mjs). An off-peak
     // discount spreads riders out, so more fit.
@@ -678,7 +681,7 @@ export function forecast(state, data) {
     jobs = new Float64Array(area.keys.length),
     // A service cut below zero cash loses riders on every line.
     ages = lines.map(
-      (l) => adoption(l, month) * (cut ? rules.cutRides : 1),
+      (l) => adoption(l, month) * (cut ? rules.cutRides : 1) * tune.riders,
     );
   // Worn lines cost more to run and run slower until renewed (renewal.mjs).
   // Lines that ran late last month (rush.mjs) keep part of it: slower trips

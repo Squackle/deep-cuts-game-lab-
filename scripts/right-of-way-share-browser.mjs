@@ -95,7 +95,7 @@ async function open(path = "", opts = {}, seed = [[CAREER, career]]) {
       value: { writeText: async (t) => (window.__copied = t) },
     });
   }, seed);
-  await page.goto(url + path);
+  await page.goto(url + (path || "?play"));
   try {
     await ready(page);
   } catch (e) {

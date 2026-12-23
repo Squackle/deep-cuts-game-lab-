@@ -25,7 +25,7 @@ const svg = (d) =>
 export const disk = "M5 3h11l3 3v15H5zM8 3v5h7V3M8 21v-7h8v7";
 const back = "M4 12a8 8 0 1 0 2.4-5.7M4 4v5h5";
 const bin = "M4 7h16M10 11v6M14 11v6M5 7l1 13h12l1-13M9 7V4h6v3";
-const why = { edit: "before an edit", load: "before a load", takeover: "before the computer took over", auto: "", open: "" };
+const why = { edit: "before an edit", load: "before a load", takeover: "before the computer took over", new: "before a new city", auto: "", open: "" };
 // Backups while playing: one a minute in, then every 3 minutes if changed.
 const first = 60 * 1000,
   every = 3 * 60 * 1000;

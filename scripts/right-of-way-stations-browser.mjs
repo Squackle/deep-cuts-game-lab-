@@ -83,7 +83,7 @@ async function open(opts = {}) {
     },
     [KEY, save],
   );
-  await page.goto(url);
+  await page.goto(url + "?play");
   await page.waitForFunction(() => /\d/.test(document.querySelector("#rides")?.textContent || ""), null, {
     timeout: 180000,
   });

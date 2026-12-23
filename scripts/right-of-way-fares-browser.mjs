@@ -29,7 +29,7 @@ async function open(viewport, extra = {}) {
       localStorage.setItem(k, g);
     }
   }, [key, old]);
-  await page.goto(url);
+  await page.goto(url + "?play");
   await page.waitForFunction(() => /\$/.test(document.getElementById("cash")?.textContent), null, { timeout: 90000 });
   await page.evaluate(() => document.querySelectorAll("dialog[open]").forEach((d) => d.close()));
   return page;
@@ -133,7 +133,7 @@ await phone.addInitScript(([k, g]) => {
     localStorage.setItem(k, g);
   }
 }, [key, game]);
-await phone.goto(url);
+await phone.goto(url + "?play");
 await phone.waitForFunction(() => /\$/.test(document.getElementById("cash")?.textContent), null, { timeout: 90000 });
 await phone.evaluate(() => document.querySelectorAll("dialog[open]").forEach((d) => d.close()));
 await phone.locator("#tab4").tap();

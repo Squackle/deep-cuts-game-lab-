@@ -155,6 +155,7 @@ import {
   dailyOn,
   dailyState,
   modeUrl,
+  settle as cityAddress,
   over,
   readStats,
   today,
@@ -173,6 +174,7 @@ import { relief, setTerrain } from "./terrain.mjs";
 let reliefMade = false;
 import { aims as goalBars, cities as goalCities, short as unmet } from "./aims.mjs";
 import { agencies, keepService, realOn, realState, realUrl } from "./scenario.mjs";
+import { readSettings, setTune, tune } from "./settings.mjs";
 const $ = (id) => document.getElementById(id);
 // #net=… opens someone's shared network in a copy that is never saved. It
 // runs like the sandbox, without reading or writing either save.
@@ -206,6 +208,9 @@ const key = viewing
         ? dailyKey
         : careerKey,
   num = (n) => Math.round(n).toLocaleString("en-US");
+// The player's settings from the main menu (settings.mjs). The daily map, the
+// computer's own city and shared links always play at the defaults.
+setTune(dailyMode || viewing || (watching && !takeover) ? {} : readSettings());
 // Whole millions drop the ".00" (rewards, milestones).
 const cash = (n) => money(n).replace(".00M", "M");
 // Build time: months up to two years, then years.
@@ -299,7 +304,7 @@ function notify(t) {
 }
 // A new city starts with no land: the first 5 tiles in Expand are free.
 const initial = {
-  cash: 850,
+  cash: tune.cash,
   owned: [],
   free: 5,
   lines: [],
@@ -394,6 +399,14 @@ if (recovering && s.draft?.points?.length) {
   delete s.draft;
   setAside = true;
 }
+// A new city started from the menu opens on the town picked there.
+const startKey = "right-of-way.start";
+if (key === careerKey && !takeover)
+  try {
+    const start = JSON.parse(localStorage.getItem(startKey) || "null");
+    if (fresh && start?.name && Array.isArray(start.p)) s.home = { name: String(start.name), p: start.p.slice(0, 2).map(Number) };
+    localStorage.removeItem(startKey);
+  } catch {}
 // Routes out of step with themselves are mended before anything draws them.
 const mended = repairSave(s);
 migrate(s);
@@ -645,6 +658,7 @@ async function start() {
     sim.onerror = () => (sim = null);
     sim.postMessage({
       kind: "load",
+      tune: { ...tune },
       zones,
       od,
       graph: graph.slice(0),
@@ -657,7 +671,7 @@ async function start() {
       airside: aeroways.airside,
       trips: others,
     });
-    loadData = { kind: "load", zones, od, trips: others, walk: data.walk, old: rails?.old || null, terrain: ground && region.terrain, heights: ground, aero, airside: aeroways.airside };
+    loadData = { kind: "load", tune: { ...tune }, zones, od, trips: others, walk: data.walk, old: rails?.old || null, terrain: ground && region.terrain, heights: ground, aero, airside: aeroways.airside };
     own();
   } catch {
     sim = null;
@@ -6798,9 +6812,21 @@ function setup() {
   on("minus", () => map.zoom(1 / 1.5));
   on("center", () => {
     if (dailyMode) return lookAt();
+    if (s.home && !agency) {
+      map.view(s.home.p);
+      const i = [...$("city").options].findIndex((o) => o.text === s.home.name);
+      if (i >= 0) $("city").selectedIndex = i;
+      return;
+    }
     map.go(agency?.home || 0);
     $("city").selectedIndex = agency?.home || 0;
   });
+  if (s.home && !agency) {
+    $("center").title = "Return to " + s.home.name;
+    map.view(s.home.p);
+    const i = [...$("city").options].findIndex((o) => o.text === s.home.name);
+    if (i >= 0) $("city").selectedIndex = i;
+  }
   $("city").onchange = () => map.go($("city").selectedIndex);
   // San Antonio for VIA: the map opens on the agency's city.
   if (agency?.home) {
@@ -6919,7 +6945,7 @@ function setup() {
     if (takeover) {
       const url = new URL(location.href);
       url.searchParams.delete("watch");
-      return (location.href = url.pathname + url.search + url.hash);
+      return (location.href = cityAddress(url));
     }
     if (watching || viewing || sandbox || dailyMode || !saves) return go(watching ? "" : "watch");
     $("takeBox").hidden = false;
@@ -6939,7 +6965,7 @@ function setup() {
     // Scenarios keep their own address: only the watch mark is added.
     const url = new URL(location.href);
     url.searchParams.set("watch", "mine");
-    location.href = url.pathname + url.search + url.hash;
+    location.href = cityAddress(url);
   });
   // Daily map in and out: the header calendar and the guide's button.
   document.body.classList.toggle("daily", dailyMode);
@@ -6961,6 +6987,13 @@ function setup() {
   if (saves) {
     $("saves-go").innerHTML = icon(disk);
     on("saves-go", () => saves.open());
+    // ?saves from the main menu opens the panel once.
+    if (new URLSearchParams(location.search).has("saves")) {
+      const url = new URL(location.href);
+      url.searchParams.delete("saves");
+      window.history.replaceState(null, "", cityAddress(url));
+      setTimeout(() => saves.open());
+    }
     saves.start({
       getJson: () => JSON.stringify(s),
       onLoad: () => {
@@ -7012,7 +7045,7 @@ function setup() {
   if (viewing) showShared();
   else if (shared?.error) {
     notify("That share link couldn't be opened");
-    window.history.replaceState(null, "", location.href.split("#")[0]);
+    window.history.replaceState(null, "", cityAddress(new URL(location.href.split("#")[0])));
   }
   // A share link pasted into this tab opens too.
   addEventListener("hashchange", () => {

@@ -25,7 +25,7 @@ async function open(opts = {}) {
   await page.addInitScript(() => {
     HTMLCanvasElement.prototype.setPointerCapture = () => {};
   });
-  await page.goto(url);
+  await page.goto(url + "?play");
   await page.waitForFunction(() => document.querySelector("#notice")?.hidden, null, {
     timeout: 180000,
   });

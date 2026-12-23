@@ -121,6 +121,13 @@ export function createMap(canvas, geo, data, s, ui) {
         );
     render();
   }
+  // Any point at the same zoom as the city list: a new city's start town.
+  function view(p) {
+    x = p[0];
+    y = p[1];
+    z = Math.min((w <= 760 ? w * 0.94 : w - 340) / 8800, h / 8500);
+    render();
+  }
   function pan(dx, dy) {
     x = Math.max(west, Math.min(east, x - dx / z));
     y = Math.max(north, Math.min(south, y - dy / z));
@@ -1809,6 +1816,7 @@ export function createMap(canvas, geo, data, s, ui) {
       render();
     },
     go,
+    view,
     pan,
     buildings,
     zoom,

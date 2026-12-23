@@ -42,7 +42,7 @@ async function open(viewport) {
   page.on("pageerror", (e) => errors.push(String(e)));
   page.on("dialog", (d) => d.accept());
   await page.addInitScript(seed);
-  await page.goto(url);
+  await page.goto(url + "?play");
   await page.waitForFunction(() => /\$/.test(document.getElementById("cash")?.textContent), null, {
     timeout: 90000,
   });

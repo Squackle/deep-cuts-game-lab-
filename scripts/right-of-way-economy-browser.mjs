@@ -35,7 +35,7 @@ await page.addInitScript(() => {
     }),
   );
 });
-await page.goto(url);
+await page.goto(url + "?play");
 await page.waitForFunction(() => /\$/.test(document.getElementById("cash")?.textContent), null, { timeout: 90000 });
 // Close any first-visit guide or coach that covers the panel.
 await page.evaluate(() => document.querySelectorAll("dialog[open]").forEach((d) => d.close()));
@@ -137,7 +137,7 @@ await phone.addInitScript((g) => {
   localStorage.setItem("right-of-way.tx.1.coach", "done");
   if (!localStorage.getItem("right-of-way.tx.1")) localStorage.setItem("right-of-way.tx.1", g);
 }, game);
-await phone.goto(url);
+await phone.goto(url + "?play");
 await phone.waitForFunction(() => /\$/.test(document.getElementById("cash")?.textContent), null, { timeout: 90000 });
 await phone.evaluate(() => document.querySelectorAll("dialog[open]").forEach((d) => d.close()));
 await phone.locator("#tab4").tap();
@@ -171,7 +171,7 @@ await phone.addInitScript((g) => {
     localStorage.setItem("right-of-way.tx.1", g);
   }
 }, JSON.stringify(held));
-await phone.goto(url);
+await phone.goto(url + "?play");
 await phone.waitForFunction(() => document.querySelector(".stat .gate"), null, { timeout: 90000 });
 assert.match(await phone.locator(".stat .gate").innerText(), /^\s*0\/17%\s*$/);
 assert.ok(await phone.locator("#goalbar.held").count(), "held grant colours the bar");

@@ -51,7 +51,7 @@ test("the daily map has its own save slot and address flag", () => {
   assert.equal(dailyOn("?gl=0&daily="), true);
   assert.equal(dailyOn("?sandbox"), false);
   assert.equal(modeUrl("https://lab.dev/right-of-way/", "daily"), "/right-of-way/?daily");
-  assert.equal(modeUrl("https://lab.dev/right-of-way/?daily", ""), "/right-of-way/");
+  assert.equal(modeUrl("https://lab.dev/right-of-way/?daily", ""), "/right-of-way/?play");
   assert.equal(modeUrl("https://lab.dev/right-of-way/?daily&perf=1#x", "sandbox"), "/right-of-way/?perf=1&sandbox#x");
   assert.equal(modeUrl("https://lab.dev/right-of-way/?sandbox", "daily"), "/right-of-way/?daily");
 });

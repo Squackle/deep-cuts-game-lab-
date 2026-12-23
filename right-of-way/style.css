@@ -3093,3 +3093,500 @@ body.watching.ledger #think {
 #fillLive.glance {
   cursor: default;
 }
+
+/* Main menu (menu.mjs). The page shows nothing until boot.mjs picks the
+   menu or the game, so neither flashes before the other. */
+body:not(.playing) > header,
+body:not(.playing) > main {
+  display: none;
+}
+#menu {
+  display: none;
+}
+body.at-menu {
+  background: #132d38;
+}
+body.at-menu #menu {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  color: white;
+  background:
+    radial-gradient(120% 80% at 80% 0%, #1f4b58 0%, #132d38 55%),
+    #132d38;
+}
+.mtop {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 18px 4px;
+}
+.mback {
+  font-size: 30px;
+  color: #bac9ca;
+  text-decoration: none;
+  line-height: 1;
+}
+.mlogo {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 1;
+}
+.mlogo h1 {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 820;
+  letter-spacing: -0.8px;
+}
+.mround {
+  width: 42px;
+  height: 42px;
+  padding: 0;
+  border-radius: 50%;
+  background: #ffffff14;
+  border-color: #ffffff22;
+  color: white;
+  font-size: 20px;
+  position: relative;
+}
+.mround:hover {
+  background: #ffffff24;
+}
+#m-gear.tuned::after {
+  content: "";
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #ff693d;
+}
+.mbody {
+  width: min(760px, 100%);
+  margin: 0 auto;
+  padding: 8px 18px 28px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.mregions {
+  display: flex;
+  gap: 10px;
+  overflow-x: auto;
+}
+.mregion {
+  flex: 1 0 min(100%, 340px);
+  flex-direction: column;
+  align-items: stretch;
+  padding: 10px;
+  gap: 6px;
+  color: white;
+  background: #ffffff0d;
+  border: 1px solid #ffffff1f;
+  border-radius: 16px;
+  cursor: default;
+}
+.mregion:hover {
+  background: #ffffff0d;
+}
+.mregion.on {
+  border-color: #ff693d99;
+}
+.mmap {
+  width: 100%;
+  height: min(42vh, 330px);
+  display: block;
+}
+.mmap path {
+  fill: #ffffff10;
+  stroke: #9fc2c6;
+  stroke-width: 1.5;
+  vector-effect: non-scaling-stroke;
+  stroke-linejoin: round;
+}
+.mmap circle {
+  fill: #9fc2c6;
+  opacity: 0.75;
+  cursor: pointer;
+  transition: fill 0.2s;
+}
+.mmap circle.on {
+  fill: #ff693d;
+  opacity: 1;
+  stroke: white;
+  stroke-width: 2.5;
+  vector-effect: non-scaling-stroke;
+}
+.mname {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  padding: 0 4px;
+}
+.mname b {
+  font-size: 16px;
+}
+.mname small,
+.mtowns small,
+.mplay small {
+  color: #a9c2c5;
+  font-weight: 550;
+}
+.mtowns {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding-bottom: 4px;
+  scrollbar-width: thin;
+}
+.mtowns button {
+  flex: none;
+  flex-direction: column;
+  gap: 0;
+  padding: 7px 12px;
+  color: white;
+  background: #ffffff10;
+  border-color: #ffffff22;
+  border-radius: 12px;
+}
+.mtowns button:hover {
+  background: #ffffff1c;
+}
+.mtowns button[aria-selected="true"] {
+  background: #ff693d;
+  border-color: #ff693d;
+}
+.mtowns button[aria-selected="true"] small {
+  color: #fff3ee;
+}
+.mplay {
+  display: flex;
+  gap: 10px;
+}
+.mplay button {
+  justify-content: flex-start;
+  gap: 12px;
+  padding: 14px 18px;
+  border-radius: 14px;
+  color: white;
+  background: #ffffff14;
+  border-color: #ffffff26;
+  text-align: left;
+}
+.mplay button span {
+  display: flex;
+  flex-direction: column;
+}
+.mplay button b {
+  font-size: 17px;
+}
+.mplay .primary {
+  flex: 1;
+  background: #ff693d;
+  border-color: #ff693d;
+}
+.mplay .primary:hover {
+  background: #f25a2d;
+}
+.mplay .primary small {
+  color: #fff3ee;
+}
+.mmodes {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 8px;
+}
+.mtile {
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 4px;
+  color: white;
+  background: #ffffff0d;
+  border-color: #ffffff1f;
+  border-radius: 14px;
+  font-size: 12px;
+}
+.mtile:hover {
+  background: #ffffff1c;
+}
+.mtile em {
+  font-style: normal;
+  color: #ffb79f;
+}
+@media (max-width: 600px) {
+  .mmodes {
+    grid-template-columns: repeat(3, 1fr);
+  }
+  .mmap {
+    height: 34vh;
+  }
+}
+#m-set {
+  width: min(420px, 94vw);
+  padding: 18px 20px 20px;
+  color: #142f3a;
+}
+.mset-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.mset-top h2 {
+  margin: 0;
+  flex: 1;
+  font-size: 18px;
+}
+#m-set .mround {
+  color: #142f3a;
+  background: #eef3f2;
+  border-color: var(--line);
+  width: 36px;
+  height: 36px;
+}
+.mpresets {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.mpresets button {
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 4px;
+  border-radius: 12px;
+}
+.mrow {
+  display: grid;
+  grid-template-columns: 24px 92px 1fr 64px;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 2px;
+  border-top: 1px solid var(--line);
+  font-weight: 600;
+}
+.mrow input[type="range"] {
+  width: 100%;
+}
+.mrow output {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  color: #bf3c18;
+  font-weight: 750;
+}
+.mseg {
+  grid-column: 3 / 5;
+  display: flex;
+  gap: 6px;
+}
+.mseg button {
+  flex: 1;
+  padding: 6px 8px;
+}
+.mswitch {
+  grid-column: 4;
+  justify-self: end;
+  width: 20px;
+  height: 20px;
+}
+
+/* Field guide: icons and small diagrams instead of paragraphs. */
+dialog.guide {
+  width: min(520px, 95vw);
+  max-height: 92dvh;
+  padding: 22px 24px;
+}
+dialog.guide h2 {
+  margin: 2px 0 12px;
+}
+dialog.guide h3 {
+  margin: 18px 0 8px;
+  font-size: 14px;
+}
+.gsteps,
+.gtools,
+.gdev ol {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.gsteps {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 6px;
+  counter-reset: step;
+}
+.gsteps li {
+  counter-increment: step;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 3px;
+  padding: 12px 4px 8px;
+  background: #fff3ee;
+  border-radius: 12px;
+  color: #bf3c18;
+}
+.gsteps li::before {
+  content: counter(step);
+  position: absolute;
+  top: 4px;
+  left: 7px;
+  font-size: 11px;
+  font-weight: 800;
+  opacity: 0.6;
+}
+.gsteps b,
+.gtools b {
+  color: #142f3a;
+  font-size: 13px;
+}
+.gsteps span,
+.gtools span {
+  color: #5d6e73;
+  font-size: 11.5px;
+  line-height: 1.25;
+}
+.ggoal {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 12px 0 4px;
+  font-weight: 750;
+}
+.ggoal span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.ggoal span:last-child {
+  color: #bf3c18;
+}
+.ggoal b {
+  color: #1f9d55;
+}
+.ggoal i {
+  flex: 1;
+  height: 6px;
+  border-radius: 3px;
+  background: linear-gradient(90deg, #ff693d 0 18%, #f1e8df 18%);
+}
+.gtools {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  margin-top: 12px;
+}
+.gtools li {
+  display: grid;
+  grid-template-columns: 22px 1fr;
+  column-gap: 8px;
+  align-items: center;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.gtools li svg {
+  grid-row: span 2;
+  color: #0b6b6b;
+}
+.gmodes {
+  grid-template-columns: repeat(2, 1fr);
+}
+.gdepth {
+  width: 100%;
+  height: auto;
+  display: block;
+  border-radius: 10px;
+}
+.gdepth text {
+  font-size: 15px;
+  font-weight: 700;
+  fill: #4a5b61;
+}
+.glot text {
+  font-size: 12px;
+  font-weight: 700;
+  fill: #4a5b61;
+}
+.gnote {
+  display: flex;
+  gap: 6px;
+  align-items: flex-start;
+  margin: 8px 0 0;
+  color: #4a5b61;
+  font-size: 13px;
+}
+.gnote svg {
+  flex: none;
+  color: #0b6b6b;
+}
+.gdev {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.gdev svg {
+  width: 150px;
+  flex: none;
+}
+.gdev ol {
+  counter-reset: dev;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-weight: 600;
+}
+.gdev li {
+  counter-increment: dev;
+}
+.gdev li::before {
+  content: counter(dev);
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  margin-right: 8px;
+  border-radius: 50%;
+  background: #ff693d;
+  color: white;
+  font-size: 11px;
+}
+.gdata {
+  margin-top: 16px;
+  border-top: 1px solid var(--line);
+  padding-top: 10px;
+  font-size: 12.5px;
+  color: #4a5b61;
+}
+.gdata summary {
+  cursor: pointer;
+  font-weight: 700;
+  color: #142f3a;
+}
+@media (max-width: 520px) {
+  .gsteps {
+    gap: 4px;
+  }
+  .gsteps li {
+    padding: 12px 2px 6px;
+  }
+  .gsteps b {
+    font-size: 11.5px;
+  }
+  .gsteps span {
+    font-size: 10.5px;
+  }
+  .gtools {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .gdev svg {
+    width: 110px;
+  }
+}

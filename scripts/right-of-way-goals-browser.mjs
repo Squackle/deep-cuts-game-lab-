@@ -87,7 +87,7 @@ for (const [name, options] of Object.entries(sizes))
         );
       }
     };
-    await page.goto(base + "/right-of-way/");
+    await page.goto(base + "/right-of-way/?play");
     await page.waitForFunction(
       () => document.getElementById("rides").textContent !== "—",
       null,

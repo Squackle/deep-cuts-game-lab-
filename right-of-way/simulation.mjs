@@ -10,10 +10,13 @@ import { track } from "./ways.mjs";
 import { measure } from "./aims.mjs";
 import { setTerrain } from "./terrain.mjs";
 import { setAeroways, setAirside } from "./airports.mjs";
+import { setTune } from "./settings.mjs";
 let limits = null;
 let data, roads, rails, old;
 self.onmessage = ({ data: m }) => {
   if (m.kind === "load") {
+    // The player's settings (settings.mjs), so forecasts match the page.
+    setTune(m.tune);
     // Airport aprons and airsides, so tracks found here keep off them too.
     if (m.aero) setAeroways(m.aero);
     if (m.airside) setAirside(m.airside);

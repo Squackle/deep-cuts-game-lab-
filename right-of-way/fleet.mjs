@@ -6,6 +6,7 @@
 // than they cost to run, fewer when vehicles run near empty. Pure: no DOM.
 import { rideGrant, rules } from "./economy.mjs";
 import { crowd, served } from "./rush.mjs";
+import { tune } from "./settings.mjs";
 
 // Standard minutes between departures (Bus, BRT, Light rail, Regional, High
 // speed), as in engine.mjs modes. Lines from older saves run at these.
@@ -67,7 +68,7 @@ export function estimate(l, t, minutes) {
     days = 22,
     paid = t.rides ? (t.revenue || 0) / (t.rides * days) : l.fare || 0,
     want = t.demand ?? t.rides ?? 0,
-    left = Math.max(0, rules.buildShare * (l.cost || 0) - (l.granted || 0)),
+    left = Math.max(0, rules.buildShare * tune.grants * (l.cost || 0) - (l.granted || 0)),
     perVehicle = (hourly[mode] * served(t.night) * 30) / 1e6,
     market = t.market ? Math.min(0.9, (t.potential ?? t.rides) / (1.6 * t.market)) : 0,
     slope = react / (1 - Math.max(0, market));
