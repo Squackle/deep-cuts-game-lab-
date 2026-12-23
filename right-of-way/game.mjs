@@ -1591,10 +1591,10 @@ function planLine() {
     const job = jobs.shift();
     if (!job) return weigh();
     botTrack(job.mode, job.c.points(job.mode), (t) => {
-      const t0 = performance.seen(),
+      const t0 = performance.now(),
         plan = botPlan(job.mode, t);
-      ms += performance.seen() - t0;
-      bot.slow = Math.max(bot.slow || 0, Math.round(performance.seen() - t0));
+      ms += performance.now() - t0;
+      bot.slow = Math.max(bot.slow || 0, Math.round(performance.now() - t0));
       if (plan && plan.cost <= budget) tries.push({ c: job.c, mode: job.mode, ...plan });
       // An idea no service can build at all is dropped for good.
       const left = (none.get(job.c) ?? job.c.modes.length) - (plan ? job.c.modes.length : 1);
