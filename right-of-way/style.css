@@ -887,11 +887,12 @@ a {
     height: 36px;
   }
   #scale {
-    bottom: calc(38% + 72px);
+    /* Sit above the OSM credit with a readable gap. */
+    bottom: calc(38% + 80px);
     left: 10px;
   }
   body.folded #scale {
-    bottom: 14px;
+    bottom: 22px;
     left: 62px;
   }
   #credit {
@@ -3011,6 +3012,44 @@ body.watching.ledger #think {
 }
 #think p {
   margin: 4px 0 0;
+}
+#think .lapse {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: 2px 6px;
+  align-items: center;
+  margin-top: 6px;
+  font-size: 11px;
+  color: #9fb1b9;
+}
+#think .lapse svg {
+  width: 100%;
+  height: 22px;
+}
+#think .lapse polyline {
+  fill: none;
+  stroke: #8fd3ff;
+  stroke-width: 1.5;
+  vector-effect: non-scaling-stroke;
+}
+#think .lapse b {
+  color: white;
+  font-weight: 600;
+}
+#think .jump {
+  display: flex;
+  gap: 6px;
+  margin-top: 6px;
+}
+#think .jump button {
+  flex: 1;
+  padding: 4px;
+  border-radius: 6px;
+  border: 1px solid #ffffff33;
+  background: #ffffff14;
+  color: white;
+  font: inherit;
+  cursor: pointer;
 }
 #think .ideas {
   list-style: none;
