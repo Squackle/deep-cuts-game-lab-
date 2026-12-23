@@ -40,6 +40,9 @@ export const hold = 12;
 // Steps it tries each month: fewer vehicles, the same, more.
 export const tries = [0.67, 0.8, 1, 1.25, 1.5];
 
+// Riders left behind: the busiest hour over full, or riders who would come
+// if there were room (engine.mjs demand) above those carried.
+export const full = (t) => (t?.top || 0) > 1.05 || (t?.demand || 0) > 1.05 * (t?.rides || 0);
 const clamp = (n, [lo, hi]) => Math.min(hi, Math.max(lo, n));
 // Routes imported from a real schedule (scenario.mjs) may run as rarely as
 // they do today: hourly at most.
@@ -114,12 +117,13 @@ export function plan(l, t, held = false) {
     top = here,
     more = null;
   // Grants make up what a line's fares don't cover, up to a limit, so a
-  // subsidised line often earns the same at any service: then it runs the
-  // service that carries the most riders without losing money, as an agency
-  // spends its grant on service (more when riders are left behind at the
-  // busiest hour). A step must win 2% more riders.
+  // subsidised line often earns the same at several services. Then a line
+  // leaving riders behind at the busiest hour runs the service that carries
+  // the most (2% more at least), as an agency would (Logan, Dec 23 2026: a
+  // full airport line never added vehicles); any other runs the one that
+  // needs the least grant, so quiet lines still thin out.
   const need = Math.max(margin.least, margin.share * (t.expense || 0)),
-    slack = (t.top || 0) > 1.05 ? need : 1e-6;
+    crowded = full(t);
   for (const n of fleets) {
     if (n < 1 || (held && n > have)) continue;
     const m = tightest(t.cycle, n, mode, rangeOf(l));
@@ -129,7 +133,9 @@ export function plan(l, t, held = false) {
       top = v.net;
       best = m;
     }
-    if (m < now && v.net >= here - slack && v.riders >= 1.02 * cur.riders && (!more || v.riders > more.riders)) more = v;
+    if (crowded) {
+      if (m < now && v.net >= here - need && v.riders >= 1.02 * cur.riders && (!more || v.riders > more.riders)) more = v;
+    } else if (m > now && v.net >= here - 1e-6 && v.grant <= cur.grant - need && (!more || v.grant < more.grant)) more = v;
   }
   if (top - here >= need) return best;
   return more ? more.every : now;
@@ -143,11 +149,13 @@ export function settled(l, t) {
     [lo, hi] = rangeOf(l);
   if (!t || !t.cycle) return estimate(l, t || {}, every(l));
   // Most money first; at the same money (a grant topping fares up to the
-  // running costs), the most riders, as plan() does.
+  // running costs), the most riders on a line leaving riders behind, as
+  // plan() does.
+  const crowded = full(t);
   let top = estimate(l, t, every(l));
   for (let m = lo; m <= hi; m += 0.5) {
     const v = estimate(l, t, m);
-    if (v.net > top.net + 1e-6 || (v.net >= top.net - 1e-6 && v.riders > 1.02 * top.riders)) top = v;
+    if (v.net > top.net + 1e-6 || (crowded && v.net >= top.net - 1e-6 && v.riders > 1.02 * top.riders)) top = v;
   }
   return top;
 }

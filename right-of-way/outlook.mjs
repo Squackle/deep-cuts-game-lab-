@@ -10,7 +10,7 @@
 // while it is built, then riders build up as goals.mjs ramp() says.
 import { rideGrant, rules } from "./economy.mjs";
 import { forecast as base } from "./engine.mjs";
-import { estimate, every, settled } from "./fleet.mjs";
+import { estimate, every, settled, full } from "./fleet.mjs";
 import { ramp } from "./goals.mjs";
 import { tune } from "./settings.mjs";
 
@@ -108,7 +108,7 @@ export function forecast(state, data) {
   const a = estimate(lines[i], u, pick.every),
     b = estimate(l, t, now);
   // More money, or the same money and more riders (settled()).
-  return a.net > b.net + 1e-6 || (a.net >= b.net - 1e-6 && a.riders > 1.02 * b.riders) ? next : first;
+  return a.net > b.net + 1e-6 || (full(t) && a.net >= b.net - 1e-6 && a.riders > 1.02 * b.riders) ? next : first;
 }
 
 // "8 y", "9 mo", or "100+ y" when it never pays back.
