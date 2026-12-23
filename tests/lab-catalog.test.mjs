@@ -93,6 +93,9 @@ test("Game Lab menu fits on one screen: a compact header, seven game tiles and a
  assert.equal((hub.match(/<a class="game-card game-/g)||[]).length,7,"Each whole tile is one link");
  assert.equal((hub.match(/class="game-line"/g)||[]).length,7,"One short line per game");
  assert.doesNotMatch(hub,/lab-footer-note|lab-note/,"No extra explainer panels");
+ const split=hub.indexOf('class="game-split"');
+ assert.ok(split>hub.indexOf("game-legends")&&split<hub.indexOf("game-transit"),"Magic games come first, then a thin rule before the other games");
+ assert.equal((hub.match(/class="game-split"/g)||[]).length,1);
 });
 
 test("Root homepage and legacy /lab/ catalog stay in sync without duplicating data dependencies",()=>{
