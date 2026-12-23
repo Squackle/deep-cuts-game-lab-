@@ -168,6 +168,7 @@ import { fit as fitStore } from "./saves.mjs";
 import { repairSave } from "./repair.mjs";
 import { networkLeg, reroute, shares, sharedLeg, sharing, path as trackPath } from "./reroute.mjs";
 import { choose, downtown, hubs, ideas, people, reserve, shortlist, watchKey, watchOn } from "./watch.mjs";
+import { aims as goalBars, cities as goalCities, short as unmet } from "./aims.mjs";
 import { agencies, keepService, realOn, realState, realUrl } from "./scenario.mjs";
 const $ = (id) => document.getElementById(id);
 // #net=… opens someone's shared network in a copy that is never saved. It
@@ -692,7 +693,7 @@ function heard({ data: m }) {
   if (tracking.has(m.id)) {
     const done = tracking.get(m.id);
     tracking.delete(m.id);
-    return done(m.track || null);
+    return done(m.track ?? m.aims ?? null);
   }
   if (pending?.id === m.id) {
     const p = pending;
@@ -1469,6 +1470,7 @@ function autoplay() {
   // Repay a loan step once cash sits well above the reserve.
   if (s.debt > 0 && s.cash > reserve + 3 * rules.loanStep && repay(s)) changed = true;
   if (changed) (save(), refreshLater(), worksBadge());
+  measureAims();
   if (bot.busy) return;
   if (!courtEmployer()) {
     // Two lines may be built at once, three once the treasury is large.
@@ -1478,10 +1480,10 @@ function autoplay() {
   }
   think();
 }
-// The thinking panel (watch only, top left): Logan's four priorities, ticked
-// off as the computer reaches a bar for each, then what it is doing next and
-// the ideas it last weighed with their profit a month.
-const kindWord = { radial: "to downtown", cross: "crosstown", regional: "regional" };
+// The thinking panel (watch only, top left): the main goal (jobs in reach in
+// 45 minutes) and the bars it must meet, ticked off, then what it is doing
+// next and the ideas it last weighed with their profit a month.
+const kindWord = { radial: "to downtown", cross: "crosstown", regional: "regional", cover: "coverage", hsr: "intercity" };
 // "Light rail to downtown", "Regional rail" (not "Regional regional").
 const lineWord = (mode, kind) => (kind === "regional" ? modes[mode][0] + " rail" : modes[mode][0] + " " + kindWord[kind]);
 const signed = (v) => (v < 0 ? "−" : "+") + money(Math.abs(v || 0));
@@ -1522,27 +1524,42 @@ function borrowFor(cost) {
   borrow(s, seen(), short);
   return true;
 }
-function priorities() {
-  const D = (bot.D ||= downtown((bot.H ||= hubs(data, 60)))),
-    r = seen(),
-    dirs = new Set();
-  let cross = 0,
-    regional = 0;
-  for (const l of s.lines) {
-    const far = l.points.reduce((a, p) => (distance(p, D) > distance(a, D) ? p : a), l.points[0]);
-    if (l.mode >= 3 && distance(far, D) > 20000) regional++;
-    else if (l.points.some((p) => distance(p, D) < 900))
-      // Four directions out of downtown: north, east, south, west.
-      dirs.add(Math.round(Math.atan2(far[1] - D[1], far[0] - D[0]) / (Math.PI / 2)) & 3);
-    else cross++;
+// Goals (aims.mjs), measured in the worker every 6 months and when a line opens.
+function measureAims() {
+  if (!sim || bot.measuring || s.month < (bot.aimsAt || 0)) return;
+  bot.measuring = true;
+  bot.aimsAt = s.month + 6;
+  const lines = [...s.lines, ...(s.works || []).filter((w) => w.ready)].map((l) => ({
+    mode: l.mode,
+    points: l.points,
+    legs: l.legs,
+    method: l.method,
+    every: l.every,
+  }));
+  const id = ask({ kind: "aims", lines, owned: [...s.owned] });
+  tracking.set(id, (m) => {
+    bot.measuring = false;
+    if (!m) return;
+    bot.aims = m;
+    bot.need = unmet(m);
+    think();
+  });
+}
+// Rows for the thinking panel: the main goal as a number, then each bar.
+const pct = (v) => Math.round(100 * v) + "%";
+function goalRows() {
+  const m = bot.aims,
+    net = seen()?.net ?? 0,
+    rows = [];
+  rows.push(["Jobs in 45 min", null, m ? Math.round(m.access / 1000) + "k" : "…"]);
+  if (m) {
+    const ok = m.cities.filter((c) => c.served >= goalBars.served && (c.downtown ?? 0) >= goalBars.downtown).length;
+    rows.push(["Region served", m.map >= goalBars.map, pct(m.map) + " / " + pct(goalBars.map)]);
+    rows.push(["Cities", ok === m.cities.length, ok + "/" + m.cities.length]);
+    for (const h of m.hsr) rows.push([h.a + "–" + h.b, h.ok, h.ok ? "HSR" : "—"]);
   }
-  const net = r?.net ?? 0;
-  return [
-    ["Profit", net > 0, (net < 0 ? "−" : "+") + money(Math.abs(net)) + "/mo"],
-    ["Travel time to downtown", dirs.size >= 4, dirs.size + "/4 directions"],
-    ["Citywide connectivity", cross >= 2, Math.min(cross, 2) + "/2 crosstown"],
-    ["Regional connectivity", regional >= 1, Math.min(regional, 1) + "/1 regional"],
-  ];
+  rows.push(["Net", net >= 0, signed(net) + "/mo"]);
+  return rows;
 }
 function think() {
   const box = $("think");
@@ -1556,8 +1573,8 @@ function think() {
     (bot.fold
       ? ""
       : '<ol class="aims">' +
-        priorities()
-          .map(([name, ok, v]) => '<li class="' + (ok ? "ok" : "") + '"><i>' + (ok ? "✓" : "") + "</i>" + esc(name) + "<small>" + esc(v) + "</small></li>")
+        goalRows()
+          .map(([name, ok, v]) => '<li class="' + (ok ? "ok" : ok === null ? "main" : "") + '"><i>' + (ok ? "✓" : ok === null ? "◷" : "") + "</i>" + esc(name) + "<small>" + esc(v) + "</small></li>")
           .join("") +
         "</ol><p>" +
         esc(next) +
@@ -1645,7 +1662,9 @@ function planLine() {
     tries = [],
     // Tracks are searched one idea and service at a time in the worker, so
     // the map keeps moving while the computer thinks.
-    jobs = shortlist(ideas(s, data, { skip: bot.skip, H: bot.H, P: bot.P, D: bot.D })).flatMap((c) =>
+    jobs = shortlist(
+      ideas(s, data, { skip: bot.skip, H: bot.H, P: bot.P, D: bot.D, C: (bot.C ||= goalCities()), need: bot.need || [] }),
+    ).flatMap((c) =>
       c.modes.map((mode) => ({ c, mode })),
     ),
     none = new Map();
@@ -1711,7 +1730,10 @@ function planLine() {
   };
   const decide = () => {
     bot.busy = false;
-    const pick = choose(tries, base.net || 0);
+    // Coverage gets its share (30%) of what lines cost while goals are unmet.
+    const cover =
+      (bot.need || []).length > 0 && (s.spentCover || 0) < (1 - goalBars.ridership) * ((s.spentLines || 0) + 1);
+    const pick = choose(tries, base.net || 0, { cover });
     // What it weighed, for the browser check.
     bot.log = tries.map((v) => [v.c.kind, v.mode, Math.round(v.cost), v.o ? +v.o.profit.toFixed(2) : null, v.o?.payback ?? null]);
     // The ideas it weighed, best first, for the thinking panel.
@@ -1725,7 +1747,7 @@ function planLine() {
     const fits =
       pick &&
       (pick.cost <= s.cash - reserve ||
-        (pick.o.profit - pick.cost * rules.loanRate > 0 && borrowFor(pick.cost)));
+        (!pick.c.floor && pick.o.profit - pick.cost * rules.loanRate > 0 && borrowFor(pick.cost)));
     if (!fits) {
       bot.next = s.month + 6;
       bot.say = "No line pays yet · looks again " + readyOn(bot.next);
@@ -1734,6 +1756,10 @@ function planLine() {
     }
     const { c, mode, line, need, cost, months, buy } = pick;
     spend(cost);
+    s.spentLines = (s.spentLines || 0) + cost;
+    if (c.floor) s.spentCover = (s.spentCover || 0) + cost;
+    // Goals are measured again once it opens.
+    bot.aimsAt = 0;
     // Buildings in the way of track that isn't deep are bought and cleared.
     const runs = grounded(line);
     if (runs.length && db) {
@@ -1764,7 +1790,7 @@ function planLine() {
     notify(
       modes[mode][0] +
         " · " +
-        ({ radial: "to downtown", cross: "crosstown", regional: "regional" })[c.kind] +
+        kindWord[c.kind] +
         " · " +
         money(cost) +
         " · +" +

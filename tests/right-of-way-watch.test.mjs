@@ -67,12 +67,42 @@ test("choose: profit first, nothing that loses much", () => {
     { c: c("radial"), o: { profit: 1, payback: 10 } },
   ]);
   assert.equal(pick.c.kind, "regional");
-  // Near ties go to the line into downtown.
+  // Near ties go to the line that brings more people near a stop.
   assert.equal(
     choose([
-      { c: c("cross"), o: { profit: 1.02, payback: 10 } },
-      { c: c("radial"), o: { profit: 1, payback: 10 } },
+      { c: { kind: "cross", reach: 9000 }, o: { profit: 1.02, payback: 10 } },
+      { c: { kind: "radial", reach: 20000 }, o: { profit: 1, payback: 10 } },
     ]).c.kind,
     "radial",
   );
+  // Goals not met and coverage behind its share: the goal line losing least,
+  // while the network still breaks even.
+  const tried = [
+    { c: { kind: "radial" }, o: { profit: 2 } },
+    { c: { kind: "cover", floor: true }, o: { profit: -0.4 } },
+    { c: { kind: "hsr", floor: true }, o: { profit: -3 } },
+  ];
+  assert.equal(choose(tried, 1, { cover: true }).c.kind, "cover");
+  assert.equal(choose(tried, 0.2, { cover: true }).c.kind, "radial");
+  assert.equal(choose(tried, 1).c.kind, "radial");
+});
+
+test("ideas: lines from every city's downtown, and lines for goals not met", async () => {
+  const { cities, measure, short } = await import("../right-of-way/aims.mjs");
+  const C = cities(),
+    H = hubs(data, 60),
+    D = downtown(H),
+    sa = C.find((c) => c.name === "San Antonio").p;
+  const list = ideas({ lines: [], works: [] }, data, { H, D, C });
+  assert.ok(list.some((c) => c.kind === "radial" && near(c.a, sa) < 1), "radials out of downtown San Antonio");
+  const lines = [
+    { mode: 2, points: [[-10, -300], [500, -2050]], method: "elevated" },
+    { mode: 0, points: [[-10, -300], [2560, 80]], method: "road" },
+  ];
+  const m = measure(lines, data, null, { full: false });
+  const need = short(m);
+  assert.ok(need.some((g) => g.kind === "hsr"), "Austin to San Antonio not joined yet");
+  const more = ideas({ lines, works: [] }, data, { H, D, C, need });
+  assert.ok(more.some((c) => c.kind === "hsr" && c.modes[0] === 4 && c.floor));
+  assert.ok(more.some((c) => c.kind === "cover" && c.floor));
 });
