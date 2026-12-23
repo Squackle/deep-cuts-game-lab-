@@ -2948,7 +2948,7 @@ body.watching.ledger #think {
 }
 @media (max-width: 760px) {
   #think {
-    top: 64px;
+    top: 84px;
     left: 8px;
     width: min(240px, calc(100% - 16px));
     font-size: 11px;

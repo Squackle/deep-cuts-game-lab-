@@ -86,6 +86,9 @@ import {
   track,
 } from "./lines.mjs";
 import {
+  borrow,
+  credit,
+  repay,
   rules,
   saleValue,
   settle,
@@ -97,6 +100,7 @@ import {
   fit,
   rebuild,
   rebuildCost,
+  worthRebuild,
   refitCost,
   rentRoll,
   roomWith,
@@ -1148,7 +1152,7 @@ function month() {
     // building is past its life; otherwise a reminder.
     const c = condition(lot, s.month);
     if (expired(lot, s.month)) {
-      if (c < 0.8 && s.manager && s.cash > rebuildCost(lot) * 2) {
+      if (c < 0.8 && s.manager && worthRebuild(lot, s.month, s.cash, income(lot))) {
         rebuildSpend += rebuildCost(lot);
         s.cash -= rebuildCost(lot);
         rebuild(lot, s.month);
@@ -1240,7 +1244,9 @@ function month() {
   if (watching) autoplay();
 }
 // Watch (watch.mjs): the computer builds its own network with its own money,
-// one line at a time, the best kind it can pay for. Never borrows.
+// one line at a time, the best kind it can pay for. It borrows when a project
+// returns more a year than the loan costs and the bank allows it, and repays
+// once cash is comfortable.
 const bot = { skip: new Set(), H: null, P: null, D: null, target: null, next: 0, busy: false };
 const straight = (points) => points.slice(1).map((p, i) => [points[i], p]);
 function botLine(mode, points, legs) {
@@ -1318,11 +1324,14 @@ function autoplay() {
       changed = true;
     }
   }
+  // Repay a loan step once cash sits well above the reserve.
+  if (s.debt > 0 && s.cash > reserve + 3 * rules.loanStep && repay(s)) changed = true;
   if (changed) (save(), refresh(), worksBadge());
   if (bot.busy) return;
   if (!courtEmployer()) {
-    const building = (s.works || []).some((w) => !w.ready);
-    if (!building && s.month >= bot.next && s.cash > reserve) planLine();
+    // Two lines may be built at once when money allows.
+    const building = (s.works || []).filter((w) => !w.ready).length;
+    if (building < 2 && s.month >= bot.next && s.cash + room() > reserve) planLine();
     else develop();
   }
   think();
@@ -1331,6 +1340,17 @@ function autoplay() {
 // off as the computer reaches a bar for each, then what it is doing next and
 // the ideas it last weighed with their profit a month.
 const kindWord = { radial: "to downtown", cross: "crosstown", regional: "regional" };
+// What the computer could borrow now, and whether a project earning profit a
+// month on cost beats the loan rate with a margin.
+const room = () => (now() ? credit(s, now()) : 0),
+  beatsLoan = (profit, cost) => cost > 0 && (12 * profit) / cost > 12 * rules.loanRate + 0.015;
+function borrowFor(cost) {
+  const short = Math.ceil((cost + reserve - s.cash) / rules.loanStep) * rules.loanStep;
+  if (short <= 0) return true;
+  if (short > room()) return false;
+  borrow(s, now(), short);
+  return true;
+}
 function priorities() {
   const D = (bot.D ||= downtown((bot.H ||= hubs(data, 60)))),
     r = now(),
@@ -1372,6 +1392,7 @@ function think() {
         esc(next) +
         "</p>" +
         (bot.land ? "<p>" + esc(bot.land) + "</p>" : "") +
+        "<p>" + (s.debt > 0 ? "Debt " + money(s.debt) + " at 5% · repays above " + money(reserve + 3 * rules.loanStep) : "No debt") + " · can borrow " + money(room()) + "</p>" +
         (bot.options?.length
           ? '<ul class="ideas">' +
             bot.options
@@ -1446,7 +1467,7 @@ function planLine() {
   bot.H ||= hubs(data, 60);
   bot.P ||= people(data);
   bot.D ||= downtown(bot.H);
-  const budget = s.cash - reserve,
+  const budget = s.cash - reserve + room(),
     tries = [];
   for (const c of shortlist(ideas(s, data, { skip: bot.skip, H: bot.H, P: bot.P, D: bot.D }))) {
     let any = false;
@@ -1493,7 +1514,7 @@ function planLine() {
   };
   const decide = () => {
     bot.busy = false;
-    const pick = choose(tries);
+    const pick = choose(tries, base.net || 0);
     // What it weighed, for the browser check.
     bot.log = tries.map((v) => [v.c.kind, v.mode, Math.round(v.cost), v.o ? +v.o.profit.toFixed(2) : null, v.o?.payback ?? null]);
     // The ideas it weighed, best first, for the thinking panel.
@@ -1502,8 +1523,10 @@ function planLine() {
       .sort((a, b) => b.o.profit - a.o.profit)
       .slice(0, 3)
       .map((v) => ({ text: modes[v.mode][0] + " " + kindWord[v.c.kind], profit: v.o.profit, pick: v === pick }));
-    if (!pick || pick.cost > s.cash - reserve) {
-      bot.next = s.month + 12;
+    // Past its own cash it borrows, only when the line beats the loan rate.
+    const fits = pick && (pick.cost <= s.cash - reserve || (beatsLoan(pick.o.profit, pick.cost) && borrowFor(pick.cost)));
+    if (!fits) {
+      bot.next = s.month + 6;
       bot.say = "No line pays yet · looks again " + readyOn(bot.next);
       think();
       return;
@@ -1528,6 +1551,7 @@ function planLine() {
     });
     bot.target = line.points[Math.floor(line.points.length / 2)];
     bot.say = "Building " + modes[mode][0] + " " + kindWord[c.kind] + " · ready " + readyOn(w.done);
+    bot.next = s.month + 3;
     notify(
       modes[mode][0] +
         " · " +
@@ -1551,13 +1575,18 @@ function planLine() {
 // the rent earns at least 4.5% a year on what it costs, like a developer would.
 const botPlanSite = { use: 3, stories: 6, coverage: 60, share: 70 };
 function develop() {
-  if (s.cash < reserve + 40 || s.month % 2 || !now()) return;
+  if (s.month % 2 || !now()) return;
   const r = now(),
     open = s.lines.flatMap((l) => l.points),
+    // Spread out: at most three blocks by one station, each on its own lot
+    // apart from the others, and stations with fewer blocks first.
+    near = (p, d) => s.sites.filter((v) => distance(v.p, p) < d).length,
     spots = (r.areas || [])
-      .filter((a) => a.built + a.pipeline + 600 < a.room && open.some((p) => distance(p, a.p) < 100))
-      .sort((a, b) => b.riders - a.riders)
-      .slice(0, 6);
+      .filter((a) => a.built + a.pipeline + 600 < a.room && near(a.p, 400) < 3 && open.some((p) => distance(p, a.p) < 100))
+      .sort((a, b) => near(a.p, 400) - near(b.p, 400) || b.riders - a.riders)
+      .slice(0, 10),
+    purse = s.cash - reserve + room();
+  if (purse < 40) return;
   let best = null;
   for (const a of spots)
     for (const d of [95, 150, 210])
@@ -1565,6 +1594,7 @@ function develop() {
         const ang = (k * Math.PI) / 4 + d,
           o = botLot([a.p[0] + d * Math.cos(ang), a.p[1] + d * Math.sin(ang)], 70);
         if (!o) continue;
+        if (near(o.p, 120)) continue;
         const { ring, p: c, v } = o,
           q = project(area(ring), botPlanSite),
           used = (a.built + a.pipeline + q.residents + q.jobs) / a.room;
@@ -1579,11 +1609,14 @@ function develop() {
             s.month,
           ).net,
           yearly = (rent * 12) / total;
-        if (yearly >= 0.045 && total < s.cash - reserve && (!best || yearly > best.yearly))
+        // On its own cash 4.5% a year will do; on borrowed money it needs 6.5%.
+        const own = total < s.cash - reserve;
+        if ((own ? yearly >= 0.045 : yearly >= 0.065 && total < purse) && (!best || yearly > best.yearly))
           best = { ring, c, q, v, land, total, yearly };
       }
   if (!best) return;
   const { ring, c, q, v, land, total } = best;
+  if (total > s.cash - reserve && !borrowFor(total)) return;
   s.cash -= total;
   if (v.hits.length) demolish(v.hits, ring);
   s.sites.push({

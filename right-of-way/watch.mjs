@@ -147,13 +147,19 @@ export function ideas(s, data, { skip = new Set(), H, P, D } = {}) {
     for (const h of H) {
       const d = near(D, h.p);
       if (d < 20000 || d > 110000) continue;
-      const along = H.filter(
-        (o) => o !== h && near(o.p, D) > 4000 && near(o.p, D) < d && toSegment(o.p, D, h.p) < 2500,
-      ).sort((x, y) => near(x.p, D) - near(y.p, D));
+      // Stops only at busy places right by the straight line, in order along
+      // it, so the track runs fairly straight instead of zigzagging.
+      const ux = (h.p[0] - D[0]) / d,
+        uy = (h.p[1] - D[1]) / d,
+        along = (o) => (o.p[0] - D[0]) * ux + (o.p[1] - D[1]) * uy;
+      const between = H.filter(
+        (o) => o !== h && along(o) > 4000 && along(o) < d - 4000 && toSegment(o.p, D, h.p) < 1200,
+      ).sort((x, y) => along(x) - along(y));
       const pts = [D];
-      for (const o of along) if (near(o.p, pts.at(-1)) >= 4000) pts.push(o.p);
-      if (near(h.p, pts.at(-1)) < 4000) pts.pop();
+      for (const o of between) if (along(o) - along({ p: pts.at(-1) }) >= 4000) pts.push(o.p);
       pts.push(h.p);
+      const length = pts.slice(1).reduce((a, p, i) => a + near(pts[i], p), 0);
+      if (length > 1.1 * d) continue;
       add("regional", D, h.p, [3], () => pts, 0.8);
     }
   return out.sort((x, y) => y.score - x.score);
@@ -172,11 +178,14 @@ export function shortlist(list, n = { radial: 3, cross: 2, regional: 1 }) {
 // cities, so a line may lose up to $100k a month: the station areas it opens
 // are where the money is made (develop() in game.mjs).
 export const weight = { radial: 1.15, cross: 1.1, regional: 1.05 };
+// A network already in profit can carry a line that loses up to a quarter of
+// that profit, as real agencies cross-subsidise links that tie it together.
 export const loss = 0.1;
-export function choose(tried) {
+export function choose(tried, net = 0) {
+  const room = Math.max(loss, 0.25 * net);
   let best = null;
   for (const v of tried) {
-    if (!v.o || v.o.profit < -loss) continue;
+    if (!v.o || v.o.profit < -room) continue;
     // Profit, nudged toward the higher priorities: a loss shrinks less for them.
     const k = weight[v.c.kind],
       score = v.o.profit >= 0 ? v.o.profit * k : v.o.profit / k;
