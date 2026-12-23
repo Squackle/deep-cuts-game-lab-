@@ -1326,6 +1326,7 @@ function planLine() {
     }
     if (!any && c.modes.every((m) => !botPlan(c, m))) bot.skip.add(c.id);
   }
+  bot.log = ["no plan within budget", Math.round(budget)];
   if (!tries.length) return ((bot.next = s.month + 6), develop());
   bot.busy = true;
   const base = now(),
@@ -1359,6 +1360,8 @@ function planLine() {
   const decide = () => {
     bot.busy = false;
     const pick = choose(tries);
+    // What it weighed, for the browser check.
+    bot.log = tries.map((v) => [v.c.kind, v.mode, Math.round(v.cost), v.o ? +v.o.profit.toFixed(2) : null, v.o?.payback ?? null]);
     if (!pick || pick.cost > s.cash - reserve) {
       bot.next = s.month + 12;
       return;
@@ -5119,6 +5122,7 @@ function setup() {
     const wait = () => (hold = performance.now() + 20000);
     canvas.addEventListener("pointerdown", wait);
     canvas.addEventListener("wheel", wait, { passive: true });
+    window.__rightOfWayWatch = () => ({ log: bot.log, next: bot.next, busy: bot.busy, month: s.month });
     // After the first forecast, which runs once setup is done.
     setTimeout(autoplay, 500);
     play(2);

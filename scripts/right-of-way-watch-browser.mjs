@@ -82,6 +82,9 @@ for (const [name, viewport] of [
       assert.ok(await page.locator(sel).isVisible(), sel + " shows");
     assert.equal(await page.locator("dialog[open]").count(), 0, "no guide");
     // The computer starts building straight away and opens a line by itself.
+    const why = async () => JSON.stringify([await page.evaluate(() => window.__rightOfWayWatch?.()), errors]);
+    await page.waitForTimeout(8000);
+    console.log("watch after 8 s: " + (await why()));
     await page.waitForFunction((k) => JSON.parse(localStorage.getItem(k) || "{}").works?.length > 0 || JSON.parse(localStorage.getItem(k) || "{}").lines?.length > 0, WATCH, { timeout: 30000 });
     await shot(page, "watch-" + name + "-building");
     await page.waitForFunction((k) => JSON.parse(localStorage.getItem(k) || "{}").lines?.length > 0, WATCH, {
