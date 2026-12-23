@@ -17,6 +17,8 @@ import {
   uses,
   validSite,
   districtPrice,
+  landRate,
+  sqft,
 } from "./land.mjs";
 import {
   modes,
@@ -544,7 +546,8 @@ async function start() {
       delete site.legacy;
     }
   s.cleared = [...cleared];
-  map = createMap(canvas, { ...base, ...streetMap }, data, s, ui);
+  mapLayers = { ...base, ...streetMap };
+  map = createMap(canvas, mapLayers, data, s, ui);
   later(buildings);
   $("notice").hidden = true;
   sync = movement(map, s, ui);
@@ -1317,9 +1320,60 @@ function autoplay() {
   }
   if (changed) (save(), refresh(), worksBadge());
   if (bot.busy) return;
+  if (courtEmployer()) return;
   const building = (s.works || []).some((w) => !w.ready);
   if (!building && s.month >= bot.next && s.cash > reserve) planLine();
   else develop();
+}
+// A lot for the computer: aligned to the nearest street, never over a road,
+// with what it costs to buy and clear. null when it can't be had.
+function botLot(c, side) {
+  const ring = lots.square(c, roads?.near(c, 150) || null, side);
+  if (validSite(ring, s, map.water)) return null;
+  const w = roadWorks(ring);
+  if (w.main || w.cap || w.closed) return null;
+  const p = centre(ring),
+    v = impact(ring, false, db, cleared),
+    land = (v.land * uplift(p, s.lines, s.month) + v.improvements) * 1.1;
+  return { ring, p, v, land, total: land + v.clear };
+}
+// Employer contracts: when an employer is looking, buy and clear a lot of the
+// size it wants by the best fitting station and offer it, as a good player
+// would: it pays 1.5 times what the land cost.
+function courtEmployer() {
+  const f = s.growth?.search;
+  if (!f || bot.courted === f.from || !f.fits.length || s.month < (bot.courtAt || 0)) return false;
+  const side = Math.sqrt(f.acres * 4046.86) * 1.04;
+  let best = null;
+  for (const [x, y] of f.fits.slice(0, 4))
+    for (const d of [side * 0.6 + 60, side * 0.6 + 200])
+      for (let k = 0; k < 8; k++) {
+        const c = [x + d * Math.cos((k * Math.PI) / 4), y + d * Math.sin((k * Math.PI) / 4)],
+          o = botLot(c, side);
+        if (o && fitFor(s.growth, { p: o.p }) && (!best || o.total < best.total)) best = o;
+      }
+  // No lot fits: leave this employer. Not enough cash: look again in 6 months.
+  if (!best) return ((bot.courted = f.from), false);
+  if (best.total > s.cash - reserve) return ((bot.courtAt = s.month + 6), false);
+  bot.courted = f.from;
+  const { ring, p, v, land, total } = best;
+  s.cash -= total;
+  if (v.hits.length) demolish(v.hits, ring);
+  const lot = { p, ring, land: v.land, cost: land, clear: v.clear, phase: "ready", occupied: v.hits.length > 0 };
+  s.sites.push(lot);
+  const kind = f.kind,
+    paid = offer(s, lot, area(ring) / 4046.86);
+  if (typeof paid === "string") {
+    // Not taken after all: the land stays, ready to build on.
+    notify("Bought land for " + kind + " · " + money(total));
+  } else {
+    bot.target = p;
+    notify(kind + " · took the computer's site · +" + money(paid));
+    sound.play("built");
+  }
+  save();
+  refresh();
+  return true;
 }
 // Forecast the shortlisted ideas one at a time in the worker, then build the
 // one that earns the most (choose() in watch.mjs). Nothing fits: develop land
@@ -1430,19 +1484,18 @@ function develop() {
       .slice(0, 6);
   let best = null;
   for (const a of spots)
-    for (const d of [220, 380])
+    for (const d of [95, 150, 210])
       for (let k = 0; k < 8; k++) {
         const ang = (k * Math.PI) / 4 + d,
-          c = [a.p[0] + d * Math.cos(ang), a.p[1] + d * Math.sin(ang)],
-          ring = [[-50, -50], [50, -50], [50, 50], [-50, 50]].map(([x, y]) => [c[0] + x, c[1] + y]);
-        if (validSite(ring, s, map.water)) continue;
-        const q = project(area(ring), botPlanSite),
+          o = botLot([a.p[0] + d * Math.cos(ang), a.p[1] + d * Math.sin(ang)], 70);
+        if (!o) continue;
+        const { ring, p: c, v } = o,
+          q = project(area(ring), botPlanSite),
           used = (a.built + a.pipeline + q.residents + q.jobs) / a.room;
         if (used > 1) continue;
-        const v = impact(ring, false, db, cleared),
-          u = uplift(c, s.lines, s.month),
-          land = (v.land * u + v.improvements) * 1.1,
-          total = land + v.clear + q.cost,
+        const u = uplift(c, s.lines, s.month),
+          land = o.land,
+          total = o.total + q.cost,
           rent = rentRoll(
             { p: c, ring, land: v.land, ...q, phase: "open", occupancy: 0.94 * fit(used).cap, spent: q.cost, refit: s.month },
             u,
@@ -3450,9 +3503,39 @@ function zoomTo(at, f) {
   requestAnimationFrame(step);
 }
 // Why the lot can't be reviewed as drawn, or "".
+// Roads under a lot (lot.mjs onRoads): main roads stay; a highway gets a cap,
+// a deck over it; a local street is closed and its land bought. Deck at
+// $3,800 a m² at high-wage European prices; Austin's I-35 caps come to about
+// $13,000 a m² ($1.4B for 26 acres, KUT, Nov 2024), about 3.5 times, as
+// for other structures. Closing a street: its land at the appraised rate plus
+// about $500 a m² to move utilities and rebuild kerbs (estimate).
+let mapLayers = null;
+const capRate = 0.0038,
+  closeRate = 0.0005;
+function roadWorks(ring) {
+  const r = mapLayers ? lots.onRoads(ring, mapLayers) : { main: false, cap: 0, closed: 0 },
+    p = centre(ring),
+    cap = r.cap * capRate,
+    closing = r.closed ? (r.closed * sqft * landRate(p) * 1.1) / 1e6 + r.closed * closeRate : 0;
+  return { ...r, capCost: cap, closeCost: closing, cost: cap + closing };
+}
+const roadRows = (w) =>
+  (w.cap ? row("Highway cap · " + num(w.cap) + " m²", money(w.capCost)) : "") +
+  (w.closed ? row("Street closed · " + num(w.closed) + " m²", money(w.closeCost)) : "");
 function lotFault(ring) {
   const issue = validSite(ring, s, map.water);
   if (issue) return issue;
+  const w = roadWorks(ring);
+  if (w.main) return "Main roads stay open. Move the site off the main road.";
+  if (
+    w.closed &&
+    s.lines.some(
+      (l) =>
+        l.mode < 2 &&
+        (l.legs || []).some((g) => g.some((v, i) => i && lots.touches(ring, g[i - 1], v))),
+    )
+  )
+    return "A bus route runs on this street. Move the site or the route.";
   const p = centre(ring);
   if (
     !s.lines.some((l) => l.points.some((a) => distance(a, p) <= 900)) &&
@@ -3488,6 +3571,7 @@ function lotLive(paint = true) {
     fits = meets(mid, lots.acres(ring));
   ui.review = v;
   ui.lotIssue = lotFault(ring);
+  const works = roadWorks(ring);
   ui.lotText =
     lots.acres(ring).toFixed(2) +
     " ac · " +
@@ -3499,7 +3583,8 @@ function lotLive(paint = true) {
   if (live) {
     live.innerHTML =
       row("Acres", lots.acres(ring).toFixed(2)) +
-      row("Site", money(cost + v.clear)) +
+      row("Site", money(cost + v.clear + works.cost)) +
+      roadRows(works) +
       (a ? row("Station area", fillBar(a.built + a.pipeline, a.room)) : "") +
       campusRow(mid, lots.acres(ring)) +
       (ui.lotIssue ? '<p class="note neg" id="lotIssue"></p>' : "");
@@ -3524,14 +3609,18 @@ function reviewLot() {
     return notify(
       "One building is already in a pending buyout. Clear that site first.",
     );
-  const u = uplift(p, s.lines, s.month);
+  const u = uplift(p, s.lines, s.month),
+    w = roadWorks(ring);
   ui.site = {
     p,
     ring,
     phase: "listed",
     land: v.land,
     cost: (v.land * u + v.improvements) * 1.1,
-    clear: v.clear,
+    // Site preparation includes a highway cap or closing a street.
+    clear: v.clear + w.cost,
+    cap: w.cap,
+    closed: w.closed,
     occupied: v.hits.length > 0,
   };
   ui.drawing = false;
@@ -4209,6 +4298,7 @@ function land() {
               "+" + num((uplift(lot.p, s.lines, s.month) - 1) * 100) + "%",
             )
           : "") +
+        (lot.cap || lot.closed ? roadRows(roadWorks(ring)) : "") +
         row("All-in site estimate", money(cost + lot.clear)) +
         '<p class="note">' +
         (ring.every(hasRate)
@@ -5168,6 +5258,18 @@ function setup() {
     const wait = () => (hold = performance.now() + 20000);
     canvas.addEventListener("pointerdown", wait);
     canvas.addEventListener("wheel", wait, { passive: true });
+    // Finances: the Money tab, to read only, over the map.
+    $("ledger").innerHTML = icon(coins);
+    on("ledger", () => {
+      const open = document.body.classList.toggle("ledger");
+      $("ledger").setAttribute("aria-pressed", String(open));
+      if (open) {
+        ui.tab = 4;
+        collapsed = false;
+        document.body.classList.remove("folded");
+        panel();
+      }
+    });
     window.__rightOfWayWatch = () => ({ log: bot.log, next: bot.next, busy: bot.busy, month: s.month });
     // After the first forecast, which runs once setup is done.
     setTimeout(autoplay, 500);

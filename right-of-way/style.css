@@ -2817,7 +2817,6 @@ body.watching header > a,
 body.watching .logo,
 body.watching .stat:has(#net),
 body.watching .goalbar,
-body.watching #speed,
 body.watching #daily-go,
 body.watching #sandbox,
 body.watching #saves-go,
@@ -2839,8 +2838,39 @@ body.watching header small {
 body.watching #watch {
   color: #ff693d;
 }
+/* The finances button only shows in watch. Opened, the Money tab shows
+   on its own, to read: nothing in it can be pressed. */
+#ledger {
+  display: none;
+}
+body.watching #ledger {
+  display: inline-block;
+}
+body.watching.ledger #ledger {
+  color: #ff693d;
+}
+body.watching.ledger aside {
+  display: block !important;
+  transform: none;
+  opacity: 1;
+}
+body.watching.ledger #tabs {
+  display: none;
+}
+body.watching aside :is(button, input, select, label) {
+  pointer-events: none;
+}
 body.watching #notice {
   top: auto;
   bottom: 34px;
   left: 50%;
+}
+@media (max-width: 760px) {
+  body.watching header {
+    gap: 8px;
+    padding-left: 10px;
+  }
+  body.watching header small {
+    display: none;
+  }
 }

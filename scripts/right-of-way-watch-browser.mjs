@@ -76,10 +76,14 @@ for (const [name, viewport] of [
     assert.match(page.url(), /\?watch$/);
     await ready(page);
     // Only the map and the small bar: no panel, toolbox, logo or speed.
-    for (const sel of ["aside", "#toolbox", ".logo", "#speed", "#sandbox", "#help"])
+    for (const sel of ["aside", "#toolbox", ".logo", "#sandbox", "#help"])
       assert.equal(await page.locator(sel).isVisible(), false, sel + " is tucked away");
-    for (const sel of ["#watch", "#sound", "#cash", "#rides", "#date"])
+    for (const sel of ["#watch", "#ledger", "#speed", "#sound", "#cash", "#rides", "#date"])
       assert.ok(await page.locator(sel).isVisible(), sel + " shows");
+    for (const sel of ["#watch", "#ledger", "#sound"]) {
+      const b = await page.locator(sel).boundingBox();
+      assert.ok(b.x >= 0 && b.x + b.width <= viewport.width, sel + " on screen");
+    }
     assert.equal(await page.locator("dialog[open]").count(), 0, "no guide");
     // The computer starts building straight away and opens a line by itself.
     const why = async () => JSON.stringify([await page.evaluate(() => window.__rightOfWayWatch?.()), errors]);
@@ -94,6 +98,20 @@ for (const [name, viewport] of [
     assert.ok(w.month > 0, "time runs on its own");
     assert.ok(w.cash < 850 + 500, "it spends its own money");
     await shot(page, "watch-" + name + "-open");
+    // Finances: the Money tab opens to read, and closes again.
+    await page.click("#ledger");
+    await page.locator("aside").waitFor();
+    assert.match(await page.locator("#panel").innerText(), /\$/);
+    assert.equal(await page.locator("#tabs").isVisible(), false);
+    await shot(page, "watch-" + name + "-money");
+    await page.click("#ledger");
+    await page.locator("aside").waitFor({ state: "hidden" });
+    // Speed: pause holds the month, fast plays on.
+    await page.click("#sp0");
+    const held = (await watched(page)).month;
+    await page.waitForTimeout(2500);
+    assert.equal((await watched(page)).month, held, "paused");
+    await page.click("#sp2");
     if (name === "computer") {
       // Like a developer, it builds by its busy stations, and stays solvent.
       await page.waitForFunction((k) => JSON.parse(localStorage.getItem(k) || "{}").sites?.length > 0, WATCH, {
