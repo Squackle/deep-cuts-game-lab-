@@ -155,7 +155,7 @@ import { createSaves, disk } from "./saves-ui.mjs";
 import { fit as fitStore } from "./saves.mjs";
 import { repairSave } from "./repair.mjs";
 import { reroute, shares, sharedLeg, sharing, path as trackPath } from "./reroute.mjs";
-import { hubs, ideas, people, reserve, watchKey, watchOn } from "./watch.mjs";
+import { choose, downtown, hubs, ideas, people, reserve, shortlist, watchKey, watchOn } from "./watch.mjs";
 const $ = (id) => document.getElementById(id);
 // #net=… opens someone's shared network in a copy that is never saved. It
 // runs like the sandbox, without reading or writing either save.
@@ -322,7 +322,7 @@ if (dailyMode) {
 // The sandbox skips the guide; it has its own paragraph there.
 if (sandbox) (prepare(s), (fresh = false));
 // Watch needs no guide or tips: nobody is playing.
-if (watching) (fresh = false), (s.coached = true);
+if (watching) (fresh = false), (s.coached = true), (s.manager = true);
 // A visit that ended without leaving the page (the tab crashed or ran out of
 // memory) leaves this mark behind. The next visit then sets aside the route
 // that was open for editing, which is the likeliest cause, and starts paused.
@@ -1227,11 +1227,11 @@ function month() {
 }
 // Watch (watch.mjs): the computer builds its own network with its own money,
 // one line at a time, the best kind it can pay for. Never borrows.
-const bot = { skip: new Set(), H: null, P: null, target: null };
+const bot = { skip: new Set(), H: null, P: null, D: null, target: null, next: 0, busy: false };
 const straight = (points) => points.slice(1).map((p, i) => [points[i], p]);
 function botLine(mode, points, legs) {
   const method = mode < 2 ? "road" : "elevated";
-  return { mode, points, legs, method, kinds: legs.map(() => method) };
+  return { mode, points, legs, method, kinds: legs.map(() => method), fare: fares[mode] };
 }
 // Districts a line's track crosses that the computer doesn't own yet.
 function botTiles(line) {
@@ -1255,6 +1255,32 @@ function botPrice(line) {
       need.reduce((a, k) => a + district(k).cost, 0),
   };
 }
+// A planned line on real streets (bus, BRT) or straight elevated track, with
+// what it costs, or null when it can't be built.
+function botPlan(c, mode) {
+  let points = c.points(mode),
+    legs = straight(points);
+  if (mode < 2) {
+    const at = points
+      .map((p) => roads.snap(p, 300))
+      .filter((v, i, a) => v >= 0 && v !== a[i - 1]);
+    points = at.map((i) => roads.point(i));
+    legs = [];
+    for (let i = 1; i < at.length && legs; i++) {
+      const r = roads.route(at[i - 1], at[i], null);
+      if (r?.length > 1) legs.push(r);
+      else legs = null;
+    }
+    // A street route over 1.6 times the straight line is a detour, not a line.
+    const km = (legs || []).reduce((a, g) => a + g.slice(1).reduce((b, v, j) => b + distance(g[j], v), 0), 0);
+    if (!legs || points.length < 2 || km > 1.6 * distance(points[0], points.at(-1)))
+      return null;
+  }
+  const line = botLine(mode, points, legs);
+  if (blocked(legs, mode, line.method)) return null;
+  const { need, cost } = botPrice(line);
+  return { line, need, cost, months: buildMonths(mode, pace(line), quote(line, s.owned).km) };
+}
 function autoplay() {
   let changed = false;
   // Finished construction goes straight onto a new line.
@@ -1277,77 +1303,167 @@ function autoplay() {
       changed = true;
     }
   }
-  const busy = (s.works || []).some((w) => !w.ready);
-  if (!busy && s.cash > reserve) {
-    bot.H ||= hubs(data);
-    bot.P ||= people(data);
-    const budget = s.cash - reserve,
-      list = ideas(s, data, {
-        budget,
-        skip: bot.skip,
-        H: bot.H,
-        P: bot.P,
-        // Streets wind, so road routes run about a quarter longer.
-        price: (mode, points) =>
-          botPrice(botLine(mode, points, straight(points))).cost * (mode < 2 ? 1.25 : 1),
-      });
-    for (const c of list.slice(0, 3)) {
-      let points = c.points,
-        legs = straight(points);
-      // Buses and BRT follow the streets.
-      if (c.mode < 2) {
-        const at = points
-          .map((p) => roads.snap(p, 400))
-          .filter((v, i, a) => v >= 0 && v !== a[i - 1]);
-        points = at.map((i) => roads.point(i));
-        legs = [];
-        for (let i = 1; i < at.length && legs; i++) {
-          const r = roads.route(at[i - 1], at[i], null);
-          if (r?.length > 1) legs.push(r);
-          else legs = null;
-        }
-        if (!legs || points.length < 2) {
-          bot.skip.add(c.id);
-          continue;
-        }
-      }
-      const line = botLine(c.mode, points, legs);
-      if (blocked(legs, c.mode, line.method)) {
-        bot.skip.add(c.id);
-        continue;
-      }
-      const { need, cost } = botPrice(line);
-      if (cost > budget) continue;
-      s.cash -= cost;
-      s.owned.push(...need);
-      for (const p of points)
-        if (!s.stations.some((v) => distance(v.p, p) < 1))
-          s.stations.push({ p, plan: true });
-      const w = startWork(s, {
-        points,
-        legs,
-        kinds: line.kinds,
-        mode: c.mode,
-        method: line.method,
-        fare: fares[c.mode],
-        cost,
-        km: quote(line, s.owned).km,
-        slow: pace(line),
-      });
-      bot.target = points[Math.floor(points.length / 2)];
-      notify(
-        "Building " + modes[c.mode][0] + " · " + money(cost) + " · ready " + readyOn(w.done),
-      );
-      sound.play("dig");
-      changed = true;
-      break;
+  if (changed) (save(), refresh(), worksBadge());
+  if (bot.busy) return;
+  const building = (s.works || []).some((w) => !w.ready);
+  if (!building && s.month >= bot.next && s.cash > reserve) planLine();
+  else develop();
+}
+// Forecast the shortlisted ideas one at a time in the worker, then build the
+// one that earns the most. Nothing pays: develop land and look again later.
+function planLine() {
+  bot.H ||= hubs(data, 60);
+  bot.P ||= people(data);
+  bot.D ||= downtown(bot.H);
+  const budget = s.cash - reserve,
+    tries = [];
+  for (const c of shortlist(ideas(s, data, { skip: bot.skip, H: bot.H, P: bot.P, D: bot.D }))) {
+    let any = false;
+    for (const mode of c.modes) {
+      const plan = botPlan(c, mode);
+      if (plan && plan.cost <= budget) tries.push({ c, mode, ...plan }), (any = true);
     }
+    if (!any && c.modes.every((m) => !botPlan(c, m))) bot.skip.add(c.id);
   }
-  if (changed) {
+  if (!tries.length) return ((bot.next = s.month + 6), develop());
+  bot.busy = true;
+  const base = now(),
+    net = (t) => (t.revenue || 0) + (t.grant || 0) - (t.expense || 0),
+    before = base.stats.reduce((a, t) => a + net(t), 0);
+  let i = 0;
+  const step = () => {
+    if (i === tries.length) return decide();
+    const v = tries[i++];
+    preview(
+      { ...s, lines: [...s.lines, v.line] },
+      (r) => {
+        if (r?.stats?.length) {
+          let others = -before;
+          for (const t of r.stats.slice(0, -1)) others += net(t);
+          v.o = outlook({
+            line: { ...v.line, cost: v.cost, granted: 0 },
+            t: r.stats.at(-1),
+            spend: v.cost,
+            months: v.months,
+            others,
+          });
+        }
+        step();
+      },
+      true,
+      "bot",
+      true,
+    );
+  };
+  const decide = () => {
+    bot.busy = false;
+    const pick = choose(tries);
+    if (!pick || pick.cost > s.cash - reserve) {
+      bot.next = s.month + 12;
+      return;
+    }
+    const { c, mode, line, need, cost, months } = pick;
+    s.cash -= cost;
+    s.owned.push(...need);
+    for (const p of line.points)
+      if (!s.stations.some((v) => distance(v.p, p) < 1))
+        s.stations.push({ p, plan: true });
+    const w = startWork(s, {
+      points: line.points,
+      legs: line.legs,
+      kinds: line.kinds,
+      mode,
+      method: line.method,
+      fare: line.fare,
+      cost,
+      km: quote(line, s.owned).km,
+      slow: pace(line),
+    });
+    bot.target = line.points[Math.floor(line.points.length / 2)];
+    notify(
+      modes[mode][0] +
+        " · " +
+        ({ radial: "to downtown", cross: "crosstown", regional: "regional" })[c.kind] +
+        " · " +
+        money(cost) +
+        " · +" +
+        money(pick.o.profit) +
+        "/mo · ready " +
+        readyOn(w.done),
+    );
+    sound.play("dig");
     save();
     refresh();
     worksBadge();
-  }
+  };
+  step();
+}
+// Develop: a mixed-use block by a busy station when its area has room and
+// the rent earns at least 4.5% a year on what it costs, like a developer would.
+const botPlanSite = { use: 3, stories: 6, coverage: 60, share: 70 };
+function develop() {
+  if (s.cash < reserve + 40 || s.month % 2) return;
+  const r = now(),
+    open = s.lines.flatMap((l) => l.points),
+    spots = (r.areas || [])
+      .filter((a) => a.built + a.pipeline + 600 < a.room && open.some((p) => distance(p, a.p) < 100))
+      .sort((a, b) => b.riders - a.riders)
+      .slice(0, 6);
+  let best = null;
+  for (const a of spots)
+    for (const d of [220, 380])
+      for (let k = 0; k < 8; k++) {
+        const ang = (k * Math.PI) / 4 + d,
+          c = [a.p[0] + d * Math.cos(ang), a.p[1] + d * Math.sin(ang)],
+          ring = [[-50, -50], [50, -50], [50, 50], [-50, 50]].map(([x, y]) => [c[0] + x, c[1] + y]);
+        if (validSite(ring, s, map.water)) continue;
+        const q = project(area(ring), botPlanSite),
+          used = (a.built + a.pipeline + q.residents + q.jobs) / a.room;
+        if (used > 1) continue;
+        const v = impact(ring, false, db, cleared),
+          u = uplift(c, s.lines, s.month),
+          land = (v.land * u + v.improvements) * 1.1,
+          total = land + v.clear + q.cost,
+          rent = rentRoll(
+            { p: c, ring, land: v.land, ...q, phase: "open", occupancy: 0.94 * fit(used).cap, spent: q.cost, refit: s.month },
+            u,
+            { used },
+            s.month,
+          ).net,
+          yearly = (rent * 12) / total;
+        if (yearly >= 0.045 && total < s.cash - reserve && (!best || yearly > best.yearly))
+          best = { ring, c, q, v, land, total, yearly };
+      }
+  if (!best) return;
+  const { ring, c, q, v, land, total } = best;
+  s.cash -= total;
+  if (v.hits.length) demolish(v.hits, ring);
+  s.sites.push({
+    p: c,
+    ring,
+    land: v.land,
+    cost: land,
+    clear: v.clear,
+    plan: { ...botPlanSite },
+    spaces: q.spaces,
+    occupancy: 0.75,
+    term: 12,
+    name: q.name,
+    residents: q.residents,
+    jobs: q.jobs,
+    shops: q.shops,
+    rent: q.rent,
+    homes: q.homes,
+    opens: s.month + q.time,
+    months: q.time,
+    spent: q.cost,
+    phase: "building",
+  });
+  bot.target = c;
+  notify(q.name + " · " + num(q.homes) + " homes · " + money(total));
+  sound.play("place");
+  save();
+  refresh();
 }
 // Watch: the view drifts to what is being built, or along the network.
 // A drag or zoom by the viewer holds it still for 20 seconds.
