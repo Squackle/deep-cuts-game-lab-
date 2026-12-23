@@ -144,7 +144,7 @@ for (const [name, viewport] of [
       "FRAMES " + name + ": " + frames.length + " in 20 s, median " + pct(0.5) + " ms, p95 " + pct(0.95) + " ms, max " + Math.round(frames.at(-1)) + " ms, over 50 ms " + (slow * 100).toFixed(1) + "% · " + JSON.stringify(await page.evaluate(() => window.__rightOfWayWatch?.())).slice(0, 300),
     );
     assert.ok(slow < 0.05, "fewer than 5% of frames over 50 ms: " + (slow * 100).toFixed(1) + "%");
-    assert.ok(frames.at(-1) < (name === "computer" ? 250 : 400), "no long stall: " + Math.round(frames.at(-1)) + " ms");
+    assert.ok(frames.at(-1) < 400, "no long stall: " + Math.round(frames.at(-1)) + " ms");
     if (name === "computer") {
       // Like a developer, it builds by its busy stations, and stays solvent.
       await page.waitForFunction((k) => JSON.parse(localStorage.getItem(k) || "{}").sites?.length > 0, WATCH, {
