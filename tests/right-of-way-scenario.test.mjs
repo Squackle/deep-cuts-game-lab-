@@ -70,3 +70,18 @@ test("sales tax and paratransit show in the books", () => {
   assert.equal(incomeOf(e), 36);
   assert.equal(costsOf(e), 11);
 });
+
+test("real routes keep today's schedule until edited", async () => {
+  const { adjust } = await import("../right-of-way/fleet.mjs");
+  const { keepService } = await import("../right-of-way/scenario.mjs");
+  const s = realState("via", load("via"));
+  assert.ok(s.lines.every((l) => l.kept));
+  const before = s.lines.map((l) => l.every);
+  const stats = s.lines.map(() => ({ limit: 100, cycle: 80, rides: 1, expense: 1, revenue: 0 }));
+  assert.deepEqual(adjust(s, { stats }), []);
+  assert.deepEqual(s.lines.map((l) => l.every), before);
+  const old = { real: "via", lines: [{ real: true, every: 30 }, { every: 15 }] };
+  keepService(old);
+  assert.equal(old.lines[0].kept, true);
+  assert.equal(old.lines[1].kept, undefined);
+});

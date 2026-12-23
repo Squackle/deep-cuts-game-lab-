@@ -81,6 +81,9 @@ export function realLine(r, i, fares) {
     // range, which for real routes reaches hourly.
     every: r.every,
     real: true,
+    // Keeps today's schedule: the monthly vehicle scaler leaves it alone
+    // until you edit the route (Logan, Dec 23 2026: "Keep real service").
+    kept: true,
     // Long open, so riders are used to them; nothing owed in build grants.
     opened: -120,
     renewed: -12 * age[r.mode],
@@ -91,6 +94,14 @@ export function realLine(r, i, fares) {
     name: r.route,
     title: r.name || "",
   };
+}
+
+// Saves started before routes kept their schedule: keep it from now on.
+export function keepService(s) {
+  if (!s?.real || s.keptV1) return s;
+  for (const l of s.lines || []) if (l.real) l.kept = true;
+  s.keptV1 = true;
+  return s;
 }
 
 // A new game for an agency from its network file.
@@ -118,6 +129,7 @@ export function realState(id, net) {
     bonus: false,
     coached: true,
     nextLine: lines.length + 1,
+    keptV1: true,
     stations: lines.flatMap((l) => l.points.map((p) => ({ p }))),
     // Where the feed came from, for the guide.
     feed: { day: net?.service_day || "", version: net?.feed_version || "" },

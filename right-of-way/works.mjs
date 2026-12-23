@@ -194,6 +194,8 @@ export function assign(s, w, target) {
   } else {
     l = s.lines.find((v) => v.id === target);
     const next = w.line === l.id ? w : join(l, w);
+    // An extended real route is yours now (scenario.mjs): the scaler runs it.
+    delete l.kept;
     Object.assign(l, {
       points: next.points,
       legs: next.legs,

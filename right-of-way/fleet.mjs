@@ -148,7 +148,8 @@ export function adjust(state, results) {
     month = state.month ?? 0;
   state.lines.forEach((l, i) => {
     const t = results?.stats?.[i];
-    if (!t) return;
+    // Real routes keep their schedule (scenario.mjs) until the player edits them.
+    if (!t || l.kept) return;
     const before = every(l),
       trial = l.trial;
     delete l.trial;
