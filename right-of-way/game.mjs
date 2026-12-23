@@ -55,7 +55,7 @@ import { compare, reach as jobsWithin } from "./reach.mjs";
 import { createTiming } from "./timing.mjs";
 import { blocked, runwayAt, setAeroways, why } from "./airports.mjs";
 import { pick, track as trackOf, withBought } from "./ways.mjs";
-import { below, kindAt, kindsOf, levels, names, summary, tidy } from "./depth.mjs";
+import { below, kindAt, kindsOf, levels, names, ramps, summary, tidy } from "./depth.mjs";
 import {
   checkGoals,
   coach,
@@ -168,6 +168,7 @@ import { fit as fitStore } from "./saves.mjs";
 import { repairSave } from "./repair.mjs";
 import { networkLeg, reroute, shares, sharedLeg, sharing, path as trackPath } from "./reroute.mjs";
 import { choose, downtown, hubs, ideas, people, reserve, shortlist, watchKey, watchOn } from "./watch.mjs";
+import { setTerrain } from "./terrain.mjs";
 import { aims as goalBars, cities as goalCities, short as unmet } from "./aims.mjs";
 import { agencies, keepService, realOn, realState, realUrl } from "./scenario.mjs";
 const $ = (id) => document.getElementById(id);
@@ -562,7 +563,8 @@ async function start() {
   // still walk the streets, freeways included.
   // aeroways.json: airport grounds, buildings and aprons (airports.mjs); the
   // game starts without it, with grounds drawn around the runways.
-  const [base, streetMap, zones, od, graph, buildings, rails, noWalk, aero] = await Promise.all(
+  // elevation.z.bin: ground heights (terrain.mjs); without it the ground is flat.
+  const [base, streetMap, zones, od, graph, buildings, rails, noWalk, aero, heights] = await Promise.all(
     [
       "base.json",
       "road.json",
@@ -573,11 +575,14 @@ async function start() {
       "rails.json",
       "walk.bin",
       "aeroways.json",
+      "elevation.z.bin",
     ].map((n) =>
-      ["rails.json", "walk.bin", "aeroways.json"].includes(n) ? file(n).catch(() => null) : file(n),
+      ["rails.json", "walk.bin", "aeroways.json", "elevation.z.bin"].includes(n) ? file(n).catch(() => null) : file(n),
     ),
   );
   setAeroways(aero);
+  const ground = heights && region.terrain ? new Int16Array(heights) : null;
+  setTerrain(ground && region.terrain, ground);
   railData = rails;
   setOld(rails);
   own();
@@ -603,6 +608,7 @@ async function start() {
   s.cleared = [...cleared];
   mapLayers = { ...base, ...streetMap };
   map = createMap(canvas, mapLayers, data, s, ui);
+  if (watching) ui.spike = spike;
   later(buildings);
   $("notice").hidden = true;
   sync = movement(map, s, ui);
@@ -620,8 +626,10 @@ async function start() {
       walk: data.walk,
       old: rails?.old || null,
       rails: rails ? { freight: rails.freight, passenger: rails.passenger } : null,
+      terrain: ground && region.terrain,
+      heights: ground,
     });
-    loadData = { kind: "load", zones, od, walk: data.walk, old: rails?.old || null };
+    loadData = { kind: "load", zones, od, walk: data.walk, old: rails?.old || null, terrain: ground && region.terrain, heights: ground };
     own();
   } catch {
     sim = null;
@@ -689,7 +697,22 @@ function ask(message) {
   sim.postMessage({ ...message, id });
   return id;
 }
-function heard({ data: m }) {
+// Watch mode keeps the five longest pieces of main-thread work, for the
+// smoothness check (scripts/right-of-way-watch-browser.mjs).
+const spikes = [];
+function spike(name, t0) {
+  const ms = Math.round(performance.now() - t0);
+  if (ms < 30) return;
+  spikes.push([name, ms, s.month]);
+  spikes.sort((a, b) => b[1] - a[1]);
+  spikes.length = Math.min(spikes.length, 5);
+}
+function heard(e) {
+  const t0 = performance.now();
+  heardNow(e);
+  spike("heard:" + (e.data?.track !== undefined ? "track" : e.data?.aims !== undefined ? "aims" : e.data?.result ? "forecast" : "other"), t0);
+}
+function heardNow({ data: m }) {
   if (tracking.has(m.id)) {
     const done = tracking.get(m.id);
     tracking.delete(m.id);
@@ -1396,29 +1419,109 @@ function onRailway(a, b) {
 }
 function stripCost(leg, kind, mode) {
   if (kind === "deep" || !db) return 0;
-  const v = impact(curve(leg, mode), true, db, cleared, onStreet, onRailway);
-  return v.cost + v.clear;
+  const path = curve(leg, mode),
+    v = impact(path, true, db, cleared, onStreet, onRailway);
+  return v.cost + v.clear + (kind === "surface" ? crossings(path, mode) : 0);
+}
+// Track on the ground crosses every street on its way: light rail at gates
+// ($0.6M each), regional and high-speed trains on a bridge ($6M each), as new
+// lines for fast trains have no level crossings. A working railway's own
+// crossings are there already, except for high speed.
+function crossings(path, mode) {
+  let n = 0,
+    on = true;
+  for (let i = 1; i < path.length; i++) {
+    const [ax, ay] = path[i - 1],
+      [bx, by] = path[i],
+      steps = Math.ceil(distance(path[i - 1], path[i]) / 50);
+    if (mode < 4 && onRailway(path[i - 1], path[i])) continue;
+    for (let k = 1; k <= steps; k++) {
+      const now = onStreet([ax + ((bx - ax) * k) / steps, ay + ((by - ay) * k) / steps]);
+      if (now && !on) n++;
+      on = now;
+    }
+  }
+  return n * (mode >= 3 ? 6 : 0.6);
+}
+// Whether a stretch of kind can follow one of prevKind: a change of level
+// needs its ramp inside the stretch nearer the street (depth.mjs ramps).
+const legKm = (leg) => leg.slice(1).reduce((a, p, i) => a + distance(leg[i], p), 0) / 1000;
+function rampOk(prevLeg, prevKind, leg, kind, mode) {
+  if (!prevLeg || mode < 2 || prevKind === kind) return true;
+  const km = [legKm(prevLeg), legKm(leg)];
+  return ramps({ mode, points: [0, 0, 0], kinds: [prevKind, kind] }, (i) => km[i]).every((v) => v.ok);
 }
 // Picks each stretch's way with its strip priced, about 6 ms a frame.
 function pickTrack(t, mode, done) {
   if (!t || !t.options) return done(t);
   const legs = [],
     kinds = [],
+    hits = new Map(),
     buy = new Set();
   let more = 0,
-    i = 0;
+    i = 0,
+    work = null;
+  // Each way's strip is priced a kilometre or so at a time, so a 100 km
+  // stretch (Austin to San Antonio) never holds up a frame.
+  const start = () => {
+    const ways = t.options[i].filter((w) => rampOk(legs.at(-1), kinds.at(-1), w.leg, w.kind, mode)),
+      price = new Map(),
+      parts = [];
+    for (const w of ways) {
+      const acc = { cost: 0, hits: new Map() };
+      price.set(w, acc);
+      if (w.kind === "deep" || !db) continue;
+      // Straight stretches are cut into points every kilometre first.
+      const path = [];
+      for (const [j, p] of curve(w.leg, mode).entries()) {
+        const q = path.at(-1);
+        if (j && q) {
+          const n = Math.ceil(distance(q, p) / 1000);
+          for (let k = 1; k < n; k++) path.push([q[0] + ((p[0] - q[0]) * k) / n, q[1] + ((p[1] - q[1]) * k) / n]);
+        }
+        path.push(p);
+      }
+      let from = 0,
+        run = 0;
+      for (let j = 1; j < path.length; j++) {
+        run += distance(path[j - 1], path[j]);
+        if (run < 600 && j < path.length - 1) continue;
+        const piece = path.slice(from, j + 1);
+        parts.push(() => {
+          const v = impact(piece, true, db, cleared, onStreet, onRailway);
+          acc.cost += v.cost + v.clear + (w.kind === "surface" ? crossings(piece, mode) : 0);
+          for (const h of v.hits) acc.hits.set(h.id, h);
+        });
+        (from = j), (run = 0);
+      }
+    }
+    work = { ways, price, parts, k: 0 };
+  };
   const slice = () => {
     const t0 = performance.now();
-    while (i < t.options.length && performance.now() - t0 < 6) {
-      const w = pick(t.options[i++], (w) => stripCost(w.leg, w.kind, mode));
+    while (performance.now() - t0 < 6) {
+      if (!work) {
+        if (i === t.options.length) break;
+        start();
+        continue;
+      }
+      if (work.k < work.parts.length) {
+        work.parts[work.k++]();
+        continue;
+      }
+      const w = pick(work.ways, (w) => work.price.get(w).cost);
       if (!w) return done(null);
       legs.push(w.leg);
       kinds.push(w.kind);
       more += w.total - w.cost;
       w.buy.forEach((id) => buy.add(id));
+      for (const [id, h] of work.price.get(work.ways.find((v) => v.leg === w.leg && v.kind === w.kind)).hits) hits.set(id, h);
+      work = null;
+      i++;
     }
-    if (i < t.options.length) return setTimeout(slice, 0);
-    done({ points: t.points, legs, kinds, buy: [...buy], more });
+    spike("pick", t0);
+    if (work || i < t.options.length) return setTimeout(slice, 0);
+    done({ points: t.points, legs, kinds, buy: [...buy], more, hits: [...hits.values()] });
   };
   slice();
 }
@@ -1441,11 +1544,17 @@ function botPlan(mode, t) {
     line,
     need,
     buy,
+    hits: t.hits,
     cost: cost + (t.more || 0) + buy.reduce((a, id) => a + priceOf(byId(id)), 0),
     months: withBought(mine, buy, () => buildMonths(mode, pace(line), quote(line, s.owned).km)),
   };
 }
 function autoplay() {
+  const t0 = performance.now();
+  autoplayNow();
+  spike("autoplay", t0);
+}
+function autoplayNow() {
   let changed = false;
   // Finished construction goes straight onto a new line.
   for (const w of (s.works || []).slice())
@@ -1472,11 +1581,15 @@ function autoplay() {
   if (changed) (save(), refreshLater(), worksBadge());
   measureAims();
   if (bot.busy) return;
-  if (!courtEmployer()) {
+  const t1 = performance.now(),
+    courted = courtEmployer();
+  spike("court", t1);
+  if (!courted) {
     // Two lines may be built at once, three once the treasury is large.
     const building = (s.works || []).filter((w) => !w.ready).length;
-    if (building < (s.cash > 1500 ? 3 : 2) && s.month >= bot.next && s.cash + room() > reserve) planLine();
-    else develop();
+    const t2 = performance.now();
+    if (building < (s.cash > 1500 ? 3 : 2) && s.month >= bot.next && s.cash + room() > reserve) (planLine(), spike("plan", t2));
+    else (develop(), spike("develop", t2));
   }
   think();
 }
@@ -1526,8 +1639,9 @@ function borrowFor(cost) {
 }
 // Goals (aims.mjs), measured in the worker every 6 months and when a line opens.
 function measureAims() {
-  if (!sim || bot.measuring || s.month < (bot.aimsAt || 0)) return;
-  bot.measuring = true;
+  // A reply that never comes doesn't stop it measuring again.
+  if (!sim || (bot.measuring && performance.now() - bot.measuring < 20000) || s.month < (bot.aimsAt || 0)) return;
+  bot.measuring = performance.now();
   bot.aimsAt = s.month + 6;
   const lines = [...s.lines, ...(s.works || []).filter((w) => w.ready)].map((l) => ({
     mode: l.mode,
@@ -1626,14 +1740,24 @@ function courtEmployer() {
   const f = s.growth?.search;
   if (!f || bot.courted === f.from || !f.fits.length || s.month < (bot.courtAt || 0)) return false;
   const side = Math.sqrt(f.acres * 4046.86) * 1.04;
-  let best = null;
-  for (const [x, y] of f.fits.slice(0, 4))
-    for (const d of [side * 0.6 + 60, side * 0.6 + 200])
-      for (let k = 0; k < 8; k++) {
-        const c = [x + d * Math.cos((k * Math.PI) / 4), y + d * Math.sin((k * Math.PI) / 4)],
-          o = botLot(c, side);
-        if (o && fitFor(s.growth, { p: o.p }) && (!best || o.total < best.total)) best = o;
-      }
+  // The 64 lots around the places it fits are weighed a few at a time, month
+  // by month, so the map never waits on the search.
+  if (bot.scan?.from !== f.from) {
+    const todo = [];
+    for (const [x, y] of f.fits.slice(0, 4))
+      for (const d of [side * 0.6 + 60, side * 0.6 + 200])
+        for (let k = 0; k < 8; k++) todo.push([x + d * Math.cos((k * Math.PI) / 4), y + d * Math.sin((k * Math.PI) / 4)]);
+    bot.scan = { from: f.from, todo, best: null };
+  }
+  const scan = bot.scan,
+    t0 = performance.now();
+  while (scan.todo.length && performance.now() - t0 < 8) {
+    const o = botLot(scan.todo.shift(), side);
+    if (o && fitFor(s.growth, { p: o.p }) && (!scan.best || o.total < scan.best.total)) scan.best = o;
+  }
+  if (scan.todo.length) return false;
+  bot.scan = null;
+  const best = scan.best;
   // No lot fits: leave this employer. Not enough cash: look again in 6 months.
   if (!best) return ((bot.courted = f.from), false);
   // The employer pays 1.5 times the land, so a loan for it is safe.
@@ -1667,6 +1791,7 @@ function courtEmployer() {
 // and look again a year later.
 function planLine() {
   if (!seen()) return;
+  const t00 = performance.now();
   bot.H ||= hubs(data, 60);
   bot.P ||= people(data);
   bot.D ||= downtown(bot.H);
@@ -1682,6 +1807,7 @@ function planLine() {
     none = new Map();
   let ms = 0;
   bot.busy = true;
+  spike("ideas", t00);
   const gather = () => {
     const job = jobs.shift();
     if (!job) return weigh();
@@ -1741,6 +1867,11 @@ function planLine() {
     );
   };
   const decide = () => {
+    const t0 = performance.now();
+    decideNow();
+    spike("decide", t0);
+  };
+  const decideNow = () => {
     bot.busy = false;
     // Coverage gets its share (30%) of what lines cost while goals are unmet.
     const cover =
@@ -1774,7 +1905,11 @@ function planLine() {
     bot.aimsAt = 0;
     // Buildings in the way of track that isn't deep are bought and cleared.
     const runs = grounded(line);
-    if (runs.length && db) {
+    // The buildings each stretch's strip goes through were found while
+    // pricing it; only a plan without them is searched again.
+    if (pick.hits) {
+      if (pick.hits.length) demolish(pick.hits, track(line));
+    } else if (runs.length && db) {
       const v = impact(runs.flatMap((r, i) => (i ? [null, ...r] : r)), true, db, cleared, onStreet, onRailway);
       if (v.hits.length) demolish(v.hits, track(line));
     }
@@ -2168,7 +2303,9 @@ function autoStretch(pos) {
     plan = key();
   botTrack(d.mode, [last, pos], (t) => {
     if (plan !== key()) return ((ui.autoQueue = []), next());
-    const ways = (t?.options?.[0] || []).filter((w) => !w.buy.length),
+    const ways = (t?.options?.[0] || []).filter(
+        (w) => !w.buy.length && rampOk(d.legs.at(-1), d.kinds.at(-1), w.leg, w.kind, d.mode),
+      ),
       w = pick(ways, (w) => stripCost(w.leg, w.kind, d.mode));
     if (!w) notify("No way to build track between these stations.");
     else if (attachRail(pos, w.leg, w.kind)) {
@@ -2188,10 +2325,17 @@ function attachRail(pos, leg, kind) {
   d.legs.push(leg);
   d.kinds.push(kind);
   d.points.push(pos);
-  if (d.mode < 3 && quote(d, s.owned).locked) {
+  const q = quote(d, s.owned),
+    // Changing level at a station needs a ramp at the trains' grade.
+    steep = q.steep.find((v) => v.at === d.points.length - 2);
+  if ((d.mode < 3 && q.locked) || steep) {
     d.points.pop();
     d.legs.pop();
     d.kinds.pop();
+    if (steep) {
+      crossed = d.points.at(-1);
+      return conflict("Needs " + (steep.need / 1000).toFixed(1) + " km to change level here."), false;
+    }
     return notify("Unlock the districts between stations first."), false;
   }
   d.method = kind;
@@ -3208,6 +3352,16 @@ function build() {
     row("Connected · " + q.km.toFixed(2) + " km", d.points.length) +
     (q.curves >= 0.05
       ? row("Curves", "+" + q.curves.toFixed(1) + " min")
+      : "") +
+    // What the hills add: earthworks, and viaduct or tunnel where the
+    // ground is steeper than the trains climb (terrain.mjs).
+    (q.earth >= 0.5
+      ? row(
+          '<span title="Fill, cuts, viaducts and tunnels where the ground is steeper than the trains climb">Ground</span>',
+          "+" + money(q.earth) +
+            (q.viaduct >= 0.1 ? " · " + q.viaduct.toFixed(1) + " km viaduct" : "") +
+            (q.bored >= 0.1 ? " · " + q.bored.toFixed(1) + " km tunnel" : ""),
+        )
       : "") +
     // Track on an old rail corridor you own: no rights or districts, cheaper
     // and quicker at surface. On one you don't own yet: a nudge to Expand.
@@ -6417,7 +6571,7 @@ function setup() {
         panel();
       }
     });
-    window.__rightOfWayWatch = () => ({ log: bot.log, ms: bot.ms, slow: bot.slow, next: bot.next, busy: bot.busy, month: s.month, kinds: s.lines.concat(s.works || []).map((l) => [l.mode, ...(l.kinds || [])].join()) });
+    window.__rightOfWayWatch = () => ({ spikes, log: bot.log, ms: bot.ms, slow: bot.slow, next: bot.next, busy: bot.busy, month: s.month, kinds: s.lines.concat(s.works || []).map((l) => [l.mode, ...(l.kinds || [])].join()) });
     // After the first forecast, which runs once setup is done.
     setTimeout(autoplay, 500);
     play(2);
@@ -6432,7 +6586,9 @@ function setup() {
     tickAt = performance.now();
     if (++elapsed >= (speed === 1 ? 5 : 1)) {
       elapsed = 0;
+      const t0 = performance.now();
       month();
+      spike("month", t0);
     }
   }, 1000);
 }

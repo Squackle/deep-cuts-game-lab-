@@ -249,6 +249,11 @@ export function impact(path, rail, db, cleared, street = null, beside = null) {
   const hits = new Map();
   let land = 0;
   if (rail) {
+    // The 250 m footprint cells the track passes by, each read once, with
+    // the stretches of track near each (a street-following route has
+    // hundreds of short pieces; reading 2 km around every one stalled the map).
+    const near = new Map(),
+      C = 250;
     for (let i = 1; i < path.length; i++) {
       const a = path[i - 1],
         b = path[i];
@@ -259,14 +264,39 @@ export function impact(path, rail, db, cleared, street = null, beside = null) {
         if (!street?.(p)) land += (landRate(p) * distance(a, b) * 20 * sqft) / m;
       }
       if (beside?.(a, b)) continue;
-      const n = Math.ceil(distance(a, b) / 500);
-      for (let j = 0; j < n; j++) {
-        const p = a.map((v, k) => v + ((b[k] - v) * (j + 0.5)) / n);
-        db.query([p[0] - 260, p[1] - 260, p[0] + 260, p[1] + 260], (v) => {
-          if (!cleared.has(v.id) && !hits.has(v.id) && band(a, b, v.ring))
-            hits.set(v.id, v);
-        });
+      const x0 = Math.floor((Math.min(a[0], b[0]) - 20) / C) - 1,
+        x1 = Math.floor((Math.max(a[0], b[0]) + 20) / C) + 1,
+        y0 = Math.floor((Math.min(a[1], b[1]) - 20) / C) - 1,
+        y1 = Math.floor((Math.max(a[1], b[1]) + 20) / C) + 1;
+      // Long straight pieces only mark the cells along their own line.
+      const steps = Math.max(1, Math.ceil(distance(a, b) / C));
+      for (let s = 0; s <= steps; s++) {
+        const px = Math.floor((a[0] + ((b[0] - a[0]) * s) / steps) / C),
+          py = Math.floor((a[1] + ((b[1] - a[1]) * s) / steps) / C);
+        for (let x = Math.max(x0, px - 1); x <= Math.min(x1, px + 1); x++)
+          for (let y = Math.max(y0, py - 1); y <= Math.min(y1, py + 1); y++) {
+            const k = x + "," + y;
+            let c = near.get(k);
+            if (!c) near.set(k, (c = { x, y, list: [] }));
+            if (c.list.at(-1) !== i) c.list.push(i);
+          }
       }
+    }
+    for (const { x, y, list } of near.values()) {
+      db.query([x * C, y * C, x * C, y * C], (v) => {
+        if (cleared.has(v.id) || hits.has(v.id)) return;
+        let l = Infinity, t = Infinity, r = -Infinity, b = -Infinity;
+        for (const [px, py] of v.ring) (l = Math.min(l, px)), (r = Math.max(r, px)), (t = Math.min(t, py)), (b = Math.max(b, py));
+        for (const i of list) {
+          const [ax, ay] = path[i - 1],
+            [bx, by] = path[i];
+          if (Math.max(ax, bx) < l - 10 || Math.min(ax, bx) > r + 10 || Math.max(ay, by) < t - 10 || Math.min(ay, by) > b + 10) continue;
+          if (band(path[i - 1], path[i], v.ring)) {
+            hits.set(v.id, v);
+            break;
+          }
+        }
+      }, 0);
     }
   } else {
     land =

@@ -62,6 +62,29 @@ export function changes(r) {
   return out;
 }
 
+// Ramps: where track changes level at a station it climbs or drops at its
+// trains' steepest grade (terrain.mjs grades), outside the platform, in the
+// stretch built nearer the street; a station is built at the level of the
+// deepest or highest track it serves. From +8 m on a viaduct to a deep
+// station at -28 m a regional train needs 1.4 km (Logan, Dec 23 2026: "There
+// is no way a train is able to handle that"). km(i): length of leg i in km.
+// [{ at, need, have, ok, leg }] in metres; leg is the stretch the ramp is in.
+export const rampGrades = [0, 0, 0.05, 0.025, 0.035];
+export const platformRoom = 100;
+export function ramps(r, km) {
+  const out = [];
+  for (const c of changes(r)) {
+    const a = levels[c.from],
+      b = levels[c.to],
+      // The ramp lies in the stretch nearer the street.
+      leg = Math.abs(a) <= Math.abs(b) ? c.at - 1 : c.at,
+      need = Math.abs(a - b) / rampGrades[r.mode],
+      have = km(leg) * 1000 - platformRoom;
+    out.push({ at: c.at, need: Math.round(need), have: Math.round(have), ok: have >= need, leg, from: c.from, to: c.to });
+  }
+  return out;
+}
+
 // Keeps a line's kinds tidy: none on roads, one entry per leg, and none at
 // all when every leg is built the same way (then method says it).
 export function tidy(r) {

@@ -1504,7 +1504,13 @@ export function createMap(canvas, geo, data, s, ui) {
   const scale = document.querySelector("#scale");
   let scaleText = "";
   let limitPath = null;
+  // Watch mode times each paint (game.mjs spike).
   function paint() {
+    const t0 = performance.now();
+    paintNow();
+    ui.spike?.("paint", t0);
+  }
+  function paintNow() {
     dirty = false;
     frame++;
     spent = 0;

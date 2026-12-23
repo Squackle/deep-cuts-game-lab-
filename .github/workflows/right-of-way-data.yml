@@ -13,7 +13,7 @@ on:
   workflow_dispatch:
     inputs:
       steps:
-        description: 'Steps (space separated): towns airfields demand geography roads footprints valuation rails aeroways'
+        description: 'Steps (space separated): towns airfields demand geography roads footprints valuation rails aeroways limits terrain'
         required: false
         default: ''
 permissions:
@@ -33,7 +33,7 @@ jobs:
         with:
           python-version: '3.12'
       - name: Install
-        run: python -m pip install "pyshp>=3.0.13,<3.2" "shapely>=2.0,<3"
+        run: python -m pip install "pyshp>=3.0.13,<3.2" "shapely>=2.0,<3" "pillow>=10,<12"
       - name: Build data
         working-directory: right-of-way
         env:

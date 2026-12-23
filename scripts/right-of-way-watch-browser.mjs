@@ -144,7 +144,7 @@ for (const [name, viewport] of [
     const pct = (q) => Math.round(frames[Math.floor(q * (frames.length - 1))]),
       slow = frames.filter((v) => v > 50).length / frames.length;
     console.log(
-      "FRAMES " + name + ": " + frames.length + " in 20 s, median " + pct(0.5) + " ms, p95 " + pct(0.95) + " ms, max " + Math.round(frames.at(-1)) + " ms, over 50 ms " + (slow * 100).toFixed(1) + "% · " + JSON.stringify(await page.evaluate(() => window.__rightOfWayWatch?.())).slice(0, 300),
+      "FRAMES " + name + ": " + frames.length + " in 20 s, median " + pct(0.5) + " ms, p95 " + pct(0.95) + " ms, max " + Math.round(frames.at(-1)) + " ms, over 50 ms " + (slow * 100).toFixed(1) + "% · " + JSON.stringify(await page.evaluate(() => window.__rightOfWayWatch?.())).slice(0, 700),
     );
     assert.ok(slow < 0.05, "fewer than 5% of frames over 50 ms: " + (slow * 100).toFixed(1) + "%");
     assert.ok(frames.at(-1) < 400, "no long stall: " + Math.round(frames.at(-1)) + " ms");

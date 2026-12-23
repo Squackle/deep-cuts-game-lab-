@@ -43,8 +43,8 @@ export function withBought(mine, ids, fn) {
 // and then cut and cover following roads, and then doing deep underground
 // directly underneath everything. All depending on cost"): along an old
 // corridor (bought) or beside a working railway, cut and cover under the
-// streets (city stretches up to 8 km), or a deep tunnel or elevated track
-// straight. Of the ways within 15% of the fastest, the cheapest wins; a way
+// streets (city stretches up to 8 km), or on the ground, in a deep tunnel or
+// on a viaduct straight. Of the ways within 15% of the fastest, the cheapest wins; a way
 // over 1.35 times the straight distance is a detour and isn't weighed.
 // ctx: { roads, rails (railGraph of working lines), old (railGraph of old
 // corridors), owned (district ids), mine (corridor ids owned) }.
@@ -86,6 +86,10 @@ export function railWays(ctx, a, b, mode) {
       if (g?.length > 1) tryLeg([a, ...g, b], "cut");
     }
   }
+  // Straight on the ground, fenced, the cheap way out of town: the main
+  // thread adds its strip of land, buildings and street crossings, and the
+  // engine the earthworks the hills need (terrain.mjs).
+  tryLeg([a, b], "surface");
   tryLeg([a, b], "deep");
   tryLeg([a, b], "elevated");
   return ways;

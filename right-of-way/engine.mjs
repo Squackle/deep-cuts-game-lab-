@@ -6,7 +6,8 @@ import { cycleOf, every, vehicles } from "./fleet.mjs";
 import { airports, air, daily } from "./airports.mjs";
 import { prices } from "./fares.mjs";
 import { breaks, crowd, full, night } from "./rush.mjs";
-import { changes, kindAt } from "./depth.mjs";
+import { changes, kindAt, levels as depthOf, ramps } from "./depth.mjs";
+import { works as groundWorks } from "./terrain.mjs";
 import { region } from "./region.mjs";
 import { curve, slowdown } from "./curves.mjs";
 import { lineWear } from "./renewal.mjs";
@@ -168,16 +169,22 @@ export function quote(line, owned) {
     locked = 0,
     // km on old corridors you don't own yet, and freight km by corridor id.
     spare = 0,
+    // $M the ground adds, and km of viaduct and tunnel it forces.
+    earth = 0,
+    viaduct = 0,
+    bored = 0,
     carried = {};
   // A rail line may change construction from leg to leg; a station is built
   // for the deepest (dearest) track it serves.
   const rateOf = (k) => perKm + (mode < 2 ? 0 : (guideway[k] ?? 0));
   const stationOf = (k) => stop + (mode < 2 ? 0 : (platform[k] ?? 0));
   const times = [0],
+    legKm = [],
     mine = new Set(owned);
   // Rail runs the curves fitted to its bends, slowing for tight ones.
   let lost = 0;
   for (let i = 1; i < points.length; i++) {
+    const before = km;
     let leg = legs?.[i - 1] || [points[i - 1], points[i]];
     if (mode >= 2 && leg.length > 2) {
       leg = curve(leg, mode);
@@ -190,6 +197,18 @@ export function quote(line, owned) {
       // less, and light rail or regional track carries freight at night.
       cut = kind === "surface" ? perKm * reuse.surface : 0,
       haul = kind === "surface" && freight.modes.includes(mode) && !line.nofreight;
+    // The ground: fill, cuts, viaducts and tunnels where hills and valleys
+    // are steeper than its trains climb (terrain.mjs).
+    if (mode >= 2) {
+      const g = groundWorks(leg, kind, mode, guideway);
+      if (g.cost) {
+        track += g.cost;
+        usTrack += g.cost * usOf(mode, kind);
+        earth += g.cost;
+        viaduct += g.viaduct;
+        bored += g.tunnel;
+      }
+    }
     for (let j = 1; j < leg.length; j++) {
       const a = leg[j - 1],
         b = leg[j],
@@ -218,6 +237,7 @@ export function quote(line, owned) {
         }
       }
     }
+    legKm.push(km - before);
     times.push((km * 60) / cruise + i * dwell + lost);
   }
   let stations = 0,
@@ -236,7 +256,15 @@ export function quote(line, owned) {
     usStations += us;
   }
   const levels = changes(line),
-    portals = levels.reduce((a, v) => a + v.cost, 0);
+    // Each change of level also needs its ramp, built like the track at the
+    // station's level (a retained cut down, or a rising viaduct), at 60%.
+    slopes = mode >= 2 ? ramps(line, (i) => legKm[i] || 0) : [],
+    portals =
+      levels.reduce((a, v) => a + v.cost, 0) +
+      slopes.reduce((a, v) => {
+        const k = Math.abs(depthOf[v.from]) > Math.abs(depthOf[v.to]) ? v.from : v.to;
+        return a + (Math.min(v.need, Math.max(0, v.have)) / 1000) * (guideway[k] ?? 0) * 0.6;
+      }, 0);
   // Per-km and per-stop figures average over the line; before any track they
   // show the construction chosen.
   const rate = km ? track / km : rateOf(kindAt(line, 0)),
@@ -268,6 +296,11 @@ export function quote(line, owned) {
     night: late,
     portals,
     levels,
+    // Level changes whose ramp has no room in its stretch.
+    steep: slopes.filter((v) => !v.ok),
+    earth,
+    viaduct,
+    bored,
     cost:
       track +
       stations +
