@@ -1142,8 +1142,10 @@ function coachUpdate() {
 }
 function month() {
   s.month++;
+  // Watch runs fast: a forecast still in the worker isn't forced here on the
+  // main thread (that stalled frames); last month's stands in.
   const cut = s.cut,
-    booked = now();
+    booked = watching && pending && results ? results : now();
   // Vehicles follow last month's riders; running costs follow the vehicles.
   const fleet = adjust(s, booked),
     // Lines that only ran their vehicles more often add none: no notice.
