@@ -7,6 +7,8 @@ import { compare } from "./reach.mjs";
 import { setBought, setOld } from "./corridors.mjs";
 import { railGraph } from "./rails.mjs";
 import { track } from "./ways.mjs";
+import { measure } from "./aims.mjs";
+let limits = null;
 let data, roads, rails, old;
 self.onmessage = ({ data: m }) => {
   if (m.kind === "load") {
@@ -26,6 +28,17 @@ self.onmessage = ({ data: m }) => {
   if (m.kind === "track") {
     const done = track({ roads, rails, old, owned: m.owned, mine: m.mine }, m.mode, m.points);
     return self.postMessage({ id: m.id, track: done });
+  }
+  // Watch mode's goals (aims.mjs), with the city limits fetched once.
+  if (m.kind === "aims") {
+    const run = () =>
+      self.postMessage({ id: m.id, aims: measure(m.lines, data, limits || null, { owned: m.owned }) });
+    if (limits) return run();
+    return fetch(new URL("limits.json", import.meta.url))
+      .then((r) => r.json())
+      .then((v) => (limits = v))
+      .catch(() => (limits = []))
+      .then(run);
   }
   if (m.kind === "route")
     return self.postMessage({
