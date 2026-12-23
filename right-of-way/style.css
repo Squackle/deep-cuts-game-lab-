@@ -747,6 +747,7 @@ a {
   #watch,
   #sound,
   #sandbox,
+  #real-go,
   #daily-go {
     width: 28px;
     height: 28px;
@@ -2633,6 +2634,7 @@ body.daily #daily-go {
   #watch,
   #sound,
   #sandbox,
+  #real-go,
   #daily-go {
     width: 22px;
   }
@@ -2783,6 +2785,7 @@ body.viewing #saves-go {
   #watch,
   #sound,
   #sandbox,
+  #real-go,
   #daily-go {
     width: 18px;
   }
@@ -2843,4 +2846,14 @@ body.watching #notice {
   top: auto;
   bottom: 34px;
   left: 50%;
+}
+
+/* Real networks (scenario.mjs): the header bus has no room on a phone, where
+   the guide opens them; inside one it stays as the way back. */
+@media (max-width: 760px) {
+  body:not(.real) #real-go,
+  body.real #watch,
+  body.real #daily-go {
+    display: none;
+  }
 }
