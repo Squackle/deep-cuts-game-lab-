@@ -72,7 +72,10 @@ for (const [name, viewport] of [
     );
     await page.goto(url);
     await ready(page);
-    await Promise.all([page.waitForEvent("load"), page.click("#watch")]);
+    // From your own city the eye asks first: take over this city, or its own.
+    await page.click("#watch");
+    await page.locator("#takeBox").waitFor();
+    await Promise.all([page.waitForEvent("load"), page.click("#takeOwn")]);
     assert.match(page.url(), /\?watch$/);
     await ready(page);
     // Only the map and the small bar: no panel, toolbox, logo or speed.
@@ -169,3 +172,54 @@ for (const [name, viewport] of [
     assert.deepEqual(errors, []);
     await context.close();
   });
+
+test("computer: the computer takes over your own city after you confirm", { timeout: 600000 }, async () => {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  if (access)
+    await context.route(new URL(url).origin + "/**", (route) =>
+      route.continue({ headers: { ...route.request().headers(), ...access } }),
+    );
+  const page = await context.newPage();
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  const mine = JSON.stringify({ ...JSON.parse(city), cash: 900 });
+  await page.addInitScript(
+    ([k, v]) => {
+      if (!sessionStorage.getItem("seeded"))
+        localStorage.clear(), localStorage.setItem(k, v), sessionStorage.setItem("seeded", "1");
+    },
+    [CAREER, mine],
+  );
+  await page.goto(url);
+  await ready(page);
+  // Cancel leaves everything as it was.
+  await page.click("#watch");
+  await page.locator("#takeBox").waitFor();
+  assert.match(await page.locator("#takeBox").innerText(), /takes over this city/);
+  await page.click("#takeNo");
+  assert.equal(await page.locator("#takeBox").isVisible(), false);
+  assert.doesNotMatch(page.url(), /watch/);
+  // Confirm: a backup first, then the computer plays this city.
+  await page.click("#watch");
+  await Promise.all([page.waitForEvent("load"), page.click("#takeGo")]);
+  assert.match(page.url(), /\?watch=mine$/);
+  const backups = await page.evaluate(() => localStorage.getItem("right-of-way.saves.1") || "");
+  assert.match(backups, /takeover/, "a backup before it took over");
+  await ready(page);
+  assert.ok(await page.locator("#think").isVisible(), "thinking panel shows");
+  await page.waitForFunction(
+    (k) => {
+      const v = JSON.parse(localStorage.getItem(k) || "{}");
+      return v.takeover && v.month > 9;
+    },
+    CAREER,
+    { timeout: 120000 },
+  );
+  await shot(page, "watch-takeover");
+  await Promise.all([page.waitForEvent("load"), page.click("#watch")]);
+  assert.doesNotMatch(page.url(), /watch/);
+  await ready(page);
+  assert.ok(await page.locator(".logo").isVisible());
+  assert.deepEqual(errors, []);
+  await context.close();
+});

@@ -164,10 +164,10 @@ import { kindSymbol, symbolSvg, useSymbol } from "./symbols.mjs";
 import { areaScores, campusZones, fitFor, offer, offerPrice, openCampuses, pulls, starsFor, starText, yearly } from "./growth.mjs";
 import { clip, deliver, still } from "./picture.mjs";
 import { createSaves, disk } from "./saves-ui.mjs";
-import { fit as fitStore } from "./saves.mjs";
+import { backup, fit as fitStore } from "./saves.mjs";
 import { repairSave } from "./repair.mjs";
 import { networkLeg, reroute, shares, sharedLeg, sharing, path as trackPath } from "./reroute.mjs";
-import { choose, downtown, hubs, ideas, people, reserve, shortlist, watchKey, watchOn } from "./watch.mjs";
+import { choose, downtown, hubs, ideas, people, reserve, shortlist, watchKey, watchMine, watchOn } from "./watch.mjs";
 import { setTerrain } from "./terrain.mjs";
 import { aims as goalBars, cities as goalCities, short as unmet } from "./aims.mjs";
 import { agencies, keepService, realOn, realState, realUrl } from "./scenario.mjs";
@@ -183,7 +183,9 @@ const sandbox = sandboxOn(location.search) || viewing;
 const realId = sandbox ? null : realOn(location.search),
   real = !!realId,
   agency = real ? agencies[realId] : null;
-const watching = !sandbox && !real && watchOn(location.search);
+const watching = !sandbox && !real && watchOn(location.search),
+  // The computer plays your own city (?watch=mine).
+  takeover = watching && watchMine(location.search);
 // ?daily opens today's shared map, in its own save slot (see daily.mjs).
 const dailyMode = !sandbox && !real && !watching && dailyOn(location.search),
   day = dailyMode ? today() : "";
@@ -194,7 +196,9 @@ const key = viewing
       : real
         ? agency.key
       : watching
-        ? watchKey
+        ? takeover
+          ? careerKey
+          : watchKey
         : dailyMode
         ? dailyKey
         : careerKey,
@@ -356,7 +360,14 @@ if (dailyMode) {
 if (sandbox) (prepare(s), (fresh = false));
 if (real) (fresh = false), keepService(s);
 // Watch needs no guide or tips: nobody is playing.
-if (watching) (fresh = false), (s.coached = true), (s.manager = true);
+if (watching) {
+  // Your own city keeps your property manager setting for when you're back.
+  if (takeover && !s.takeover) s.takeover = { manager: !!s.manager, spent: s.spent || 0, month: s.month };
+  (fresh = false), (s.coached = true), (s.manager = true);
+} else if (s.takeover) {
+  s.manager = s.takeover.manager;
+  delete s.takeover;
+}
 // A visit that ended without leaving the page (the tab crashed or ran out of
 // memory) leaves this mark behind. The next visit then sets aside the route
 // that was open for editing, which is the likeliest cause, and starts paused.
@@ -967,7 +978,7 @@ function status() {
   pinCash(s);
   $("cash").textContent = sandbox ? "∞" : money(s.cash);
   // Watch: what the computer has spent so far, in the treasury's own label.
-  if (watching) $("cash").previousElementSibling.textContent = "Treasury · " + money(s.spent || 0) + " spent";
+  if (watching) $("cash").previousElementSibling.textContent = "Treasury · " + money((s.spent || 0) - (s.takeover?.spent || 0)) + " spent";
   $("cash").style.color = s.cash < 0 ? "#ff9678" : "";
   const goal = sandbox ? null : nextMilestone(s),
     gate = gated(goal, results);
@@ -6416,12 +6427,27 @@ function setup() {
   $("watch").title = $("watch").ariaLabel = watching
     ? "Back to my city"
     : "Watch · the computer plays its own city";
+  const go = (mode) =>
+    (location.href = modeUrl(viewing ? location.href.split("#")[0] : location.href, mode));
   on("watch", () => {
     save();
-    location.href = modeUrl(
-      viewing ? location.href.split("#")[0] : location.href,
-      watching ? "" : "watch",
-    );
+    // From your own city it asks first: the computer can take it over.
+    if (watching || viewing || sandbox || real || dailyMode || !saves) return go(watching ? "" : "watch");
+    $("takeBox").hidden = false;
+    $("takeGo").focus();
+  });
+  on("takeNo", () => ($("takeBox").hidden = true));
+  on("takeOwn", () => go("watch"));
+  on("takeGo", async () => {
+    $("takeGo").disabled = true;
+    write();
+    try {
+      await backup(localStorage, "city", JSON.stringify(s), "takeover");
+    } catch {
+      $("takeGo").disabled = false;
+      return notify("Couldn't back up your city. Nothing changed.");
+    }
+    go("watch=mine");
   });
   // Daily map in and out: the header calendar and the guide's button.
   document.body.classList.toggle("daily", dailyMode);

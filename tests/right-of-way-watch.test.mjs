@@ -106,3 +106,13 @@ test("ideas: lines from every city's downtown, and lines for goals not met", asy
   assert.ok(more.some((c) => c.kind === "hsr" && c.modes[0] === 4 && c.floor));
   assert.ok(more.some((c) => c.kind === "cover" && c.floor));
 });
+
+test("watch=mine: the computer takes over your own city", async () => {
+  const { watchMine } = await import("../right-of-way/watch.mjs");
+  const { modeUrl } = await import("../right-of-way/days.mjs");
+  assert.equal(watchMine("?watch=mine"), true);
+  assert.equal(watchMine("?watch"), false);
+  assert.equal(watchOn("?watch=mine"), true);
+  assert.equal(modeUrl("https://x.dev/right-of-way/?daily", "watch=mine"), "/right-of-way/?watch=mine");
+  assert.equal(modeUrl("https://x.dev/right-of-way/", "watch"), "/right-of-way/?watch");
+});
