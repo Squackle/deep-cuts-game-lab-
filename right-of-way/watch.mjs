@@ -167,13 +167,18 @@ export function shortlist(list, n = { radial: 3, cross: 2, regional: 1 }) {
 
 // Picks the idea to build from forecasts: [{ c, mode, o, cost }] with o from
 // outlook.mjs. Profit comes first; downtown, citywide and regional links break
-// near ties. Nothing that loses money or takes over 40 years to pay back.
+// near ties. Fares and grants rarely cover a line on their own, as in real
+// cities, so a line may lose up to $100k a month: the station areas it opens
+// are where the money is made (develop() in game.mjs).
 export const weight = { radial: 1.15, cross: 1.1, regional: 1.05 };
+export const loss = 0.1;
 export function choose(tried) {
   let best = null;
   for (const v of tried) {
-    if (!v.o || v.o.profit <= 0 || v.o.payback == null || v.o.payback > 40) continue;
-    const score = v.o.profit * weight[v.c.kind];
+    if (!v.o || v.o.profit < -loss) continue;
+    // Profit, nudged toward the higher priorities: a loss shrinks less for them.
+    const k = weight[v.c.kind],
+      score = v.o.profit >= 0 ? v.o.profit * k : v.o.profit / k;
     if (!best || score > best.score) best = { ...v, score };
   }
   return best;

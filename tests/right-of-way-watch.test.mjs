@@ -57,10 +57,11 @@ test("later ideas skip parallel duplicates and add crosstown and regional", () =
   }
 });
 
-test("choose: profit first, nothing that loses money", () => {
+test("choose: profit first, nothing that loses much", () => {
   const c = (kind) => ({ kind });
   assert.equal(choose([{ c: c("radial"), o: { profit: -1, payback: null } }]), null);
-  assert.equal(choose([{ c: c("radial"), o: { profit: 1, payback: 60 } }]), null);
+  // A small loss is fine: the station areas it opens are where money is made.
+  assert.equal(choose([{ c: c("radial"), o: { profit: -0.05, payback: null } }]).c.kind, "radial");
   const pick = choose([
     { c: c("regional"), o: { profit: 3, payback: 20 } },
     { c: c("radial"), o: { profit: 1, payback: 10 } },

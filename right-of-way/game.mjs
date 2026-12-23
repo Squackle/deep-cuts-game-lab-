@@ -1310,7 +1310,8 @@ function autoplay() {
   else develop();
 }
 // Forecast the shortlisted ideas one at a time in the worker, then build the
-// one that earns the most. Nothing pays: develop land and look again later.
+// one that earns the most (choose() in watch.mjs). Nothing fits: develop land
+// and look again a year later.
 function planLine() {
   if (!now()) return;
   bot.H ||= hubs(data, 60);
