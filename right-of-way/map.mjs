@@ -1514,6 +1514,13 @@ export function createMap(canvas, geo, data, s, ui) {
       // Points that follow real track sit between the tapped bends.
       for (const v of via) if (v.length < 3) dot(v, 4, "white", "#18a46f", 2);
     }
+    // An end station dragged toward another station: the stretch it would add.
+    if (ui.stretch) {
+      c.setLineDash([6, 6]);
+      path(ui.stretch, "#18a46f", 4);
+      c.setLineDash([]);
+      dot(ui.stretch[1], 6, "white", "#18a46f", 2);
+    }
     // Sharing track: the line to share glows under the draft and the stop
     // tapped first is ringed until the second.
     if (ui.tab === 0 && ui.sharing?.from) {

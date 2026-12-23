@@ -27,6 +27,12 @@ const [south, ut] = [
   [500, -2050],
 ].map(stop);
 const via = [2600, 0];
+// Planned stations off the line: one to drop the bend on, one to drag the
+// line's end onto (Logan, Dec 23 2026).
+const extra = [
+  [2100, 1300],
+  [1400, -3600],
+];
 const save = () =>
   JSON.stringify({
     cash: 9000,
@@ -44,7 +50,7 @@ const save = () =>
     drawings: [],
     month: 1,
     bonus: false,
-    stations: [south, ut].map((p) => ({ p })),
+    stations: [south, ut].map((p) => ({ p })).concat(extra.map((p) => ({ p, plan: true }))),
   });
 
 // Map tools sit behind the toolbox button; open it before tapping one.
@@ -164,3 +170,23 @@ for (const [name, opts, near] of [
     assert.deepEqual(errors, []);
     await page.close();
   });
+
+test("PC: a bend dropped on a station joins it; an end dragged onto one reaches it", async () => {
+  const { page, errors } = await open({ viewport: { width: 1280, height: 800 } });
+  await page.click("#tab1");
+  await page.click("#edit0");
+  await page.locator("#panel h2", { hasText: "Edit" }).waitFor();
+  await tool(page, "center");
+  await drag(page, via, extra[0]);
+  let s = await saved(page);
+  assert.equal(s.draft.points.length, 3, "station joined the route");
+  assert.ok(gap(s.draft.points[1], extra[0]) < 1, String(s.draft.points[1]));
+  assert.equal(s.draft.legs.length, 2);
+  await drag(page, ut, extra[1]);
+  s = await saved(page);
+  assert.equal(s.draft.points.length, 4, "line reaches the station");
+  assert.ok(gap(s.draft.points.at(-1), extra[1]) < 1, String(s.draft.points.at(-1)));
+  await shot(page, "curves-drop-on-station");
+  assert.deepEqual(errors, []);
+  await page.close();
+});

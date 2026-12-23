@@ -2425,7 +2425,11 @@ function grab(q) {
     if (g < gap) ((gap = g), (best = { via: k }));
   });
   if (best) return best;
-  // Not from a station: those are tapped to edit the stops.
+  // A route's end station can be dragged onto another station to reach it;
+  // a tap on it still edits the stops. Others are tapped to edit the stops.
+  if (d.points.length > 1)
+    for (const end of [0, d.points.length - 1])
+      if (distance(map.screen(d.points[end]), q) < reach) return { end };
   if (d.points.some((v) => distance(map.screen(v), q) < reach)) return null;
   gap = reach * 0.45;
   d.legs.forEach((leg, j) => {
@@ -2452,6 +2456,13 @@ function band2(a, b, q) {
 // Moves the grabbed bend to world point p (a new bend is put in first).
 function moveBend(hold, p) {
   const pos = p.map(Math.round);
+  if (hold.end != null) {
+    // The line stretches from its end to the pointer while dragged.
+    hold.at = pos;
+    ui.stretch = [hold.end ? d.points.at(-1) : d.points[0], pos];
+    map.render();
+    return;
+  }
   if (hold.via != null) {
     d.via = d.via.slice();
     d.via[hold.via] = pos;
@@ -2481,8 +2492,79 @@ function shapeFault(changed) {
     return "Unlock the districts on the way first.";
   return "";
 }
+// The station under world point p, not already on the route, or null.
+function dropStation(p) {
+  const q = map.screen(p);
+  return (
+    s.stations.find(
+      (v) => distance(map.screen(v.p), q) < reach && !d.points.some((a) => distance(a, v.p) < 1),
+    ) || null
+  );
+}
+// A route's end dropped on a station: the line runs on to it (Logan, Dec 23
+// 2026: "connect to that station by dragging the dot onto that station").
+function stretchTo(hold) {
+  ui.stretch = null;
+  const v = hold.at && dropStation(hold.at);
+  if (!v) return (map.render(), true);
+  if (hold.end) {
+    // From the last stop: Auto picks the way in rail modes, else as tapped.
+    if (d.mode >= 2 && d.auto !== false && !d.editing) return (autoStretch(v.p), true);
+    const next = addStop(d, v.p, d.points.length, leg, d.mode >= 2);
+    if (typeof next === "string") return (notify(next), true);
+    return keepStops(next);
+  }
+  const next = addStop(d, v.p, 0, leg, d.mode >= 2);
+  if (typeof next === "string") return (notify(next), true);
+  return keepStops(next);
+}
+// A new set of stops for the route, checked like a tapped station.
+function keepStops(next) {
+  if (grounded({ ...d, ...next }).some((t) => crossesSite(t, "surface")))
+    return (notify("Track conflicts with a project. Choose another alignment."), true);
+  for (const [i, v] of next.legs.entries()) {
+    if (d.legs.includes(v)) continue;
+    const strip = blocked([curve(v, d.mode)], d.mode, kindAt({ ...d, ...next }, i));
+    if (strip) return (notify(why(strip, d.mode)), true);
+  }
+  if (d.mode < 3 && quote({ ...d, ...next }, s.owned).locked)
+    return (notify("Unlock the districts between stations first."), true);
+  ui.edits.push({ points: d.points, legs: d.legs, kinds: d.kinds });
+  Object.assign(d, next);
+  d.via = [];
+  sound.play("place");
+  save();
+  panel();
+  map.render();
+  return true;
+}
 // A drag or tap on a bend has ended: keep the change if it can be built.
 function shaped(hold, before, dragged) {
+  if (hold.end != null) return dragged ? stretchTo(hold) : ((ui.stretch = null), false);
+  // A bend dropped on a station puts that station into the route there
+  // (Logan: "drag this band onto that new station and add that into the route").
+  const onto = dragged && hold.via == null ? dropStation(d.legs[hold.j][hold.k]) : null;
+  if (onto) {
+    const legAt = d.legs[hold.j],
+      a = [...legAt.slice(0, hold.k), onto.p],
+      b = [onto.p, ...legAt.slice(hold.k + 1)];
+    d.legs = [...d.legs.slice(0, hold.j), a, b, ...d.legs.slice(hold.j + 1)];
+    d.points = [...d.points.slice(0, hold.j + 1), onto.p, ...d.points.slice(hold.j + 1)];
+    if (d.kinds?.length) d.kinds = [...d.kinds.slice(0, hold.j + 1), d.kinds[hold.j], ...d.kinds.slice(hold.j + 1)];
+    const fault = shapeFault([hold.j, hold.j + 1]);
+    if (fault) {
+      Object.assign(d, before);
+      notify(fault);
+    } else {
+      ui.edits.push({ points: before.points, legs: before.legs, kinds: before.kinds });
+      notify("Station added to the route");
+      sound.play("place");
+      save();
+    }
+    panel();
+    map.render();
+    return true;
+  }
   if (!dragged) {
     if (hold.fresh) return false;
     if (hold.via != null) d.via = d.via.filter((_, k) => k !== hold.via);
@@ -5216,6 +5298,7 @@ function pointers() {
         before = {
           points: d.points.slice(),
           legs: d.legs.slice(),
+          kinds: d.kinds?.slice(),
           via: d.via.slice(),
         };
       else lotHold = lotPress(start, e);
