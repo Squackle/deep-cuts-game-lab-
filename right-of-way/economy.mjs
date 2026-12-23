@@ -42,12 +42,16 @@ const days = 22;
 // free fares, $7 at $1, $10 at $2, $15 from about $3.70. Fares matter: a fare
 // rise that loses few riders earns more grant as well as more fares, while
 // the cap keeps dear lines (fast trains) at the same grant as before.
-// trips: rides in the month; fares in $M.
-export function rideGrant(trips, fares) {
+// A grant pays toward what running a line costs, never more: fares plus
+// grant stop at the running costs (Logan, Dec 23 2026: grants were above
+// costs, so lines showed profit at 19–35% fare cover). Only fares above the
+// costs earn a line money, as at a real agency.
+// trips: rides in the month; fares and costs in $M.
+export function rideGrant(trips, fares, costs = Infinity) {
   if (!(trips > 0) || !(fares > 0)) return 0;
   const paid = (fares * 1e6) / trips,
     each = Math.min(rules.rideGrant, rules.rideBase * Math.min(1, paid) + rules.fareMatch * paid);
-  return (trips / 1e6) * each * tune.grants;
+  return Math.min((trips / 1e6) * each * tune.grants, Math.max(0, costs - fares));
 }
 // Share of the most ride grant a line earns (1 = full grant).
 export const grantShare = (trips, fares) =>
@@ -63,7 +67,7 @@ export function grants(lines, stats) {
   stats.forEach((t, i) => {
     const l = lines[i],
       monthly = (t.rides * days) / 1e6;
-    t.grant = rideGrant(t.rides * days, t.revenue);
+    t.grant = rideGrant(t.rides * days, t.revenue, t.expense ?? Infinity);
     t.recovery = t.expense ? t.revenue / t.expense : 0;
     const left = Math.max(0, rules.buildShare * tune.grants * (l.cost || 0) - (l.granted || 0));
     t.build = Math.min(left, monthly * rules.buildPerRide);

@@ -98,15 +98,21 @@ const regional = (fare, more = {}) => ({
   ],
   ...more,
 });
-test("fares matter: the cheapest fare is not the one that earns most", () => {
-  const at = (l) => operating(run([l], { month: 120 }));
-  // One price: $4 earns more than $2, and free earns least.
-  assert.ok(at(regional(4)) > at(regional(2)));
-  assert.ok(at(regional(2)) > at(regional(0)));
-  // By distance on a $3 boarding fare: a few cents a km beat none.
-  const km = (rate) => at(regional(3, { fareKind: "km", perKm: rate }));
-  assert.ok(km(0.05) > km(0));
-  // ...but a rate far too high loses riders and money.
+test("fares matter: free loses money, the grant tops a fare up to the running costs, and no further", () => {
+  const go = (l) => run([l], { month: 120 }),
+    at = (l) => operating(go(l));
+  // Free earns no grant and loses the running costs.
+  assert.ok(at(regional(2)) > at(regional(0)) + 1);
+  // $2 and $4: the grant makes up the rest of the running costs, never more,
+  // so the line breaks even either way; the dearer fare needs less grant.
+  const two = go(regional(2)).stats[0],
+    four = go(regional(4)).stats[0];
+  for (const t of [two, four]) assert.ok(t.revenue + t.grant <= t.expense + 1e-9);
+  assert.ok(four.grant < two.grant && two.rides > four.rides);
+  // Only fares above the running costs earn money.
+  assert.ok(at(regional(8)) > at(regional(4)));
+  // By distance: a rate far too high loses riders.
+  const km = (rate) => go(regional(3, { fareKind: "km", perKm: rate })).stats[0].rides;
   assert.ok(km(0.5) < km(0.05));
 });
 

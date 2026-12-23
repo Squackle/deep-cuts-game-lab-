@@ -34,6 +34,7 @@ const fast = {
   fare: 25,
   points: path([[0, 0], [-36700, 62700], [-72200, 93500]], 60000),
 };
+const paying = { ...regional, fare: 8 };
 const quiet = { mode: 0, method: "road", fare: 1.25, points: [[-30000, -30000], [-29000, -29500]] };
 const state = (lines) => ({ lines, sites: [], owned });
 
@@ -42,10 +43,11 @@ test("a plan is forecast at the service the vehicle scaler would run", () => {
     after = forecast(state([regional]), data).stats[0];
   assert.equal(before.every, standard[3]);
   assert.ok(after.every < standard[3], "busy line gets more trains: " + after.every);
-  assert.ok(
-    estimate({ ...regional, every: after.every }, after, after.every).net >
-      estimate(regional, before, before.every).net,
-  );
+  // More money, or (a grant topping fares up to the running costs) the same
+  // money and more riders.
+  const more = estimate({ ...regional, every: after.every }, after, after.every),
+    was = estimate(regional, before, before.every);
+  assert.ok(more.net > was.net || (more.net >= was.net - 1e-6 && more.riders > was.riders));
   // Intercity riders don't follow the wait, so the high speed line's only
   // gain is room on a full train: the second forecast keeps the pick only
   // when it earns more than the standard service.
@@ -60,6 +62,9 @@ test("a plan is forecast at the service the vehicle scaler would run", () => {
 });
 
 test("profit is fares and ride grant less running costs; payback counts build time", () => {
+  // Grants top fares up to the running costs and no further, so a line earns
+  // only on fares above them: priced to do that here.
+  const regional = paying;
   const t = forecast(state([regional]), data).stats[0],
     cost = quote(regional, owned).cost,
     a = outlook({ line: { ...regional, cost }, t, spend: cost, months: 0 }),
