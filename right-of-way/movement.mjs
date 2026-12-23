@@ -451,7 +451,7 @@ export function movement(map, s, ui) {
       dirty = true;
     }
     // Vehicles and riders hidden from the Layers panel: one clear, then rest.
-    const hidden = ui.showVehicles === false;
+    const hidden = ui.showVehicles === false || ui.hyper;
     if (hidden !== wasHidden) {
       wasHidden = hidden;
       dirty = true;

@@ -159,6 +159,15 @@ for (const [name, viewport] of [
       const d = await watched(page);
       assert.ok(d.cash > 0, "cash stays above zero: " + d.cash);
       await shot(page, "watch-computer-develops");
+      // Hyperspeed: a 10-year jump runs in well under a minute, then the
+      // timelapse chart shows rides, treasury and jobs over those years.
+      const from = (await page.evaluate(() => window.__rightOfWayWatch().month)) || 0;
+      const t0 = Date.now();
+      await page.click("#jump10");
+      await page.waitForFunction((m) => window.__rightOfWayWatch().month >= m, from + 100, { timeout: 90000 });
+      console.log("HYPER 100 months in " + Math.round((Date.now() - t0) / 1000) + " s");
+      await page.waitForFunction(() => document.querySelectorAll("#think .lapse svg").length >= 2, null, { timeout: 20000 });
+      await shot(page, "watch-computer-hyper");
     }
     // Your city was not touched.
     const mine = await page.evaluate((k) => JSON.parse(localStorage.getItem(k)), CAREER);
@@ -182,7 +191,18 @@ test("computer: the computer takes over your own city after you confirm", { time
   const page = await context.newPage();
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
-  const mine = JSON.stringify({ ...JSON.parse(city), cash: 900 });
+  // A bus out in the country that nobody rides: the computer closes it.
+  const mine = JSON.stringify({
+    ...JSON.parse(city),
+    cash: 900,
+    month: 40,
+    nextLine: 2,
+    lines: [
+      { id: 1, color: "#d1495b", mode: 0, fare: 1.25, method: "road", opened: 0, renewed: 0,
+        points: [[-60000, -40000], [-55000, -40000]], legs: [[[-60000, -40000], [-55000, -40000]]] },
+    ],
+    stations: [{ p: [-60000, -40000] }, { p: [-55000, -40000] }],
+  });
   await page.addInitScript(
     ([k, v]) => {
       if (!sessionStorage.getItem("seeded"))
@@ -210,16 +230,47 @@ test("computer: the computer takes over your own city after you confirm", { time
   await page.waitForFunction(
     (k) => {
       const v = JSON.parse(localStorage.getItem(k) || "{}");
-      return v.takeover && v.month > 9;
+      return v.takeover && v.month > 40 && !v.lines.some((l) => l.id === 1);
     },
     CAREER,
     { timeout: 120000 },
   );
+  assert.match(await page.locator("#think").innerText(), /closed/i, "it says what it closed");
   await shot(page, "watch-takeover");
   await Promise.all([page.waitForEvent("load"), page.click("#watch")]);
   assert.doesNotMatch(page.url(), /watch/);
   await ready(page);
   assert.ok(await page.locator(".logo").isVisible());
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test("computer: a scenario can be taken over too, and the eye goes back to it", { timeout: 600000 }, async () => {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  if (access)
+    await context.route(new URL(url).origin + "/**", (route) =>
+      route.continue({ headers: { ...route.request().headers(), ...access } }),
+    );
+  const page = await context.newPage();
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.addInitScript(() => {
+    if (!sessionStorage.getItem("seeded")) localStorage.clear(), sessionStorage.setItem("seeded", "1");
+  });
+  await page.goto(url + "?real=capmetro");
+  await ready(page);
+  await page.click("#watch");
+  await page.locator("#takeBox").waitFor();
+  await Promise.all([page.waitForEvent("load"), page.click("#takeGo")]);
+  assert.match(page.url(), /real=capmetro/);
+  assert.match(page.url(), /watch=mine/);
+  await ready(page);
+  assert.ok(await page.locator("#think").isVisible(), "thinking panel shows");
+  assert.match(await page.evaluate(() => localStorage.getItem("right-of-way.saves.1") || ""), /takeover/);
+  await Promise.all([page.waitForEvent("load"), page.click("#watch")]);
+  assert.match(page.url(), /real=capmetro/);
+  assert.doesNotMatch(page.url(), /watch/);
+  await ready(page);
   assert.deepEqual(errors, []);
   await context.close();
 });
