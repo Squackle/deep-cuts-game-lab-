@@ -930,9 +930,29 @@ export function createMap(canvas, geo, data, s, ui) {
         ? ui.site.ring
         : [];
     if (!ring.length) return;
+    // A lot across streets: one building each side, tied by sky bridges.
+    const pieces = (cut) => {
+      if (!cut) return;
+      for (const piece of cut.parts) polygon(piece, "#ffffff59", "#c35018", 1.5);
+      g.lineCap = "butt";
+      for (const k of cut.links) {
+        const [a, b] = [k.a, k.b].map(sp);
+        for (const [c, w] of [["#174f73", 8], ["#5bb6e8", 5]]) {
+          g.beginPath();
+          g.moveTo(...a);
+          g.lineTo(...b);
+          g.strokeStyle = c;
+          g.lineWidth = w;
+          g.stroke();
+        }
+      }
+      g.lineCap = "round";
+    };
     if (!shaping) {
-      polygon(ring, "#ffad383d", "#c35018", 2);
-      return ring.forEach((p) => dot(p, 4, "white", "#c35018", 2));
+      const all = [ui.site, ...(ui.site.parts || [])];
+      for (const v of all) polygon(v.ring, "#ffad383d", "#c35018", 2);
+      pieces(ui.site.links && { parts: [], links: ui.site.links });
+      return all.forEach((v) => v.ring.forEach((p) => dot(p, 4, "white", "#c35018", 2)));
     }
     const age = (performance.now() - (ui.dropAt || 0)) / 280;
     if (age < 1) {
@@ -947,6 +967,7 @@ export function createMap(canvas, geo, data, s, ui) {
       edge = bad ? "#c62828" : "#c35018",
       r = ui.lotHandle || 6;
     polygon(ring, bad ? "#e5484d2e" : "#ffad3846", edge, 2.5);
+    if (!bad && age >= 1) pieces(ui.cut);
     const scr = ring.map(sp);
     g.lineWidth = 2;
     for (const m of mids(scr, ui.lotGrab || 14)) {

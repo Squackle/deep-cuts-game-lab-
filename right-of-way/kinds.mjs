@@ -25,8 +25,9 @@ export const kinds = [
   { name: "Hotel", symbol: "hotel", stories: 8, coverage: 50, most: 40, least: 1200, room: 600, rate: 270, rent: 2000, catch: { r: 3000, size: 1, per: 40, of: "work" } },
   // Distribution warehouse: 1 job per 1,500 ft², ~$0.80/ft² a month.
   { name: "Warehouse", symbol: "warehouse", stories: 1, coverage: 50, most: 1, least: 4000, job: 1500, rate: 95, perFt: 0.8 },
-  // Data centre: ~$1,100/ft² built (about $10M a MW), 1 job per 8,000 ft².
-  { name: "Data centre", symbol: "server", stories: 2, coverage: 45, most: 3, least: 4000, job: 8000, rate: 1100, perFt: 11 },
+  // Data centre: ~$1,100/ft² built (about $10M a MW), 1 job per 8,000 ft²;
+  // leased by the region's firms, about 100,000 ft² per 30,000 jobs.
+  { name: "Data centre", symbol: "server", stories: 2, coverage: 45, most: 3, least: 4000, job: 8000, rate: 1100, perFt: 11, catch: { r: 40000, size: 100000, per: 30000, of: "work" } },
   // Arena ~18,000 seats in ~600,000 ft²; ~2,000 visitors a day on average
   // (about 45 events a year); one per ~1.2M people in the region.
   { name: "Arena", symbol: "arena", stories: 3, coverage: 65, most: 4, least: 25000, job: 2500, visit: 300, rate: 600, perFt: 1.6, catch: { r: 40000, size: 600000, per: 1200000, of: "home" } },
@@ -83,4 +84,25 @@ export function draw(use, p, q, others, people) {
     units = size(q) + near.reduce((a, v) => a + size(v), 0),
     supply = people(p, c.r, c.of) / c.per;
   return Math.max(0.2, Math.min(1.1, units > 0 ? supply / units : 1.1));
+}
+
+// Shops (retail and the shop floor of mixed use) live on the spending of the
+// people who walk to them: about 20 ft² of shop floor per shopper (US retail
+// space runs ~23 ft² a person). Most of the people already living and
+// working around have their shops, so a quarter of residents and a tenth of
+// workers count, plus every resident of the new buildings there.
+export const shopping = { r: 1200, per: 20, live: 0.25, work: 0.1 };
+// Shop floor (ft²) in a project or site: 440 ft² a shop job.
+export const shopFloor = (q) => (q.shops || 0) * 440;
+// How well shoppers support q's shop floor beside `others` (shop floor
+// already there or planned, each { p, ft }), 0.2..1.1, and mixed use only on
+// its shop part of the rent. shoppers: people who'd shop there.
+export function shopDraw(p, q, others, shoppers) {
+  const ft = shopFloor(q);
+  if (!ft) return 1;
+  const near = others.filter((v) => Math.hypot(v.p[0] - p[0], v.p[1] - p[1]) < shopping.r),
+    units = ft + near.reduce((a, v) => a + v.ft, 0),
+    d = Math.max(0.2, Math.min(1.1, (shoppers * shopping.per) / units)),
+    share = q.rent > 0 ? Math.min(1, (ft * 1.9 * 0.62) / 1e6 / q.rent) : 1;
+  return 1 - share + share * d;
 }

@@ -1015,12 +1015,12 @@ test("runways are black and only tunnels go under them", async () => {
 // Logan: an airplane badge shows on a station that serves an airport, also
 // while planning, and the station planner shades light green where one must go.
 test("stations that serve an airport get a plane badge; the planner shades the zone", async () => {
-  // AUS terminal is [7250, 7750]. One planned station 300 m north (at the
+  // AUS terminal is [7300, 7050]. One planned station 300 m north (at the
   // terminal doors), one 2,250 m north: no service there, whatever the mode
   // (Logan, Dec 23 2026: a station a walk away doesn't serve the airport).
-  const near = [7250, 7450],
-    far = [7250, 5500],
-    zone = [7250, 7950];
+  const near = [7300, 6750],
+    far = [7300, 4800],
+    zone = [7300, 7250];
   const { page, errors } = await open(
     save([], { cash: 9000, stations: [{ p: near, plan: true }, { p: far, plan: true }] }),
   );

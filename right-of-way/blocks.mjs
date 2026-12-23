@@ -284,3 +284,96 @@ export function lotsIn(box, inZone, segments, side = 50, least = 600) {
   }
   return out;
 }
+
+// A lot drawn across streets, cut at each street into the pieces on either
+// side (the streets stay open). Pieces under least m² are dropped.
+export function splitAt(ring, segments, least = 150) {
+  const xs = ring.map((p) => p[0]),
+    ys = ring.map((p) => p[1]),
+    g = paint(segments, [Math.min(...xs) - 6, Math.min(...ys) - 6, Math.max(...xs) + 6, Math.max(...ys) + 6]),
+    open = new Uint8Array(g.w * g.h),
+    inside = (x, y) => {
+      let yes = false;
+      for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+        const [a, b] = ring[i],
+          [c, d] = ring[j];
+        if (b > y !== d > y && x < ((c - a) * (y - b)) / (d - b) + a) yes = !yes;
+      }
+      return yes;
+    };
+  for (let j = 0; j < g.h; j++)
+    for (let i = 0; i < g.w; i++)
+      if (inside(g.x0 + (i + 0.5) * g.cell, g.y0 + (j + 0.5) * g.cell)) open[j * g.w + i] = 1;
+  const done = new Uint8Array(g.w * g.h),
+    out = [];
+  for (let k = 0; k < open.length; k++) {
+    if (!open[k] || done[k] || g.street[k]) continue;
+    const part = flood(g, k, open, false);
+    for (const c of part) done[c] = 1;
+    if (part.length * g.cell * g.cell < least) continue;
+    const r = outline(g, part, 2.5);
+    if (r.length >= 3) out.push(r);
+  }
+  return out;
+}
+
+// Closest points between two rings: { d, a, b } (a on the first).
+export function nearest(r1, r2) {
+  let best = null;
+  const foot = (a, b, p) => {
+    const dx = b[0] - a[0],
+      dy = b[1] - a[1],
+      t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (dx * dx + dy * dy || 1)));
+    return [a[0] + t * dx, a[1] + t * dy];
+  };
+  for (const [ra, rb, flip] of [[r1, r2, false], [r2, r1, true]])
+    for (const p of ra)
+      for (let i = 0; i < rb.length; i++) {
+        const q = foot(rb[i], rb[(i + 1) % rb.length], p),
+          d = Math.hypot(p[0] - q[0], p[1] - q[1]);
+        if (!best || d < best.d) best = { d, a: flip ? q : p, b: flip ? p : q };
+      }
+  return best;
+}
+
+// Sky bridges that tie pieces of one lot together across the streets between
+// them: the shortest links (no longer than most metres) that join them all.
+// Returns [{ i, j, d, a, b }].
+export function links(parts, most = 45) {
+  const pairs = [];
+  for (let i = 0; i < parts.length; i++)
+    for (let j = i + 1; j < parts.length; j++) {
+      const n = nearest(parts[i], parts[j]);
+      if (n && n.d <= most) pairs.push({ i, j, ...middle(parts[i], parts[j], n) });
+    }
+  pairs.sort((x, y) => x.d - y.d);
+  const root = parts.map((_, i) => i),
+    find = (i) => (root[i] === i ? i : (root[i] = find(root[i]))),
+    out = [];
+  for (const e of pairs) {
+    const a = find(e.i),
+      b = find(e.j);
+    if (a !== b) (root[a] = b), out.push(e);
+  }
+  return out;
+}
+
+// The middle of where two rings face each other across a gap of about n.d:
+// the bridge sits mid-block, not at a corner.
+function middle(r1, r2, n) {
+  const pts = [];
+  for (let i = 0; i < r1.length; i++) {
+    const a = r1[i],
+      b = r1[(i + 1) % r1.length],
+      len = Math.hypot(b[0] - a[0], b[1] - a[1]),
+      steps = Math.max(1, Math.ceil(len / 3));
+    for (let k = 0; k <= steps; k++) {
+      const p = [a[0] + ((b[0] - a[0]) * k) / steps, a[1] + ((b[1] - a[1]) * k) / steps];
+      if (nearest([p], r2).d <= n.d + 2) pts.push(p);
+    }
+  }
+  if (!pts.length) return n;
+  const m = [0, 1].map((k) => pts.reduce((s, p) => s + p[k], 0) / pts.length),
+    q = nearest([m], r2);
+  return { d: q.d, a: m.map(Math.round), b: q.b.map(Math.round) };
+}

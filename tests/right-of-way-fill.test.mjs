@@ -151,3 +151,22 @@ test("blocks: lots sit inside city blocks, lined up with their streets, never on
   for (const r of lots) for (const p of r) assert.ok(!onStreet(p), "corner on a street: " + p);
   assert.equal(blockAt([0, 0], [], 100), null, "open country has no block");
 });
+
+test("a lot across a street splits into one piece each side, tied by a sky bridge", async () => {
+  const blocks = await import("../right-of-way/blocks.mjs");
+  // A 100 x 120 m lot with a local street (7.5 m) through its middle.
+  const ring = [[-50, -60], [50, -60], [50, 60], [-50, 60]],
+    street = [[-200, 0, 200, 0, blocks.width.road]],
+    parts = blocks.splitAt(ring, street);
+  assert.equal(parts.length, 2);
+  for (const r of parts) {
+    const ys = r.map((p) => p[1]);
+    assert.ok(Math.min(...ys) > 0 || Math.max(...ys) < 0, "each piece on one side");
+  }
+  const links = blocks.links(parts);
+  assert.equal(links.length, 1);
+  assert.ok(links[0].d > 10 && links[0].d < 30, "the bridge spans the street: " + links[0].d);
+  assert.ok(Math.abs(links[0].a[0]) < 10, "mid-block: " + links[0].a);
+  // Far apart pieces get no bridge.
+  assert.equal(blocks.links([parts[0], parts[1].map(([x, y]) => [x + 500, y])]).length, 0);
+});
