@@ -325,3 +325,48 @@ test("mapped airport outlines replace the drawn grounds; buildings and aprons lo
   assert.equal(m.aeroways.aprons[0].ring.length, 3);
   assert.equal(m.onGrounds([[8500, 10000], [8600, 10000], [8600, 10100]]), "AUS");
 });
+
+// Logan: the watch computer laid light rail straight across the AUS
+// airfield with stations by a runway. The whole airfield is airside now.
+test("the airfield is airside: no surface or elevated track or station on it, the terminal stays reachable", async () => {
+  const { buildAirside, airsideAt } = await import("../right-of-way/airports.mjs");
+  const base = JSON.parse(load("base.json")),
+    road = JSON.parse(load("road.json")).road,
+    cells = new Map();
+  for (const layer of [base.main, base.hwy, road])
+    for (const list of Object.values(layer))
+      for (const l of list)
+        for (let i = 2; i < l.length; i += 2) {
+          const seg = [l[i - 2], l[i - 1], l[i], l[i + 1]],
+            k = Math.floor((seg[0] + seg[2]) / 2 / 1000) + "," + Math.floor((seg[1] + seg[3]) / 2 / 1000);
+          if (!cells.has(k)) cells.set(k, []);
+          cells.get(k).push(seg);
+        }
+  const near = (p, r) => {
+    for (let i = -1; i <= 1; i++)
+      for (let j = -1; j <= 1; j++)
+        for (const [ax, ay, bx, by] of cells.get(Math.floor(p[0] / 1000) + i + "," + (Math.floor(p[1] / 1000) + j)) || []) {
+          const dx = bx - ax, dy = by - ay,
+            t = Math.max(0, Math.min(1, ((p[0] - ax) * dx + (p[1] - ay) * dy) / (dx * dx + dy * dy || 1)));
+          if (Math.hypot(p[0] - ax - t * dx, p[1] - ay - t * dy) < r) return true;
+        }
+    return false;
+  };
+  buildAirside(near);
+  const [aus, sat] = airports;
+  for (const a of airports) assert.equal(airsideAt(a.terminal), null, a.code + " terminal is landside");
+  // Between the AUS runways, south of the terminal: airside.
+  assert.equal(airsideAt([7200, 9500]), "AUS");
+  assert.equal(airsideAt([6300, 7500]), "AUS", "beside runway 18R");
+  // Downtown: no airfield.
+  assert.equal(airsideAt([0, 0]), null);
+  // Straight from the west across runway 18R's side to the terminal, on a
+  // viaduct: refused; in a deep tunnel: fine.
+  const across = [[[4500, 7100], aus.terminal]];
+  const r = blocked(across, 2, "elevated");
+  assert.ok(r, "elevated over the airfield is refused");
+  assert.equal(blocked(across, 2, "deep"), null);
+  // From the north, down the terminal road, it reaches the doors.
+  assert.equal(blocked([[[aus.terminal[0], aus.terminal[1] - 900], aus.terminal]], 2, "surface"), null, "north approach is landside");
+  assert.equal(airsideAt([sat.terminal[0], sat.terminal[1] - 1200]), "SAT", "SAT runways' side");
+});
