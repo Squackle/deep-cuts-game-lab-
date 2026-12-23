@@ -35,6 +35,8 @@ jobs:
       - name: Watch button, tucked-away panels, the computer building on its own, city save untouched (headless Chromium)
         env:
           LIVE_URL: ${{ inputs.url }}
+          CF_ACCESS_CLIENT_ID: ${{ inputs.url && secrets.CF_ACCESS_CLIENT_ID || '' }}
+          CF_ACCESS_CLIENT_SECRET: ${{ inputs.url && secrets.CF_ACCESS_CLIENT_SECRET || '' }}
         run: |
           if [ -z "$LIVE_URL" ]; then
             python3 -m http.server 4190 --bind 127.0.0.1 > "$RUNNER_TEMP/row.log" 2>&1 &
