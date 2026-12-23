@@ -2,7 +2,7 @@ import { inside, radius as reachOf, service, tile } from "./engine.mjs";
 import { corridors, owns, priceOf } from "./corridors.mjs";
 import { track } from "./lines.mjs";
 import { curve, slow } from "./curves.mjs";
-import { air, airports, fieldLabels, runways, servesAirport } from "./airports.mjs";
+import { aeroways, air, airportGrounds, airports, fieldLabels, runways, servesAirport } from "./airports.mjs";
 import { sharpness } from "./sharp.mjs";
 import { below, changes, kindAt } from "./depth.mjs";
 import { region } from "./region.mjs";
@@ -342,6 +342,23 @@ export function createMap(canvas, geo, data, s, ui) {
       layer("main", "#fffef5", Math.max(1, 46 * zz));
       layer("hwy", "#c9b784", Math.max(2, 80 * zz));
       layer("hwy", "#ffe1a0", Math.max(1, 60 * zz));
+      // Airport aprons in grey and airport buildings a lighter black than
+      // the runways (OpenStreetMap; the footprint data leaves most out).
+      for (const [list, fill] of [
+        [aeroways.aprons, "#bdbdb6"],
+        [aeroways.buildings, "#3b3d3f"],
+      ]) {
+        g.fillStyle = fill;
+        for (const a of list) {
+          const [x0, y0, x1, y1] = a.box;
+          if (x1 < l - 100 || x0 > r + 100 || y1 < t - 100 || y0 > b + 100) continue;
+          g.beginPath();
+          g.moveTo(...a.ring[0]);
+          for (let i = 1; i < a.ring.length; i++) g.lineTo(...a.ring[i]);
+          g.closePath();
+          g.fill();
+        }
+      }
       // Runways in black at their real width, never thinner than 2 px.
       g.strokeStyle = "#111";
       g.lineCap = "butt";
@@ -905,6 +922,7 @@ export function createMap(canvas, geo, data, s, ui) {
   // cost and how full the station area gets. A new lot settles in from a
   // little larger, as if dropped onto the map.
   function lotMarks() {
+    if (ui.drawing && ui.fill) return fillMarks();
     const shaping = ui.drawing && ui.ring.length > 0;
     let ring = shaping
       ? ui.ring
@@ -969,6 +987,25 @@ export function createMap(canvas, geo, data, s, ui) {
     g.fillStyle = "#fff";
     g.fillText(text, x, y);
     g.textAlign = "start";
+  }
+  // Fill: the zone's lots, each tinted by the use picked for it, with its
+  // symbol; open lots stay light. Lots still being priced show grey.
+  const useFill = ["#2f8f7fd9", "#3b6fd1d9", "#d98a1fd9", "#8a55c7d9"],
+    useDark = ["#17594f", "#1f4596", "#985a0a", "#58308a"];
+  function fillMarks() {
+    const f = ui.fill;
+    polygon(f.ring, "#ffad3814", "#c35018", 2);
+    for (const lot of f.lots) {
+      const k = f.busy ? -1 : lot.use;
+      polygon(lot.ring, k >= 0 ? useFill[k] : "#ffffff70", k >= 0 ? "#ffffff" : "#9a8f84", k >= 0 ? 1.5 : 1);
+      if (k < 0) continue;
+      const xs = lot.ring.map((p) => sp(p)[0]),
+        w = Math.max(...xs) - Math.min(...xs);
+      if (w < 26) continue;
+      const [x, y] = sp(lot.p);
+      dot(lot.p, 10, useDark[k], "white", 1.5);
+      drawSymbol(g, useSymbol(k), x, y, 12);
+    }
   }
   const near = (p, l, t, r, b, pad) =>
     p[0] >= l - pad && p[0] <= r + pad && p[1] >= t - pad && p[1] <= b + pad;
@@ -1166,6 +1203,15 @@ export function createMap(canvas, geo, data, s, ui) {
         g.restore();
       }
     }
+    // Develop tab: airport grounds, where nothing may be built (airports.mjs).
+    if (ui.tab === 3)
+      for (const a of airportGrounds) {
+        const [x0, y0, x1, y1] = a.box;
+        if (x1 < l || x0 > r || y1 < t || y0 > b) continue;
+        g.setLineDash([6, 5]);
+        polygon(a.ring, "#5d6b7512", "#5d6b7570", 1.5);
+        g.setLineDash([]);
+      }
     // Develop tab: each station area, tinted by how full it is.
     if (ui.tab === 3)
       for (const a of ui.areas || [])
@@ -1179,6 +1225,11 @@ export function createMap(canvas, geo, data, s, ui) {
               12,
               fills[k][2],
             );
+          // An employer is looking: the area's stars, a shade darker than
+          // its tint, under the station (fuller where it meets the need).
+          // Inside the area's bottom rim, clear of the station's name.
+          if (z > 0.03 && a.star)
+            text(a.star, [a.p[0], a.p[1] + Math.max(44 / z, 900 - 12 / z)], a.meets ? 12 : 11, a.meets ? "#0b4a43" : "#2f6b63");
         }
     // Lines sharing track sit side by side (ribbons.mjs): every line's bed
     // and casing first, then the colours, then the stations once.
@@ -1324,7 +1375,7 @@ export function createMap(canvas, geo, data, s, ui) {
     parts.push(ui.tab === 3 ? id(ui.site) : 0);
     if (ui.tab === 3)
       for (const a of ui.areas || [])
-        parts.push(Math.round(((a.built + a.pipeline) / a.room) * 100));
+        parts.push(Math.round(((a.built + a.pipeline) / a.room) * 100), a.star || "");
     if (ui.tab === 0) parts.push(ui.draft.points.join(";"), ui.draft.mode);
     parts.push(ui.draft.editing || 0);
     return parts.join("|");

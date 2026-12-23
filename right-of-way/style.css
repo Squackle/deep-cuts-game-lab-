@@ -2981,3 +2981,20 @@ body.watching.ledger #think {
     font-size: 11px;
   }
 }
+/* Develop: Undo · Fill · Review sit in one row; Fill's lots and progress. */
+.pair:has(#fill) {
+  grid-template-columns: 1fr 1fr 1fr;
+}
+#fill svg,
+#fillLive svg {
+  vertical-align: -2px;
+}
+.fillsum {
+  margin: 10px 0 6px;
+  font-weight: 700;
+  font-size: 16px;
+  color: #142f3a;
+}
+#fillLive.glance {
+  cursor: default;
+}
