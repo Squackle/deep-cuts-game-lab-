@@ -13,7 +13,7 @@ let limits = null;
 let data, roads, rails, old;
 self.onmessage = ({ data: m }) => {
   if (m.kind === "load") {
-    data = census(m.zones, m.od);
+    data = census(m.zones, m.od, m.trips ? new Uint8Array(m.trips) : null);
     // The walkable streets, built once on the main thread (walk.mjs).
     if (m.walk) data.walk = m.walk;
     // Max profit's extra workers only forecast, so they skip the street graph.

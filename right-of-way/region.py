@@ -319,34 +319,36 @@ def towns():
     print('towns', len(out), out, flush=True)
     return [v for v in out if v[3] >= 1500]
 
-ACS = 'https://api.census.gov/data/2023/acs/acs5'
+ACS = 'https://www2.census.gov/programs-surveys/acs/summary_file/2023/table-based-SF/data/5YRData/acsdt5y2023-'
 
 def acs_tracts():
-    """ACS 2019-2023 5-year figures per census tract in the 13 counties."""
-    cols = ['B08141_001E', 'B08141_002E', 'B25044_001E', 'B25044_003E', 'B25044_010E',
-            'B19013_001E', 'B01003_001E', 'B14001_008E', 'B14001_009E', 'B09020_001E']
+    """ACS 2019-2023 5-year figures per census tract in the 13 counties, from the Census
+    Bureau's table-based summary files (one pipe-separated file per table, every geography)."""
+    want = {'b08141': ['E001', 'E002'], 'b25044': ['E001', 'E003', 'E010'], 'b19013': ['E001'],
+            'b01003': ['E001'], 'b14001': ['E008', 'E009']}
+    prefixes = tuple('1400000US48' + c for c in COUNTIES)
+    vals = defaultdict(dict)
+    for table, cols in want.items():
+        path = get(ACS + table + '.dat', 'acs-' + table + '.dat')
+        with open(path, encoding='utf-8', errors='replace') as f:
+            head = f.readline().rstrip('\n').split('|')
+            at = {c: head.index(table.upper() + '_' + c) for c in cols}
+            for line in f:
+                if not line.startswith(prefixes): continue
+                row = line.rstrip('\n').split('|')
+                for c, i in at.items():
+                    try: vals[row[0][9:]][table + c] = float(row[i])
+                    except ValueError: vals[row[0][9:]][table + c] = 0.0
     out = {}
-    for county in COUNTIES:
-        url = ACS + '?get=' + ','.join(cols) + '&for=tract:*&in=state:48%20county:' + county
-        for attempt in range(5):
-            try:
-                rows = json.load(urllib.request.urlopen(url, timeout=120))
-                break
-            except Exception as e:
-                print('acs retry', county, attempt, e, flush=True)
-        else:
-            raise SystemExit('ACS failed for ' + county)
-        head = rows[0]
-        for r in rows[1:]:
-            d = dict(zip(head, r))
-            num = lambda k: max(0.0, float(d[k] or 0))
-            inc = float(d['B19013_001E'] or 0)
-            out[d['state'] + d['county'] + d['tract']] = {
-                'workers': num('B08141_001E'), 'workers_nocar': num('B08141_002E'),
-                'homes': num('B25044_001E'), 'homes_nocar': num('B25044_003E') + num('B25044_010E'),
-                'income': inc if inc > 0 else None, 'people': num('B01003_001E'),
-                'students': num('B14001_008E') + num('B14001_009E'), 'seniors': num('B09020_001E'),
-            }
+    for tract, v in vals.items():
+        num = lambda k: max(0.0, v.get(k, 0.0))
+        inc = v.get('b19013E001', 0.0)
+        out[tract] = {
+            'workers': num('b08141E001'), 'workers_nocar': num('b08141E002'),
+            'homes': num('b25044E001'), 'homes_nocar': num('b25044E003') + num('b25044E010'),
+            'income': inc if inc > 0 else None, 'people': num('b01003E001'),
+            'students': num('b14001E008') + num('b14001E009'),
+        }
     return out
 
 def trips():
@@ -354,7 +356,7 @@ def trips():
     order): share of workers with no car (x255), share of households with no car (x255),
     non-work trip rate against the region (x40: people per worker, lower incomes and college
     students raise it) and how much a zone draws errands (x60: jobs in shops, food, schools,
-    health care and leisure against the region's mix). ACS 2023 5-year by tract; LODES 2022
+    health care and leisure against the region's mix). ACS 2019-2023 5-year by tract; LODES 2022
     RAC and WAC by block."""
     zones = [tuple(z) for z in json.loads(Path('zones.json').read_text())]
     ids = {z: i for i, z in enumerate(zones)}

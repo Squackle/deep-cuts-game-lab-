@@ -348,7 +348,34 @@ function delayed(q, l) {
   return q;
 }
 
-export function census(zones, flows) {
+// Who rides besides commuters (region.py trips(), trips.bin: 4 bytes a zone).
+// noCar: workers with no car at home; homes: households with no car; rate:
+// errand trips (shops, school, doctor) against the region; draw: how much a
+// zone's jobs are shops, food, schools, health care and leisure.
+// Calibrated in Dec 2026 so the CapMetro and VIA starts (scenario.mjs) come
+// near the weekday boardings in their 2024 NTD profiles.
+export const others = {
+  // Errand trips for every commute trip, before rate and draw.
+  errands: 1,
+  // Minutes a rider with no car would give up before driving was an option
+  // (a lift, a taxi, walking): their trips mostly go by transit if it serves them.
+  nocar: 40,
+};
+export function decodeTrips(bytes, n) {
+  if (!bytes || bytes.length < 4 * n) return null;
+  const noCar = new Float32Array(n),
+    homes = new Float32Array(n),
+    rate = new Float32Array(n),
+    draw = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    noCar[i] = bytes[4 * i] / 255;
+    homes[i] = bytes[4 * i + 1] / 255;
+    rate[i] = bytes[4 * i + 2] / 40;
+    draw[i] = bytes[4 * i + 3] / 60;
+  }
+  return { noCar, homes, rate, draw };
+}
+export function census(zones, flows, trips = null) {
   const home = zones.map(() => 0),
     work = home.slice(),
     links = zones.map(() => []);
@@ -362,7 +389,7 @@ export function census(zones, flows) {
     total += n;
     links[a].push(b, n);
   }
-  return { zones, home, work, links, total };
+  return { zones, home, work, links, total, trips: decodeTrips(trips, zones.length) };
 }
 
 // Zones bucketed into 1 km cells so each stop only checks nearby zones.
@@ -643,7 +670,8 @@ function pull(data, id) {
 }
 export function forecast(state, data) {
   const { lines, sites, owned, manager, month = 0, traffic = {}, cut } = state;
-  const { zones, home, work, links } = data;
+  const { zones, home, work, links } = data,
+    T = data.trips;
   const area = district(zones),
     jam = area.keys.map((k) => traffic[k] ?? 1),
     arrive = new Float64Array(area.keys.length),
@@ -755,12 +783,26 @@ export function forecast(state, data) {
   // commuters make 1.6 a weekday, air passengers one each way. into, when
   // given, also tallies the riders by node pair (air passengers per airport).
   function settle(a, b, n, best, key, k = 1.6, into = null) {
-    const car = carMinutes(zones[a], zones[b], work[b], jam[area.of[b]]);
-    const r = (n * k) / (1 + Math.exp((best - car) / 10));
+    const car = carMinutes(zones[a], zones[b], work[b], jam[area.of[b]]),
+      gap = best - car,
+      pick = 1 / (1 + Math.exp(gap / 10));
+    let r = n * k * pick,
+      market = n;
+    // Commuters and errands (not air passengers): riders with no car mostly
+    // go by transit when it serves them at all (trips.bin, census()).
+    if (T && !into) {
+      const free = 1 / (1 + Math.exp((gap - others.nocar) / 10)),
+        z = T.noCar[a],
+        h = T.homes[a],
+        more = others.errands * T.rate[a] * T.draw[b];
+      r = n * k * ((1 - z) * pick + z * free);
+      arrive[area.of[b]] += r;
+      r += n * k * more * ((1 - h) * pick + h * free);
+      market = n * (1 + more);
+    } else arrive[area.of[b]] += r;
     flow[key] += r;
-    pool[key] += n;
+    pool[key] += market;
     zoneTrips[a] += r;
-    arrive[area.of[b]] += r;
     if (into) into[key] += r;
     return r;
   }
@@ -889,6 +931,7 @@ export function forecast(state, data) {
   if (cut) for (const t of stats) t.expense *= rules.cutCost;
   const lots = parking(sites, lines, stats);
   let rides = 0,
+    trips = 0,
     farebox = 0,
     ops = 0;
   const kept = stats.map((s, i) => {
@@ -923,7 +966,10 @@ export function forecast(state, data) {
     let f = 1;
     const p = used[j + 2];
     for (const i of p) f = Math.min(f, kept[i]);
-    rides += used[j + 1] * f;
+    // Rides count like the agencies count them: one each time a rider
+    // boards (a trip with a change is two rides). Fares are paid once.
+    rides += used[j + 1] * f * p.length;
+    trips += used[j + 1] * f;
     use[Math.floor(used[j] / N)] += used[j + 1] * f;
     use[used[j] % N] += used[j + 1] * f;
     for (const v of flying)
@@ -954,6 +1000,7 @@ export function forecast(state, data) {
     .sort((a, b) => b[4] - a[4]);
   stats.forEach((s, i) => {
     rides += ((s.park || 0) + (s.intercity || 0)) * kept[i];
+    trips += ((s.park || 0) + (s.intercity || 0)) * kept[i];
     const raw = s.rides / (kept[i] || 1);
     s.revenue =
       (s.rides *
@@ -1010,9 +1057,11 @@ export function forecast(state, data) {
   return {
     stats,
     rides,
+    // Whole journeys, however many lines each one boards.
+    trips: Math.round(trips),
     settled: Math.round(settled),
     // Commuters who leave the car at home on a weekday.
-    cars: Math.round(rides / 1.6),
+    cars: Math.round(trips / 1.6),
     traffic: share,
     zoneTrips,
     walks,

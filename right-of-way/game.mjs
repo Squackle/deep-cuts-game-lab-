@@ -576,7 +576,9 @@ async function start() {
   // aeroways.json: airport grounds, buildings and aprons (airports.mjs); the
   // game starts without it, with grounds drawn around the runways.
   // elevation.z.bin: ground heights (terrain.mjs); without it the ground is flat.
-  const [base, streetMap, zones, od, graph, buildings, rails, noWalk, aero, heights] = await Promise.all(
+  // trips.bin: who rides besides commuters (engine.mjs census()); without it
+  // only commuters ride.
+  const [base, streetMap, zones, od, graph, buildings, rails, noWalk, aero, heights, tripBytes] = await Promise.all(
     [
       "base.json",
       "road.json",
@@ -588,8 +590,9 @@ async function start() {
       "walk.bin",
       "aeroways.json",
       "elevation.z.bin",
+      "trips.bin",
     ].map((n) =>
-      ["rails.json", "walk.bin", "aeroways.json", "elevation.z.bin"].includes(n) ? file(n).catch(() => null) : file(n),
+      ["rails.json", "walk.bin", "aeroways.json", "elevation.z.bin", "trips.bin"].includes(n) ? file(n).catch(() => null) : file(n),
     ),
   );
   setAeroways(aero);
@@ -598,7 +601,8 @@ async function start() {
   railData = rails;
   setOld(rails);
   own();
-  data = census(zones, od);
+  const others = tripBytes ? new Uint8Array(tripBytes) : null;
+  data = census(zones, od, others);
   // Airport jobs sit at the terminal, not between the runways (airports.mjs).
   gatherJobs(zones, data.home, data.work);
   $("source").innerHTML =
@@ -643,8 +647,9 @@ async function start() {
       rails: rails ? { freight: rails.freight, passenger: rails.passenger } : null,
       terrain: ground && region.terrain,
       heights: ground,
+      trips: others,
     });
-    loadData = { kind: "load", zones, od, walk: data.walk, old: rails?.old || null, terrain: ground && region.terrain, heights: ground };
+    loadData = { kind: "load", zones, od, trips: others, walk: data.walk, old: rails?.old || null, terrain: ground && region.terrain, heights: ground };
     own();
   } catch {
     sim = null;
