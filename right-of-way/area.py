@@ -177,6 +177,14 @@ def towns(area, states, pop):
     return out
 
 
+def lodes_year(ab, kind, stem):
+    """LODES 2022 is missing for a few states (Michigan): the newest year there is."""
+    for y in (2022, 2021, 2020):
+        try: get(LODES + f'{ab}/{kind}/{ab}_{stem}_{y}.csv.gz'); return y
+        except RuntimeError: print('no LODES', ab, kind, y, flush=True)
+    raise SystemExit(f'no LODES {kind} data for {ab}')
+
+
 def demand(area, states, out):
     ids = {}; zones = []; loc = {}
     for st in states:
@@ -188,12 +196,7 @@ def demand(area, states, out):
     od = Counter()
     for st in states:
         ab = STATES[st]
-        # LODES 2022 is missing for a few states (Michigan): take the newest year there is.
-        year = None
-        for y in (2022, 2021, 2020):
-            try: get(LODES + f'{ab}/od/{ab}_od_main_JT01_{y}.csv.gz'); year = y; break
-            except RuntimeError: print('no LODES', ab, y, flush=True)
-        if year is None: raise SystemExit(f'no commuting data for {ab}')
+        year = lodes_year(ab, 'od', 'od_main_JT01')
         for part in ('main', 'aux'):
             try: path = get(LODES + f'{ab}/od/{ab}_od_{part}_JT01_{year}.csv.gz')
             except RuntimeError:
@@ -268,7 +271,7 @@ def trips(area, states, cells, loc, tracts, out):
     errands = ('CNS07', 'CNS15', 'CNS16', 'CNS17', 'CNS18')
     for st in states:
         ab = STATES[st]
-        with gzip.open(get(LODES + f'{ab}/rac/{ab}_rac_S000_JT00_2022.csv.gz'), 'rt') as f:
+        with gzip.open(get(LODES + f'{ab}/rac/{ab}_rac_S000_JT00_{lodes_year(ab, "rac", "rac_S000_JT00")}.csv.gz'), 'rt') as f:
             for row in csv.DictReader(f):
                 z = cell.get(row['h_geocode']); t = tracts.get(row['h_geocode'][:11])
                 if z is None or not t: continue
@@ -277,7 +280,7 @@ def trips(area, states, cells, loc, tracts, out):
                 zc[z] += k * (t['workers_nocar'] / t['workers'] if t['workers'] else 0)
                 zh[z] += k * (t['homes_nocar'] / t['homes'] if t['homes'] else 0)
                 hp[z] += k * rate(t)
-        with gzip.open(get(LODES + f'{ab}/wac/{ab}_wac_S000_JT00_2022.csv.gz'), 'rt') as f:
+        with gzip.open(get(LODES + f'{ab}/wac/{ab}_wac_S000_JT00_{lodes_year(ab, "wac", "wac_S000_JT00")}.csv.gz'), 'rt') as f:
             for row in csv.DictReader(f):
                 z = cell.get(row['w_geocode'])
                 if z is None: continue
