@@ -1,0 +1,488 @@
+// Draw: pick any US area to play, from the main menu (menu.mjs). Search a town
+// or a two-city region, or draw round the area by hand on the map; the Lab
+// asks for it to be built (functions/api/right-of-way/areas.mjs) and this
+// shows how the build goes until the map is ready to play (?area=<id>).
+// US outline: us-map.json; towns: us-places.json (both from area.py us).
+
+export const MAX_KM2 = 30000;
+export const listKey = "right-of-way.areas.1";
+const API = "/api/right-of-way/areas";
+
+// Two-city regions that could anchor high-speed rail, US only for now: each
+// map is built from US Census data. [name, [lon, lat], [lon, lat]].
+export const regions = [
+  ["Austin–San Antonio", [-97.743, 30.267], [-98.494, 29.424]],
+  ["Dallas–Fort Worth", [-96.797, 32.777], [-97.331, 32.755]],
+  ["Houston–Galveston", [-95.37, 29.76], [-94.797, 29.301]],
+  ["Portland–Seattle", [-122.676, 45.523], [-122.335, 47.608]],
+  ["Bay Area", [-122.419, 37.775], [-121.886, 37.338]],
+  ["Los Angeles–San Diego", [-118.244, 34.052], [-117.161, 32.716]],
+  ["Phoenix–Tucson", [-112.074, 33.448], [-110.975, 32.222]],
+  ["Kansas City–St. Louis", [-94.579, 39.1], [-90.199, 38.627]],
+  ["Denver–Boulder", [-104.99, 39.739], [-105.27, 40.015]],
+  ["Minneapolis–St. Paul", [-93.265, 44.978], [-93.09, 44.954]],
+  ["Chicago–Milwaukee", [-87.63, 41.878], [-87.906, 43.039]],
+  ["New York–Philadelphia", [-74.006, 40.713], [-75.165, 39.953]],
+  ["Washington–Baltimore", [-77.037, 38.907], [-76.612, 39.29]],
+  ["Boston–Providence", [-71.059, 42.36], [-71.413, 41.824]],
+  ["Raleigh–Durham", [-78.638, 35.78], [-78.899, 35.994]],
+  ["Tampa–Orlando", [-82.458, 27.951], [-81.379, 28.538]],
+  ["Salt Lake City–Provo", [-111.891, 40.761], [-111.659, 40.234]],
+  ["Cleveland–Akron", [-81.694, 41.499], [-81.519, 41.081]],
+  ["Atlanta", [-84.388, 33.749]],
+  ["Miami–Fort Lauderdale", [-80.192, 25.762], [-80.137, 26.122]],
+].map(([name, a, b]) => ({ name, anchors: b ? [a, b] : [a] }));
+
+// Map maths: lon/lat <-> km on a plane at the area's latitude.
+const K = 111.32;
+const kmOf = ([lon, lat], lat0) => [lon * K * Math.cos((lat0 * Math.PI) / 180), -lat * 110.9];
+export function km2(ring) {
+  if (ring.length < 3) return 0;
+  const lat0 = ring.reduce((a, p) => a + p[1], 0) / ring.length,
+    pts = ring.map((p) => kmOf(p, lat0));
+  let a = 0;
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) a += pts[j][0] * pts[i][1] - pts[i][0] * pts[j][1];
+  return Math.abs(a / 2);
+}
+// A circle round a town, bigger for bigger towns, as [lon, lat] points.
+export function around([lon, lat], people) {
+  const r = Math.min(45, Math.max(12, 12 + 18 * Math.sqrt(people / 1e6))),
+    c = Math.cos((lat * Math.PI) / 180);
+  return Array.from({ length: 40 }, (_, k) => {
+    const t = (k / 40) * 2 * Math.PI;
+    return [lon + (r * Math.cos(t)) / (K * c), lat + (r * Math.sin(t)) / 110.9];
+  }).map(round3);
+}
+// A band joining two towns, rounded at both ends, as wide as fits the limit.
+export function band(a, b) {
+  const lat0 = (a[1] + b[1]) / 2,
+    c = Math.cos((lat0 * Math.PI) / 180),
+    [ax, ay] = [a[0] * K * c, a[1] * 110.9],
+    [bx, by] = [b[0] * K * c, b[1] * 110.9],
+    len = Math.hypot(bx - ax, by - ay) || 1;
+  // L * 2w + pi w^2 = cap at most, and never wider than 40 km a side.
+  const w = Math.min(40, (-2 * len + Math.sqrt(4 * len * len + 4 * Math.PI * MAX_KM2 * 0.95)) / (2 * Math.PI)),
+    ux = (bx - ax) / len,
+    uy = (by - ay) / len,
+    pts = [];
+  const cap = ([x, y], from) => {
+    for (let k = 0; k <= 16; k++) {
+      const t = from + (k / 16) * Math.PI;
+      pts.push([x + w * Math.cos(t), y + w * Math.sin(t)]);
+    }
+  };
+  const ang = Math.atan2(uy, ux);
+  cap([bx, by], ang - Math.PI / 2);
+  cap([ax, ay], ang + Math.PI / 2);
+  return pts.map(([x, y]) => round3([x / (K * c), y / 110.9]));
+}
+const round3 = ([x, y]) => [Math.round(x * 1000) / 1000, Math.round(y * 1000) / 1000];
+// Douglas-Peucker on [lon, lat] points, tolerance in degrees.
+export function simplify(pts, tol) {
+  if (pts.length < 4) return pts;
+  const keep = new Uint8Array(pts.length);
+  keep[0] = keep[pts.length - 1] = 1;
+  const stack = [[0, pts.length - 1]];
+  while (stack.length) {
+    const [i, j] = stack.pop();
+    const [ax, ay] = pts[i],
+      [bx, by] = pts[j],
+      L = Math.hypot(bx - ax, by - ay) || 1e-9;
+    let best = -1,
+      d = tol;
+    for (let k = i + 1; k < j; k++) {
+      const e = Math.abs((bx - ax) * (ay - pts[k][1]) - (ax - pts[k][0]) * (by - ay)) / L;
+      if (e > d) (d = e), (best = k);
+    }
+    if (best >= 0) {
+      keep[best] = 1;
+      stack.push([i, best], [best, j]);
+    }
+  }
+  return pts.filter((_, k) => keep[k]);
+}
+const inRing = (ring, [x, y]) => {
+  let yes = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++)
+    if (ring[i][1] > y !== ring[j][1] > y && x < ((ring[j][0] - ring[i][0]) * (y - ring[i][1])) / (ring[j][1] - ring[i][1]) + ring[i][0]) yes = !yes;
+  return yes;
+};
+const fold = (t) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+// Search: towns whose name starts with the words typed (biggest first), and
+// the two-city regions any of them sits in or whose name matches.
+export function suggest(q, places, max = 7) {
+  const t = fold(q.trim()).replace(/,/g, " ").replace(/\s+/g, " ");
+  if (t.length < 2) return [];
+  const [name, st] = t.match(/^(.*?)(?:\s([a-z]{2}))?$/).slice(1);
+  const towns = [];
+  for (const p of places) {
+    const n = fold(p[0]);
+    if (n.startsWith(t) || (st && n.startsWith(name) && p[1].toLowerCase() === st)) towns.push(p);
+    if (towns.length >= 40) break;
+  }
+  const near = (p, r) => r.anchors.some(([lon, lat]) => Math.hypot((p[2] - lon) * Math.cos((lat * Math.PI) / 180), p[3] - lat) < 0.45);
+  const regionHits = regions.filter((r) => {
+    const shape = r.anchors.length > 1 ? band(...r.anchors) : null;
+    return fold(r.name).includes(t) || towns.slice(0, 1).some((p) => near(p, r) || (shape && inRing(shape, [p[2], p[3]])));
+  });
+  const out = towns.slice(0, max).map((p) => ({ kind: "town", name: p[0], state: p[1], p: [p[2], p[3]], people: p[4] }));
+  for (const r of regionHits.slice(0, 2)) out.splice(Math.min(1, out.length), 0, { kind: "region", name: r.name, anchors: r.anchors });
+  return out.slice(0, max + 1);
+}
+// The area a pick draws: a circle round a town, or a band between two towns.
+export const ringFor = (pick) =>
+  pick.kind === "region"
+    ? pick.anchors.length > 1
+      ? band(...pick.anchors)
+      : around(pick.anchors[0], 4e6)
+    : around(pick.p, pick.people);
+
+// Areas this device asked for: [{ id, name, km2, ring (small copy), at }].
+export function readList(store = localStorage) {
+  try {
+    const v = JSON.parse(store.getItem(listKey) || "[]");
+    return Array.isArray(v) ? v.filter((a) => a && /^[a-z0-9]{6,32}$/.test(a.id)) : [];
+  } catch {
+    return [];
+  }
+}
+export function remember(entry, store = localStorage) {
+  const list = readList(store).filter((a) => a.id !== entry.id);
+  list.unshift(entry);
+  try {
+    store.setItem(listKey, JSON.stringify(list.slice(0, 12)));
+  } catch {}
+}
+
+const $ = (id) => document.getElementById(id);
+const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+const short = (n) => (n >= 1e6 ? +(n / 1e6).toFixed(1) + "M" : n >= 1e3 ? Math.round(n / 1e3) + "k" : String(n));
+const svg = (d, s = 22) =>
+  '<svg aria-hidden="true" width="' + s + '" height="' + s + '" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="' + d + '"/></svg>';
+const pen = "M4 20l4-1 11-11-3-3L5 16zM14 6l3 3";
+const play = "M7 4l13 8-13 8z";
+const steps = { starting: "Starting", places: "Towns", commutes: "Commutes", trips: "Trips", "roads and water": "Roads", streets: "Streets", buildings: "Buildings", "rail and airports": "Rail · airports", "city limits": "City limits", terrain: "Terrain", done: "Ready" };
+
+// The Draw screen inside the menu. open(id) shows a build already asked for.
+export function openDraw({ el, store = localStorage, go = (u) => location.assign(u), onClose, id: watching = null, fetcher = fetch } = {}) {
+  el.innerHTML =
+    '<div class="dtop"><button id="d-back" class="mround" aria-label="Back">‹</button>' +
+    '<div class="dsearch"><input id="d-q" type="search" placeholder="Town or region" autocomplete="off" aria-label="Town or region" /><div id="d-list" role="listbox" hidden></div></div></div>' +
+    '<canvas id="d-map" aria-label="Map of the US"></canvas>' +
+    '<div class="dbar"><button id="d-pen" class="mround" title="Draw round an area" aria-label="Draw round an area" aria-pressed="false">' +
+    svg(pen) +
+    '</button><div id="d-size"></div><button id="d-go" class="primary" disabled>' +
+    svg("M12 3v12M6 9l6 6 6-6M4 21h16") +
+    "<span>Build</span></button></div>" +
+    '<div id="d-status" hidden></div>';
+  const canvas = $("d-map"),
+    g = canvas.getContext("2d");
+  let states = [],
+    places = [],
+    ring = [],
+    name = "",
+    anchors = [],
+    drawing = null,
+    pen = false,
+    timer = 0;
+  // View: centre lon/lat and px per degree of latitude.
+  const view = { lon: -97, lat: 38.5, z: 9 };
+  const cosv = () => Math.cos((view.lat * Math.PI) / 180);
+  const toPx = ([lon, lat]) => [canvas.clientWidth / 2 + (lon - view.lon) * view.z * cosv(), canvas.clientHeight / 2 - (lat - view.lat) * view.z];
+  const toLl = ([x, y]) => [view.lon + (x - canvas.clientWidth / 2) / (view.z * cosv()), view.lat - (y - canvas.clientHeight / 2) / view.z];
+  function fit(pts, pad = 0.15) {
+    const lons = pts.map((p) => p[0]),
+      lats = pts.map((p) => p[1]);
+    view.lon = (Math.min(...lons) + Math.max(...lons)) / 2;
+    view.lat = (Math.min(...lats) + Math.max(...lats)) / 2;
+    const w = (Math.max(...lons) - Math.min(...lons)) * cosv() || 0.5,
+      h = Math.max(...lats) - Math.min(...lats) || 0.5;
+    view.z = Math.min(900, Math.min(canvas.clientWidth / w, canvas.clientHeight / h) * (1 - 2 * pad));
+  }
+  function size() {
+    const r = window.devicePixelRatio || 1;
+    canvas.width = Math.round(canvas.clientWidth * r);
+    canvas.height = Math.round(canvas.clientHeight * r);
+    g.setTransform(r, 0, 0, r, 0, 0);
+  }
+  let queued = false;
+  const paint = () => {
+    if (queued) return;
+    queued = true;
+    requestAnimationFrame(() => ((queued = false), draw()));
+  };
+  function draw() {
+    const W = canvas.clientWidth,
+      H = canvas.clientHeight;
+    g.clearRect(0, 0, W, H);
+    g.lineJoin = "round";
+    g.fillStyle = "#ffffff12";
+    g.strokeStyle = "#9fc2c6";
+    g.lineWidth = 1;
+    for (const st of states)
+      for (const r of st.r) {
+        g.beginPath();
+        for (let i = 0; i < r.length; i += 2) {
+          const [x, y] = toPx([r[i] / 100, r[i + 1] / 100]);
+          i ? g.lineTo(x, y) : g.moveTo(x, y);
+        }
+        g.closePath();
+        g.fill();
+        g.stroke();
+      }
+    // Towns: dots sized by people, names for the big ones once zoomed in.
+    const min = view.z < 15 ? 500000 : view.z < 40 ? 100000 : view.z < 120 ? 20000 : view.z < 300 ? 5000 : 1000;
+    g.font = "600 12px system-ui, sans-serif";
+    g.textAlign = "center";
+    const named = [];
+    for (const p of places) {
+      if (p[4] < min) break;
+      const [x, y] = toPx([p[2], p[3]]);
+      if (x < -20 || y < -20 || x > W + 20 || y > H + 20) continue;
+      g.fillStyle = "#9fc2c6";
+      g.beginPath();
+      g.arc(x, y, Math.max(1.5, Math.min(6, Math.sqrt(p[4]) / 300)), 0, 7);
+      g.fill();
+      if (p[4] >= min * 4 && named.every(([a, b]) => Math.abs(a - x) > 70 || Math.abs(b - y) > 18)) {
+        named.push([x, y]);
+        g.fillStyle = "#dbe8e9";
+        g.fillText(p[0], x, y - 8);
+      }
+    }
+    const pts = drawing || ring;
+    if (pts.length > 1) {
+      const over = km2(pts) > MAX_KM2;
+      g.beginPath();
+      pts.forEach((p, i) => (i ? g.lineTo(...toPx(p)) : g.moveTo(...toPx(p))));
+      if (!drawing) g.closePath();
+      g.fillStyle = over ? "#ff3b3044" : "#ff693d38";
+      g.strokeStyle = over ? "#ff5a50" : "#ff693d";
+      g.lineWidth = 2.5;
+      if (!drawing) g.fill();
+      g.stroke();
+    }
+  }
+  function setRing(r, n = "", a = []) {
+    ring = r;
+    name = n;
+    anchors = a;
+    const k = km2(ring),
+      over = k > MAX_KM2;
+    $("d-size").innerHTML = ring.length
+      ? '<b class="' + (over ? "over" : "") + '">' + Math.round(k).toLocaleString("en-US") + "</b><small> / " + MAX_KM2.toLocaleString("en-US") + " km²</small>"
+      : "";
+    $("d-go").disabled = !ring.length || over || k < 40;
+    paint();
+  }
+  // The biggest town inside a hand-drawn area names it.
+  const biggestIn = (r) => places.find((p) => inRing(r, [p[2], p[3]]));
+
+  // Pointer: drag pans (or draws with the pen), wheel and pinch zoom.
+  const touches = new Map();
+  let pinch = null;
+  canvas.onpointerdown = (e) => {
+    canvas.setPointerCapture(e.pointerId);
+    touches.set(e.pointerId, [e.offsetX, e.offsetY]);
+    if (touches.size === 2) {
+      drawing = null;
+      const [a, b] = [...touches.values()];
+      pinch = { d: Math.hypot(a[0] - b[0], a[1] - b[1]), z: view.z, mid: toLl([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]) };
+    } else if (pen) drawing = [toLl([e.offsetX, e.offsetY])];
+  };
+  canvas.onpointermove = (e) => {
+    const last = touches.get(e.pointerId);
+    if (!last) return;
+    const now = [e.offsetX, e.offsetY];
+    touches.set(e.pointerId, now);
+    if (pinch && touches.size === 2) {
+      const [a, b] = [...touches.values()];
+      view.z = Math.max(4, Math.min(2000, (pinch.z * Math.hypot(a[0] - b[0], a[1] - b[1])) / pinch.d));
+      const [lon, lat] = toLl([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]);
+      view.lon += pinch.mid[0] - lon;
+      view.lat += pinch.mid[1] - lat;
+    } else if (drawing) drawing.push(toLl(now));
+    else {
+      view.lon -= (now[0] - last[0]) / (view.z * cosv());
+      view.lat += (now[1] - last[1]) / view.z;
+    }
+    paint();
+  };
+  canvas.onpointerup = canvas.onpointercancel = (e) => {
+    touches.delete(e.pointerId);
+    if (touches.size < 2) pinch = null;
+    if (drawing && touches.size === 0) {
+      const r = simplify(drawing, 1.5 / view.z).map(round3);
+      drawing = null;
+      setPen(false);
+      if (r.length >= 3 && km2(r) > 1) {
+        const big = biggestIn(r);
+        setRing(r.slice(0, 400), big ? big[0] + " area" : "Your area", big ? [[big[2], big[3]]] : []);
+      } else paint();
+    }
+  };
+  canvas.onwheel = (e) => {
+    e.preventDefault();
+    const at = toLl([e.offsetX, e.offsetY]);
+    view.z = Math.max(4, Math.min(2000, view.z * Math.exp(-e.deltaY / 400)));
+    const after = toLl([e.offsetX, e.offsetY]);
+    view.lon += at[0] - after[0];
+    view.lat += at[1] - after[1];
+    paint();
+  };
+  function setPen(on) {
+    pen = on;
+    $("d-pen").setAttribute("aria-pressed", String(on));
+    canvas.classList.toggle("pen", on);
+  }
+  $("d-pen").onclick = () => setPen(!pen);
+  $("d-back").onclick = () => {
+    clearTimeout(timer);
+    onClose?.();
+  };
+
+  // Search box.
+  const list = $("d-list");
+  let hits = [];
+  $("d-q").oninput = () => {
+    hits = suggest($("d-q").value, places);
+    list.hidden = !hits.length;
+    list.innerHTML = hits
+      .map(
+        (h, i) =>
+          '<button role="option" data-i="' +
+          i +
+          '" class="' +
+          h.kind +
+          '">' +
+          (h.kind === "region" ? svg("M5 18a2 2 0 1 0 0-4 2 2 0 0 0 0 4M19 10a2 2 0 1 0 0-4 2 2 0 0 0 0 4M6.5 14.5l11-6", 18) : svg("M12 21s-6-5.5-6-11a6 6 0 0 1 12 0c0 5.5-6 11-6 11z", 18)) +
+          "<b>" +
+          esc(h.name) +
+          "</b><small>" +
+          (h.kind === "region" ? "Region" : esc(h.state) + " · " + short(h.people)) +
+          "</small></button>",
+      )
+      .join("");
+  };
+  const pickHit = (h) => {
+    list.hidden = true;
+    // Austin–San Antonio is the game's own map: nothing to build.
+    if (h.kind === "region" && h.name === regions[0].name) {
+      $("d-q").value = h.name;
+      setRing(ringFor(h), h.name, h.anchors);
+      fit(ring);
+      $("d-go").disabled = true;
+      const box = $("d-status");
+      box.hidden = false;
+      box.innerHTML = '<div class="dprog"><b>' + esc(h.name) + '</b><small>Ready</small><i><u style="width:100%"></u></i></div><button id="d-play" class="primary">' + svg(play) + "<span>Play</span></button>";
+      $("d-play").onclick = () => go(location.pathname + "?play");
+      return;
+    }
+    $("d-status").hidden = true;
+    $("d-q").value = h.kind === "region" ? h.name : h.name + ", " + h.state;
+    const r = ringFor(h);
+    setRing(r, h.kind === "region" ? h.name : h.name, h.kind === "region" ? h.anchors : [h.p]);
+    fit(r);
+    paint();
+  };
+  list.onclick = (e) => {
+    const b = e.target.closest("button");
+    if (b) pickHit(hits[+b.dataset.i]);
+  };
+  $("d-q").onkeydown = (e) => {
+    if (e.key === "Enter" && hits[0]) pickHit(hits[0]);
+    if (e.key === "Escape") list.hidden = true;
+  };
+
+  // Build and follow.
+  async function follow(id) {
+    clearTimeout(timer);
+    let st;
+    try {
+      st = await (await fetcher(API + "?id=" + id)).json();
+    } catch {
+      st = { state: "offline" };
+    }
+    showStatus(id, st);
+    if (st.state === "queued" || st.state === "building" || st.state === "offline") timer = setTimeout(() => follow(id), 15000);
+  }
+  function showStatus(id, st) {
+    const box = $("d-status");
+    box.hidden = false;
+    el.classList.add("following");
+    const of = st.of || 9,
+      done = st.state === "ready" ? of : st.done || 0;
+    const line =
+      st.state === "ready"
+        ? "Ready"
+        : st.state === "building"
+          ? steps[st.step] || st.step
+          : st.state === "queued"
+            ? "Waiting" + (st.ahead ? " · " + st.ahead + " ahead" : "")
+            : st.state === "failed"
+              ? "Couldn't build: " + (st.why || "")
+              : st.state === "offline"
+                ? "Can't reach the Lab. Trying again."
+                : "Not found";
+    box.innerHTML =
+      '<div class="dprog"><b>' +
+      esc(st.name || name || "Your map") +
+      "</b><small>" +
+      esc(line) +
+      '</small><i><u style="width:' +
+      Math.round((100 * done) / of) +
+      '%"></u></i></div>' +
+      (st.state === "ready"
+        ? '<button id="d-play" class="primary">' + svg(play) + "<span>Play</span></button>"
+        : st.state === "failed"
+          ? '<button id="d-retry">Try again</button>'
+          : "");
+    if (st.state === "ready") {
+      const entry = readList(store).find((a) => a.id === id);
+      if (entry) remember({ ...entry, ready: true, name: st.name || entry.name, km2: st.km2 || entry.km2 }, store);
+      $("d-play").onclick = () => go(location.pathname + "?area=" + id + "&play");
+    }
+    if (st.state === "failed") $("d-retry").onclick = () => ask({ retry: true, ring: readList(store).find((a) => a.id === id)?.full });
+  }
+  async function ask(extra = {}) {
+    $("d-go").disabled = true;
+    try {
+      const res = await fetcher(API, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ ring, name, anchors, ...extra }),
+      });
+      const st = await res.json();
+      if (!res.ok || !st.id) throw Error(st.error || "Couldn't ask for the map.");
+      remember({ id: st.id, name: st.name || name, km2: Math.round(km2(extra.ring || ring)), ring: simplify(extra.ring || ring, 0.02), full: extra.ring || ring, at: Date.now() }, store);
+      watching = st.id;
+      history.replaceState(null, "", location.pathname + "?draw=" + st.id);
+      showStatus(st.id, st);
+      timer = setTimeout(() => follow(st.id), 15000);
+    } catch (err) {
+      $("d-size").innerHTML = '<span class="derr">' + esc(err.message) + "</span>";
+      $("d-go").disabled = false;
+    }
+  }
+  $("d-go").onclick = () => ask();
+
+  addEventListener("resize", () => (size(), paint()));
+  size();
+  if (watching) {
+    const mine = readList(store).find((a) => a.id === watching);
+    if (mine?.ring) (ring = mine.full || mine.ring), (name = mine.name), fit(ring);
+    follow(watching);
+  }
+  paint();
+  Promise.all([
+    fetcher(new URL("us-map.json", import.meta.url)).then((r) => r.json()),
+    fetcher(new URL("us-places.json", import.meta.url)).then((r) => r.json()),
+  ])
+    .then(([s, p]) => {
+      states = s;
+      places = p;
+      paint();
+      if ($("d-q").value) $("d-q").oninput();
+    })
+    .catch(() => {});
+  return { pick: pickHit, setRing, stop: () => clearTimeout(timer), get ring() { return ring; } };
+}

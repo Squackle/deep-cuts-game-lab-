@@ -5,6 +5,7 @@ import { region } from "./region.mjs";
 import { number, today } from "./days.mjs";
 import { backup } from "./saves.mjs";
 import { clean, presetOf, presets, readSettings, steps, writeSettings } from "./settings.mjs";
+import { openDraw, readList } from "./draw.mjs";
 
 // The same keys as sandbox.mjs (careerKey) and game.mjs (start town), kept
 // here so the menu doesn't load the engine. A test checks they match.
@@ -64,7 +65,27 @@ const paths = {
   easy: "M4 20c0-9 6-15 16-16-1 10-7 16-16 16zM4 20l9-9",
   real: "M12 21s-6-5.5-6-11a6 6 0 0 1 12 0c0 5.5-6 11-6 11zM12 10h.01",
   hard: "M12 3c1 4 6 6 6 11a6 6 0 0 1-12 0c0-3 2-4 2-7 2 1 3 3 3 5 1-3 0-6 1-9z",
+  pen: "M4 20l4-1 11-11-3-3L5 16zM14 6l3 3",
 };
+// A drawn area's outline ([lon, lat] points) as a small map, like mapSvg.
+function areaSvg(ring) {
+  const lat0 = ring.reduce((a, p) => a + p[1], 0) / (ring.length || 1),
+    c = Math.cos((lat0 * Math.PI) / 180),
+    pts = ring.map(([lon, lat]) => [lon * c * 1000, -lat * 1000]),
+    xs = pts.map((p) => p[0]),
+    ys = pts.map((p) => p[1]),
+    l = Math.min(...xs),
+    tp = Math.min(...ys),
+    w = Math.max(...xs) - l || 1,
+    h = Math.max(...ys) - tp || 1;
+  return (
+    '<svg class="mmap" viewBox="' +
+    [l - w * 0.1, tp - h * 0.1, w * 1.2, h * 1.2].join(" ") +
+    '" aria-hidden="true"><path d="' +
+    pts.map((p, i) => (i ? "L" : "M") + p[0].toFixed(1) + " " + p[1].toFixed(1)).join("") +
+    'Z"/></svg>'
+  );
+}
 
 // People as "1.5M" or "135k".
 export const short = (n) =>
@@ -140,6 +161,9 @@ function mapSvg(r, pick) {
 export function startMenu({ store = localStorage, go = (url) => location.assign(url) } = {}) {
   const el = $("menu");
   const r = regions[0];
+  // Areas drawn on this device (draw.mjs), and the one picked, if any.
+  const areas = readList(store);
+  let chosen = null;
   const towns = starts(r);
   let saved = null;
   try {
@@ -178,6 +202,24 @@ export function startMenu({ store = localStorage, go = (url) => location.assign(
           " counties</small></span></button>",
       )
       .join("") +
+    areas
+      .map(
+        (a) =>
+          '<button class="mregion marea" data-area="' +
+          esc(a.id) +
+          '" aria-pressed="false">' +
+          areaSvg(a.ring || []) +
+          '<span class="mname"><b>' +
+          esc(a.name) +
+          "</b><small>" +
+          (a.ready ? "" : icon(paths.clock, 14) + " ") +
+          Number(a.km2 || 0).toLocaleString("en-US") +
+          " km²</small></span></button>",
+      )
+      .join("") +
+    '<button id="m-draw" class="mregion mdraw" aria-label="Draw a map">' +
+    icon(paths.pen, 40) +
+    "<span><b>Draw</b><small>Any US area</small></span></button>" +
     "</div>" +
     '<div class="mtowns" role="listbox" aria-label="Start town">' +
     towns
@@ -239,6 +281,49 @@ export function startMenu({ store = localStorage, go = (url) => location.assign(
       el.querySelector('.mtowns [aria-selected="true"]')?.scrollIntoView({ block: "nearest", inline: "center" });
     }
   };
+  // Draw: the US map, search and the build's progress (draw.mjs).
+  const drawBox = document.createElement("div");
+  drawBox.id = "draw";
+  drawBox.hidden = true;
+  el.append(drawBox);
+  const showDraw = (id = null) => {
+    drawBox.hidden = false;
+    document.body.classList.add("drawing");
+    openDraw({ el: drawBox, store, go, id, onClose: () => {
+      drawBox.hidden = true;
+      document.body.classList.remove("drawing");
+      history.replaceState(null, "", location.pathname);
+      location.reload();
+    } });
+  };
+  $("m-draw").onclick = () => showDraw();
+  const drawn = new URLSearchParams(location.search).get("draw");
+  if (drawn !== null) showDraw(/^[a-z0-9]{6,32}$/.test(drawn) ? drawn : null);
+  // Picking a drawn area: its own city, sandbox, watch and saves (?area=).
+  const pickArea = (id) => {
+    chosen = areas.find((a) => a.id === id) || null;
+    for (const b of el.querySelectorAll(".mregion:not(.mdraw)"))
+      b.classList.toggle("on", chosen ? b.dataset.area === id : !b.dataset.area);
+    el.classList.toggle("on-area", !!chosen);
+    if (!chosen) return location.reload();
+    if (!chosen.ready) return showDraw(id);
+    let mine = null;
+    try {
+      mine = summary(store.getItem(careerKey + ".area." + id));
+    } catch {}
+    el.querySelector(".mplay").innerHTML =
+      '<button id="m-area-play" class="primary">' +
+      icon(paths.play) +
+      "<span><b>" +
+      (mine ? "Continue" : "Play") +
+      "</b><small>" +
+      esc(mine ? mine.date + " · " + mine.lines + (mine.lines === 1 ? " line" : " lines") : chosen.name) +
+      "</small></span></button>";
+    $("m-area-play").onclick = () => go(url("area=" + id + "&play"));
+  };
+  for (const b of el.querySelectorAll(".marea")) b.onclick = () => pickArea(b.dataset.area);
+  el.querySelector(".mregion:not(.marea):not(.mdraw)").onclick = () => chosen && pickArea(null);
+  const flag = (f) => url((chosen ? "area=" + chosen.id + "&" : "") + f);
   if (info) $("m-continue").onclick = () => go(url("play"));
   $("m-new").onclick = async () => {
     if (saved) {
@@ -255,12 +340,12 @@ export function startMenu({ store = localStorage, go = (url) => location.assign(
     } catch {}
     go(url("play"));
   };
-  $("m-sandbox").onclick = () => go(url("sandbox"));
+  $("m-sandbox").onclick = () => go(flag("sandbox"));
   $("m-daily").onclick = () => go(url("daily"));
   $("m-capmetro").onclick = () => go(url("real=capmetro"));
   $("m-via").onclick = () => go(url("real=via"));
-  $("m-watch").onclick = () => go(url("watch"));
-  $("m-saves").onclick = () => go(url("saves"));
+  $("m-watch").onclick = () => go(flag("watch"));
+  $("m-saves").onclick = () => go(flag("saves"));
   $("m-gear").onclick = set.open;
   // A share link pasted into this tab opens it.
   addEventListener("hashchange", () => /^#net=/.test(location.hash) && location.reload());
