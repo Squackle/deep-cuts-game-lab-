@@ -127,12 +127,13 @@ export function settle(state, results) {
     owes = (state.debt || 0) + Math.max(0, -state.cash);
   // Only while broke: a loan taken within credit, with cash in hand, stays.
   if (owes > most && state.cash < 0) {
-    let over = owes - most;
-    const fromCash = Math.min(over, Math.max(0, -state.cash));
-    state.cash += fromCash;
-    over -= fromCash;
-    state.debt = Math.max(0, (state.debt || 0) - over);
-    notes.push("The state took over $" + ((owes - most) / 1000).toFixed(2) + "B the network couldn't pay");
+    // It takes over the overdraft and enough of the loans to leave half the
+    // credit line free, so the network can borrow to build again (with a
+    // full credit line it stayed stuck paying interest it couldn't earn).
+    const debt = Math.min(state.debt || 0, most / 2);
+    notes.push("The state took over $" + ((owes - debt) / 1000).toFixed(2) + "B the network couldn't pay");
+    state.cash = 0;
+    state.debt = debt;
   }
   if (state.cash < 0) {
     state.red = (state.red || 0) + 1;
