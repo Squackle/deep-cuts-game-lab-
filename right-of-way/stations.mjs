@@ -1,7 +1,8 @@
 // The Stations tab: every station's riders, changes, walks, how full its
 // vehicles leave, waits, people nearby and land value. Cards on phones, a
 // table on computers. game.mjs passes in its helpers.
-import { nearby, radius } from "./engine.mjs";
+import { stationRadius } from "./service-rules.mjs";
+import { nearby } from "./engine.mjs";
 import { uplift } from "./economy.mjs";
 import { landRate, sqft } from "./land.mjs";
 import { region } from "./region.mjs";
@@ -94,7 +95,7 @@ export function createStations(ctx) {
   function enrich(list, s) {
     const data = ctx.data();
     return list.map((st) => {
-      const r = Math.max(...st.lines.map((i) => radius[s.lines[i]?.mode] ?? 800)),
+      const r = Math.max(...st.lines.map((i) => stationRadius(s.lines[i], st.p))),
         n = data ? nearby(data, st.p, r) : { home: 0, work: 0 },
         gain = uplift(st.p, s.lines, s.month) - 1;
       return {

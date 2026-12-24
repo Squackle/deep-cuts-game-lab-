@@ -1385,3 +1385,31 @@ test("Layers hides lines, stations, vehicles and developments without touching t
     await page.close();
   }
 });
+
+test("regional planning inspects demand, saves an alternative and upgrades an active line", async () => {
+  const { page, errors } = await open(save([{ ...bus([south, downtown, ut]), id: 1 }]));
+  await page.click("#sp0");
+  await page.click("#connect");
+  await page.mouse.click(...(await at(page, south)));
+  await page.mouse.click(...(await at(page, downtown)));
+  await page.click("#saveStudy");
+  await page.click("[data-load]");
+  await page.click("#help");
+  await page.click("#gm-plan");
+  await page.locator(".od-tabs").waitFor();
+  await page.locator("#planning nav").getByText("Budget").click();
+  await page.locator("#planBody select").selectOption("0.1");
+  assert.doesNotMatch(await page.innerText("#planBody"), /NaN/);
+  await page.locator("#planning nav").getByText("Service").click();
+  await page.locator(".service-desk select").nth(1).selectOption("monthly");
+  await page.locator(".service-desk button", { hasText: "Bike hub" }).click();
+  await page.locator(".service-desk button", { hasText: "Launch express" }).click();
+  await page.click("#planClose");
+  const s = await saved(page);
+  assert.equal(s.alternatives.length, 1);
+  assert.equal(s.lines[0].pass, "monthly");
+  assert.ok(s.lines[0].platforms[south.join(",")].bike);
+  assert.equal(s.lines[1].expressOf, 1);
+  assert.deepEqual(errors, []);
+  await page.close();
+});

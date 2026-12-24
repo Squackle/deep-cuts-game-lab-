@@ -1,3 +1,4 @@
+import { at as platformAt, stationRadius, transferWait } from "./service-rules.mjs";
 import { tune } from "./settings.mjs";
 import { parking } from "./operations.mjs";
 import { grants, interest, intercity, rules, uplift } from "./economy.mjs";
@@ -47,7 +48,7 @@ export const change = { reach: 800, pace: 80, penalty: 2, apart: 25 };
 // (data.walk) the walk follows the streets up to radius × walk.detour
 // (walk.mjs). Regional and high-speed riders mostly drive or cycle to the
 // station, so theirs stays a straight-line reach at 150 m a minute.
-export const radius = [800, 950, 1100, 2200, 3000];
+export { radius } from "./service-rules.mjs";
 export const walked = (mode) => mode < 3;
 
 // The car trip each rider weighs a transit trip against, in minutes, with
@@ -183,7 +184,10 @@ export function quote(line, owned) {
     legKm = [],
     mine = new Set(owned);
   // Rail runs the curves fitted to its bends, slowing for tight ones.
-  let lost = 0;
+  let lost = 0, dwellSaved = 0, dispatch = 0;
+  if (line.platforms) {
+    for (const p of points) if (platformAt(line, p)?.pulse) dispatch += 0.006;
+  }
   for (let i = 1; i < points.length; i++) {
     const before = km;
     let leg = legs?.[i - 1] || [points[i - 1], points[i]];
@@ -239,7 +243,12 @@ export function quote(line, owned) {
       }
     }
     legKm.push(km - before);
-    times.push((km * 60) / cruise + i * dwell + lost);
+    // Each segment gets half the boarding time at either end.
+    if (line.platforms) {
+      if (platformAt(line, points[i - 1])?.level) dwellSaved += dwell * 0.15;
+      if (platformAt(line, points[i])?.level) dwellSaved += dwell * 0.15;
+    }
+    times.push((km * 60) / cruise + i * dwell + lost - dwellSaved);
   }
   let stations = 0,
     usStations = 0;
@@ -317,7 +326,7 @@ export function quote(line, owned) {
     // The same line at today's US prices, and at high-wage Europe prices.
     us,
     eu,
-    expense: (running * hour * (16 - late) * 30) / 1e6,
+    expense: (running * hour * (16 - late) * 30) / 1e6 + dispatch,
     // Riders a day that fill the busiest rush hour (rush.mjs). An off-peak
     // discount spreads riders out, so more fit.
     limit: full(line, capacity, minutes, late),
@@ -488,11 +497,12 @@ export function routes(lines, stats, price = prices(lines)) {
       if (line[u] === line[v]) continue;
       const d2 = (X[v] - x) ** 2 + (Y[v] - y) ** 2;
       if (d2 > r2) continue;
-      const walk = Math.sqrt(d2) / change.pace + change.penalty,
+      const distance = Math.sqrt(d2),
+        walk = distance / change.pace + change.penalty,
         fu = price[line[u]].base,
         fv = price[line[v]].base;
-      adj[u].push(v, walk + wait[line[v]] + Math.max(0, fv - fu) * 3, 0);
-      adj[v].push(u, walk + wait[line[u]] + Math.max(0, fu - fv) * 3, 0);
+      adj[u].push(v, walk + transferWait(lines[line[v]], lines[line[v]].points[stop[v]], wait[line[v]], distance) + Math.max(0, fv - fu) * 3, 0);
+      adj[v].push(u, walk + transferWait(lines[line[u]], lines[line[u]].points[stop[u]], wait[line[u]], distance) + Math.max(0, fu - fv) * 3, 0);
     }
   }
   const time = new Float32Array(n * n).fill(Infinity),
@@ -671,18 +681,11 @@ function pull(data, id) {
   m.set(id, t);
   return t;
 }
-export function forecast(state, data) {
-  const { lines, sites, owned, manager, month = 0, traffic = {}, cut } = state;
-  const { zones, home, work, links } = data,
-    T = data.trips;
+// Share routing, street access and traffic with the on-demand trip inspector.
+export function commuteNetwork(state, data) {
+  const { lines, owned, month = 0, traffic = {} } = state, { zones } = data;
   const area = district(zones),
-    jam = area.keys.map((k) => traffic[k] ?? 1),
-    arrive = new Float64Array(area.keys.length),
-    jobs = new Float64Array(area.keys.length),
-    // A service cut below zero cash loses riders on every line.
-    ages = lines.map(
-      (l) => adoption(l, month) * (cut ? rules.cutRides : 1) * tune.riders,
-    );
+    jam = area.keys.map((k) => traffic[k] ?? 1);
   // Worn lines cost more to run and run slower until renewed (renewal.mjs).
   // Lines that ran late last month (rush.mjs) keep part of it: slower trips
   // and more vehicles to hold the timetable.
@@ -696,10 +699,7 @@ export function forecast(state, data) {
     extra: 0,
   }));
   const price = prices(lines),
-    net = routes(lines, stats, price),
-    // Distance or zone fares on any line: work out what each stretch added.
-    staged = price.some((v) => !v.flat),
-    stretch = [];
+    net = routes(lines, stats, price);
   // access[zone] = flat [node, minutes to stand on the platform, ...]
   const access = new Array(zones.length),
     served = [],
@@ -719,9 +719,10 @@ export function forecast(state, data) {
           stopOf[id] = k;
         }
       };
+      const r = stationRadius(lines[i], p);
       if (onFoot && walked(mode))
-        walkshed(onFoot, zones, p, radius[mode] * walk.detour, within, reach);
-      else near(zones, p, radius[mode], reach);
+        walkshed(onFoot, zones, p, r * walk.detour, within, reach);
+      else near(zones, p, r, reach);
     });
     for (const id of touched) {
       const k = stopOf[id],
@@ -735,6 +736,23 @@ export function forecast(state, data) {
       );
     }
   });
+  return { area, jam, stats, price, net, access, served };
+}
+export function forecast(state, data) {
+  const { lines, sites, owned, manager, month = 0, cut } = state;
+  const { zones, home, work, links } = data,
+    T = data.trips;
+  const { area, jam, stats, price, net, access, served } = commuteNetwork(state, data),
+    arrive = new Float64Array(area.keys.length),
+    jobs = new Float64Array(area.keys.length),
+    // A service cut below zero cash loses riders on every line.
+    ages = lines.map(
+      (l) => adoption(l, month) * (cut ? rules.cutRides : 1) * tune.riders,
+    );
+  const
+    // Distance or zone fares on any line: work out what each stretch added.
+    staged = price.some((v) => !v.flat),
+    stretch = [];
   const added = new Map();
   for (const s of sites) {
     if (s.phase !== "open") continue;
