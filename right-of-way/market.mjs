@@ -111,10 +111,13 @@ export function reserved(site) {
 export function rentRoll(site, uplift = 1, m = null, month = 0) {
   const land = (site.land ?? (site.cost || 0) / 1.1) * uplift;
   if (site.phase === "listed") return { gross: 0, upkeep: 0, tax: 0, net: 0 };
+  // Sale-leaseback transfers title and land taxes to the lessor. The
+  // building owner owes ground rent even while rebuilding.
+  const ground = site.groundRent || 0;
   if (site.phase !== "open" || site.spaces) {
     const value = land + (site.phase === "open" ? site.spent || 0 : 0),
       tax = (value * market.tax) / 12;
-    return { gross: 0, upkeep: 0, tax, net: -tax };
+    return { gross: 0, upkeep: ground, tax, net: -tax - ground };
   }
   const full = (site.rent || 0) / market.noi,
     c = condition(site, month),
@@ -128,10 +131,11 @@ export function rentRoll(site, uplift = 1, m = null, month = 0) {
       c *
       // How well the people around support one more of its kind (kinds.mjs).
       (site.draw ?? 1) *
+      (site.obstructedUntil > month ? 0.9 : 1) *
       // Sky bridges to neighbours: +3% each, two at most (game.mjs).
       (1 + 0.03 * Math.min(2, site.bridges || 0)) *
       cycle(month),
-    upkeep = full * market.upkeep * (site.efficient ? 0.75 : 1),
+    upkeep = ground + full * market.upkeep * (site.efficient ? 0.75 : 1),
     tax = ((land + (site.spent || 0) * c) * market.tax) / 12;
   return { gross, upkeep, tax, net: gross - upkeep - tax };
 }

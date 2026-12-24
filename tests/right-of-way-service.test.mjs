@@ -54,3 +54,21 @@ test("limited service preserves alignment and never skips a portal", () => {
     null,
   );
 });
+
+test("rail overlays cost passing loops and reuse them", () => {
+  const l = { ...local(), mode: 2, method: "surface" };
+  const plan = limited(l, 2, 0, []);
+  assert.ok(plan.loopCost > 0);
+  l.platforms = { "500,100": { loop: true } };
+  assert.equal(limited(l, 2, 0, []).loopCost, 0);
+});
+test("standby costs money and vehicle length is limited by shortest platform", () => {
+  const l = local();
+  const base = quote(l, []);
+  l.reserveFleet = true;
+  assert.ok(quote(l, []).expense > base.expense);
+  for (const p of l.points) install(l, p, "long");
+  assert.equal(quote(l, []).capacity, 84);
+  l.points.push([2000, 0]);
+  assert.equal(quote(l, []).capacity, 60);
+});
