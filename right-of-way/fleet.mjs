@@ -190,7 +190,10 @@ export function adjust(state, results) {
       }
     }
     if (l.hold <= month) delete l.hold;
-    const next = plan(l, t, l.hold > month);
+    // No vehicles are added while service is cut for want of money: riders
+    // left behind then are the cut's, not the line's (Dec 24 2026: lines
+    // piled up vehicles while the network sat below zero).
+    const next = plan(l, t, l.hold > month || !!state.cut);
     if (next === before) return;
     const was = vehicles(t.cycle, before),
       now = vehicles(t.cycle, next);

@@ -432,3 +432,50 @@ test("computer: in the Seattle area it keeps off open water and works toward its
   assert.deepEqual(errors, []);
   await context.close();
 });
+
+// Portland area, the same way.
+const PORTLAND = "212042498a335fee";
+test("computer: in the Portland area its money stays real and it saves for high-speed rail", { timeout: 900000 }, async () => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  if (access)
+    await context.route(new URL(url).origin + "/**", (route) =>
+      route.continue({ headers: { ...route.request().headers(), ...access } }),
+    );
+  await context.route("**/api/right-of-way/area-file/**", async (route) => {
+    const [, id, file] = route.request().url().match(/area-file\/([a-z0-9]+)\/([\w.-]+)/);
+    const r = await route.fetch({ url: "https://github.com/Squackle/deep-cuts-game-lab-/releases/download/row-area-" + id + "/" + file, headers: {} });
+    await route.fulfill({ response: r });
+  });
+  const page = await context.newPage();
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.addInitScript(() => {
+    if (!sessionStorage.getItem("seeded")) localStorage.clear(), sessionStorage.setItem("seeded", "1");
+  });
+  await page.goto(url + "?area=" + PORTLAND + "&watch");
+  await page.waitForFunction(() => window.__rightOfWayWatch && document.querySelector("#jump50"), null, { timeout: 300000 });
+  await page.evaluate(() => document.querySelector("#jump50").click());
+  const line = (w) =>
+    "month " + w.month + " cash " + Math.round(w.cash) + " debt " + Math.round(w.debt) + " net " + (w.net ?? 0).toFixed(1) +
+    " rides " + w.rides + " lines " + w.count + " built " + w.built.length + " fares " + w.fares +
+    " cities " + (w.cities || []).filter((c) => c.ok).length + "/" + (w.cities || []).length + " hsr " + JSON.stringify(w.hsr) +
+    " wet " + w.wet + " wetStops " + w.wetStops + " · " + w.say;
+  for (let y = 10; y <= 40; y += 10) {
+    await page.waitForFunction((m) => window.__rightOfWayWatch().month >= m, 12 * y, { timeout: 300000 });
+    console.log("PDX " + line(await page.evaluate(() => window.__rightOfWayWatch())));
+  }
+  const w = await page.evaluate(() => window.__rightOfWayWatch());
+  for (const d of (w.decisions || []).slice(-40)) console.log("PDXDO " + JSON.stringify(d));
+  console.log("PDXLOG " + JSON.stringify(w.log));
+  console.log("PDXCITIES " + (w.cities || []).map((c) => (c.ok ? "✓ " : "") + c.name + " " + c.near + "/" + c.fast).join(", "));
+  if (w.wet != null) {
+    assert.equal(w.wet, 0, "a line crosses more open water than a bridge or tunnel can");
+    assert.equal(w.wetStops, 0, "a station stands in open water");
+  }
+  // Logan, Dec 24 2026: −$635,935,323B after 185 years of an 18% overdraft.
+  assert.ok(Number.isFinite(w.cash) && w.cash > -100, "cash went below zero for good: " + line(w));
+  assert.ok(w.debt < 20000, "debt ran away: " + line(w));
+  console.log("PDXSAVE " + JSON.stringify(w.save));
+  assert.deepEqual(errors, []);
+  await context.close();
+});
