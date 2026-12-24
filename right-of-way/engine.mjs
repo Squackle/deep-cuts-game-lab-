@@ -398,23 +398,44 @@ export function decodeTrips(bytes, n) {
   }
   return { noCar, homes, rate, draw };
 }
+// flows: [home, work, count, …] triples (commutes.bin), or the packed links
+// another census made ({ start, flat }), which is what goes to the worker.
+// links[a] is a view [work, count, work, count, …] into one flat array: a big
+// map (the Northeast has 12M home–work pairs) keeps them in about 8 bytes a
+// pair instead of hundreds of thousands of small arrays, in the same order.
 export function census(zones, flows, trips = null) {
-  const home = zones.map(() => 0),
-    work = home.slice(),
-    links = zones.map(() => []);
+  const Z = zones.length,
+    home = zones.map(() => 0),
+    work = home.slice();
+  // (Plain arrays have a flat() method, so the packed form is told by start.)
+  let start = flows?.start,
+    flat = start && flows.flat;
+  if (!start) {
+    start = new Uint32Array(Z + 1);
+    for (let i = 0; i < flows.length; i += 3) start[flows[i] + 1]++;
+    for (let a = 0; a < Z; a++) start[a + 1] += start[a];
+    const whole = ArrayBuffer.isView(flows) && !(flows instanceof Float32Array || flows instanceof Float64Array);
+    flat = whole ? new Uint32Array(2 * start[Z]) : new Float64Array(2 * start[Z]);
+    const at = start.slice(0, Z);
+    for (let i = 0; i < flows.length; i += 3) {
+      const k = 2 * at[flows[i]]++;
+      flat[k] = flows[i + 1];
+      flat[k + 1] = flows[i + 2];
+    }
+  }
   let total = 0;
-  for (let i = 0; i < flows.length; i += 3) {
-    const a = flows[i],
-      b = flows[i + 1],
-      n = flows[i + 2];
-    home[a] += n;
-    work[b] += n;
-    total += n;
-    links[a].push(b, n);
+  const links = new Array(Z);
+  for (let a = 0; a < Z; a++) {
+    const row = (links[a] = flat.subarray(2 * start[a], 2 * start[a + 1]));
+    for (let j = 0; j < row.length; j += 2) {
+      home[a] += row[j + 1];
+      work[row[j]] += row[j + 1];
+      total += row[j + 1];
+    }
   }
   const survey=decodeTrips(trips, zones.length);
   const noCarWorkers=survey ? home.reduce((n,h,i)=>n+h*survey.noCar[i],0) : 0;
-  return { zones, home, work, links, total, trips: survey, noCarWorkers };
+  return { zones, home, work, links, total, trips: survey, noCarWorkers, packed: { start, flat } };
 }
 
 // Zones bucketed into 1 km cells so each stop only checks nearby zones.
