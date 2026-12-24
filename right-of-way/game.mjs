@@ -1645,9 +1645,9 @@ function autoplay() {
 }
 function autoplayNow() {
   let changed = false;
-  // A real network's routes keep their schedule until someone edits them;
-  // once the computer takes over, it runs them: fleets, fares and reviews.
-  for (const l of s.lines) if (l.kept) (delete l.kept, (changed = true));
+  // Below zero, cash costs 18% a year and service is cut after 3 months: a
+  // loan at 5% covers it while credit lasts.
+  if (s.cash < 0 && room() > 0 && borrowFor(0)) changed = true;
   // Finished construction goes straight onto a new line.
   for (const w of (s.works || []).slice())
     if (w.ready && w.line == null) {
@@ -1833,7 +1833,12 @@ function reviewLine() {
   const decide = () => {
     bot.busy = false;
     let best = null;
-    for (const v of tries) if (v.net - before >= 0.03 && (!best || v.net > best.net)) best = v;
+    // Closing takes a clear gain and only a line few ride: each closure
+    // looked right on its own, but together they emptied VIA (Dec 24 2026).
+    const rides = (r0?.stats || []).reduce((a, v) => a + (v.rides || 0), 0),
+      mine = r0?.stats?.[i0]?.rides || 0,
+      enough = (v) => (v.what === "closed" ? v.net - before >= 0.1 && mine < 0.02 * rides : v.net - before >= 0.03);
+    for (const v of tries) if (enough(v) && (!best || v.net > best.net)) best = v;
     if (!best || !s.lines.includes(l)) return;
     const name = lineName(l),
       gain = best.net - before;
@@ -1871,7 +1876,9 @@ function reviewLine() {
 // topping fares up to the running costs), the most riders.
 function tuneFares() {
   bot.fareAt = s.month + 12;
-  const own = s.lines.filter((l) => !l.kept && s.month - (l.opened ?? -12) >= 12);
+  // A real network's routes keep their timetable (fleet.mjs), but the
+  // computer that took it over sets their fares.
+  const own = s.lines.filter((l) => s.month - (l.opened ?? -12) >= 12);
   if (!own.length) return false;
   bot.fared = ((bot.fared ?? -1) + 1) % own.length;
   const l = own[bot.fared],
