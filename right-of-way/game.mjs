@@ -7354,7 +7354,7 @@ function setup() {
         panel();
       }
     });
-    window.__rightOfWayWatch = () => ({ closed: s.closed || [], built: s.builtLog || [], fares: s.fareChanges || 0, cash: s.cash, debt: s.debt || 0, net: seen()?.net ?? null, rides: seen()?.rides ?? null, fleet: (seen()?.stats || []).reduce((a, v) => a + (v.fleet || 0), 0), count: s.lines.length, spikes, log: bot.log, ms: bot.ms, slow: bot.slow, next: bot.next, busy: bot.busy, month: s.month, kinds: s.lines.concat(s.works || []).map((l) => [l.mode, ...(l.kinds || [])].join()) });
+    window.__rightOfWayWatch = () => ({ closed: s.closed || [], built: s.builtLog || [], fares: s.fareChanges || 0, cash: s.cash, debt: s.debt || 0, net: seen()?.net ?? null, rides: seen()?.rides ?? null, fleet: (seen()?.stats || []).reduce((a, v) => a + (v.fleet || 0), 0), count: s.lines.length, decisions: (s.log?.decisions || []).slice(-80), years: (s.log?.years || []).slice(-12), spikes, log: bot.log, ms: bot.ms, slow: bot.slow, next: bot.next, busy: bot.busy, month: s.month, kinds: s.lines.concat(s.works || []).map((l) => [l.mode, ...(l.kinds || [])].join()) });
     // After the first forecast, which runs once setup is done.
     setTimeout(autoplay, 500);
     play(2);

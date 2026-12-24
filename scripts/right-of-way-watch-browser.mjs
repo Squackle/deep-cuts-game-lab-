@@ -377,6 +377,8 @@ test("computer: a real network it takes over stays near solvency for 10 years", 
     console.log("VIA " + line(await page.evaluate(() => window.__rightOfWayWatch())));
   }
   const w = await page.evaluate(() => window.__rightOfWayWatch());
+  for (const y of w.years || []) console.log("VIAYEAR " + JSON.stringify(y));
+  for (const d of w.decisions || []) console.log("VIADO " + JSON.stringify(d));
   assert.ok(w.cash - w.debt > start.cash - start.debt - 600, "net worth fell too far: " + line(w));
   assert.ok(w.fleet <= start.fleet * 1.5, "fleet ballooned: " + line(w));
   assert.deepEqual(errors, []);
