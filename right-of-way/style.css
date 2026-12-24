@@ -3906,6 +3906,9 @@ dialog.guide h3 {
 @media (prefers-reduced-motion: reduce) {
   .dprog.wait u { animation: none; transform: none; }
 }
+/* Saves: keep or open a city as a file (saving never fails). */
+#saves .saves-files { display: flex; gap: 8px; margin-top: 12px; }
+#saves .saves-files button { flex: 1; padding: 8px 10px; border: 1px solid #d5dcd8; border-radius: 8px; background: #fff; font: inherit; font-size: 14px; color: #173f50; cursor: pointer; }
 /* Draw: size against the limit, filling as a shape is stretched. */
 #d-size {
   min-width: 0;

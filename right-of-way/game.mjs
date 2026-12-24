@@ -173,7 +173,7 @@ import { kindSymbol, symbolSvg, useSymbol } from "./symbols.mjs";
 import { areaScores, campusZones, fitFor, offer, offerPrice, openCampuses, pulls, scale as growthScale, starsFor, starText, yearly } from "./growth.mjs";
 import { clip, deliver, still } from "./picture.mjs";
 import { createSaves, disk } from "./saves-ui.mjs";
-import { backup, fit as fitStore } from "./saves.mjs";
+import { backup, download as downloadSave, fit as fitStore, readLive, writeLive } from "./saves.mjs";
 import { repairSave } from "./repair.mjs";
 import { networkLeg, reroute, shares, sharedLeg, sharing, path as trackPath } from "./reroute.mjs";
 import { choose, downtown, fundOf, hubs, ideas, people, reserve, shortlist, watchKey, watchMine, watchOn } from "./watch.mjs";
@@ -359,14 +359,24 @@ if (viewing) {
   s.nextLine = shared.nextLine;
 } else
   try {
+    // A save may be plain, deflated, or in IndexedDB (saves.mjs writeLive).
     const saved = localStorage.getItem(key),
-      old = JSON.parse(saved);
+      old = await readLive(localStorage, key);
     // Yesterday's daily save gives way to today's map.
     if (!dailyMode || old?.daily?.day === day) {
       fresh = !saved;
       s = old || s;
     }
   } catch {}
+// A save whose overdraft compounded for centuries (Logan, Dec 24 2026:
+// −$635,935,323B after 185 years at 18% a year): what it owes becomes a
+// $1B loan and its cash starts at zero, so the city can be played again.
+if (!Number.isFinite(s.cash) || s.cash < -1e5 || !Number.isFinite(s.debt ?? 0)) {
+  s.cash = 0;
+  s.debt = Math.min(Number.isFinite(s.debt) ? Math.max(s.debt, 1000) : 1000, 1e5);
+  s.red = 0;
+  s.cut = false;
+}
 if (dailyMode) {
   fresh = false;
   // A second run of the day is practice: the first finished one counts.
@@ -457,14 +467,29 @@ function save() {
   }
   write();
 }
+// Saving never fails (Logan, Dec 24 2026: "You have to be able to save the
+// city no matter what"): when localStorage is full, saves.mjs makes room,
+// deflates, or moves the game to IndexedDB; with no room anywhere the game
+// comes as a file to keep (once per visit, not every month).
+let writing = null,
+  handed = false;
 function write() {
   if (resetting || !key) return;
+  const json = JSON.stringify(s);
   try {
     // Old backups make way when storage is full.
-    fitStore(localStorage, key, JSON.stringify(s));
-  } catch {
-    notify("Storage unavailable. Progress cannot be saved.");
-  }
+    fitStore(localStorage, key, json);
+    return;
+  } catch {}
+  if (writing) return;
+  writing = writeLive(localStorage, key, json)
+    .then((where) => {
+      if (where !== "none" || handed) return;
+      handed = true;
+      downloadSave(json, "right-of-way-" + (key.replace(/^right-of-way\./, "") || "city") + ".json");
+      notify("No room left on this device, so your city was saved as a file. Open it from Saves.");
+    })
+    .finally(() => (writing = null));
 }
 const ui = {
   tab: 0,
@@ -1686,10 +1711,30 @@ function autoplayNow() {
   // Below zero, cash costs 18% a year and service is cut after 3 months: a
   // loan at 5% covers it while credit lasts.
   if (s.cash < 0 && room() > 0 && borrowFor(0)) changed = true;
-  // Lines named before routeName() ("Cedar Hills–Cedar Hills").
+  // Past its credit, an agency below zero refinances what it owes as a
+  // longer loan at 5% rather than run up an 18% overdraft for ever: the
+  // overdraft compounded to −$635,935,323B in 185 years (Dec 24 2026).
+  else if (s.cash < 0) {
+    s.debt = (s.debt || 0) + Math.ceil(-s.cash);
+    logDecision(s, { act: "refinance", cost: -s.cash, reason: "overdraft turned into a 5% loan" });
+    bot.fix = "Refinanced " + money(-s.cash) + " of overdraft at 5%";
+    s.cash = Math.ceil(-s.cash) + s.cash;
+    s.red = 0;
+    s.cut = false;
+    changed = true;
+  }
+  // Lines named before routeName() ("Cedar Hills–Cedar Hills"), and lines
+  // sharing a name ("Bus Albany local" three times): numbered 2, 3, ….
+  const names = new Map();
   for (const l of s.lines) {
     const m = /^(.+)–\1$/.exec(l.route || "");
     if (m) (l.route = m[1] + " local"), (changed = true);
+    if (!l.route) continue;
+    const base = l.route.replace(/ \d+$/, ""),
+      n = (names.get(base) || 0) + 1;
+    names.set(base, n);
+    const want = n > 1 ? base + " " + n : l.route === base + " 1" ? base : l.route;
+    if (n > 1 && l.route !== want) (l.route = want), (changed = true);
   }
   // Finished construction goes straight onto a new line.
   for (const w of (s.works || []).slice())
@@ -1738,6 +1783,12 @@ function autoplayNow() {
     // Two lines may be built at once, three once the treasury is large.
     const building = (s.works || []).filter((w) => !w.ready).length;
     const t2 = performance.now();
+    // Out of cash and credit: say so, not a date it looked at long ago
+    // (Logan, Dec 24 2026: "looks again Jan 2069" in 2211).
+    if (s.cash + room() <= reserve) {
+      bot.say = "Out of cash and credit · paying down " + money(s.debt || 0) + " before new lines";
+      bot.land = "";
+    }
     if (building < (s.cash > 1500 ? 3 : 2) && s.month >= bot.next && s.cash + room() > reserve) (planLine(), spike("plan", t2));
     else (develop(), spike("develop", t2));
   }
@@ -2029,7 +2080,13 @@ function goalRows() {
       ok + "/" + m.cities.length,
       "A city ticks once " + pct(goalBars.served) + " of its resident workers live within 800 m of a stop and " + pct(goalBars.downtown) + " can reach its downtown in 45 minutes. The map shows each city's two shares.",
     ]);
-    for (const h of m.hsr) rows.push([h.a + "–" + h.b, h.ok, h.ok ? "HSR" : "—"]);
+    for (const h of m.hsr)
+      rows.push([
+        h.a + "–" + h.b,
+        h.ok,
+        h.ok ? "HSR" : bot.save ? money(Math.max(0, s.cash - reserve)) + " / " + money(bot.save.cost) : "—",
+        bot.save && !h.ok ? "Saving for high-speed rail " + bot.save.name + ", paid for by fares and blocks by its stations." : "",
+      ]);
   }
   rows.push(["Net", net >= 0, signed(net) + "/mo"]);
   return rows;
@@ -2229,6 +2286,11 @@ function planLine() {
       ms += performance.now() - t0;
       bot.slow = Math.max(bot.slow || 0, Math.round(performance.now() - t0));
       if (plan && plan.cost <= budget) tries.push({ c: job.c, mode: job.mode, ...plan });
+      // High-speed rail it can't pay for yet becomes what it saves for
+      // (Logan, Dec 24 2026: "I want the ai to save up for high speed rail
+      // and develop the city to pay for it"): the cheapest phase priced.
+      else if (plan && (job.c.kind === "hsr" || job.c.hsr) && (!bot.save || plan.cost < bot.save.cost || bot.save.month < s.month - 120))
+        bot.save = { cost: plan.cost, name: routeOf(job.c), month: s.month };
       // An idea no service can build at all is dropped for good; one that
       // can be built stays (it used to be dropped once priced, so a long
       // game ran out of ideas and only saved up).
@@ -2246,7 +2308,11 @@ function planLine() {
     logDecision(s, { act: "skip", reason: "no line fits its " + money(budget) + " budget" });
     bot.next = s.month + 6;
     bot.say =
-      (s.cash - reserve > 2000 ? "No new line is worth building" : "Saving up for its next line") +
+      (bot.save
+        ? "Saving for high-speed rail " + bot.save.name + " · " + money(Math.max(0, s.cash - reserve)) + " of " + money(bot.save.cost)
+        : s.cash - reserve > 2000
+          ? "No new line is worth building"
+          : "Saving up for its next line") +
       " · looks again " + readyOn(bot.next);
     return develop();
   }
@@ -2297,7 +2363,15 @@ function planLine() {
       cover =
         (bot.need || []).length > 0 &&
         ((fund > 0 && (base.net || 0) >= 0) || (s.spentCover || 0) < (1 - goalBars.ridership) * ((s.spentLines || 0) + 1));
-    const pick = choose(tries, base.net || 0, { cover, fund, rank:s.strategy && s.strategy!=="balanced" ? v=>preference(v,s.strategy) : null });
+    // Saving for high-speed rail: high-speed rail itself once it fits, else
+    // only lines that pay their own way, and buses for the goals that cost
+    // under 2% of the target, so the savings grow.
+    const hsrDone = !(bot.need || []).some((g) => g.kind === "hsr");
+    if (hsrDone) bot.save = null;
+    const pool = bot.save
+      ? tries.filter((v) => v.c.kind === "hsr" || v.c.hsr || (v.o && v.o.profit >= 0) || (v.c.floor && v.cost <= 0.02 * bot.save.cost))
+      : tries;
+    const pick = choose(pool, base.net || 0, { cover, fund, rank:s.strategy && s.strategy!=="balanced" ? v=>preference(v,s.strategy) : null });
     // What it weighed, for the browser check.
     bot.log = tries.map((v) => [v.c.kind, v.mode, Math.round(v.cost), v.o ? +v.o.profit.toFixed(2) : null, v.o?.payback ?? null]);
     // The ideas it weighed, best first, for the thinking panel.
@@ -2325,7 +2399,12 @@ function planLine() {
         reason: pick ? "can't afford it or borrow for it" : "no line pays yet",
       });
       bot.next = s.month + 6;
-      bot.say = "No line pays yet · looks again " + readyOn(bot.next);
+      bot.say =
+        (bot.save
+          ? "Saving for high-speed rail " + bot.save.name + " · " + money(Math.max(0, s.cash - reserve)) + " of " + money(bot.save.cost)
+          : "No line pays yet") +
+        " · looks again " +
+        readyOn(bot.next);
       think();
       return;
     }
@@ -2421,10 +2500,12 @@ function develop(budget = null) {
   if (!auto && many === 1 && s.month % 2) return;
   // A transit agency first: the computer puts no more into blocks than it has
   // put into lines (Logan, Dec 23 2026: most of its income came from blocks).
-  if (!auto && watching && (s.spentBlocks || 0) > (s.spentLines || 0)) return;
+  // While it saves for high-speed rail, blocks by its stations are how it
+  // pays for it (value capture), so these limits are lifted then.
+  if (!auto && watching && !bot.save && (s.spentBlocks || 0) > (s.spentLines || 0)) return;
   // While transit goals are unmet, blocks get at most a quarter of what lines
   // got (Logan, Dec 24 2026: hotels and data centres before the goals).
-  if (!auto && watching && (bot.need || []).length && (s.spentBlocks || 0) > 0.25 * (s.spentLines || 0)) return;
+  if (!auto && watching && !bot.save && (bot.need || []).length && (s.spentBlocks || 0) > 0.25 * (s.spentLines || 0)) return;
   bot.left = auto ? Math.min(budget, s.cash) : null;
   // Lots are weighed a few at a time, about 6 ms a frame, so the map keeps
   // moving; the forecast after the new blocks runs once, in the worker.
@@ -7835,7 +7916,7 @@ function setup() {
         panel();
       }
     });
-    window.__rightOfWayWatch = () => ({ closed: s.closed || [], built: s.builtLog || [], fares: s.fareChanges || 0, cash: s.cash, debt: s.debt || 0, net: seen()?.net ?? null, rides: seen()?.rides ?? null, fleet: (seen()?.stats || []).reduce((a, v) => a + (v.fleet || 0), 0), count: s.lines.length, say: bot.say, need: (bot.need || []).length, cities: ui.cityGoals || [], hsr: (bot.aims?.hsr || []).map((h) => h.ok), wet: s.lines.filter((l) => (l.legs || []).some((leg, i) => waterBlock([curve(leg, l.mode)], l.mode, kindAt(l, i), wetAt))).length, wetStops: s.lines.reduce((a, l) => a + l.points.filter((p) => wetAt(p)).length, 0), decisions: (s.log?.decisions || []).slice(-80), years: (s.log?.years || []).slice(-12), spikes, log: bot.log, ms: bot.ms, slow: bot.slow, next: bot.next, busy: bot.busy, month: s.month, kinds: s.lines.concat(s.works || []).map((l) => [l.mode, ...(l.kinds || [])].join()) });
+    window.__rightOfWayWatch = () => ({ closed: s.closed || [], built: s.builtLog || [], fares: s.fareChanges || 0, cash: s.cash, debt: s.debt || 0, net: seen()?.net ?? null, rides: seen()?.rides ?? null, fleet: (seen()?.stats || []).reduce((a, v) => a + (v.fleet || 0), 0), count: s.lines.length, say: bot.say, save: bot.save, need: (bot.need || []).length, cities: ui.cityGoals || [], hsr: (bot.aims?.hsr || []).map((h) => h.ok), wet: s.lines.filter((l) => (l.legs || []).some((leg, i) => waterBlock([curve(leg, l.mode)], l.mode, kindAt(l, i), wetAt))).length, wetStops: s.lines.reduce((a, l) => a + l.points.filter((p) => wetAt(p)).length, 0), decisions: (s.log?.decisions || []).slice(-80), years: (s.log?.years || []).slice(-12), spikes, log: bot.log, ms: bot.ms, slow: bot.slow, next: bot.next, busy: bot.busy, month: s.month, kinds: s.lines.concat(s.works || []).map((l) => [l.mode, ...(l.kinds || [])].join()) });
     // After the first forecast, which runs once setup is done.
     setTimeout(autoplay, 500);
     play(2);
