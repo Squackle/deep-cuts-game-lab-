@@ -330,9 +330,12 @@ def transit(area, add):
         over = b.intersection(area.ll).area
         url = r.get('urls.latest') or ''
         # Feeds mostly inside the area, or covering a good part of it (a big agency).
-        if url and (over / b.area > 0.5 or over / area.ll.area > 0.2): found.append((-over, r['id'], url, r.get('provider', '')))
+        # Feeds mostly inside the area, or a local agency covering much of it
+        # (not statewide or national ones, such as Amtrak).
+        if url and (over / b.area > 0.4 or (over / area.ll.area > 0.2 and b.area < 25 * area.ll.area)):
+            found.append((-over, r['id'], url, r.get('provider', '')))
     seen = set()
-    for _, fid, url, provider in sorted(found)[:12]:
+    for _, fid, url, provider in sorted(found)[:8]:
         if provider and provider in seen: continue
         seen.add(provider)
         try:
@@ -476,7 +479,7 @@ def enplanements():
         lines = text.splitlines()
         for line in lines:
             # Rank, FAA region, state, locid, city, airport, service level, hub, CY2025, CY2024, change.
-            m = re.match(r'\s*\d+\s+[A-Z]{2,3}\s+[A-Z]{2}\s+([A-Z0-9]{3,4})\s+.*?\s([\d,]{3,})\s+([\d,]{3,})\s+-?[\d.]+%?\s*$', line)
+            m = re.match(r'\s*\d+\s+(?:[A-Z]{1,3}\s+){1,2}([A-Z0-9]{3,4})\s+.*?\s([\d,]{3,})\s+([\d,]{3,})\s+-?[\d.]+%\s*$', line)
             if m: out[m.group(1)] = int(m.group(2).replace(',', ''))
         if len(out) < 300:
             print('FAA sample', [l for l in lines if l.strip()][:12], [l for l in lines if ' PDX ' in l or ' AUS ' in l], flush=True)

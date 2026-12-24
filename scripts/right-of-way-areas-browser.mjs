@@ -77,7 +77,10 @@ for (const [label, size] of sizes) {
     const ctx = await browser.newContext({ viewport: { width: size.width, height: size.height }, isMobile: size.isMobile, hasTouch: size.hasTouch, deviceScaleFactor: size.deviceScaleFactor || 1 });
     const page = await ctx.newPage();
     const errors = [];
-    page.on("pageerror", (e) => errors.push(String(e)));
+    page.on("pageerror", (e) => (errors.push(String(e)), console.log("PAGE ERROR", label, String(e))));
+    page.on("console", (m) => m.type() === "error" && console.log("CONSOLE", label, m.text()));
+    page.on("requestfailed", (r) => console.log("FAILED", r.url()));
+    page.on("response", (r) => r.status() >= 400 && console.log("HTTP", r.status(), r.url()));
     await page.goto(base);
     await page.click("#m-draw");
     await page.waitForSelector("#d-map");
@@ -151,7 +154,9 @@ for (const [label, size] of sizes) {
 test("Austin and San Antonio still open as before", async () => {
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
   const errors = [];
-  page.on("pageerror", (e) => errors.push(String(e)));
+  page.on("pageerror", (e) => (errors.push(String(e)), console.log("PAGE ERROR austin", String(e))));
+  page.on("console", (m) => m.type() === "error" && console.log("CONSOLE austin", m.text()));
+  page.on("response", (r) => r.status() >= 400 && console.log("HTTP", r.status(), r.url()));
   await page.goto(base + "?play");
   await page.waitForFunction(() => document.querySelector("#source")?.textContent.includes("Austin"), null, { timeout: 60000 });
   assert.match(await page.textContent("#where"), /Texas|Austin/);
