@@ -415,12 +415,14 @@ test("computer: in the Seattle area it keeps off open water and works toward its
     "month " + w.month + " cash " + Math.round(w.cash) + " debt " + Math.round(w.debt) + " net " + (w.net ?? 0).toFixed(1) +
     " rides " + w.rides + " lines " + w.count + " built " + w.built.length + " fares " + w.fares +
     " cities " + (w.cities || []).filter((c) => c.ok).length + "/" + (w.cities || []).length + " hsr " + JSON.stringify(w.hsr) +
-    " wet " + w.wet + " wetStops " + w.wetStops;
+    " wet " + w.wet + " wetStops " + w.wetStops + " · " + w.say;
   for (let y = 5; y <= 20; y += 5) {
     await page.waitForFunction((m) => window.__rightOfWayWatch().month >= m, 12 * y, { timeout: 300000 });
     console.log("SEA " + line(await page.evaluate(() => window.__rightOfWayWatch())));
   }
   const w = await page.evaluate(() => window.__rightOfWayWatch());
+  for (const d of (w.decisions || []).slice(-40)) console.log("SEADO " + JSON.stringify(d));
+  console.log("SEALOG " + JSON.stringify(w.log));
   console.log("SEACITIES " + (w.cities || []).map((c) => (c.ok ? "✓ " : "") + c.name + " " + c.near + "/" + c.fast).join(", "));
   if (w.wet != null) {
     assert.equal(w.wet, 0, "a line crosses more open water than a bridge or tunnel can");
