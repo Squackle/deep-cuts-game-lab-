@@ -18,8 +18,13 @@ const base = [1, 9, 24, 30, 48],
   perKm = [0, 0.4, 1, 0.6, 0.3],
   slower = { surface: 1, road: 1, elevated: 1.25, cut: 1.5, deep: 2 };
 export const longest = 180;
-export function buildMonths(mode, method, km) {
-  const m = (base[mode] ?? 2) + (perKm[mode] ?? 0.4) * Math.max(0, km || 0);
+export function buildMonths(mode, method, km, streetStops = 0) {
+  // Retrofitting mixed-traffic stops, without building a dedicated busway.
+  // One setup across the project, then paired stops (calibration/REPORT.md).
+  const work = mode === 1 && method === "road" && streetStops > 0
+    ? streetStops / 4
+    : (perKm[mode] ?? 0.4) * Math.max(0, km || 0);
+  const m = (base[mode] ?? 2) + work;
   const k =
     mode < 2
       ? 1
