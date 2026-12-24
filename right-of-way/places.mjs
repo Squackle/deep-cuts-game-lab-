@@ -1,13 +1,16 @@
 // Real places for challenges: named towns and neighbourhoods, the airports and
 // the Colorado River through Austin. Pure; imports only airports.mjs, so
 // goals.mjs can use it and the forecast worker never loads anything more.
+import { area } from "./area.mjs";
 import { airports } from "./airports.mjs";
 import { region } from "./region.mjs";
 
 // Towns, campuses and neighbourhoods a challenge may name (the same points
 // the Stations tab names stations after, plus the wider metro's towns). The
 // airports have goals of their own.
-export const places = [
+export const places = (area
+  ? [["Downtown", 0, 0]]
+  : [
   ["Downtown", -10, -300],
   ["UT Austin", 500, -2050],
   ["East Austin", 2560, 80],
@@ -30,7 +33,7 @@ export const places = [
   ["San Marcos", -19200, 42500],
   ["New Braunfels", -36700, 62700],
   ["San Antonio", -72200, 93500],
-].map(([name, x, y]) => ({ name, p: [x, y] }));
+  ]).map(([name, x, y]) => ({ name, p: [x, y] }));
 // Towns of the wider metro (2020 census) not already covered, as stations.mjs.
 for (const [name, x, y] of region.towns)
   if (

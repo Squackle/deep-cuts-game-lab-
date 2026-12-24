@@ -1,7 +1,8 @@
 // Airports: real air passengers become trips to and from each terminal, and
 // real runways are drawn black. Nothing at grade or in the air may cross a
 // runway: surface track, elevated track, bus roads and stations stay off it,
-// while cut & cover and deep tunnels pass underneath. Pure, no imports.
+// while cut & cover and deep tunnels pass underneath. Pure; a drawn area
+// (area.mjs) brings its own airports, airfields and runways.
 //
 // Passengers: FAA CY2025 final enplanements (ACAIS, Sept 24 2026), boardings
 // only, so trips a day = 2 x enplanements / 365 (every boarding passenger came
@@ -16,7 +17,8 @@
 // census block happens to centre, often between the runways, so the jobs on
 // the grounds are gathered here (gatherJobs): one station at the terminal
 // doors serves both the travellers and the people who work there.
-export const airports = [
+import { area } from "./area.mjs";
+const austinAirports = [
   {
     code: "AUS",
     name: "Austin-Bergstrom",
@@ -34,6 +36,7 @@ export const airports = [
     year: 2025,
   },
 ];
+export const airports = area ? area.airports : austinAirports;
 // The passenger airport whose terminal is within a short walk of p (air.walk,
 // or r if smaller), or null. Air riders board only at stops at the terminal,
 // so this is what serving an airport means.
@@ -51,7 +54,7 @@ export const air = { reach: 20000, bags: 10, min: 0.01, walk: 400 };
 export const daily = (a) => (a.enplaned * 2) / 365;
 // Every airfield with runways drawn here, so no black runway goes unnamed.
 // Only AUS and SAT have airline passengers.
-export const fields = {
+const austinFields = {
   AUS: "Austin-Bergstrom",
   SAT: "San Antonio International",
   SSF: "Stinson",
@@ -77,6 +80,7 @@ export const fields = {
   "23R": "Devine Municipal",
   PEZ: "Pleasanton Municipal",
 };
+export const fields = area ? area.fields : austinFields;
 // One map label per airfield: passenger airports show their trips a day just
 // above the terminal, where riders get on and off; the rest show their name
 // just above their runways. The fourth item is the short
@@ -99,7 +103,7 @@ export function fieldLabels() {
   });
 }
 // [airport, runway, x1, y1, x2, y2, width in metres]
-export const runways = [
+const austinRunways = [
   ["AUS", "18R/36L", 6141, 5920, 6227, 9655, 46],
   ["AUS", "18L/36R", 8213, 7006, 8276, 9749, 46],
   ["SAT", "4/22", -70146, 82484, -68461, 80520, 46],
@@ -136,6 +140,7 @@ export const runways = [
   ["23R", "17/35", -115751, 124652, -115645, 125672, 18],
   ["PEZ", "16/34", -75154, 145002, -74807, 146177, 23],
 ];
+export const runways = area ? area.runways : austinRunways;
 // Distance from point p to segment a-b.
 function toSegment([px, py], ax, ay, bx, by) {
   const dx = bx - ax,

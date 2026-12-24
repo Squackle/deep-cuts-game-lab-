@@ -3,6 +3,7 @@
 // Pure state logic, no DOM, so node tests and a forecast worker can share it.
 import { coversFares, fareGate } from "./economy.mjs";
 import { region } from "./region.mjs";
+import { area } from "./area.mjs";
 import {
   crossed,
   gap,
@@ -55,6 +56,18 @@ export const jobMinutes = 30;
 // Late goals: big projects that earn a star, no money, so a rich network has
 // something worth spending on. They show from year 10 or 50k rides.
 const sa = [-72200, 93500];
+// A drawn area (area.mjs): its two-city pair and its busiest airport stand in
+// for Austin to San Antonio and AUS / SAT; the UT and Domain stops and the
+// Colorado River are Austin's alone.
+const townAt = (name) => {
+  const t = region.towns.find((v) => v[0] === name);
+  return t ? [t[1], t[2]] : null;
+};
+const pairEnds = area?.pairs?.[0] ? area.pairs[0].map(townAt) : null;
+const linkEnds = area ? (pairEnds?.every(Boolean) ? pairEnds : null) : [austin, sa];
+const flyGoal = area
+  ? [...(area.airports || [])].sort((a, b) => b.enplaned - a.enplaned).slice(0, 1).map((a) => [a.code, 2000])
+  : [["AUS", 2000], ["SAT", 1000]];
 const railStop = (s, p, d) =>
   s.lines.some(
     (l) =>
@@ -71,16 +84,16 @@ const networkKm = (r) => (r.stats || []).reduce((a, t) => a + (t.km || 0), 0);
 export const lateGoals = [
   {
     id: "link",
-    text: "Rail from Austin to San Antonio",
+    text: area ? "Rail from " + (area.pairs?.[0] || []).join(" to ") : "Rail from Austin to San Antonio",
     done: (s) =>
       s.lines.some(
         (l) =>
           l.mode >= 2 &&
-          [austin, sa].every((p) =>
+          linkEnds.every((p) =>
             l.points.some((q) => Math.hypot(q[0] - p[0], q[1] - p[1]) <= 3000),
           ),
       ),
-    where: () => sa,
+    where: () => linkEnds[1],
   },
   {
     id: "towns",
@@ -90,10 +103,9 @@ export const lateGoals = [
   },
   {
     id: "fly",
-    text: "2k riders to ✈ AUS and 1k to ✈ SAT",
-    done: (s, r) => airRiders(r, "AUS") >= 2000 && airRiders(r, "SAT") >= 1000,
-    progress: (s, r) =>
-      short(airRiders(r, "AUS")) + " · " + short(airRiders(r, "SAT")),
+    text: area ? flyGoal.map(([c, n]) => short(n) + " riders to ✈ " + c).join(" and ") : "2k riders to ✈ AUS and 1k to ✈ SAT",
+    done: (s, r) => flyGoal.every(([c, n]) => airRiders(r, c) >= n),
+    progress: (s, r) => flyGoal.map(([c]) => short(airRiders(r, c))).join(" · "),
   },
   {
     id: "km",
@@ -103,11 +115,11 @@ export const lateGoals = [
   },
   {
     id: "rail",
-    text: "Rail within 1 km of Downtown, UT and the Domain",
+    text: area ? "Rail within 1 km of Downtown" : "Rail within 1 km of Downtown, UT and the Domain",
     done: (s) =>
-      [austin, [500, -2050], [2300, -14900]].every((p) => railStop(s, p, 1000)),
+      (area ? [[0, 0]] : [austin, [500, -2050], [2300, -14900]]).every((p) => railStop(s, p, 1000)),
   },
-];
+].filter((g) => (g.id !== "link" || linkEnds) && (g.id !== "fly" || flyGoal.length));
 export const lateOpen = (s) =>
   !s.sandbox &&
   !s.daily &&
@@ -200,7 +212,7 @@ export const challenges = [
   // A line over the Colorado in Austin.
   {
     id: "river",
-    fits: (s) => gap(s, austin) <= near.river,
+    fits: (s) => !area && gap(s, austin) <= near.river,
     text: () => "Cross the Colorado River",
     done: (s) => crossed(s),
     where: () => lake,

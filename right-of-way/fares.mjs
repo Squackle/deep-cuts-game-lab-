@@ -11,13 +11,16 @@
 // peak riders to quieter hours, which frees room on full peak vehicles.
 // Lines from older saves have none of these fields and ride as flat fares.
 
+import { area } from "./area.mjs";
 export const kinds = ["flat", "km", "zone"];
 export const zone = {
   width: 6000,
-  centers: [
-    [-10, -300],
-    [-72200, 93500],
-  ],
+  centers: area
+    ? area.downtowns.map((d) => d.p)
+    : [
+        [-10, -300],
+        [-72200, 93500],
+      ],
 };
 // Starting rate per km and per zone (Bus, BRT, Light rail, Regional, High
 // speed), one tap on − or + of each, and the most either can be.

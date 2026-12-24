@@ -1,4 +1,4 @@
-"""Build a map pack for a play area a player drew on the US map (menu.mjs, Draw).
+"""Build a map pack for a play area a player draws on the US map (menu.mjs, Draw).
 
     python area.py build <id> '<ring json: [[lon, lat], ...]>' [name] [--anchors '[[lon, lat], ...]']
     python area.py us        # us-map.json and us-places.json for the Draw map's outline and search
