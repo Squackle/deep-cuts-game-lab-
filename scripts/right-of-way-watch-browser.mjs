@@ -345,3 +345,39 @@ test("computer: a new city keeps building for 30 years at hyperspeed", { timeout
   assert.deepEqual(errors, []);
   await context.close();
 });
+
+// Logan, Dec 24 2026: VIA taken over ran to −$1.66B by 2034 with buses piled
+// on San Antonio. The computer keeps a real network near solvency.
+test("computer: a real network it takes over stays near solvency for 10 years", { timeout: 600000 }, async () => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  if (access)
+    await context.route(new URL(url).origin + "/**", (route) =>
+      route.continue({ headers: { ...route.request().headers(), ...access } }),
+    );
+  const page = await context.newPage();
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.addInitScript(() => {
+    if (!sessionStorage.getItem("seeded")) localStorage.clear(), sessionStorage.setItem("seeded", "1");
+  });
+  await page.goto(url + "?real=via");
+  await ready(page);
+  await page.click("#watch");
+  await page.locator("#takeBox").waitFor();
+  await Promise.all([page.waitForEvent("load"), page.click("#takeGo")]);
+  await ready(page);
+  await page.waitForFunction(() => window.__rightOfWayWatch && document.querySelector("#jump10"), null, { timeout: 90000 });
+  const start = await page.evaluate(() => window.__rightOfWayWatch());
+  const line = (w) => "month " + w.month + " cash " + Math.round(w.cash) + " debt " + Math.round(w.debt) + " net " + (w.net ?? 0).toFixed(1) + " rides " + w.rides + " lines " + w.count + " fleet " + w.fleet;
+  console.log("VIA " + line(start));
+  await page.evaluate(() => document.querySelector("#jump10").click());
+  for (let y = 1; y <= 10; y++) {
+    await page.waitForFunction((m) => window.__rightOfWayWatch().month >= m, start.month + 12 * y, { timeout: 240000 });
+    console.log("VIA " + line(await page.evaluate(() => window.__rightOfWayWatch())));
+  }
+  const w = await page.evaluate(() => window.__rightOfWayWatch());
+  assert.ok(w.cash - w.debt > start.cash - start.debt - 600, "net worth fell too far: " + line(w));
+  assert.ok(w.fleet <= start.fleet * 1.5, "fleet ballooned: " + line(w));
+  assert.deepEqual(errors, []);
+  await context.close();
+});

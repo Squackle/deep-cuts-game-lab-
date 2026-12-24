@@ -119,8 +119,9 @@ export function plan(l, t, held = false) {
   // Grants make up what a line's fares don't cover, up to a limit, so a
   // subsidised line often earns the same at several services. Then a line
   // leaving riders behind at the busiest hour runs the service that carries
-  // the most (2% more at least), as an agency would (Logan, Dec 23 2026: a
-  // full airport line never added vehicles); any other runs the one that
+  // the most (2% more at least) without losing money, as an agency would
+  // (Logan, Dec 23 2026: a full airport line never added vehicles; a small
+  // loss allowed each month added up, Dec 24); any other runs the one that
   // needs the least grant, so quiet lines still thin out.
   const need = Math.max(margin.least, margin.share * (t.expense || 0)),
     crowded = full(t);
@@ -134,7 +135,7 @@ export function plan(l, t, held = false) {
       best = m;
     }
     if (crowded) {
-      if (m < now && v.net >= here - need && v.riders >= 1.02 * cur.riders && (!more || v.riders > more.riders)) more = v;
+      if (m < now && v.net >= here - 1e-6 && v.riders >= 1.02 * cur.riders && (!more || v.riders > more.riders)) more = v;
     } else if (m > now && v.net >= here - 1e-6 && v.grant <= cur.grant - need && (!more || v.grant < more.grant)) more = v;
   }
   if (top - here >= need) return best;
