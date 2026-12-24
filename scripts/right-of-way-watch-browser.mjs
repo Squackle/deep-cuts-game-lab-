@@ -385,3 +385,48 @@ test("computer: a real network it takes over stays near solvency for 10 years", 
   assert.deepEqual(errors, []);
   await context.close();
 });
+
+// Logan, Dec 24 2026, watching his Seattle area: light rail across Elliott
+// Bay and regional rail over the Sound, 0 of 27 cities after 160 years, no
+// Seattle–Portland high-speed rail. The area's map files come from its
+// GitHub release (the Lab serves them the same way).
+const SEATTLE = "b6a0e22fe4c5f853";
+test("computer: in the Seattle area it keeps off open water and works toward its goals", { timeout: 900000 }, async () => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  if (access)
+    await context.route(new URL(url).origin + "/**", (route) =>
+      route.continue({ headers: { ...route.request().headers(), ...access } }),
+    );
+  await context.route("**/api/right-of-way/area-file/**", async (route) => {
+    const [, id, file] = route.request().url().match(/area-file\/([a-z0-9]+)\/([\w.-]+)/);
+    const r = await route.fetch({ url: "https://github.com/Squackle/deep-cuts-game-lab-/releases/download/row-area-" + id + "/" + file, headers: {} });
+    await route.fulfill({ response: r });
+  });
+  const page = await context.newPage();
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.addInitScript(() => {
+    if (!sessionStorage.getItem("seeded")) localStorage.clear(), sessionStorage.setItem("seeded", "1");
+  });
+  await page.goto(url + "?area=" + SEATTLE + "&watch");
+  await page.waitForFunction(() => window.__rightOfWayWatch && document.querySelector("#jump50"), null, { timeout: 300000 });
+  await page.evaluate(() => document.querySelector("#jump50").click());
+  const line = (w) =>
+    "month " + w.month + " cash " + Math.round(w.cash) + " debt " + Math.round(w.debt) + " net " + (w.net ?? 0).toFixed(1) +
+    " rides " + w.rides + " lines " + w.count + " built " + w.built.length + " fares " + w.fares +
+    " cities " + (w.cities || []).filter((c) => c.ok).length + "/" + (w.cities || []).length + " hsr " + JSON.stringify(w.hsr) +
+    " wet " + w.wet + " wetStops " + w.wetStops;
+  for (let y = 5; y <= 20; y += 5) {
+    await page.waitForFunction((m) => window.__rightOfWayWatch().month >= m, 12 * y, { timeout: 300000 });
+    console.log("SEA " + line(await page.evaluate(() => window.__rightOfWayWatch())));
+  }
+  const w = await page.evaluate(() => window.__rightOfWayWatch());
+  console.log("SEACITIES " + (w.cities || []).map((c) => (c.ok ? "✓ " : "") + c.name + " " + c.near + "/" + c.fast).join(", "));
+  if (w.wet != null) {
+    assert.equal(w.wet, 0, "a line crosses more open water than a bridge or tunnel can");
+    assert.equal(w.wetStops, 0, "a station stands in open water");
+  }
+  assert.ok(w.built.length >= 5, "it keeps building: " + line(w));
+  assert.deepEqual(errors, []);
+  await context.close();
+});
