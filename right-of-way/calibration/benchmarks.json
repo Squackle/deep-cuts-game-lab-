@@ -1,0 +1,657 @@
+{
+  "systems": [
+    {
+      "id": "capmetro",
+      "mode": 3,
+      "route": "550",
+      "name": "Austin Red Line",
+      "agency": "60048",
+      "fare": 3.5,
+      "fare2026": "https://capmetro.org/fares-passes",
+      "schedule": {
+        "day": "2026-12-23",
+        "url": "https://data.texas.gov/download/r4v4-vz24/application/zip",
+        "km": 51.195,
+        "stations": 10,
+        "minutes": 43.3
+      },
+      "fleet2024": {
+        "model": "GTW26",
+        "seats": 100,
+        "standing": 198,
+        "capacity": 298
+      },
+      "weekday": {
+        "2019": 2200,
+        "2024": 1800
+      },
+      "accounts2023": {
+        "boardings": 477322,
+        "fares": 1310660,
+        "hours": 28388,
+        "hour": 1227.38
+      },
+      "accounts2024": {
+        "expense": 33927697,
+        "fares": 1146583,
+        "hour": 1125.33,
+        "recovery": 3.37949
+      },
+      "project": {
+        "start": 2005,
+        "opening": 2010,
+        "months": 54,
+        "nominal": 105,
+        "costYear": 2010,
+        "cpi": 217.488,
+        "usd2026": 162.79,
+        "source": "https://en.wikipedia.org/wiki/CapMetro_Rail",
+        "startBasis": "September vehicle procurement to March opening"
+      }
+    },
+    {
+      "id": "capmetro",
+      "mode": 1,
+      "route": "801",
+      "name": "Austin MetroRapid 801 + 803",
+      "agency": "60048",
+      "fare": 1.25,
+      "fare2026": "https://capmetro.org/fares-passes",
+      "schedule": {
+        "day": "2026-12-23",
+        "url": "https://data.texas.gov/download/r4v4-vz24/application/zip",
+        "km": 59.873,
+        "stations": 59,
+        "minutes": 10.1,
+        "minutes803": 10.5
+      },
+      "fleet2024": {
+        "model": "LXF60",
+        "seats": 46,
+        "standing": 9,
+        "capacity": 55
+      },
+      "weekday": {
+        "2019": 94700,
+        "2024": 79800
+      },
+      "accounts2023": {
+        "boardings": 22490883,
+        "fares": 13886045,
+        "hours": 1312824,
+        "hour": 180.29
+      },
+      "accounts2024": {
+        "expense": 270830544,
+        "fares": 12116204,
+        "hour": 210.52,
+        "recovery": 4.47372
+      },
+      "project": {
+        "start": 2012,
+        "opening": 2014,
+        "months": 24,
+        "nominal": 38.9,
+        "costYear": 2014,
+        "cpi": 235.288,
+        "usd2026": 55.75,
+        "source": "https://www.transit.dot.gov/sites/fta.dot.gov/files/docs/funding/grant-programs/capital-investments/115406/2018-texas-austin-metrorapid-brt.pdf"
+      },
+      "additionalRoute": "803",
+      "buses": 22,
+      "additionalBuses": 18
+    },
+    {
+      "id": "via",
+      "mode": 1,
+      "route": "100",
+      "name": "San Antonio Primo 100",
+      "agency": "60011",
+      "fare": 1.3,
+      "fare2026": "https://www.viainfo.net/rates/",
+      "schedule": {
+        "day": "2026-12-23",
+        "url": "https://www.viainfo.net/BusService/google_transit.zip",
+        "km": 17.952,
+        "stations": 20,
+        "minutes": 12
+      },
+      "fleet2024": {
+        "model": "60BRT19",
+        "seats": 47,
+        "standing": 60,
+        "capacity": 107
+      },
+      "weekday": {
+        "2019": 80900,
+        "2024": 90900
+      },
+      "accounts2023": {
+        "boardings": 26460218,
+        "fares": 12571182,
+        "hours": 1356209,
+        "hour": 156.46
+      },
+      "accounts2024": {
+        "expense": 206822360,
+        "fares": 13630253,
+        "hour": 146.91,
+        "recovery": 6.59032
+      },
+      "project": {
+        "start": 2012,
+        "opening": 2012,
+        "months": 10,
+        "nominal": 65,
+        "costYear": 2012,
+        "cpi": 227.842,
+        "usd2026": 96.2,
+        "source": "https://www.viainfo.net/wp-content/uploads/2025/05/2012_ComprehensiveAnnualFinancialReport.pdf",
+        "outstandingInlineStationCommitmentsSep2012": 2.819416,
+        "basis": "Budget, not outturn. Station construction February to service December.",
+        "costSource": "https://www.ksat.com/news/via-primo-project-under-construction",
+        "dates": "https://en.wikipedia.org/wiki/VIA_Primo"
+      },
+      "buses": 16,
+      "terminals": 2
+    },
+    {
+      "id": "seattle",
+      "feed": 268,
+      "mode": 2,
+      "route": "100479",
+      "fare": 3,
+      "method": "deep",
+      "slice": [
+        8,
+        10
+      ],
+      "pack": "hsrcascadia",
+      "name": "Seattle Link 1 · U-Link",
+      "agency": "00040",
+      "fare2026": "https://www.soundtransit.org/ride-with-us/how-to-pay/fares",
+      "schedule": {
+        "day": "2026-12-30",
+        "url": "https://files.mobilitydatabase.org/mdb-268/latest.zip",
+        "km": 5.461,
+        "stations": 3,
+        "minutes": 8.12
+      },
+      "fleet2024": {
+        "model": "LF70",
+        "seats": 74,
+        "standing": 74,
+        "capacity": 148
+      },
+      "weekday": {
+        "2019": 83200,
+        "2024": 98300
+      },
+      "accounts2023": {
+        "boardings": 26867751,
+        "fares": 32701665,
+        "hours": 406385,
+        "hour": 587.65
+      },
+      "accounts2024": {
+        "expense": 329575538,
+        "fares": 39374353,
+        "hour": 664.89,
+        "recovery": 11.94699
+      },
+      "project": {
+        "start": 2009,
+        "opening": 2016,
+        "months": 84,
+        "nominal": 1756,
+        "costYear": 2012,
+        "cpi": 227.842,
+        "usd2026": 2598.8,
+        "source": "https://docs.google.com/spreadsheets/d/16GoHcbW-eVzHUUP_XCWVXS1s_i3ZBnmZh4kvdSX7muU/export?format=csv"
+      },
+      "mapSource": "https://github.com/Squackle/deep-cuts-game-lab-/releases/tag/row-area-hsrcascadia"
+    },
+    {
+      "id": "portland",
+      "feed": 247,
+      "mode": 2,
+      "route": "100",
+      "fare": 2.8,
+      "slice": [
+        0,
+        25
+      ],
+      "pack": "hsrcascadia",
+      "name": "Portland MAX · Eastside",
+      "agency": "00008",
+      "fare2026": "https://trimet.org/fares/",
+      "schedule": {
+        "day": "2027-01-06",
+        "url": "https://files.mobilitydatabase.org/mdb-247/latest.zip",
+        "km": 23.841,
+        "stations": 26,
+        "minutes": 13.22
+      },
+      "fleet2024": {
+        "model": "SD600",
+        "seats": 64,
+        "standing": 100,
+        "capacity": 164
+      },
+      "weekday": {
+        "2019": 119600,
+        "2024": 73900
+      },
+      "accounts2023": {
+        "boardings": 21815521,
+        "fares": 19592787,
+        "hours": 576746,
+        "hour": 364.12
+      },
+      "accounts2024": {
+        "expense": 251178563,
+        "fares": 19950574,
+        "hour": 464.84,
+        "recovery": 7.94279
+      },
+      "project": {
+        "start": 1983,
+        "opening": 1986,
+        "months": 36,
+        "nominal": 214,
+        "costYear": 1986,
+        "cpi": 109.9,
+        "usd2026": 656.6,
+        "source": "https://en.wikipedia.org/wiki/MAX_Blue_Line"
+      },
+      "mapSource": "https://github.com/Squackle/deep-cuts-game-lab-/releases/tag/row-area-hsrcascadia"
+    },
+    {
+      "id": "minneapolis",
+      "feed": 205,
+      "mode": 2,
+      "route": "901",
+      "fare": 2,
+      "slice": [
+        0,
+        17
+      ],
+      "pack": "hsrchicagominneapolis",
+      "name": "Minneapolis METRO Blue",
+      "agency": "50027",
+      "fare2026": "https://www.metrotransit.org/fares",
+      "schedule": {
+        "day": "2027-01-20",
+        "url": "https://files.mobilitydatabase.org/mdb-205/latest.zip",
+        "km": 19.387,
+        "stations": 18,
+        "minutes": 12
+      },
+      "fleet2024": {
+        "model": "BOCLF7",
+        "seats": 68,
+        "standing": 156,
+        "capacity": 224
+      },
+      "weekday": {
+        "2019": 75300,
+        "2024": 44600
+      },
+      "accounts2023": {
+        "boardings": 14755893,
+        "fares": 13117881,
+        "hours": 298658,
+        "hour": 314.67
+      },
+      "accounts2024": {
+        "expense": 100123049,
+        "fares": 13112879,
+        "hour": 373.34,
+        "recovery": 13.09676
+      },
+      "project": {
+        "start": 2001,
+        "opening": 2004,
+        "months": 36,
+        "nominal": 715.3,
+        "costYear": 2004,
+        "cpi": 186.3,
+        "usd2026": 1294.67,
+        "source": "https://en.wikipedia.org/wiki/Metro_Blue_Line_(Minnesota)"
+      },
+      "mapSource": "https://github.com/Squackle/deep-cuts-game-lab-/releases/tag/row-area-hsrchicagominneapolis"
+    },
+    {
+      "id": "denver",
+      "feed": 178,
+      "mode": 2,
+      "route": "103W",
+      "fare": 2.75,
+      "pack": "hsrfrontrange",
+      "name": "Denver RTD · West",
+      "agency": "80006",
+      "fare2026": "https://www.rtd-denver.com/fares-passes/fares",
+      "schedule": {
+        "day": "2026-12-30",
+        "url": "https://files.mobilitydatabase.org/mdb-178/latest.zip",
+        "km": 21.138,
+        "stations": 15,
+        "minutes": 15
+      },
+      "fleet2024": {
+        "model": "SD100",
+        "seats": 64,
+        "standing": 120,
+        "capacity": 184
+      },
+      "weekday": {
+        "2019": 95300,
+        "2024": 37800
+      },
+      "accounts2023": {
+        "boardings": 12740358,
+        "fares": 11981942,
+        "hours": 489089,
+        "hour": 329.98
+      },
+      "accounts2024": {
+        "expense": 163376837,
+        "fares": 8817202,
+        "hour": 311.28,
+        "recovery": 5.39685
+      },
+      "project": {
+        "start": 2008,
+        "opening": 2013,
+        "months": 60,
+        "nominal": 551.058181,
+        "costYear": 2011,
+        "cpi": 221.187,
+        "usd2026": 840.08,
+        "source": "https://en.wikipedia.org/wiki/W_Line_(RTD)",
+        "costSource": "https://www.transit.dot.gov/sites/fta.dot.gov/files/docs/FTA-Cost-Database-October-2026.csv",
+        "basis": "West Corridor LRT Extension sum in 2011 base dollars, not year-of-expenditure"
+      },
+      "mapSource": "https://github.com/Squackle/deep-cuts-game-lab-/releases/tag/row-area-hsrfrontrange"
+    },
+    {
+      "id": "charlotte",
+      "feed": 2265,
+      "mode": 2,
+      "route": "501",
+      "fare": 2.2,
+      "slice": [
+        11,
+        25
+      ],
+      "pack": "hsrrichmondcharlotte",
+      "name": "Charlotte LYNX Blue · South",
+      "agency": "40008",
+      "fare2026": "https://www.charlottenc.gov/CATS/Fares-Passes",
+      "schedule": {
+        "day": "2026-12-30",
+        "url": "https://files.mobilitydatabase.org/mdb-2265/latest.zip",
+        "km": 14.853,
+        "stations": 15,
+        "minutes": 18.14
+      },
+      "fleet2024": {
+        "model": "S70",
+        "seats": 68,
+        "standing": 168,
+        "capacity": 236
+      },
+      "weekday": {
+        "2019": 29900,
+        "2024": 21600
+      },
+      "accounts2023": {
+        "boardings": 5084602,
+        "fares": 6666028,
+        "hours": 104032,
+        "hour": 566.64
+      },
+      "accounts2024": {
+        "expense": 58562405,
+        "fares": 4459762,
+        "hour": 549.13,
+        "recovery": 7.6154
+      },
+      "project": {
+        "start": 2005,
+        "opening": 2007,
+        "months": 33,
+        "nominal": 462.75,
+        "costYear": 2007,
+        "cpi": 203.437,
+        "usd2026": 767.01,
+        "source": "https://www.transit.dot.gov/sites/fta.dot.gov/files/2011-North-Carolina-Charlotte-South-Corridor-Light-Rail.pdf",
+        "startBasis": "February 26 2005 to November 24 2007. https://en.wikipedia.org/wiki/Lynx_Blue_Line"
+      },
+      "mapSource": "https://github.com/Squackle/deep-cuts-game-lab-/releases/tag/row-area-hsrrichmondcharlotte"
+    },
+    {
+      "id": "houston",
+      "feed": 2060,
+      "mode": 2,
+      "route": "700",
+      "fare": 1.25,
+      "slice": [
+        8,
+        24
+      ],
+      "pack": "hsrhoustonsanantonio",
+      "name": "Houston Red · initial",
+      "agency": "60008",
+      "fare2026": "https://www.ridemetro.org/fares/all-about-fares",
+      "schedule": {
+        "day": "2026-12-30",
+        "url": "https://files.mobilitydatabase.org/mdb-2060/latest.zip",
+        "km": 11.775,
+        "stations": 17,
+        "minutes": 6
+      },
+      "fleet2024": {
+        "model": "S70",
+        "seats": 60,
+        "standing": 190,
+        "capacity": 250
+      },
+      "weekday": {
+        "2019": 60300,
+        "2024": 42200
+      },
+      "accounts2023": {
+        "boardings": 13670607,
+        "fares": 2533590,
+        "hours": 260408,
+        "hour": 447.96
+      },
+      "accounts2024": {
+        "expense": 102937813,
+        "fares": 2714617,
+        "hour": 397.61,
+        "recovery": 2.63714
+      },
+      "project": {
+        "start": 2001,
+        "opening": 2004,
+        "months": 36,
+        "nominal": 324,
+        "costYear": 2004,
+        "cpi": 186.3,
+        "usd2026": 586.43,
+        "source": "https://en.wikipedia.org/wiki/METRORail"
+      },
+      "mapSource": "https://github.com/Squackle/deep-cuts-game-lab-/releases/tag/row-area-hsrhoustonsanantonio"
+    },
+    {
+      "id": "minneapolis",
+      "feed": 205,
+      "mode": 2,
+      "route": "902",
+      "fare": 2,
+      "slice": [
+        5,
+        23
+      ],
+      "pack": "hsrchicagominneapolis",
+      "name": "Minneapolis METRO Green",
+      "agency": "50027",
+      "fare2026": "https://www.metrotransit.org/fares",
+      "schedule": {
+        "day": "2027-01-20",
+        "url": "https://files.mobilitydatabase.org/mdb-205/latest.zip",
+        "km": 16.348,
+        "stations": 19,
+        "minutes": 12
+      },
+      "fleet2024": {
+        "model": "BOCLF7",
+        "seats": 68,
+        "standing": 156,
+        "capacity": 224
+      },
+      "weekday": {
+        "2019": 75300,
+        "2024": 44600
+      },
+      "accounts2023": {
+        "boardings": 14755893,
+        "fares": 13117881,
+        "hours": 298658,
+        "hour": 314.67
+      },
+      "accounts2024": {
+        "expense": 100123049,
+        "fares": 13112879,
+        "hour": 373.34,
+        "recovery": 13.09676
+      },
+      "project": {
+        "start": 2010,
+        "opening": 2014,
+        "months": 48,
+        "nominal": 957,
+        "costYear": 2014,
+        "cpi": 235.288,
+        "usd2026": 1371.5,
+        "source": "https://en.wikipedia.org/wiki/Metro_Green_Line_(Minnesota)",
+        "basis": "Project budget, new segment east of US Bank Stadium"
+      },
+      "capitalOnly": true,
+      "mapSource": "https://github.com/Squackle/deep-cuts-game-lab-/releases/tag/row-area-hsrchicagominneapolis"
+    }
+  ],
+  "sources": {
+    "weekday": "https://www.apta.com/wp-content/uploads/{year}-Q4-Ridership-APTA.pdf",
+    "accounts": "https://www.transit.dot.gov/sites/fta.dot.gov/files/transit_agency_profile_doc/{year}/{agency}.pdf",
+    "service2023": "https://www.transit.dot.gov/sites/fta.dot.gov/files/2024-10/2023%20Service.xlsx",
+    "fleet2024": "https://www.transit.dot.gov/sites/fta.dot.gov/files/2025-10/2024%20Revenue%20Vehicle%20Inventory_250820.xlsx",
+    "cpi": "https://fred.stlouisfed.org/graph/fredgraph.csv?id=CPIAUCSL",
+    "tcp2025": "https://docs.google.com/spreadsheets/d/16GoHcbW-eVzHUUP_XCWVXS1s_i3ZBnmZh4kvdSX7muU/export?format=csv",
+    "fta2026": "https://www.transit.dot.gov/sites/fta.dot.gov/files/docs/FTA-Cost-Database-October-2026.csv"
+  },
+  "notes": "Weekday is agency mode in Q4 APTA thousands converted to trips. Annual NTD agency accounts in USD and revenue vehicle hours. Capacity = seats + standing, sample vehicle from fleet2024. GTFS project extent km and current stations, main route daytime headway in minutes from alignments.json or scenarios. Project dates approximate to calendar years. Cost in million USD at stated year escalated from January to November 2026 CPI-U 337.196. Null means unverified.",
+  "construction": {
+    "tcp2025MillionPppPerKm": {
+      "US": {
+        "mostlySurfaceChicagoOrange": 85.6,
+        "elevatedMiamiAirport": 191.7,
+        "boredSeattleULink": 483.1
+      },
+      "NordicSwiss": {
+        "boredCopenhagenCityCircle": 306.5,
+        "mixedGenevaCEVA": 162.5,
+        "mixedLausanneLine2": 83.1,
+        "mostlySurfaceMalmoCitytunneln": 95.8,
+        "mixedOsloLoren": 121
+      }
+    },
+    "fta2026Items": [
+      {
+        "project": "San Francisco BART SFO",
+        "element": "cut and cover soft soils",
+        "year": 2003,
+        "feet": 30242,
+        "usd": 347160668,
+        "millionPerKm": 37.662
+      },
+      {
+        "project": "Denver West",
+        "element": "bridges",
+        "year": 2011,
+        "feet": 4963.2,
+        "usd": 35491667,
+        "millionPerKm": 23.461
+      },
+      {
+        "project": "Portland Milwaukie",
+        "element": "bridges including Willamette crossing",
+        "year": 2014,
+        "feet": 7392,
+        "usd": 141925519,
+        "millionPerKm": 62.992
+      },
+      {
+        "project": "Seattle U-Link",
+        "element": "rock boring machine",
+        "year": 2011,
+        "feet": 16632,
+        "usd": 439912100,
+        "millionPerKm": 86.777
+      },
+      {
+        "project": "Northstar",
+        "element": "ballasted track",
+        "year": 2006,
+        "feet": 46632,
+        "usd": 6766522,
+        "millionPerKm": 0.476
+      },
+      {
+        "project": "Northstar",
+        "element": "at-grade station",
+        "year": 2006,
+        "count": 4,
+        "usd": 7871049
+      },
+      {
+        "project": "New Britain Hartford Busway",
+        "element": "major intermodal terminal",
+        "year": 2012,
+        "count": 1,
+        "usd": 9948836
+      }
+    ],
+    "crossing": {
+      "project": "Tilikum Crossing, Willamette River",
+      "year": 2010,
+      "feet": 1720,
+      "contractMillionUsd": 127,
+      "millionUsdPerKm": 242.25,
+      "source": "https://en.wikipedia.org/wiki/Tilikum_Crossing"
+    },
+    "nordicSurface": {
+      "project": "Odense Letbane",
+      "year": 2026,
+      "km": 14.5,
+      "budgetMillionDKK": 3600,
+      "millionDKKPerKm": 248.28,
+      "source": "https://en.wikipedia.org/wiki/Odense_Letbane"
+    },
+    "nordicElevatedCrossing": {
+      "project": "Øresund bridge including Peberholm viaduct, shared road and rail",
+      "year": 1995,
+      "km": 7.845,
+      "contractMillionDKK": 6800,
+      "millionDKKPerKm": 866.79,
+      "source": "https://en.wikipedia.org/wiki/Øresund_Bridge"
+    },
+    "nordicCutAndCoverContext": {
+      "project": "Løren Line, cut-and-cover section only, mixed method project rate from TCP",
+      "year": 2016,
+      "source": "https://en.wikipedia.org/wiki/Løren_Line"
+    }
+  }
+}

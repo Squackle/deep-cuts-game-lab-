@@ -4,7 +4,8 @@
 // (scenarios.py writes scenarios/<id>.json); money comes from their budgets and
 // annual reports, below. Sources: right-of-way/scenarios/SOURCES.md.
 // Pure helpers, so node tests can run them without a page. Money in $M.
-import { inside, tile } from "./engine.mjs";
+import { timetable } from "./observed.mjs";
+import { inside, tile, quote } from "./engine.mjs";
 import { palette } from "./lines.mjs";
 import { settle } from "./days.mjs";
 
@@ -112,6 +113,23 @@ export function realState(id, net) {
     .map((r) => realLine(r, 0, a.fares))
     .filter(Boolean)
     .map((l, i) => ({ ...l, id: i + 1, color: palette[i % palette.length] }));
+  // NTD 2023, by mode. Only unchanged scheduled service uses these
+  // accounts. Saved games retain the assumptions they started with.
+  const bus = lines.filter((l) => l.mode < 2);
+  const rail = lines.filter((l) => l.mode === 3);
+  const fleet = (group) => group.map((l) => quote(l, []).fleet);
+  timetable(
+    bus,
+    id === "via"
+      ? { boardings: 26460218, fares: 12571182, hours: 1356209, hour: 156.46 }
+      : { boardings: 22490883, fares: 13886045, hours: 1312824, hour: 180.29 },
+    fleet(bus),
+  );
+  timetable(
+    rail,
+    { boardings: 477322, fares: 1310660, hours: 28388, hour: 1227.38 },
+    fleet(rail),
+  );
   const owned = new Set();
   for (const l of lines)
     for (const p of [...l.points, ...(l.legs || []).flat()])

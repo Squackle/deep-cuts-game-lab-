@@ -1,0 +1,75 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import {
+  systems,
+  compare,
+  simulate,
+  key,
+  packDir,
+  report,
+} from "../right-of-way/calibration/run.mjs";
+import { quote } from "../right-of-way/engine.mjs";
+import { realState } from "../right-of-way/scenario.mjs";
+const read = (name) =>
+  readFileSync(new URL("../right-of-way/" + name, import.meta.url), "utf8");
+const packs = process.env.ROW_CALIBRATION_PACKS;
+function check(b, result) {
+  for (const v of compare(b, result).filter(Boolean)) {
+    assert.ok(
+      Math.abs(v.error) <= 50,
+      b.name + " " + v.metric + " error " + v.error.toFixed(2) + "%",
+    );
+  }
+}
+test("ten-year regression and generated calibration report", () => {
+  const results = JSON.parse(read("calibration/results.json"));
+  assert.equal(systems.length, 10);
+  assert.equal(new Set(systems.map(key)).size, 10);
+  for (const b of systems) {
+    check(
+      b,
+      results.find((r) => r.id === key(b)),
+    );
+    const n = b.accounts2024;
+    assert.ok(Math.abs(n.recovery - (100 * n.fares) / n.expense) < 0.00001);
+    assert.equal(
+      b.fleet2024.seats + b.fleet2024.standing,
+      b.fleet2024.capacity,
+    );
+    if (b.project.nominal)
+      assert.ok(
+        Math.abs(
+          b.project.usd2026 - (b.project.nominal * 337.196) / b.project.cpi,
+        ) < 0.01,
+      );
+  }
+  const r = report(results);
+  assert.equal(r.count, 47);
+  assert.ok(r.good > r.count / 2);
+  assert.equal(r.markdown, read("calibration/REPORT.md"));
+});
+for (const id of new Set(systems.map((b) => b.id))) {
+  const group = systems.filter((b) => b.id === id);
+  if (group[0].pack && !packs) continue;
+  test("live calibration within 50% for " + id, () => {
+    const results = simulate(id, packDir(group[0], packs, true), 1);
+    for (const b of group) {
+      const result = results.find((r) => r.id === key(b));
+      check(b, result);
+      assert.ok(Math.abs(result.km / b.schedule.km - 1) < 0.05);
+      assert.equal(result.stops, b.schedule.stations);
+      assert.equal(result.every, b.schedule.minutes);
+    }
+  });
+}
+test("released service and legacy saves keep ordinary vehicle pricing", () => {
+  const s = realState("capmetro", JSON.parse(read("scenarios/capmetro.json")));
+  const line = s.lines.find((l) => l.mode === 3);
+  const old = { ...line };
+  delete old.observed;
+  const edited = { ...line, kept: false };
+  assert.equal(quote(edited, s.owned).expense, quote(old, s.owned).expense);
+  assert.notEqual(quote(line, s.owned).expense, quote(old, s.owned).expense);
+  assert.equal(quote(line, s.owned).us, quote(old, s.owned).us);
+});

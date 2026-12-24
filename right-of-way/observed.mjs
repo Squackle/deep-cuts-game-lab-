@@ -1,0 +1,36 @@
+// Reference timetable, not a multiplier on demand. Allocate the agency's
+// reported revenue hours across its scheduled routes once, by fleet share.
+// Rates and project unit costs are documented in calibration/REPORT.md.
+export function timetable(lines, accounts, fleet) {
+  const total = fleet.reduce((a, b) => a + b, 0);
+  lines.forEach((line, i) => {
+    line.observed = {
+      hours: (accounts.hours * fleet[i]) / total / 12,
+      hourly: accounts.hour * (309.698 / 300.42),
+      collected: accounts.fares / accounts.boardings / line.fare,
+    };
+  });
+}
+
+// Retrospective US projects. All-in rates include vehicles and stops.
+// No vintage supplied means a new build, using the ordinary price book.
+export function historicalCost(line, km, fleet) {
+  if (!line.vintage || !line.real) return null;
+  if (line.mode === 1 && line.method === "road" && line.buses) {
+    // FTA MetroRapid non-fleet cost per mile and procurement price,
+    // plus major intermodal terminals (FTA Hartford busway).
+    const street = (km * 0.41) / 1.609344 + line.buses * 0.59;
+    return (
+      (street * 337.196) / 235.288 +
+      ((line.terminals || 0) * 9.948836 * 337.196) / 227.842
+    );
+  }
+  if (line.mode === 3 && line.existingTrack)
+    return km * 0.805 + line.points.length * 3.33 + fleet * 9 * 1.3;
+  if (line.mode === 2 && line.method === "surface")
+    return (
+      km *
+      (45.04 + 0.736 * (Math.max(1986, Math.min(line.vintage, 2013)) - 2000))
+    );
+  return null;
+}
