@@ -830,6 +830,11 @@ function refreshLater(quiet = false) {
     cash: s.cash,
     debt: s.debt,
     cut: s.cut,
+    // A real network's sales tax and the services the game doesn't run: left
+    // out here, so once the worker answered, VIA and CapMetro lost their
+    // sales tax every month (Logan, Dec 24 2026: VIA at −$38M a month).
+    levy: s.levy,
+    overhead: s.overhead,
     detail: true,
   });
   pending = { state, sites: [...s.sites], quiet };
@@ -841,7 +846,7 @@ function refreshLater(quiet = false) {
 // whole: done gets the full result instead of the new line's stats.
 // settle: the last line is a plan, forecast at the service it would settle at.
 function preview(
-  { lines, sites, owned, manager, month, traffic, cash, debt, cut },
+  { lines, sites, owned, manager, month, traffic, cash, debt, cut, levy, overhead },
   done,
   whole = false,
   slot = "preview",
@@ -857,6 +862,8 @@ function preview(
     cash,
     debt,
     cut,
+    levy,
+    overhead,
   };
   if (!sim) {
     const r = (settle ? forecastPlan : forecast)(state, data);
