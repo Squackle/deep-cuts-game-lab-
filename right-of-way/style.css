@@ -3987,3 +3987,7 @@ dialog.guide h3 {
 .dpeople.over {
   color: #ff8a80;
 }
+/* A ready-made map plays straight away: no Build. */
+#d-screen.ready #d-go {
+  display: none;
+}

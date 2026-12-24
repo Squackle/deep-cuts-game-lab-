@@ -38,6 +38,11 @@ const server = createServer((req, res) => {
     res.writeHead(200, { "content-type": "application/json" });
     return res.end(JSON.stringify({ id: u.searchParams.get("id"), name: "Portland", ...st }));
   }
+  // A ready-made corridor (corridors.json) that is the test pack.
+  if (u.pathname === "/right-of-way/corridors.json") {
+    res.writeHead(200, { "content-type": "application/json" });
+    return res.end(JSON.stringify([{ id: PACK_ID, name: "Portland–Vancouver", km2: 831, commuters: 600000, outline: [[[-122.85, 45.38], [-122.45, 45.38], [-122.45, 45.62], [-122.85, 45.62]]] }]));
+  }
   const m = u.pathname.match(/^\/api\/right-of-way\/area-file\/([a-z0-9]+)\/([\w.-]+)$/);
   if (m) {
     const f = PACK && join(PACK, m[2]);
@@ -103,6 +108,15 @@ for (const [label, size] of sizes) {
     assert.ok(+km.replace(/,/g, "") > 1000 && +km.replace(/,/g, "") < 150000, km);
     assert.equal(await page.isDisabled("#d-go"), false);
     await shot(page, label + "-picked");
+    // A ready-made corridor opens with Play, no build.
+    await page.fill("#d-q", "portland");
+    await page.waitForSelector("#d-list button.corridor");
+    await page.click("#d-list button.corridor");
+    await page.waitForSelector("#d-play");
+    assert.equal(await page.isDisabled("#d-go"), true);
+    await shot(page, label + "-corridor");
+    await page.click("#d-clear");
+    assert.equal(await page.isHidden("#d-status"), true);
     // A region: a band joining two towns, under the limit.
     await page.fill("#d-q", "dallas");
     await page.waitForFunction(() => [...document.querySelectorAll("#d-list button")].some((b) => b.textContent.includes("Fort Worth")));

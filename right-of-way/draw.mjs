@@ -164,7 +164,7 @@ const inRing = (ring, [x, y]) => {
 const fold = (t) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 // Search: towns whose name starts with the words typed (biggest first), and
 // the two-city regions any of them sits in or whose name matches.
-export function suggest(q, places, max = 7) {
+export function suggest(q, places, max = 7, corridors = []) {
   const t = fold(q.trim()).replace(/,/g, " ").replace(/\s+/g, " ");
   if (t.length < 2) return [];
   const [name, st] = t.match(/^(.*?)(?:\s([a-z]{2}))?$/).slice(1);
@@ -181,7 +181,10 @@ export function suggest(q, places, max = 7) {
   });
   const out = towns.slice(0, max).map((p) => ({ kind: "town", name: p[0], state: p[1], p: [p[2], p[3]], people: p[4] }));
   for (const r of regionHits.slice(0, 2)) out.splice(Math.min(1, out.length), 0, { kind: "region", name: r.name, anchors: r.anchors });
-  return out.slice(0, max + 1);
+  // Ready-made high-speed rail corridors (corridors.json): by name, or the top town inside one.
+  const lines = corridors.filter((c) => fold(c.name).includes(t) || towns.slice(0, 1).some((p) => c.outline.some((r) => inRing(r, [p[2], p[3]]))));
+  for (const c of lines.slice(0, 3).reverse()) out.splice(Math.min(1, out.length), 0, { kind: "corridor", ...c });
+  return out.slice(0, max + 2);
 }
 // The area a pick draws: a circle round a town, or a band between two towns.
 export const ringFor = (pick) =>
@@ -216,6 +219,7 @@ const svg = (d, s = 22) =>
 const penPath = "M4 20l4-1 11-11-3-3L5 16zM14 6l3 3";
 const play = "M7 4l13 8-13 8z";
 const person = "M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0";
+const rail = "M7 3h10a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3zM4 10h16M8 21l2-4M16 21l-2-4";
 const steps = { starting: "Starting", places: "Towns", commutes: "Commutes", trips: "Trips", "roads and water": "Roads", streets: "Streets", buildings: "Buildings", "rail and airports": "Rail · airports", "city limits": "City limits", terrain: "Terrain", done: "Ready" };
 
 // The Draw screen inside the menu. open(id) shows a build already asked for.
@@ -243,7 +247,10 @@ export function openDraw({ el, store = localStorage, go = (u) => location.assign
     pen = false,
     timer = 0,
     stopLines = () => {},
-    crowded = false;
+    crowded = false,
+    corridors = [],
+    ready = null, // a map that needs no build (Austin, a corridor): { url, extra }
+    extra = [];
   // View: centre lon/lat and px per degree of latitude.
   const view = { lon: -97, lat: 38.5, z: 9 };
   const cosv = () => Math.cos((view.lat * Math.PI) / 180);
@@ -308,6 +315,17 @@ export function openDraw({ el, store = localStorage, go = (u) => location.assign
         g.fillText(p[0], x, y - 8);
       }
     }
+    // A corridor's other pieces (a metro apart from the main shape).
+    for (const r of drawing ? [] : extra) {
+      g.beginPath();
+      r.forEach((p, i) => (i ? g.lineTo(...toPx(p)) : g.moveTo(...toPx(p))));
+      g.closePath();
+      g.fillStyle = "#ff693d38";
+      g.strokeStyle = "#ff693d";
+      g.lineWidth = 2.5;
+      g.fill();
+      g.stroke();
+    }
     const pts = drawing || ring;
     if (pts.length > 1) {
       const over = km2(pts) > MAX_KM2 || (!drawing && crowded);
@@ -320,7 +338,7 @@ export function openDraw({ el, store = localStorage, go = (u) => location.assign
       if (!drawing) g.fill();
       g.stroke();
       // Corners and + dots while the shape can be stretched.
-      if (!drawing && !el.classList.contains("following") && ring.length > 2) {
+      if (!drawing && !el.classList.contains("following") && !ready && ring.length > 2) {
         const s = ring.map(toPx);
         g.fillStyle = "#fff";
         g.strokeStyle = over ? "#ff5a50" : "#ff693d";
@@ -410,7 +428,17 @@ export function openDraw({ el, store = localStorage, go = (u) => location.assign
     const n = nameFor(r, places);
     setRing(r, n.name, n.anchors);
   }
+  // Leave a ready-made map: what is on screen is a new shape to build.
+  function unready() {
+    if (!ready) return;
+    ready = null;
+    extra = [];
+    el.classList.remove("ready");
+    $("d-status").hidden = true;
+    $("d-status").innerHTML = "";
+  }
   function drop(q) {
+    unready();
     // About 70 px across on screen, 5 to 40 km from the middle.
     const [lon, lat] = toLl(q),
       c = Math.cos((lat * Math.PI) / 180),
@@ -434,7 +462,7 @@ export function openDraw({ el, store = localStorage, go = (u) => location.assign
       return;
     }
     if (pen) return void (drawing = [toLl(q)]);
-    if (el.classList.contains("following")) return void (edit = { kind: "pan", at: q });
+    if (el.classList.contains("following") || ready) return void (edit = { kind: "pan", at: q });
     const h = hitShape(q, grab(e));
     edit = { ...(h || { kind: "pan" }), at: q, moved: false, ring0: ring };
     if (h?.kind === "corner")
@@ -495,6 +523,7 @@ export function openDraw({ el, store = localStorage, go = (u) => location.assign
       drawing = null;
       setPen(false);
       if (r.length >= 3 && km2(r) > 1) {
+        unready();
         const n = nameFor(r, places);
         setRing(r.slice(0, 400), n.name, n.anchors);
       } else paint();
@@ -521,7 +550,7 @@ export function openDraw({ el, store = localStorage, go = (u) => location.assign
     canvas.classList.toggle("pen", on);
   }
   $("d-pen").onclick = () => setPen(!pen);
-  $("d-clear").onclick = () => (($("d-q").value = ""), setRing([]));
+  $("d-clear").onclick = () => (unready(), ($("d-q").value = ""), setRing([]));
   $("d-back").onclick = () => {
     clearTimeout(timer);
     stopLines();
@@ -532,7 +561,7 @@ export function openDraw({ el, store = localStorage, go = (u) => location.assign
   const list = $("d-list");
   let hits = [];
   $("d-q").oninput = () => {
-    hits = suggest($("d-q").value, places);
+    hits = suggest($("d-q").value, places, 7, corridors);
     list.hidden = !hits.length;
     list.innerHTML = hits
       .map(
@@ -542,29 +571,48 @@ export function openDraw({ el, store = localStorage, go = (u) => location.assign
           '" class="' +
           h.kind +
           '">' +
-          (h.kind === "region" ? svg("M5 18a2 2 0 1 0 0-4 2 2 0 0 0 0 4M19 10a2 2 0 1 0 0-4 2 2 0 0 0 0 4M6.5 14.5l11-6", 18) : svg("M12 21s-6-5.5-6-11a6 6 0 0 1 12 0c0 5.5-6 11-6 11z", 18)) +
+          (h.kind === "corridor"
+            ? svg(rail, 18)
+            : h.kind === "region"
+              ? svg("M5 18a2 2 0 1 0 0-4 2 2 0 0 0 0 4M19 10a2 2 0 1 0 0-4 2 2 0 0 0 0 4M6.5 14.5l11-6", 18)
+              : svg("M12 21s-6-5.5-6-11a6 6 0 0 1 12 0c0 5.5-6 11-6 11z", 18)) +
           "<b>" +
           esc(h.name) +
           "</b><small>" +
-          (h.kind === "region" ? "Region" : esc(h.state) + " · " + short(h.people)) +
+          (h.kind === "corridor" ? "Ready · " + short(h.commuters) + " " + svg(person, 12) : h.kind === "region" ? "Region" : esc(h.state) + " · " + short(h.people)) +
           "</small></button>",
       )
       .join("");
   };
+  // A map that is already built: its shape, and Play in place of Build.
+  function showReady(h, r, url, more = []) {
+    $("d-q").value = h.name;
+    setRing(r, h.name, h.anchors || []);
+    extra = more;
+    ready = { url };
+    el.classList.add("ready");
+    fit([r, ...more].flat());
+    $("d-go").disabled = true;
+    const box = $("d-status");
+    box.hidden = false;
+    box.innerHTML = '<div class="dprog"><b>' + esc(h.name) + '</b><small>Ready</small><i><u style="width:100%"></u></i></div><button id="d-play" class="primary">' + svg(play) + "<span>Play</span></button>";
+    $("d-play").onclick = () => {
+      if (h.kind === "corridor") remember({ id: h.id, name: h.name, km2: h.km2, ring: simplify(r, 0.02), full: r, at: Date.now(), ready: true }, store);
+      go(url);
+    };
+    paint();
+  }
   const pickHit = (h) => {
     list.hidden = true;
-    // Austin–San Antonio is the game's own map: nothing to build.
-    if (h.kind === "region" && h.name === regions[0].name) {
-      $("d-q").value = h.name;
-      setRing(ringFor(h), h.name, h.anchors);
-      fit(ring);
-      $("d-go").disabled = true;
-      const box = $("d-status");
-      box.hidden = false;
-      box.innerHTML = '<div class="dprog"><b>' + esc(h.name) + '</b><small>Ready</small><i><u style="width:100%"></u></i></div><button id="d-play" class="primary">' + svg(play) + "<span>Play</span></button>";
-      $("d-play").onclick = () => go(location.pathname + "?play");
-      return;
+    ready = null;
+    extra = [];
+    el.classList.remove("ready");
+    if (h.kind === "corridor") {
+      const [main, ...more] = [...h.outline].sort((a, b) => km2(b) - km2(a));
+      return showReady(h, main, location.pathname + "?area=" + h.id + "&play", more);
     }
+    // Austin–San Antonio is the game's own map: nothing to build.
+    if (h.kind === "region" && h.name === regions[0].name) return showReady(h, ringFor(h), location.pathname + "?play");
     $("d-status").hidden = true;
     $("d-q").value = h.kind === "region" ? h.name : h.name + ", " + h.state;
     const r = ringFor(h);
@@ -676,10 +724,14 @@ export function openDraw({ el, store = localStorage, go = (u) => location.assign
   Promise.all([
     fetcher(new URL("us-map.json", import.meta.url)).then((r) => r.json()),
     fetcher(new URL("us-places.json", import.meta.url)).then((r) => r.json()),
+    fetcher(new URL("corridors.json", import.meta.url))
+      .then((r) => (r.ok ? r.json() : []))
+      .catch(() => []),
   ])
-    .then(([s, p]) => {
+    .then(([s, p, c]) => {
       states = s;
       places = p;
+      corridors = Array.isArray(c) ? c : [];
       paint();
       if ($("d-q").value) $("d-q").oninput();
     })

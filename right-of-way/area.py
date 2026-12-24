@@ -806,6 +806,21 @@ def us():
 if __name__ == '__main__':
     if sys.argv[1] == 'us':
         us()
+    elif sys.argv[1] == 'corridor-list':
+        # corridors.json for the Draw search: each built corridor's outline, size and commuters.
+        # argv[2]: a JSON file {id: {km2, commuters}} from the built packs' area.json.
+        spec = json.loads(Path('corridors-spec.json').read_text())
+        built = json.loads(Path(sys.argv[2]).read_text())
+        out = []
+        for key, s in spec.items():
+            aid = 'hsr' + key.replace('-', '')
+            if aid not in built: continue
+            geo = corridor_geom(s).simplify(0.01)
+            polys = list(geo.geoms) if geo.geom_type == 'MultiPolygon' else [geo]
+            outline = [[[round(x, 2), round(y, 2)] for x, y in p.exterior.coords[:-1]] for p in polys if p.area > 0.002]
+            out.append({'id': aid, 'name': s['name'], 'km2': built[aid]['km2'], 'commuters': built[aid]['commuters'], 'outline': outline})
+        Path('corridors.json').write_text(json.dumps(out, separators=(',', ':')))
+        print('corridors', len(out), flush=True)
     elif sys.argv[1] in ('corridor', 'corridor-stats'):
         spec = json.loads(Path('corridors-spec.json').read_text())[sys.argv[2]]
         geo = corridor_geom(spec)
