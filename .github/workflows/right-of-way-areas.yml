@@ -1,10 +1,15 @@
 name: Right of Way areas
+run-name: ${{ github.event.inputs.area != '' && github.event.inputs.area != null && format('Right of Way area {0}', fromJSON(github.event.inputs.area).id) || 'Right of Way areas' }}
 # Builds map packs for play areas players draw on the US map (right-of-way/area.py)
 # and publishes each as a GitHub release, row-area-<id>, which the Lab serves through
-# functions/api/right-of-way/area-file.js. The Lab has no GitHub token, so this polls
-# the Lab's build queue (functions/api/right-of-way/areas.js). GitHub runs */5 crons
-# hours late, so a queue run keeps polling every 2 minutes for about 5h45m and then
-# starts the next one itself; the cron only restarts the chain if it ever breaks.
+# functions/api/right-of-way/area-file.js. When the Lab has a GitHub token (Pages
+# secret ROW_BUILD_TOKEN) it starts one run per area as soon as a player asks
+# (workflow_dispatch with the area as input), so several build side by side.
+# Otherwise, and for anything missed, a queue run polls the Lab's build queue
+# (functions/api/right-of-way/areas.mjs) every 2 minutes. GitHub runs */5 crons
+# hours late, so a queue run keeps polling for about 5h45m and then starts the next
+# one itself; the cron only restarts the chain if it ever breaks. A queue run ends
+# early once main moves, so new builder code is used within minutes.
 # A push to a claude/ branch that changes area.py builds a test area ("area: {...}"
 # line in the commit message, or Portland) and "area-us" rebuilds the Draw map files.
 on:
@@ -25,7 +30,8 @@ permissions:
   contents: write
   actions: write
 concurrency:
-  group: right-of-way-areas-${{ github.ref }}
+  # One queue run at a time; each single-area run has a group of its own.
+  group: right-of-way-areas-${{ github.ref }}-${{ github.event.inputs.area != '' && github.event.inputs.area != null && fromJSON(github.event.inputs.area).id || 'queue' }}
   cancel-in-progress: false
 jobs:
   build:
@@ -108,6 +114,10 @@ jobs:
               old=$(gh release download "$tag" -p progress.json -O - 2>/dev/null || echo '{}')
               if gh release view "$tag" --json assets -q '.assets[].name' | grep -qx manifest.json; then echo "$id built already"; continue; fi
               if [ "$(echo "$old" | jq -r '.failed // empty')" != "" ] && [ "$(echo "$old" | jq -r '.try // 1')" -ge "$tries" ]; then echo "$id failed before"; continue; fi
+              # Another run (one the Lab started) is building it; leave it unless
+              # that run must have died (jobs stop at 6 h).
+              made=$(gh release view "$tag" --json createdAt -q .createdAt)
+              if [ "$POLL" = yes ] && [ "$(echo "$old" | jq -r '.failed // empty')" = "" ] && [ $(( $(date +%s) - $(date -d "$made" +%s) )) -lt 22000 ]; then echo "$id is building in another run"; continue; fi
               gh release delete "$tag" --cleanup-tag --yes
             fi
             mkdir -p "area/$id"
@@ -132,6 +142,8 @@ jobs:
           done
           [ "$POLL" = yes ] || break
           [ $(( $(date +%s) - start )) -gt 20700 ] && break
+          # New builder code on main: end here, and the next run uses it.
+          [ "$(git ls-remote origin refs/heads/main | cut -f1)" = "$GITHUB_SHA" ] || { echo "main moved, handing over"; break; }
           sleep 120
           curl -fsS --retry 3 -H "CF-Access-Client-Id: $CF_ACCESS_CLIENT_ID" -H "CF-Access-Client-Secret: $CF_ACCESS_CLIENT_SECRET" \
             "$LAB/api/right-of-way/areas?queue=1" > /tmp/todo.json 2>/dev/null || echo '[]' > /tmp/todo.json
@@ -142,6 +154,7 @@ jobs:
         if: always() && steps.todo.outputs.poll == 'yes'
         run: |
           # Start the next polling run unless one is already waiting.
-          waiting=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/right-of-way-areas.yml/runs?status=queued&per_page=5" -q '.workflow_runs | length')
-          pending=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/right-of-way-areas.yml/runs?status=pending&per_page=5" -q '.workflow_runs | length')
+          # Single-area runs (titled "Right of Way area <id>") don't count.
+          waiting=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/right-of-way-areas.yml/runs?status=queued&per_page=30" -q '[.workflow_runs[] | select(.display_title == "Right of Way areas")] | length')
+          pending=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/right-of-way-areas.yml/runs?status=pending&per_page=30" -q '[.workflow_runs[] | select(.display_title == "Right of Way areas")] | length')
           [ "$waiting" = 0 ] && [ "$pending" = 0 ] && gh api -X POST "repos/$GITHUB_REPOSITORY/actions/workflows/right-of-way-areas.yml/dispatches" -f ref=main || echo "a run is already waiting"

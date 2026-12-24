@@ -1,14 +1,21 @@
 // Right of Way drawn areas: the build queue and its status.
 //
-// A player draws an area on the US map (right-of-way/menu.mjs). POST asks for
-// it to be built; the build runs on GitHub Actions (right-of-way-areas.yml),
-// which polls GET ?queue=1 every 5 minutes, since the Lab holds no GitHub
-// token. Each built area is a GitHub release, row-area-<id>: progress.json
+// A player draws an area on the US map (right-of-way/draw.mjs). POST asks for
+// it to be built; the build runs on GitHub Actions (right-of-way-areas.yml).
+// With a GitHub token saved as the Pages secret ROW_BUILD_TOKEN, the Lab starts
+// that area's own build at once (several build side by side, up to BUILDS at a
+// time); without one, or past the cap, the workflow's poller picks it up from
+// GET ?queue=1 within a few minutes. Each built area is a GitHub release, row-area-<id>: progress.json
 // while it builds, manifest.json once every file is up. GET ?id= reads those.
 // Requests sit in the Lab's D1 (bound as MANA_DB) in table row_areas.
+import { MAX_KM2, MIN_KM2 } from "../../../right-of-way/limits.mjs";
+export { MAX_KM2, MIN_KM2 };
 export const REPO = "Squackle/deep-cuts-game-lab-";
-export const MAX_KM2 = 150000;
-export const MIN_KM2 = 40;
+// Most area builds running at once (each is one Actions job).
+export const BUILDS = 6;
+// A build the Lab started counts as taken for this long before the poller may
+// try it (a job waiting for a runner shows no progress yet).
+export const SENT_MS = 30 * 60e3;
 // Most new areas one visitor can ask for in a day, and most waiting at once.
 export const PER_DAY = 6;
 export const MAX_WAITING = 40;
@@ -47,13 +54,49 @@ export async function idOf(ring) {
 }
 const clean = (t, n = 60) => String(t || "").replace(/[\u0000-\u001f<>]/g, "").trim().slice(0, n);
 
+let ready = null;
 export async function ensure(db) {
+  if (ready === db) return;
   await db
     .prepare(
-      "CREATE TABLE IF NOT EXISTS row_areas (id TEXT PRIMARY KEY, ring TEXT NOT NULL, name TEXT, anchors TEXT, created INTEGER NOT NULL, tries INTEGER NOT NULL DEFAULT 1, state TEXT NOT NULL DEFAULT 'queued', who TEXT)",
+      "CREATE TABLE IF NOT EXISTS row_areas (id TEXT PRIMARY KEY, ring TEXT NOT NULL, name TEXT, anchors TEXT, created INTEGER NOT NULL, tries INTEGER NOT NULL DEFAULT 1, state TEXT NOT NULL DEFAULT 'queued', who TEXT, sent INTEGER)",
     )
     .run();
+  // Tables made before builds were started from here have no sent column.
+  await db.prepare("ALTER TABLE row_areas ADD COLUMN sent INTEGER").run().catch(() => {});
+  ready = db;
 }
+
+// Starts one area's build on GitHub now (workflow_dispatch with the area as
+// input). False when there is no token, the cap is reached or GitHub says no;
+// the poller then builds it as before.
+export async function dispatch(db, env, item, fetcher = fetch) {
+  const token = env.ROW_BUILD_TOKEN;
+  if (!token) return false;
+  const api = "https://api.github.com/repos/" + REPO + "/actions/workflows/right-of-way-areas.yml";
+  const headers = { authorization: "Bearer " + token, accept: "application/vnd.github+json", "user-agent": "deep-cuts-game-lab", "x-github-api-version": "2022-11-28" };
+  try {
+    let busy = 0;
+    for (const s of ["in_progress", "queued"]) {
+      const r = await fetcher(api + "/runs?status=" + s + "&per_page=1", { headers });
+      if (!r.ok) return false;
+      busy += (await r.json()).total_count | 0;
+    }
+    // The poller is one of the running jobs.
+    if (busy > BUILDS) return false;
+    const res = await fetcher(api + "/dispatches", {
+      method: "POST",
+      headers: { ...headers, "content-type": "application/json" },
+      body: JSON.stringify({ ref: "main", inputs: { area: JSON.stringify(item) } }),
+    });
+    if (!res.ok) return false;
+    await db.prepare("UPDATE row_areas SET sent = ? WHERE id = ?").bind(Date.now(), item.id).run();
+    return true;
+  } catch {
+    return false;
+  }
+}
+const item = (r) => ({ id: r.id, ring: JSON.parse(r.ring), name: r.name || "", anchors: JSON.parse(r.anchors || "[]"), tries: r.tries });
 
 // GitHub release files, read through the edge cache (fetch with cf cacheTtl).
 export async function releaseFile(id, name, ttl = 30, fetcher = fetch) {
@@ -86,7 +129,7 @@ export async function status(db, id, fetcher = fetch) {
   return { id, state: "queued", name: row.name, ahead: ahead?.n || 0, since: row.created };
 }
 
-export async function request(db, body, who, fetcher = fetch) {
+export async function request(db, body, who, fetcher = fetch, env = {}) {
   const ring = cleanRing(body?.ring);
   if (!ring) return json({ error: "Draw an area inside the lower 48 states." }, 400);
   const size = km2(ring);
@@ -100,8 +143,11 @@ export async function request(db, body, who, fetcher = fetch) {
   await ensure(db);
   const row = await db.prepare("SELECT state, tries FROM row_areas WHERE id = ?").bind(id).first();
   if (row) {
-    if (body?.retry && row.state === "failed")
-      await db.prepare("UPDATE row_areas SET tries = tries + 1, state = 'queued', created = ? WHERE id = ?").bind(Date.now(), id).run();
+    if (body?.retry && row.state === "failed") {
+      await db.prepare("UPDATE row_areas SET tries = tries + 1, state = 'queued', created = ?, sent = NULL WHERE id = ?").bind(Date.now(), id).run();
+      const again = await db.prepare("SELECT id, ring, name, anchors, tries FROM row_areas WHERE id = ?").bind(id).first();
+      if (again) await dispatch(db, env, item(again), fetcher);
+    }
     return json(await status(db, id, fetcher));
   }
   const day = new Date().toISOString().slice(0, 10);
@@ -114,16 +160,18 @@ export async function request(db, body, who, fetcher = fetch) {
     .prepare("INSERT INTO row_areas (id, ring, name, anchors, created, tries, state, who) VALUES (?, ?, ?, ?, ?, 1, 'queued', ?)")
     .bind(id, JSON.stringify(ring), clean(body?.name), JSON.stringify(anchors), Date.now(), tag)
     .run();
+  await dispatch(db, env, { id, ring, name: clean(body?.name), anchors, tries: 1 }, fetcher);
   return json(await status(db, id, fetcher), 201);
 }
 
-// What the build workflow reads: every area still waiting, oldest first.
-// One already built (its release has manifest.json) is marked ready instead.
+// What the build workflow reads: every area still waiting, oldest first, less
+// those the Lab started itself in the last SENT_MS. One already built (its
+// release has manifest.json) is marked ready instead.
 export async function queue(db, fetcher = fetch) {
   await ensure(db);
   const { results } = await db
-    .prepare("SELECT id, ring, name, anchors, tries FROM row_areas WHERE state = 'queued' AND created > ? ORDER BY created LIMIT 10")
-    .bind(Date.now() - 7 * 864e5)
+    .prepare("SELECT id, ring, name, anchors, tries FROM row_areas WHERE state = 'queued' AND created > ? AND (sent IS NULL OR sent < ?) ORDER BY created LIMIT 10")
+    .bind(Date.now() - 7 * 864e5, Date.now() - SENT_MS)
     .all();
   const out = [];
   for (const r of results || []) {
@@ -131,7 +179,7 @@ export async function queue(db, fetcher = fetch) {
       await db.prepare("UPDATE row_areas SET state = 'ready' WHERE id = ?").bind(r.id).run();
       continue;
     }
-    out.push({ id: r.id, ring: JSON.parse(r.ring), name: r.name || "", anchors: JSON.parse(r.anchors || "[]"), tries: r.tries });
+    out.push(item(r));
   }
   return out;
 }
@@ -143,7 +191,7 @@ export async function handle(request_, env, fetcher = fetch) {
   try {
     if (request_.method === "POST") {
       const body = await request_.json().catch(() => null);
-      return await request(db, body, request_.headers.get("cf-connecting-ip"), fetcher);
+      return await request(db, body, request_.headers.get("cf-connecting-ip"), fetcher, env);
     }
     if (url.searchParams.has("queue")) return json(await queue(db, fetcher));
     const id = url.searchParams.get("id");

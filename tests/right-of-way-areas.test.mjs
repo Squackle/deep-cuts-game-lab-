@@ -1,7 +1,9 @@
 // The drawn-area build queue (functions/api/right-of-way/areas.mjs) on a fake D1.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { cleanRing, handle, km2, FILE } from "../functions/api/right-of-way/areas.mjs";
+import { readFileSync } from "node:fs";
+import { cleanRing, handle, km2, FILE, MAX_KM2, BUILDS } from "../functions/api/right-of-way/areas.mjs";
+import * as limits from "../right-of-way/limits.mjs";
 
 function fakeDb() {
   const rows = new Map();
@@ -17,7 +19,8 @@ function fakeDb() {
             rows.set(id, { id, ring, name, anchors, created, tries: 1, state: "queued", who });
           } else if (sql.includes("SET state = 'ready'")) rows.get(args[0]).state = "ready";
           else if (sql.includes("SET state = 'failed'")) rows.get(args[0]).state = "failed";
-          else if (sql.includes("tries = tries + 1")) Object.assign(rows.get(args[1]), { tries: rows.get(args[1]).tries + 1, state: "queued", created: args[0] });
+          else if (sql.includes("tries = tries + 1")) Object.assign(rows.get(args[1]), { tries: rows.get(args[1]).tries + 1, state: "queued", created: args[0], sent: null });
+          else if (sql.includes("SET sent")) rows.get(args[1]).sent = args[0];
         },
         async first() {
           if (sql.includes("WHERE id = ?")) return rows.get(args[0]) || null;
@@ -26,7 +29,7 @@ function fakeDb() {
           return { n: [...rows.values()].filter((r) => r.state === "queued").length };
         },
         async all() {
-          return { results: [...rows.values()].filter((r) => r.state === "queued").sort((a, b) => a.created - b.created) };
+          return { results: [...rows.values()].filter((r) => r.state === "queued" && !(r.sent >= args[1])).sort((a, b) => a.created - b.created) };
         },
       };
       return st;
@@ -97,4 +100,77 @@ test("too big, too many and failed areas", async () => {
   const again = await handle(post({ ring: JSON.parse(db.rows.get(id).ring), retry: true }, "9.9.9.9"), env, github({ "progress.json": { failed: "x", try: 1 } }));
   assert.equal(db.rows.get(id).tries, 2);
   assert.equal((await again.json()).state, "queued");
+});
+
+// A box of about km² square kilometres around lon, lat.
+const square = (lon, lat, km) => {
+  const h = Math.sqrt(km) / 2, dy = h / 110.9, dx = h / (111.32 * Math.cos((lat * Math.PI) / 180));
+  return [[lon - dx, lat - dy], [lon + dx, lat - dy], [lon + dx, lat + dy], [lon - dx, lat + dy]];
+};
+
+test("one size limit for Draw, the Lab queue and the builder", async () => {
+  const draw = readFileSync(new URL("../right-of-way/draw.mjs", import.meta.url), "utf8");
+  assert.match(draw, /from "\.\/limits\.mjs"/);
+  assert.doesNotMatch(draw, /MAX_KM2 = \d/);
+  assert.equal(MAX_KM2, limits.MAX_KM2);
+  const py = readFileSync(new URL("../right-of-way/area.py", import.meta.url), "utf8");
+  assert.match(py, /MAX_KM2 = _limit\('MAX_KM2'\)/);
+  assert.doesNotMatch(py, /^MAX_KM2 = \d/m);
+  // A 140,000 km² drawing (like the Gulf Coast one that hit an old 30,000 cap) queues.
+  const big = square(-90.5, 30.3, 140000);
+  assert.ok(Math.abs(km2(big) - 140000) < 1500);
+  const db = fakeDb();
+  const res = await handle(post({ ring: big, name: "New Orleans area" }), { MANA_DB: db }, github({}));
+  assert.equal(res.status, 201);
+  assert.equal((await res.json()).state, "queued");
+  assert.equal((await handle(post({ ring: square(-90.5, 30.3, 160000) }), { MANA_DB: db }, github({}))).status, 400);
+});
+
+// GitHub's Actions API as the Lab sees it, counting what was asked.
+function actions(busy = 0, ok = true) {
+  const calls = [];
+  const fetcher = async (url, init = {}) => {
+    calls.push({ url, init });
+    const u = new URL(url);
+    if (u.host === "api.github.com" && u.pathname.endsWith("/runs")) return new Response(JSON.stringify({ total_count: u.searchParams.get("status") === "in_progress" ? busy : 0 }));
+    if (u.host === "api.github.com" && u.pathname.endsWith("/dispatches")) return new Response(null, { status: ok ? 204 : 403 });
+    return new Response("no", { status: 404 });
+  };
+  return { calls, fetcher, sent: () => calls.filter((c) => c.url.endsWith("/dispatches")) };
+}
+
+test("with a token the Lab starts each area's build at once", async () => {
+  const db = fakeDb();
+  const gh = actions(1);
+  const env = { MANA_DB: db, ROW_BUILD_TOKEN: "t" };
+  const st = await (await handle(post({ ring: portland, name: "Portland" }), env, gh.fetcher)).json();
+  assert.equal(gh.sent().length, 1);
+  const call = gh.sent()[0];
+  assert.equal(call.init.headers.authorization, "Bearer t");
+  const body = JSON.parse(call.init.body);
+  assert.equal(body.ref, "main");
+  const area = JSON.parse(body.inputs.area);
+  assert.deepEqual([area.id, area.name, area.tries], [st.id, "Portland", 1]);
+  assert.deepEqual(area.ring, portland);
+  // The poller leaves it alone for a while, so it isn't built twice.
+  assert.ok(db.rows.get(st.id).sent > 0);
+  const q = await (await handle(new Request("https://lab.test/x?queue=1"), env, github({}))).json();
+  assert.deepEqual(q, []);
+  // Without a token, past the cap or when GitHub says no, the poller gets it.
+  for (const [e, g] of [[{ MANA_DB: fakeDb() }, actions(0)], [{ MANA_DB: fakeDb(), ROW_BUILD_TOKEN: "t" }, actions(BUILDS + 1)], [{ MANA_DB: fakeDb(), ROW_BUILD_TOKEN: "t" }, actions(0, false)]]) {
+    await handle(post({ ring: portland }), e, g.fetcher);
+    const left = await (await handle(new Request("https://lab.test/x?queue=1"), e, github({}))).json();
+    assert.equal(left.length, 1);
+  }
+});
+
+test("a retried area is started again", async () => {
+  const db = fakeDb();
+  const gh = actions(0);
+  const env = { MANA_DB: db, ROW_BUILD_TOKEN: "t" };
+  const st = await (await handle(post({ ring: portland }), env, gh.fetcher)).json();
+  db.rows.get(st.id).state = "failed";
+  await handle(post({ ring: portland, retry: true }), env, gh.fetcher);
+  assert.equal(gh.sent().length, 2);
+  assert.equal(JSON.parse(JSON.parse(gh.sent()[1].init.body).inputs.area).tries, 2);
 });

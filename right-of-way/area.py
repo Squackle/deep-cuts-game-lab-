@@ -34,10 +34,14 @@ LODES = 'https://lehd.ces.census.gov/data/lodes/LODES8/'
 ACS = 'https://www2.census.gov/programs-surveys/acs/summary_file/2023/table-based-SF/data/5YRData/acsdt5y2023-'
 CACHE = Path(os.environ.get('AREA_CACHE', '/tmp/area-cache'))
 CACHE.mkdir(parents=True, exist_ok=True)
-MAX_KM2 = 150000
-# Past about San Francisco–Los Angeles (8.2M commuters) phones slow down: the whole
-# Northeast (17.9M) drew 8–14 fps on the phone budget. Drawn areas stop at 9.5M.
-MAX_COMMUTERS = 9_500_000
+# The drawn-area limits live in limits.mjs, shared with the Draw screen and the
+# Lab's queue. Past about San Francisco–Los Angeles (8.2M commuters) phones slow
+# down: the whole Northeast (17.9M) drew 8–14 fps on the phone budget.
+def _limit(name):
+    text = (Path(__file__).resolve().parent / 'limits.mjs').read_text()
+    return int(re.search(r'export const ' + name + r' = ([\d_]+);', text).group(1).replace('_', ''))
+MAX_KM2 = _limit('MAX_KM2')
+MAX_COMMUTERS = _limit('MAX_COMMUTERS')
 # Austin fit (area.py docstring): rate $/ft2 = exp(A) * (commuters a km2 + 20) ** B.
 FIT_A, FIT_B = -3.8525, 0.9449
 # Texas Austin and San Antonio metro counties, for the home value the fit is relative to.
