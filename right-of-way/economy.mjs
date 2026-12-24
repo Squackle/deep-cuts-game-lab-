@@ -20,12 +20,12 @@ export const rules = {
   baseCredit: 400,
   creditMonths: 100, // borrow up to about eight years of monthly surplus
   cutAfter: 3, // months below zero before service is cut
-  // The most a network can sink below zero: past it, the state takes over
-  // the rest of what it owes, as states do for transit agencies that run out
-  // of money. Without it the 18% overdraft compounded for ever (Logan, Dec 24
-  // 2026: −$72,159,660B in a Portland game). At least $5B, or ten years of
-  // what the network costs to run.
-  bailout: 5000,
+  // The most a network may owe, loans and overdraft together, is its credit
+  // line (credit() below: $400M plus 100 months of its surplus). Past that
+  // the state takes over the rest, as states do for transit agencies that run
+  // out of money. Without it unpaid interest was borrowed again and
+  // compounded for centuries (Logan, Dec 24 2026: −$72,159,660B in Portland,
+  // then a $26,180B loan in Austin once the overdraft was refinanced).
   cutCost: 0.75,
   cutRides: 0.85,
   premium: [0.05, 0.2, 0.4, 0.3, 0.45], // land value gain next to a mature station
@@ -122,12 +122,19 @@ export function settle(state, results) {
     const l = state.lines[i];
     if (l && t.build) l.granted = (l.granted || 0) + t.build;
   });
+  const surplus = results.net + (results.interest || 0) - (results.build || 0),
+    most = rules.baseCredit + rules.creditMonths * Math.max(0, surplus),
+    owes = (state.debt || 0) + Math.max(0, -state.cash);
+  // Only while broke: a loan taken within credit, with cash in hand, stays.
+  if (owes > most && state.cash < 0) {
+    let over = owes - most;
+    const fromCash = Math.min(over, Math.max(0, -state.cash));
+    state.cash += fromCash;
+    over -= fromCash;
+    state.debt = Math.max(0, (state.debt || 0) - over);
+    notes.push("The state took over $" + ((owes - most) / 1000).toFixed(2) + "B the network couldn't pay");
+  }
   if (state.cash < 0) {
-    const most = Math.max(rules.bailout, 120 * Math.abs(results.ops || 0));
-    if (-state.cash > most) {
-      notes.push("The state took over $" + ((-state.cash - most) / 1000).toFixed(2) + "B of what the network owes");
-      state.cash = -most;
-    }
     state.red = (state.red || 0) + 1;
     if (state.red === 1)
       notes.push("Cash below zero · building paused, overdraft costs 18% a year");

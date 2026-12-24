@@ -479,3 +479,35 @@ test("computer: in the Portland area its money stays real and it saves for high-
   assert.deepEqual(errors, []);
   await context.close();
 });
+
+// Logan's Austin watch, Feb 2636: a $26,180B loan, cash pinned at −$5B, no
+// new line for 400 years. Loaded in that state, the state takes over what it
+// can't pay and the computer builds again.
+test("computer: a city buried in debt recovers and builds again", { timeout: 600000 }, async () => {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  if (access)
+    await context.route(new URL(url).origin + "/**", (route) =>
+      route.continue({ headers: { ...route.request().headers(), ...access } }),
+    );
+  const page = await context.newPage();
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.addInitScript(
+    ([k, v]) => {
+      if (!sessionStorage.getItem("seeded"))
+        localStorage.clear(), localStorage.setItem(k, v), sessionStorage.setItem("seeded", "1");
+    },
+    [WATCH, JSON.stringify({ ...JSON.parse(city), cash: -5000, debt: 26180000, month: 120 })],
+  );
+  await page.goto(url + "?watch");
+  await ready(page);
+  await page.waitForFunction(() => document.querySelector("#jump10"), null, { timeout: 60000 });
+  await page.evaluate(() => document.querySelector("#jump10").click());
+  await page.waitForFunction(() => window.__rightOfWayWatch().month >= 240, null, { timeout: 480000 });
+  const w = await page.evaluate(() => window.__rightOfWayWatch());
+  console.log("DEBT month " + w.month + " cash " + Math.round(w.cash) + " debt " + Math.round(w.debt) + " net " + (w.net ?? 0).toFixed(1) + " built " + w.built.length + " · " + w.say);
+  assert.ok(w.debt < 10000 && w.cash > -1000, "still buried: cash " + w.cash + " debt " + w.debt);
+  assert.ok(w.built.length >= 1, "it builds again");
+  assert.deepEqual(errors, []);
+  await context.close();
+});
