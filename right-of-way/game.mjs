@@ -607,7 +607,7 @@ async function start() {
   // trips.bin: who rides besides commuters (engine.mjs census()); without it
   // only commuters ride.
   const extras = Promise.all((region.buildings || []).map(file)).catch(() => []);
-  const [base, streetMap, zones, od, graph, buildings, rails, noWalk, aero, heights, tripBytes] = await Promise.all(
+  let [base, streetMap, zones, od, graph, buildings, rails, noWalk, aero, heights, tripBytes] = await Promise.all(
     [
       "base.json",
       "road.json",
@@ -632,6 +632,8 @@ async function start() {
   own();
   const others = tripBytes ? new Uint8Array(tripBytes) : null;
   data = census(zones, od, others);
+  // The packed links (data.packed) replace the raw pairs, here and in the worker.
+  od = null;
   // Airport jobs sit at the terminal, not between the runways (airports.mjs).
   gatherJobs(zones, data.home, data.work);
   $("source").innerHTML = mapArea
@@ -672,6 +674,7 @@ async function start() {
   roads.snap([0, 0], 1);
   data.walk = walkGraph(graph, noWalk ? new Uint8Array(noWalk) : null);
   db = ui.db = footprints(joinFootprints(buildings, await extras));
+  buildings = null;
   for (const site of s.sites)
     if (site.legacy) {
       if (site.phase !== "owned")
@@ -696,7 +699,7 @@ async function start() {
       kind: "load",
       tune: { ...tune },
       zones,
-      od,
+      od: data.packed,
       graph: graph.slice(0),
       walk: data.walk,
       old: rails?.old || null,
@@ -707,7 +710,7 @@ async function start() {
       airside: aeroways.airside,
       trips: others,
     });
-    loadData = { kind: "load", tune: { ...tune }, zones, od, trips: others, walk: data.walk, old: rails?.old || null, terrain: ground && region.terrain, heights: ground, aero, airside: aeroways.airside };
+    loadData = { kind: "load", tune: { ...tune }, zones, od: data.packed, trips: others, walk: data.walk, old: rails?.old || null, terrain: ground && region.terrain, heights: ground, aero, airside: aeroways.airside };
     own();
   } catch {
     sim = null;

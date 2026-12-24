@@ -13,12 +13,12 @@ const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || "playwright-c
 const ROOT = new URL("..", import.meta.url).pathname;
 const packs = new Map();
 const targets = process.argv.slice(2).map((a) => {
-  if (a === "austin") return { label: "Austin–San Antonio", query: "?watch" };
+  if (a === "austin") return { label: "Austin–San Antonio", query: "?" + (process.env.ROW_MODE || "watch") };
   const [dir, id0] = a.split("=");
   const id = id0 || JSON.parse(readFileSync(join(dir, "area.json"))).id;
   packs.set(id, dir);
   const meta = JSON.parse(readFileSync(join(dir, "area.json")));
-  return { label: meta.name + " (" + basename(dir) + ")", query: "?area=" + id + "&watch" };
+  return { label: meta.name + " (" + basename(dir) + ")", query: "?area=" + id + "&" + (process.env.ROW_MODE || "watch") };
 });
 const types = { ".html": "text/html", ".mjs": "text/javascript", ".js": "text/javascript", ".css": "text/css", ".json": "application/json", ".svg": "image/svg+xml" };
 const server = createServer((req, res) => {
