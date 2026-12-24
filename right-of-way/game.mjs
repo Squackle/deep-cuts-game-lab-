@@ -1,7 +1,7 @@
 import { demandPanel } from "./demand-ui.mjs";
 import { serviceDesk } from "./service.mjs";
 import { propertyDesk } from "./property.mjs";
-import { budgetPanel, shareText, preference, strategies, milestones as chapters, snapshot as recordAtlas, replay as playAtlas, studyColors } from "./region-plan.mjs";
+import { impacts, phaseOf, budgetPanel, shareText, preference, strategies, milestones as chapters, snapshot as recordAtlas, replay as playAtlas, studyColors } from "./region-plan.mjs";
 import { advance, lease, income, labels } from "./operations.mjs";
 import { movement } from "./movement.mjs";
 let sync;
@@ -36,7 +36,6 @@ import {
   tile,
   distance,
   inside,
-  corridor,
   adoption,
 } from "./engine.mjs";
 import { forecast as forecastPlan, outlook, years } from "./outlook.mjs";
@@ -604,6 +603,7 @@ async function start() {
   // elevation.z.bin: ground heights (terrain.mjs); without it the ground is flat.
   // trips.bin: who rides besides commuters (engine.mjs census()); without it
   // only commuters ride.
+  const extras = Promise.all((region.buildings || []).map(file)).catch(() => []);
   const [base, streetMap, zones, od, graph, buildings, rails, noWalk, aero, heights, tripBytes] = await Promise.all(
     [
       "base.json",
@@ -651,10 +651,10 @@ async function start() {
       ? ' Errand trips and households with no car per tract from the <a href="https://www.census.gov/programs-surveys/acs">ACS 2019–2023</a>; shops, schools and clinics from LODES jobs by sector.'
       : "");
   roads = streets(graph);
-  // Build the street lookup grid while idle, not on the first tap.
-  (window.requestIdleCallback || setTimeout)(() => roads.snap([0, 0], 1));
+  // Finish the street index before handing the map to the player.
+  roads.snap([0, 0], 1);
   data.walk = walkGraph(graph, noWalk ? new Uint8Array(noWalk) : null);
-  db = ui.db = footprints(buildings);
+  db = ui.db = footprints(joinFootprints(buildings, await extras));
   for (const site of s.sites)
     if (site.legacy) {
       if (site.phase !== "owned")
@@ -668,7 +668,7 @@ async function start() {
   splitOld();
   map = createMap(canvas, mapLayers, data, s, ui);
   if (watching) ui.spike = spike;
-  later(buildings);
+
   $("notice").hidden = true;
   sync = movement(map, s, ui);
   try {
@@ -698,39 +698,16 @@ async function start() {
   setup();
   refresh();
 }
-// Outer footprints download once the view reaches past the first corridor, or
-// after 20 seconds, so they never compete with the first load or first pans.
-function later(core) {
-  const since = performance.now();
-  (function look() {
-    const [l, t] = map.world([0, 0]),
-      [r, b] = map.world([canvas.clientWidth, canvas.clientHeight]);
-    if (
-      performance.now() - since > 20000 ||
-      ![[l, t], [r, t], [l, b], [r, b]].every(corridor)
-    )
-      more(core);
-    else setTimeout(look, 1000);
-  })();
-}
-// Footprints beyond the first corridor come in extra files after the game
-// starts. They follow buildings.bin, so every old footprint id stays the same.
-async function more(core) {
-  try {
-    const parts = await Promise.all(region.buildings.map(file));
-    const all = new Uint8Array(
-      parts.reduce((n, b) => n + b.byteLength, core.byteLength),
-    );
-    let at = 0;
-    for (const b of [core, ...parts]) {
-      all.set(new Uint8Array(b), at);
-      at += b.byteLength;
-    }
-    db = ui.db = footprints(all.buffer);
-    map?.buildings();
-  } catch {
-    // The map works without them; outer buildings are just not drawn.
+// Preserve the file order because save games refer to byte offsets.
+function joinFootprints(core, parts) {
+  if (!parts.length) return core;
+  const all = new Uint8Array(parts.reduce((n, b) => n + b.byteLength, core.byteLength));
+  let at = 0;
+  for (const b of [core, ...parts]) {
+    all.set(new Uint8Array(b), at);
+    at += b.byteLength;
   }
+  return all.buffer;
 }
 // Forecasts in the background worker. Each request has an id, and only the newest
 // request may replace results or fill a preview, so slow answers never overwrite
@@ -3641,7 +3618,8 @@ function build() {
   const runs = ready ? grounded(d) : [];
   const surface = runs.length > 0;
   const path = runs.flatMap((r, i) => (i ? [null, ...r] : r));
-  const strip = surface ? path.join(";") + "|" + cleared.size : "";
+  const pathKey = surface ? path.join(";") : "";
+  const strip = surface ? pathKey + "|" + cleared.size : "";
   // The buyout review only changes when the route or clearances change.
   if (strip !== reviewed) {
     reviewed = strip;
@@ -3656,7 +3634,9 @@ function build() {
   const works = line
     ? Math.max(editCost(before, q) - share.saved, shifted * q.rate, 0)
     : Math.max(0, q.cost - share.saved);
-  const sum = works + (review ? review.cost + review.clear : 0);
+  const reserved = surface && !line && s.alternatives?.find(v=>v.option && v.pathKey===pathKey);
+  const credit = reserved ? Math.min(reserved.option,review.land*1.1) : 0;
+  const sum = works + (review ? review.cost + review.clear - credit : 0);
   // New track or stops are built before they carry riders; an edit that only
   // drops stops takes effect at once.
   const adds =
@@ -3910,6 +3890,12 @@ function build() {
     "</p>";
   if(ready && !line && !viewing) appendPanel('<button id="saveStudy" disabled>Save comparison</button> <button id="compareStudy">Projects · '+(s.alternatives?.length||0)+'/3</button>');
   if($("compareStudy"))on("compareStudy",()=>office("Projects"));
+  if (credit) appendPanel('<p>Corridor payment credited · '+money(credit)+'</p>');
+  if (ready && !line && d.mode>=2 && review?.land>0 && !reserved && !viewing && !sandbox)
+    appendPanel('<button id="preserve">Reserve corridor · '+money(review.land*1.1)+'</button><p class="note">Pay land now and protect this alignment from new development. Buildings stay until construction. Exact route only. Removing the study forfeits payment.</p>');
+  if ($("preserve")) $("preserve").disabled=true;
+  if (ready && !instant && adds && runs.length && s.sites.some(v=>v.phase==="open" && !v.spaces))
+    appendPanel('<p>Properties within 100 m of surface, elevated or cut-and-cover works lose 10% of rent during construction.</p>');
   const estimate = (r, plan) => {
     shift(r);
     map.render();
@@ -3918,15 +3904,30 @@ function build() {
       o = judge(r, plan, sum, months);
     $("gainRow").textContent = gain(r);
     if (o) {
+      const study = () => ({
+        line: structuredClone(plan), km:q.km, cost:sum, months,
+        hits: review?.hits.length || 0, month:s.month, riders:o.riders,
+        profit:o.profit, payback:o.payback, gain:r.settled-now().settled,
+      });
       if($("saveStudy")){
         $("saveStudy").disabled=false;
         $("saveStudy").onclick=()=>{
           const plans=s.alternatives||=[];
           if(plans.length>=3){notify("Remove a project to save another.");return office("Projects");}
-          plans.push({line:structuredClone(plan),km:q.km,cost:sum,months,hits:review?.hits.length||0,month:s.month,riders:o.riders,profit:o.profit,payback:o.payback,gain:r.settled-now().settled});
+          plans.push(study());
           save();panel();office("Projects");
         };
       }
+      if ($("preserve")) $("preserve").disabled=false;
+      if ($("preserve")) $("preserve").onclick=()=>{
+        if (grounded(plan).some(v=>crossesSite(v,"surface"))) return notify("A project is already on the alignment.");
+        const option=review.land*1.1;
+        if ((s.alternatives?.length||0)>=3) return notify("Remove a study first.");
+        if (!confirm("Reserve this alignment for "+money(option)+"? Removing it from Projects forfeits the payment.")) return;
+        pay(option,()=>{
+          (s.alternatives ||= []).push({...study(),option,pathKey});
+        });
+      };
       $("pred").textContent = num(o.riders);
       $("profit").textContent = profitText(o);
       $("profit").parentNode.classList.toggle("neg", o.profit < 0);
@@ -4100,6 +4101,7 @@ function build() {
       )
         return;
       pay(sum, () => {
+        if (reserved) {delete reserved.option;delete reserved.pathKey;}
         if (review) demolish(review.hits, track(d));
         if (line) line.fare = d.fare;
         if (!adds) {
@@ -4126,6 +4128,12 @@ function build() {
             km: newKm,
             slow,
           });
+          if (!instant && d.mode>=2 && runs.length) {
+            // Construction next to an occupied property temporarily obstructs access.
+            const affected = s.sites.filter(v=>v.phase==="open" && v.ring && !v.spaces && runs.some(run=>run.some((p,i)=>i && band(run[i-1],p,v.ring,100))));
+            w.disrupted=affected.length;
+            for(const v of affected)v.obstructedUntil=Math.max(w.done,v.obstructedUntil||0);
+          }
           if (instant) {
             // Sandbox: built at once and put on its line straight away.
             w.done = s.month;
@@ -4270,7 +4278,7 @@ function worksPanel() {
             (100 * k).toFixed(1) +
             '%"></i></div><small class="left">' +
             monthsLeft(w) +
-            "</small></div>"
+            "</small>"+(w.disrupted?"<p>"+w.disrupted+" properties · 10% temporary rent loss</p>":"")+"</div>"
           );
         }
         const options = targets(s, w)
@@ -4715,6 +4723,7 @@ function checkout(picks, cost, rails = [], free = 0) {
 const plan = { use: 3, stories: 5, coverage: 55, share: 70 };
 function demolish(hits, ring) {
   for (const v of hits) cleared.add(v.id);
+  s.removedFloor = (s.removedFloor||0) + hits.reduce((n,v)=>n+area(v.ring)*sqft*(v.height || (area(v.ring)*sqft>12000?2:1)),0);
   s.cleared = [...cleared];
   ui.animation = { hits, ring, time: performance.now() };
   ui.review = null;
@@ -6939,6 +6948,7 @@ function office(page = "Demand") {
   if (page === "Budget") budgetPanel(el, s, results, money);
   else if (page === "Service") {
     serviceDesk(el, {
+      graph: data.walk,
       s,
       getStats: () => results.stats,
       getStations: () => results.stations,
@@ -6948,7 +6958,10 @@ function office(page = "Demand") {
       lineName,
       readonly: watching || viewing || !!(daily && over(s)),
     });
-  } else if (page === "History") playAtlas(el, s.atlasYears || [], money);
+  } else if (page === "History") {
+    playAtlas(el, s.atlasYears || [], money);
+    impacts(el,s,results);
+  }
   else if (page === "Demand") {
     demandPanel(el, {
       origin:
@@ -6996,6 +7009,7 @@ function office(page = "Demand") {
             '<section style="border-left:4px solid ' +
             studyColors[i] +
             '"><b>' +
+            (v.option?"Reserved · "+money(v.option)+" · ":"")+
             esc(modes[v.line.mode][0]) +
             " · " +
             v.km.toFixed(1) +
@@ -7031,7 +7045,11 @@ function office(page = "Demand") {
                 i +
                 '">Open in Build</button> <button data-remove="' +
                 i +
-                '">Remove</button>'
+                '">Remove</button>' +
+                (!v.option && v.line.points.length>2 ?
+                  '<p>Phase boundary <select aria-label="Split at station">'+
+                  v.line.points.slice(1,-1).map((p,k)=>'<option value="'+(k+1)+'">'+(k+2)+' · '+esc(placeName(p))+'</option>').join("")+
+                  '</select></p><button data-stage="1">Open phase 1</button> <button data-stage="2">Open phase 2</button>' : '')
               : "") +
             "</section>",
         )
@@ -7042,11 +7060,18 @@ function office(page = "Demand") {
     el.querySelectorAll("[data-remove]").forEach(
       (b) =>
         (b.onclick = () => {
+          if(plans[b.dataset.remove].option&&!confirm("Forfeit this corridor payment and release the reservation?"))return;
           plans.splice(+b.dataset.remove, 1);
           save();
           office(page);
         }),
     );
+    el.querySelectorAll("[data-stage]").forEach(b=>b.onclick=()=>{
+      const section=b.closest("section"), load=section.querySelector("[data-load]");
+      load.dataset.split=section.querySelector("select").value;
+      load.dataset.second=b.dataset.stage;
+      load.click();
+    });
     el.querySelectorAll("[data-load]").forEach(
       (b) =>
         (b.onclick = () => {
@@ -7061,7 +7086,8 @@ function office(page = "Demand") {
             );
           closeOffice();
           resetRoute();
-          Object.assign(d, structuredClone(v.line));
+          const draft = b.dataset.split ? phaseOf(v.line,+b.dataset.split,b.dataset.second==="2") : v.line;
+          Object.assign(d, structuredClone(draft));
           ui.placing = ui.erasing = false;
           ui.confirm = "";
           if (ui.tab !== 0 || collapsed) $("tab0").click();

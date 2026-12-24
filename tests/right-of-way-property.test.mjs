@@ -1,6 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { investments, underwriting } from "../right-of-way/property.mjs";
+import {
+  investments,
+  underwriting,
+  funding,
+  parkingPrices,
+} from "../right-of-way/property.mjs";
 import { rentRoll } from "../right-of-way/market.mjs";
 import { advance, parking } from "../right-of-way/operations.mjs";
 
@@ -83,4 +88,42 @@ test("cash flow projection reflects station maturity, wear and management withou
   assert.equal(a.net, rentRoll(v).net - rentRoll(v).gross * 0.06);
   assert.ok(a.flows[1] > a.flows[0] && a.flows[2] < 3 * a.flows[1]);
   assert.deepEqual(v, before);
+});
+
+test("leaseback removes land, charges across rebuilds and lowers resale", () => {
+  for (const spaces of [0, 100]) {
+    const v = { ...site(), spaces };
+    const state = { month: 12, lines: [] };
+    const before = underwriting(v, state);
+    const [lease] = funding(v, 1);
+    Object.assign(v, lease.patch);
+    const after = underwriting(v, state);
+    assert.ok(lease.credit > 0 && after.exit + lease.credit < before.exit);
+    assert.ok(before.net > after.net);
+    assert.equal(funding(v, 1).length, 0);
+    v.phase = "building";
+    assert.equal(rentRoll(v).net, -v.groundRent);
+  }
+});
+
+test("station grant needs value growth and reserved homes and pays once", () => {
+  const v = { ...site(), workforce: true };
+  assert.equal(funding(v, 1).length, 1);
+  const [lease, grant] = funding(v, 1.4);
+  assert.equal(grant.credit, 0.075);
+  Object.assign(v, lease.patch);
+  assert.equal(funding(v, 1.4)[0].credit, grant.credit);
+  Object.assign(v, grant.patch);
+  assert.deepEqual(funding(v, 1.4), []);
+});
+
+test("parking price trials preserve permits and do not mutate current fee", () => {
+  const v = { ...site(), spaces: 300, fee: 1 };
+  const lot = { line: 0, permits: 100 };
+  const line = { points: [[0, 0]], fare: 1.25 };
+  const prices = parkingPrices(v, lot, [line]);
+  assert.ok(prices[0].cars > prices[2].cars);
+  assert.equal(prices[0].receipts, 0);
+  assert.equal(v.fee, 1);
+  assert.deepEqual(parkingPrices(v, lot, []), []);
 });

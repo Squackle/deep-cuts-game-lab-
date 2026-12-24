@@ -109,6 +109,9 @@ export function validSite(p, s, water) {
     return "Keep the station outside your project.";
   const port = onGrounds(p);
   if (port) return port + " airport land · build beside it.";
+  for (const plan of s.alternatives || [])
+    if (plan.option && grounded(plan.line).some(t=>t.some((v,i)=>i && band(t[i-1],v,p))))
+      return "Reserved transit corridor. Release it in Regional planning to build here.";
   for (const line of s.lines)
     if (
       grounded(line).some((t) => t.some((v, i) => i && band(t[i - 1], v, p)))

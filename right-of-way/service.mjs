@@ -1,5 +1,14 @@
 import { quote, usToday, distance, modes } from "./engine.mjs";
-import { at, key, stationRadius, install, upgrades } from "./service-rules.mjs";
+import { crossingDesk } from "./crossing.mjs";
+import { every, rangeOf } from "./fleet.mjs";
+import {
+  standbyCost,
+  at,
+  key,
+  stationRadius,
+  install,
+  upgrades,
+} from "./service-rules.mjs";
 import { placeName } from "./stations.mjs";
 import { joined, create } from "./lines.mjs";
 import { kindAt } from "./depth.mjs";
@@ -8,7 +17,7 @@ import { fareOf, mult, price } from "./fares.mjs";
 import { tune } from "./settings.mjs";
 
 // Run a second fleet on the existing alignment, retaining every bend. Never
-// bypass a portal. Passing slots are assumed available in this model.
+// bypass a portal. Rail overlays need passing loops on the local line.
 export function limited(line, step, month, owned) {
   const { mode, method, points, legs } = line;
   const draft = {
@@ -48,13 +57,36 @@ export function limited(line, step, month, owned) {
     [0.65, 1, 5, 9, 32][mode] *
     tune.cost *
     (tune.prices === "us" ? usToday.fleet : 1);
-  return { draft, stats };
+  // Plan one passing loop per four skipped rail stops, centered in
+  // each group. Reuse an existing loop anywhere within the group.
+  const loops = [];
+  if (mode >= 2) {
+    const calls = new Set(draft.points);
+    const skipped = points.filter((p) => !calls.has(p));
+    for (let j = 0; j < skipped.length; j += 4) {
+      const group = skipped.slice(j, j + 4);
+      if (!group.some((p) => at(line, p)?.loop))
+        loops.push(group[Math.floor(group.length / 2)]);
+    }
+  }
+  const loopCost = loops.reduce((sum, p) => {
+    const method = kindAt(line, points.indexOf(p) - 1);
+    const factor = { cut: 2, elevated: 2, deep: 3 }[method] ?? 1;
+    return (
+      sum +
+      [0, 0, 5, 9, 22][mode] *
+        factor *
+        tune.cost *
+        (tune.prices === "us" ? (usToday[method] ?? 3) : 1)
+    );
+  }, 0);
+  return { draft, stats, loops, loopCost };
 }
 
 const count = (x) => Math.round(x || 0).toLocaleString("en-US");
 export function serviceDesk(
   el,
-  { s, getStats, getStations, pay, refresh, money, readonly, lineName },
+  { s, getStats, getStations, pay, refresh, money, readonly, lineName, graph },
 ) {
   let i = 0,
     j = 0,
@@ -180,6 +212,81 @@ export function serviceDesk(
         count(mult(line) * 100) +
         "% of the listed fare.",
     );
+    add("h4", "Fleet & reliability");
+    const [lo, hi] = rangeOf(line);
+    const minsNow = every(line);
+    const options = [...new Set([lo, 5, 10, 15, 20, 30, 45, hi, minsNow])]
+      .filter((v) => v >= lo && v <= hi)
+      .sort((a, b) => a - b);
+    choose(
+      "Dispatch",
+      [
+        ["auto", "Automatic · follow demand"],
+        ...options.map((v) => [v, "Hold every " + +v.toFixed(2) + " min"]),
+      ],
+      line.kept ? minsNow : "auto",
+      (v) => {
+        if (v === "auto") delete line.kept;
+        else {
+          line.kept = true;
+          line.every = Number(v);
+        }
+        delete line.trial;
+        delete line.hold;
+        refresh();
+      },
+      readonly,
+    );
+    if (t) {
+      add(
+        "strong",
+        t.fleet +
+          " vehicles · " +
+          t.capacity +
+          " places each · " +
+          money(t.expense) +
+          "/month",
+      );
+      add(
+        "small",
+        (t.breakdowns || 0) +
+          " failures/month · " +
+          money(t.repairs || 0) +
+          " repairs",
+      );
+      choose(
+        "Reserve fleet",
+        [
+          ["off", "No standby"],
+          [
+            "on",
+            "Lease " +
+              Math.ceil(t.fleet / 10) +
+              " spare · ~" +
+              money(standbyCost(t.fleet, modes[line.mode][5])) +
+              "/mo",
+          ],
+        ],
+        line.reserveFleet ? "on" : "off",
+        (v) => {
+          line.reserveFleet = v === "on";
+          refresh();
+        },
+        readonly,
+      );
+      add(
+        "small",
+        "Standby cuts breakdown delays by 75%. Repairs and crowding delays remain.",
+      );
+    }
+    const short = line.points.filter((q) => !at(line, q)?.long);
+    if (short.length > 1)
+      buy(
+        "Extend all " + short.length + " short platforms",
+        upgrades.long[1] * short.length * tune.cost * (line.mode < 2 ? 0.5 : 1),
+        () => short.forEach((q) => install(line, q, "long")),
+      );
+    add("small", upgrades.long[2]);
     add("h4", "Station improvements");
     choose(
       "Platform",
@@ -229,6 +336,17 @@ export function serviceDesk(
       "small",
       "Upgrades apply only to this line at this stop. Access improvements extend catchments in the ridership forecast.",
     );
+    crossingDesk(body, {
+      line,
+      p,
+      pay,
+      money,
+      readonly,
+      s,
+      draw,
+      graph,
+      owned: s.owned,
+    });
     if (line.expressOf != null || s.lines.some((l) => l.expressOf === line.id))
       return;
     add("h4", "Express overlay");
@@ -252,7 +370,7 @@ export function serviceDesk(
     const plan = limited(line, step, s.month, s.owned);
     if (!plan)
       return void add("small", "No eligible stops to skip with this pattern.");
-    const { draft, stats } = plan;
+    const { draft, stats, loops, loopCost } = plan;
     const mins = quote(line, s.owned).times.at(-1) - stats.times.at(-1);
     add(
       "strong",
@@ -264,14 +382,26 @@ export function serviceDesk(
     add("small", draft.points.map(placeName).join(" → "));
     add(
       "small",
-      "Keeps local service and all portal stops. Assumes passing slots. " +
+      "Keeps local service and all portal stops. " +
         stats.fleet +
         " vehicles · " +
         money(stats.expense) +
         "/month to run.",
     );
-    if (mins > 0)
+    if (mins > 0 && loops.length) {
+      add(
+        "small",
+        "Passing loops required at stops " +
+          loops.map((q) => line.points.indexOf(q) + 1).join(", ") +
+          " · one per four skipped stops",
+      );
+      buy("Build passing loops", loopCost, () => {
+        const table = (line.platforms ??= {});
+        for (const q of loops) (table[key(q)] ??= {}).loop = true;
+      });
+    } else if (mins > 0) {
       buy("Launch express", draft.cost, () => s.lines.push(create(s, draft)));
+    }
   }
   draw();
 }

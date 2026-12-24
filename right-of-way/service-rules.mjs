@@ -2,6 +2,11 @@
 // an extension at either end doesn't shift work to a different station.
 export const radius = [800, 950, 1100, 2200, 3000];
 export const upgrades = {
+  long: [
+    "Long platform",
+    2.2,
+    "Extend all platforms to run longer vehicles · 40% more capacity · 19% higher running costs",
+  ],
   access: ["Second entrance", 1.4, "200 m more effective reach"],
   bike: ["Bike hub", 0.28, "350 m more reach via bike access"],
   level: [
@@ -34,4 +39,18 @@ export function install(line, p, item) {
     return;
   const table = (line.platforms ??= {});
   (table[key(p)] ??= {})[item] = true;
+}
+
+// Buy enough long platforms for the current line. A later extension needs
+// the same work at new stops before longer vehicles can use it.
+export function longFleet(line) {
+  return (
+    !!line.platforms &&
+    !!line.points.length &&
+    line.points.every((p) => at(line, p)?.long)
+  );
+}
+export function standbyCost(fleet, hourly) {
+  // Lease and staff reserve vehicles for four hours a day.
+  return (Math.ceil(fleet / 10) * hourly * 120) / 1e6;
 }
