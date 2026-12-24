@@ -67,7 +67,7 @@ let browser;
 test.before(async () => (browser = await chromium.launch()));
 test.after(() => browser?.close());
 
-async function open(opts = {}) {
+async function open(opts = {}, seed = save) {
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, ...opts });
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
@@ -81,7 +81,7 @@ async function open(opts = {}) {
       }
       HTMLCanvasElement.prototype.setPointerCapture = () => {};
     },
-    [KEY, save],
+    [KEY, seed],
   );
   await page.goto(url + "?play");
   await page.waitForFunction(() => /\d/.test(document.querySelector("#rides")?.textContent || ""), null, {
@@ -150,7 +150,11 @@ test("computer: the Stations tab is a table, sorts, and opens a station from the
 });
 
 test("months pass: lines change their vehicles and running costs with riders", async () => {
-  const { page, errors } = await open();
+  // Grants top fares up to a line's running costs (economy.mjs), so the buses
+  // run free here: no grant, and running near empty loses money.
+  const free = JSON.parse(save);
+  for (const l of free.lines) if (l.mode === 0) l.fare = 0;
+  const { page, errors } = await open({}, JSON.stringify(free));
   await page.click("#tab1");
   const before = await page.locator("#panel").innerText();
   await page.click("#sp2");
