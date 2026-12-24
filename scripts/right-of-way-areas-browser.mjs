@@ -100,7 +100,7 @@ for (const [label, size] of sizes) {
     await page.waitForFunction(() => document.querySelector("#d-list button")?.textContent.includes("OR"));
     await page.click("#d-list button");
     const km = await page.textContent("#d-size b");
-    assert.ok(+km.replace(/,/g, "") > 1000 && +km.replace(/,/g, "") < 30000, km);
+    assert.ok(+km.replace(/,/g, "") > 1000 && +km.replace(/,/g, "") < 150000, km);
     assert.equal(await page.isDisabled("#d-go"), false);
     await shot(page, label + "-picked");
     // A region: a band joining two towns, under the limit.
@@ -108,7 +108,7 @@ for (const [label, size] of sizes) {
     await page.waitForFunction(() => [...document.querySelectorAll("#d-list button")].some((b) => b.textContent.includes("Fort Worth")));
     await page.click("#d-list button.region");
     const band = +(await page.textContent("#d-size b")).replace(/,/g, "");
-    assert.ok(band > 3000 && band <= 30000, String(band));
+    assert.ok(band > 3000 && band <= 150000, String(band));
     // Drawing by hand with the pen.
     await page.click("#d-pen");
     const box = await page.locator("#d-map").boundingBox();
@@ -122,6 +122,43 @@ for (const [label, size] of sizes) {
     const drawn = +(await page.textContent("#d-size b")).replace(/,/g, "");
     assert.ok(drawn > 0 && drawn !== band, String(drawn));
     await shot(page, label + "-drawn");
+    // Tap the map to drop a shape, then stretch it like a development lot.
+    await page.click("#d-clear");
+    assert.equal(await page.textContent("#d-size"), "Tap the map");
+    await page.mouse.click(cx, cy);
+    const dropped = +(await page.textContent("#d-size b")).replace(/,/g, "");
+    assert.ok(dropped > 40, String(dropped));
+    assert.equal(await page.isVisible("#d-size .dmeter"), true);
+    const corners = () => page.evaluate(() => document.querySelector("#d-screen").draw.screen());
+    let s = await corners();
+    assert.equal(s.length, 8);
+    const drag = async ([x0, y0], [x1, y1]) => {
+      await page.mouse.move(box.x + x0, box.y + y0);
+      await page.mouse.down();
+      for (let k = 1; k <= 8; k++) await page.mouse.move(box.x + x0 + ((x1 - x0) * k) / 8, box.y + y0 + ((y1 - y0) * k) / 8);
+      await page.mouse.up();
+    };
+    // A corner pulled outward makes it bigger.
+    await drag(s[0], [s[0][0] + 60, s[0][1] + 40]);
+    const stretched = +(await page.textContent("#d-size b")).replace(/,/g, "");
+    assert.ok(stretched > dropped, stretched + " > " + dropped);
+    // A + dot pulled out adds a corner.
+    s = await corners();
+    const mid = [(s[3][0] + s[4][0]) / 2, (s[3][1] + s[4][1]) / 2];
+    await drag(mid, [mid[0] - 50, mid[1]]);
+    assert.equal((await corners()).length, 9);
+    assert.ok(+(await page.textContent("#d-size b")).replace(/,/g, "") > stretched);
+    // Dragging inside moves it without changing its size.
+    const before = await page.textContent("#d-size b");
+    s = await corners();
+    const c0 = [s.reduce((a, p) => a + p[0], 0) / s.length, s.reduce((a, p) => a + p[1], 0) / s.length];
+    await drag(c0, [c0[0] + 30, c0[1] + 20]);
+    const moved = await corners();
+    assert.ok(Math.abs(moved[0][0] - s[0][0] - 30) < 3, "moved " + (moved[0][0] - s[0][0]));
+    // (A shape moved north covers slightly less ground: same degrees, narrower.)
+    const after = +(await page.textContent("#d-size b")).replace(/,/g, "");
+    assert.ok(Math.abs(after / +before.replace(/,/g, "") - 1) < 0.02, before + " → " + after);
+    await shot(page, label + "-stretched");
     // Back to Portland and build it.
     await page.fill("#d-q", "portland or");
     await page.waitForSelector("#d-list:not([hidden]) button");

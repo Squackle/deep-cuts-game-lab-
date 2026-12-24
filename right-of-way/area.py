@@ -34,7 +34,10 @@ LODES = 'https://lehd.ces.census.gov/data/lodes/LODES8/'
 ACS = 'https://www2.census.gov/programs-surveys/acs/summary_file/2023/table-based-SF/data/5YRData/acsdt5y2023-'
 CACHE = Path(os.environ.get('AREA_CACHE', '/tmp/area-cache'))
 CACHE.mkdir(parents=True, exist_ok=True)
-MAX_KM2 = 30000
+MAX_KM2 = 150000
+# Past about San Francisco–Los Angeles (8.2M commuters) phones slow down: the whole
+# Northeast (17.9M) drew 8–14 fps on the phone budget. Drawn areas stop at 9.5M.
+MAX_COMMUTERS = 9_500_000
 # Austin fit (area.py docstring): rate $/ft2 = exp(A) * (commuters a km2 + 20) ** B.
 FIT_A, FIT_B = -3.8525, 0.9449
 # Texas Austin and San Antonio metro counties, for the home value the fit is relative to.
@@ -715,6 +718,9 @@ def build(aid, ring, name='', anchors=None, geom=None, stats_only=False, cap=Non
     print('area', aid, name, round(km2), 'km2 states', states, 'counties', len(cnt), 'towns', len(town), flush=True)
     progress(steps[1], 1, len(steps), out)
     cells, loc, home, work = demand(area, states, out)
+    people = sum(home.values())
+    if not cap and people > MAX_COMMUTERS:
+        raise SystemExit(f'too many people: {people / 1e6:.1f}M commuters, the limit is {MAX_COMMUTERS / 1e6:.1f}M. Draw a smaller area')
     if stats_only:
         print('STATS', json.dumps({'id': aid, 'name': name, 'km2': round(km2), 'zones': len(cells), 'pairs': area.npairs, 'commuters': sum(home.values()), 'states': states, 'counties': len(cnt), 'bytes': Path(out, 'commutes.z.bin').stat().st_size}), flush=True)
         return

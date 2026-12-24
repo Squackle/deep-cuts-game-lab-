@@ -22,6 +22,23 @@ if (wantsMenu(location.search, location.hash)) {
       document.getElementById("where").textContent = name;
       document.getElementById("notice").textContent = "Loading " + name + " streets, buildings & commutes…";
       document.getElementById("center").title = "Return to " + (globalThis.__rowArea.region.towns[0]?.[0] || name);
+      // A big map takes a while: a scene and light lines until the game shows.
+      const { art, rotate } = await import("./loading.mjs");
+      const cover = document.createElement("div");
+      cover.id = "aload";
+      cover.setAttribute("role", "status");
+      cover.innerHTML = art() + "<b></b><p></p>";
+      cover.querySelector("b").textContent = name;
+      document.body.append(cover);
+      const stop = rotate(cover.querySelector("p")),
+        notice = document.getElementById("notice");
+      const done = () => {
+        stop();
+        cover.classList.add("gone");
+        setTimeout(() => cover.remove(), 600);
+      };
+      new MutationObserver((_, o) => notice.hidden && (o.disconnect(), done())).observe(notice, { attributes: true, attributeFilter: ["hidden"] });
+      setTimeout(done, 240000); // never cover a map that failed to load for good
     } catch {
       ready = false;
       const n = document.getElementById("notice");

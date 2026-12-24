@@ -4,7 +4,19 @@
 // shows how the build goes until the map is ready to play (?area=<id>).
 // US outline: us-map.json; towns: us-places.json (both from area.py us).
 
-export const MAX_KM2 = 30000;
+import { art, rotate } from "./loading.mjs";
+
+export const MAX_KM2 = 150000;
+// People too: past about 21M living in its towns a map slows phones down (area.py
+// stops at 9.5M commuters). Town populations (us-places.json) stand in for that:
+// San Francisco–LA is 19M (8.2M commuters, smooth), the Northeast 24M (17.9M, slow).
+export const MAX_PEOPLE = 21_000_000;
+export function peopleIn(ring, places) {
+  let w = 180, e = -180, s = 90, n = -90, sum = 0;
+  for (const [x, y] of ring) (w = Math.min(w, x)), (e = Math.max(e, x)), (s = Math.min(s, y)), (n = Math.max(n, y));
+  for (const p of places) if (p[2] >= w && p[2] <= e && p[3] >= s && p[3] <= n && inRing(ring, [p[2], p[3]])) sum += p[4];
+  return sum;
+}
 export const listKey = "right-of-way.areas.1";
 const API = "/api/right-of-way/areas";
 
@@ -78,8 +90,9 @@ export function nameFor(ring, places) {
 export function around([lon, lat], people) {
   const r = Math.min(45, Math.max(12, 12 + 18 * Math.sqrt(people / 1e6))),
     c = Math.cos((lat * Math.PI) / 180);
-  return Array.from({ length: 40 }, (_, k) => {
-    const t = (k / 40) * 2 * Math.PI;
+  // 16 corners: round enough, and few enough to drag.
+  return Array.from({ length: 16 }, (_, k) => {
+    const t = (k / 16) * 2 * Math.PI;
     return [lon + (r * Math.cos(t)) / (K * c), lat + (r * Math.sin(t)) / 110.9];
   }).map(round3);
 }
@@ -96,8 +109,8 @@ export function band(a, b) {
     uy = (by - ay) / len,
     pts = [];
   const cap = ([x, y], from) => {
-    for (let k = 0; k <= 16; k++) {
-      const t = from + (k / 16) * Math.PI;
+    for (let k = 0; k <= 6; k++) {
+      const t = from + (k / 6) * Math.PI;
       pts.push([x + w * Math.cos(t), y + w * Math.sin(t)]);
     }
   };
@@ -131,6 +144,16 @@ export function simplify(pts, tol) {
     }
   }
   return pts.filter((_, k) => keep[k]);
+}
+// + dots at each edge's middle when the edge is long enough on screen (lot.mjs).
+function mids(screen, r) {
+  const out = [];
+  for (let i = 0; i < screen.length; i++) {
+    const a = screen[i],
+      b = screen[(i + 1) % screen.length];
+    if (Math.hypot(b[0] - a[0], b[1] - a[1]) >= r * 4.5) out.push({ i, p: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2] });
+  }
+  return out;
 }
 const inRing = (ring, [x, y]) => {
   let yes = false;
@@ -192,6 +215,7 @@ const svg = (d, s = 22) =>
   '<svg aria-hidden="true" width="' + s + '" height="' + s + '" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="' + d + '"/></svg>';
 const penPath = "M4 20l4-1 11-11-3-3L5 16zM14 6l3 3";
 const play = "M7 4l13 8-13 8z";
+const person = "M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0";
 const steps = { starting: "Starting", places: "Towns", commutes: "Commutes", trips: "Trips", "roads and water": "Roads", streets: "Streets", buildings: "Buildings", "rail and airports": "Rail · airports", "city limits": "City limits", terrain: "Terrain", done: "Ready" };
 
 // The Draw screen inside the menu. open(id) shows a build already asked for.
@@ -202,6 +226,8 @@ export function openDraw({ el, store = localStorage, go = (u) => location.assign
     '<canvas id="d-map" aria-label="Map of the US"></canvas>' +
     '<div class="dbar"><button id="d-pen" class="mround" title="Draw round an area" aria-label="Draw round an area" aria-pressed="false">' +
     svg(penPath) +
+    '</button><button id="d-clear" class="mround" title="Clear" aria-label="Clear the shape" hidden>' +
+    svg("M6 6l12 12M18 6L6 18") +
     '</button><div id="d-size"></div><button id="d-go" class="primary" disabled>' +
     svg("M12 3v12M6 9l6 6 6-6M4 21h16") +
     "<span>Build</span></button></div>" +
@@ -215,7 +241,9 @@ export function openDraw({ el, store = localStorage, go = (u) => location.assign
     anchors = [],
     drawing = null,
     pen = false,
-    timer = 0;
+    timer = 0,
+    stopLines = () => {},
+    crowded = false;
   // View: centre lon/lat and px per degree of latitude.
   const view = { lon: -97, lat: 38.5, z: 9 };
   const cosv = () => Math.cos((view.lat * Math.PI) / 180);
@@ -282,7 +310,7 @@ export function openDraw({ el, store = localStorage, go = (u) => location.assign
     }
     const pts = drawing || ring;
     if (pts.length > 1) {
-      const over = km2(pts) > MAX_KM2;
+      const over = km2(pts) > MAX_KM2 || (!drawing && crowded);
       g.beginPath();
       pts.forEach((p, i) => (i ? g.lineTo(...toPx(p)) : g.moveTo(...toPx(p))));
       if (!drawing) g.closePath();
@@ -291,33 +319,140 @@ export function openDraw({ el, store = localStorage, go = (u) => location.assign
       g.lineWidth = 2.5;
       if (!drawing) g.fill();
       g.stroke();
+      // Corners and + dots while the shape can be stretched.
+      if (!drawing && !el.classList.contains("following") && ring.length > 2) {
+        const s = ring.map(toPx);
+        g.fillStyle = "#fff";
+        g.strokeStyle = over ? "#ff5a50" : "#ff693d";
+        g.lineWidth = 2;
+        for (const [x, y] of s) {
+          g.beginPath();
+          g.arc(x, y, 6, 0, 7);
+          g.fill();
+          g.stroke();
+        }
+        // + dots: small orange rings with a cross, apart from the grey town dots.
+        g.lineWidth = 1.6;
+        for (const m of mids(s, 11)) {
+          const [x, y] = m.p;
+          g.fillStyle = "#1d2f38";
+          g.beginPath();
+          g.arc(x, y, 5.5, 0, 7);
+          g.fill();
+          g.stroke();
+          g.beginPath();
+          g.moveTo(x - 2.6, y);
+          g.lineTo(x + 2.6, y);
+          g.moveTo(x, y - 2.6);
+          g.lineTo(x, y + 2.6);
+          g.stroke();
+        }
+      }
     }
   }
   function setRing(r, n = "", a = []) {
     ring = r;
     name = n;
     anchors = a;
-    const k = km2(ring),
-      over = k > MAX_KM2;
-    $("d-size").innerHTML = ring.length
-      ? '<b class="' + (over ? "over" : "") + '">' + Math.round(k).toLocaleString("en-US") + "</b><small> / " + MAX_KM2.toLocaleString("en-US") + " km²</small>"
-      : "";
-    $("d-go").disabled = !ring.length || over || k < 40;
+    meter();
     paint();
   }
+  // Size against the limit, live while a shape is stretched.
+  function meter() {
+    const k = km2(ring),
+      n = ring.length > 2 ? peopleIn(ring, places) : 0,
+      crowd = n / MAX_PEOPLE > k / MAX_KM2,
+      over = k > MAX_KM2 || n > MAX_PEOPLE,
+      _ = (crowded = n > MAX_PEOPLE),
+      f = Math.min(1, Math.max(k / MAX_KM2, n / MAX_PEOPLE));
+    // The meter fills by whichever limit is closer: ground or people.
+    $("d-size").innerHTML = ring.length
+      ? '<b class="' + (k > MAX_KM2 ? "over" : "") + '">' + Math.round(k).toLocaleString("en-US") + "</b><small> / " + MAX_KM2.toLocaleString("en-US") + " km²</small>" +
+        // People show only once they, not ground, are close to the limit.
+        (crowd && n > MAX_PEOPLE / 2
+          ? ' <span class="dpeople' + (n > MAX_PEOPLE ? " over" : "") + '">' + svg(person, 13) + short(n) + "<small> / " + short(MAX_PEOPLE) + "</small></span>"
+          : "") +
+        '<i class="dmeter' + (over ? " over" : f > 0.8 ? " near" : "") + '"><u style="width:' + (100 * f).toFixed(1) + '%"></u></i>'
+      : '<small class="dhint">Tap the map</small>';
+    $("d-clear").hidden = !ring.length;
+    $("d-go").disabled = !ring.length || over || k < 40;
+  }
 
-  // Pointer: drag pans (or draws with the pen), wheel and pinch zoom.
+  // Pointer. A tap on empty map drops a shape there, like a development lot:
+  // drag a corner to stretch it, drag a + dot to add a corner, drag inside to
+  // move it, hold a corner to remove it. Elsewhere a drag pans; the pen draws
+  // round an area by hand; two fingers or the wheel zoom.
   const touches = new Map();
-  let pinch = null;
+  let pinch = null,
+    edit = null,
+    held = 0;
+  const grab = (e) => (e.pointerType === "mouse" ? 11 : 22);
+  function hitShape(q, r) {
+    if (ring.length < 3) return null;
+    const s = ring.map(toPx);
+    let best = null,
+      near = r;
+    s.forEach((p, i) => {
+      const d = Math.hypot(p[0] - q[0], p[1] - q[1]);
+      if (d < near) (near = d), (best = { kind: "corner", i });
+    });
+    if (best) return best;
+    near = r * 0.9;
+    for (const m of mids(s, r)) {
+      const d = Math.hypot(m.p[0] - q[0], m.p[1] - q[1]);
+      if (d < near) (near = d), (best = { kind: "mid", i: m.i });
+    }
+    return best || (inRing(s, q) ? { kind: "body" } : null);
+  }
+  // Commit an edit: tidy the points, name the shape, update the meter.
+  function settle() {
+    const r = ring.map(round3);
+    const n = nameFor(r, places);
+    setRing(r, n.name, n.anchors);
+  }
+  function drop(q) {
+    // About 70 px across on screen, 5 to 40 km from the middle.
+    const [lon, lat] = toLl(q),
+      c = Math.cos((lat * Math.PI) / 180),
+      km = Math.max(5, Math.min(40, (70 / view.z) * 110.9));
+    ring = Array.from({ length: 8 }, (_, k) => {
+      const a = ((k + 0.5) / 8) * 2 * Math.PI;
+      return [lon + (km * Math.cos(a)) / (K * c), lat + (km * Math.sin(a)) / 110.9];
+    });
+    settle();
+  }
   canvas.onpointerdown = (e) => {
     canvas.setPointerCapture(e.pointerId);
-    touches.set(e.pointerId, [e.offsetX, e.offsetY]);
+    const q = [e.offsetX, e.offsetY];
+    touches.set(e.pointerId, q);
+    clearTimeout(held);
     if (touches.size === 2) {
       drawing = null;
+      edit = null;
       const [a, b] = [...touches.values()];
       pinch = { d: Math.hypot(a[0] - b[0], a[1] - b[1]), z: view.z, mid: toLl([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]) };
-    } else if (pen) drawing = [toLl([e.offsetX, e.offsetY])];
+      return;
+    }
+    if (pen) return void (drawing = [toLl(q)]);
+    if (el.classList.contains("following")) return void (edit = { kind: "pan", at: q });
+    const h = hitShape(q, grab(e));
+    edit = { ...(h || { kind: "pan" }), at: q, moved: false, ring0: ring };
+    if (h?.kind === "corner")
+      held = setTimeout(() => {
+        if (edit && !edit.moved && ring.length > 3) {
+          ring = ring.filter((_, k) => k !== h.i);
+          edit = null;
+          settle();
+        }
+      }, 550);
+    if (e.button === 2 && h?.kind === "corner" && ring.length > 3) {
+      e.preventDefault();
+      ring = ring.filter((_, k) => k !== h.i);
+      edit = null;
+      settle();
+    }
   };
+  canvas.oncontextmenu = (e) => e.preventDefault();
   canvas.onpointermove = (e) => {
     const last = touches.get(e.pointerId);
     if (!last) return;
@@ -330,14 +465,30 @@ export function openDraw({ el, store = localStorage, go = (u) => location.assign
       view.lon += pinch.mid[0] - lon;
       view.lat += pinch.mid[1] - lat;
     } else if (drawing) drawing.push(toLl(now));
-    else {
-      view.lon -= (now[0] - last[0]) / (view.z * cosv());
-      view.lat += (now[1] - last[1]) / view.z;
+    else if (edit) {
+      if (!edit.moved && Math.hypot(now[0] - edit.at[0], now[1] - edit.at[1]) < 6) return;
+      edit.moved = true;
+      clearTimeout(held);
+      if (edit.kind === "mid") {
+        ring = [...ring.slice(0, edit.i + 1), toLl(now), ...ring.slice(edit.i + 1)];
+        edit = { kind: "corner", i: edit.i + 1, at: now, moved: true };
+      }
+      if (edit.kind === "corner" && ring.length < 400) ring = ring.map((p, k) => (k === edit.i ? toLl(now) : p));
+      else if (edit.kind === "body") {
+        const [a, b] = toLl(edit.at),
+          [c, d] = toLl(now);
+        ring = edit.ring0.map(([x, y]) => [x + c - a, y + d - b]);
+      } else if (edit.kind === "pan") {
+        view.lon -= (now[0] - last[0]) / (view.z * cosv());
+        view.lat += (now[1] - last[1]) / view.z;
+      }
+      if (edit.kind !== "pan") meter();
     }
     paint();
   };
   canvas.onpointerup = canvas.onpointercancel = (e) => {
     touches.delete(e.pointerId);
+    clearTimeout(held);
     if (touches.size < 2) pinch = null;
     if (drawing && touches.size === 0) {
       const r = simplify(drawing, 1.5 / view.z).map(round3);
@@ -347,7 +498,13 @@ export function openDraw({ el, store = localStorage, go = (u) => location.assign
         const n = nameFor(r, places);
         setRing(r.slice(0, 400), n.name, n.anchors);
       } else paint();
+      return;
     }
+    if (!edit || touches.size) return;
+    const was = edit;
+    edit = null;
+    if (was.kind === "pan" && !was.moved && e.type === "pointerup" && !ring.length && !el.classList.contains("following")) drop([e.offsetX, e.offsetY]);
+    else if (was.moved && was.kind !== "pan") settle();
   };
   canvas.onwheel = (e) => {
     e.preventDefault();
@@ -364,8 +521,10 @@ export function openDraw({ el, store = localStorage, go = (u) => location.assign
     canvas.classList.toggle("pen", on);
   }
   $("d-pen").onclick = () => setPen(!pen);
+  $("d-clear").onclick = () => (($("d-q").value = ""), setRing([]));
   $("d-back").onclick = () => {
     clearTimeout(timer);
+    stopLines();
     onClose?.();
   };
 
@@ -452,7 +611,16 @@ export function openDraw({ el, store = localStorage, go = (u) => location.assign
               : st.state === "offline"
                 ? "Can't reach the Lab. Trying again."
                 : "Not found";
-    box.innerHTML =
+    // While it waits or builds: the little scene and a light line above the bar.
+    const busy = st.state === "queued" || st.state === "building" || st.state === "offline";
+    if (busy && !$("d-load")) {
+      box.innerHTML = '<div id="d-load">' + art() + '<p id="d-line"></p></div><div id="d-row"></div>';
+      stopLines = rotate($("d-line"));
+    } else if (!busy && $("d-load")) {
+      stopLines();
+      box.innerHTML = '<div id="d-row"></div>';
+    } else if (!$("d-row")) box.innerHTML = '<div id="d-row"></div>';
+    $("d-row").innerHTML =
       '<div class="dprog' + (st.state === "queued" || st.state === "offline" ? " wait" : "") + '"><b>' +
       esc(st.name || name || "Your map") +
       "</b><small>" +
@@ -498,6 +666,7 @@ export function openDraw({ el, store = localStorage, go = (u) => location.assign
   // changes its height, as does turning a phone).
   new ResizeObserver(() => (size(), paint())).observe(canvas);
   size();
+  meter();
   if (watching) {
     const mine = readList(store).find((a) => a.id === watching);
     if (mine?.ring) (ring = mine.full || mine.ring), (name = mine.name), fit(ring);
@@ -515,5 +684,7 @@ export function openDraw({ el, store = localStorage, go = (u) => location.assign
       if ($("d-q").value) $("d-q").oninput();
     })
     .catch(() => {});
-  return { pick: pickHit, setRing, stop: () => clearTimeout(timer), get ring() { return ring; } };
+  const api = { pick: pickHit, setRing, stop: () => (clearTimeout(timer), stopLines()), get ring() { return ring; }, screen: () => ring.map(toPx) };
+  el.draw = api; // for the browser checks
+  return api;
 }
