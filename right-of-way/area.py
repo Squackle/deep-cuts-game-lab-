@@ -316,7 +316,7 @@ def rates(area, cells, home, work, loc, tracts, reference, regional=None):
     """Land $/ft2 per 2 km cell: the Austin density fit times local home values (docstring)."""
     dens = Counter()
     for i, (x, y) in enumerate(cells):
-        dens[x // 2000, y // 2000] += home[i] + work[i]
+        dens[x // 2000, y // 2000] += home[x, y] + work[x, y]
     # Median home value per 2 km cell, from the tracts of the blocks in it.
     tv = defaultdict(list)
     for blk, (x, y) in loc.items():
@@ -638,14 +638,24 @@ def neighbourhoods(area):
     else:
         return []
     rank = {'suburb': 0, 'quarter': 1, 'neighbourhood': 2}
-    out = []
+    # Every kept one, most important first (a cut picks its own from these).
+    area.places = []
     for el in sorted(data.get('elements', []), key=lambda v: rank.get(v['tags'].get('place'), 3)):
         x, y = area.xy(el['lon'], el['lat'])
-        name = el['tags']['name'][:40]
-        if not area.keep(x, y) or any(math.dist((x, y), o[1:]) < 700 or o[0] == name for o in out): continue
-        out.append([name, x, y])
+        if area.keep(x, y): area.places.append([el['tags']['name'][:40], x, y])
+    out = pick_labels(area.places)
     print('neighbourhoods', len(out), flush=True)
-    return out[:400]
+    return out
+
+
+def pick_labels(places):
+    """Names at least 700 m apart and not repeated, the first 400 (cut.mjs does the same)."""
+    out = []
+    for name, x, y in places:
+        if any(math.dist((x, y), o[1:]) < 700 or o[0] == name for o in out): continue
+        out.append([name, x, y])
+        if len(out) == 400: break
+    return out
 
 
 def limits(area, states, out):
@@ -786,7 +796,7 @@ def write_tiles(area, out, cnt, town, found, fields, runways, hoods, feeds, grou
     index = {
         'v': 1, 'tile': T, 'tiles': names, 'districts': [v for d in kept for v in d],
         'frame': {'origin': [area.lon0, area.lat0], **area.stats}, 'zones': len(zones), 'wide': area.wide,
-        'towns': town, 'runways': runways, 'fields': fields, 'airports': found, 'labels': hoods, 'feeds': feeds,
+        'towns': town, 'runways': runways, 'fields': fields, 'airports': found, 'labels': getattr(area, 'places', hoods), 'feeds': feeds,
         'counties': counties, 'terrain': ground,
     }
     Path(out, 'cut-index.json').write_text(json.dumps(index, separators=(',', ':')))

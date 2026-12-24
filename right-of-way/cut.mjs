@@ -246,8 +246,16 @@ export function cut(index, tiles, ring, { id, name = "", anchors = null, regionI
   const ringXY = pts.map(([x, y]) => [pyRound(x), pyRound(y)]);
   let l = Infinity, t = Infinity, r = -Infinity, b = -Infinity, area2 = 0;
   for (const [x, y] of ringXY) (l = Math.min(l, x)), (t = Math.min(t, y)), (r = Math.max(r, x)), (b = Math.max(b, y));
-  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) area2 += pts[j][0] * pts[i][1] - pts[i][0] * pts[j][1];
-  const km2 = Math.round(Math.abs(area2) / 2 / 1e6),
+  // area.py measures the size in the shape's own layout (origin at its middle).
+  let cx = 0, cy = 0, a2 = 0;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const c = ring[j][0] * ring[i][1] - ring[i][0] * ring[j][1];
+    (a2 += c), (cx += (ring[j][0] + ring[i][0]) * c), (cy += (ring[j][1] + ring[i][1]) * c);
+  }
+  const own = frame([cx / (3 * a2), cy / (3 * a2)]),
+    mine = ring.map(([lon, lat]) => own.xy(lon, lat));
+  for (let i = 0, j = mine.length - 1; i < mine.length; j = i++) area2 += mine[j][0] * mine[i][1] - mine[i][0] * mine[j][1];
+  const km2 = pyRound(Math.abs(area2) / 2 / 1e6),
     bounds = [l, t, r, b];
   let terrain = null,
     elevation = null;
@@ -283,11 +291,17 @@ export function cut(index, tiles, ring, { id, name = "", anchors = null, regionI
     }
   }
   let aeroOut = null;
-  if (aero) {
+  if (aero && runways.length) {
     const first = (rg) => kept(rg[0], rg[1]);
     aeroOut = { grounds: aero.grounds.filter((g) => codes.has(g.code)), buildings: aero.buildings.filter(first), aprons: aero.aprons.filter(first) };
   }
-  const labels = (index.labels || []).filter((v) => kept(v[1], v[2]));
+  // Neighbourhood names, as area.py pick_labels(): 700 m apart, no repeats, 400 at most.
+  const labels = [];
+  for (const [n, x, y] of index.labels || []) {
+    if (!kept(x, y) || labels.some((o) => Math.hypot(x - o[1], y - o[2]) < 700 || o[0] === n)) continue;
+    labels.push([n, x, y]);
+    if (labels.length === 400) break;
+  }
   const states = [...new Set(counties.map((c) => c.slice(-2)))];
   const area = {
     id,
