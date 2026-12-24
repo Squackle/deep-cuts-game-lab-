@@ -1,0 +1,53 @@
+#propertyDesk details {
+  margin: 12px 0;
+  border-radius: 10px;
+  background: #eef5f3;
+  font-size: 13px;
+}
+#propertyDesk summary {
+  cursor: pointer;
+  padding: 12px;
+  font-weight: 750;
+  color: #13695b;
+}
+#propertyDesk .assetBody {
+  padding: 0 12px 12px;
+}
+#propertyDesk :is(select, button) {
+  width: 100%;
+  margin: 8px 0;
+  white-space: normal;
+}
+#propertyDesk .assetPair {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 3px;
+  padding: 2px 0;
+  font-variant-numeric: tabular-nums;
+}
+#propertyDesk h4 {
+  margin: 12px 0 6px;
+}
+#propertyDesk .assetChart {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  border-radius: 8px;
+  background: #173a43;
+  color: #c3dcd8;
+  text-align: center;
+  padding: 9px 0;
+}
+#propertyDesk .assetChart span {
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+#propertyDesk .assetChart b {
+  display: block;
+  color: white;
+}
+#propertyDesk p {
+  font-size: 12px;
+  margin: 5px 0;
+  color: #3c565c;
+}

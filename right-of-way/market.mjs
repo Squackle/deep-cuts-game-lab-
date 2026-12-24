@@ -98,6 +98,14 @@ export function rebuild(site, month = 0) {
   site.term = 12;
 }
 
+// A permanent housing agreement reserves whole homes at 70% of market.
+// Restricted units stay let even during a downturn. Single-use housing only.
+export function reserved(site) {
+  return site.workforce && [0, 5].includes(site.plan?.use) && site.homes >= 5
+    ? Math.floor(site.homes / 5) / site.homes
+    : 0;
+}
+
 // What a site earns this month. m: its area from the forecast ({used}).
 // gross: rent collected; upkeep and tax are costs; net what is left.
 export function rentRoll(site, uplift = 1, m = null, month = 0) {
@@ -111,10 +119,10 @@ export function rentRoll(site, uplift = 1, m = null, month = 0) {
   const full = (site.rent || 0) / market.noi,
     c = condition(site, month),
     { level } = fit(m?.used ?? 0.5),
+    guaranteed = reserved(site),
     gross =
       full *
-      (site.occupancy ?? 1) *
-      (site.price ?? 1) *
+      (Math.max(0, (site.occupancy ?? 1) - guaranteed) * (site.price ?? 1) + guaranteed * 0.7) *
       uplift *
       level *
       c *
@@ -123,7 +131,7 @@ export function rentRoll(site, uplift = 1, m = null, month = 0) {
       // Sky bridges to neighbours: +3% each, two at most (game.mjs).
       (1 + 0.03 * Math.min(2, site.bridges || 0)) *
       cycle(month),
-    upkeep = full * market.upkeep,
+    upkeep = full * market.upkeep * (site.efficient ? 0.75 : 1),
     tax = ((land + (site.spent || 0) * c) * market.tax) / 12;
   return { gross, upkeep, tax, net: gross - upkeep - tax };
 }

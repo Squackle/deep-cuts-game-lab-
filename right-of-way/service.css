@@ -1,0 +1,38 @@
+.service-desk {
+  display: grid;
+  gap: 7px;
+  grid-template-columns: minmax(0, 1fr);
+  font-size: 13px;
+}
+.service-desk h4 {
+  margin: 8px 0 0;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+  font-size: 15px;
+}
+.service-desk label {
+  display: grid;
+  gap: 3px;
+  font-weight: 600;
+}
+.service-desk select {
+  min-width: 0;
+  width: 100%;
+}
+.service-desk meter {
+  width: 100%;
+  height: 12px;
+}
+.service-desk small {
+  font-size: 12px;
+  opacity: 0.84;
+}
+.service-desk button {
+  margin-top: 4px;
+  background: #e7f5f0;
+  color: #115649;
+  border: 1px solid #b4ddd0;
+}
+.service-desk button:enabled:hover {
+  background: #d2efe5;
+}

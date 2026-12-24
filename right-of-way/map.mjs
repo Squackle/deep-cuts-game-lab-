@@ -1,3 +1,4 @@
+import { studyColors } from "./region-plan.mjs";
 import { inside, radius as reachOf, service, tile } from "./engine.mjs";
 import { corridors, owns, priceOf } from "./corridors.mjs";
 import { track } from "./lines.mjs";
@@ -956,25 +957,78 @@ export function createMap(canvas, geo, data, s, ui) {
     }
     g.textAlign = "start";
   }
-  // Watch: each goal city at its downtown, ticked once half its residents
-  // live within 800 m of a stop and half can reach its downtown in 45
-  // minutes, else both shares so far (Logan, Dec 24 2026: the city checkoff
-  // looked broken).
+  // Avoid measuring the DOM in the paint loop. The thinking panel sits
+  // in the upper left, with its height changing as decisions come in.
+  let panelHeight = 0;
+  const thinking = document.getElementById("think");
+  if (thinking && typeof ResizeObserver !== "undefined")
+    new ResizeObserver(([entry]) => {
+      panelHeight = entry.contentRect.height;
+      render();
+    }).observe(thinking);
   function cityMarks() {
+    g.save();
     g.font = "bold 11px system-ui";
     g.textAlign = "center";
+    const occupied = [];
     for (const v of ui.cityGoals) {
-      const [x, y] = sp(v.p),
-        t = v.ok ? "✓ " + v.name : v.name + " · " + v.near + " near · " + v.fast + " in 45",
-        w = g.measureText(t).width + 12;
-      g.fillStyle = v.ok ? "#18a46fe6" : "#132d38d9";
-      g.beginPath();
-      g.roundRect(x - w / 2, y - 30, w, 17, 8);
-      g.fill();
-      g.fillStyle = "#fff";
-      g.fillText(t, x, y - 18);
+      const [x, y] = sp(v.p);
+      if (x < 0 || y < 0 || x > w || y > h) continue;
+      const color = v.ok ? "#13755c" : "#132d38";
+      dot(v.p, 5, color, "white", 2);
+      const t = v.ok
+          ? "✓ " + v.name
+          : v.name + " · " + v.near + " near · " + v.fast + " in 45",
+        width = g.measureText(t).width + 12,
+        left = Math.max(4, Math.min(w - width - 4, x - width / 2));
+      if (z < 0.009 || width > w - 8) continue;
+      for (const top of [y - 33, y + 13]) {
+        if (
+          top < 4 ||
+          top + 19 > h ||
+          (panelHeight && left < 266 && top < panelHeight + (w <= 760 ? 110 : 36))
+        )
+          continue;
+        if (
+          occupied.some(
+            ([a, b, c]) => left < c && left + width > a && Math.abs(b - top) < 22,
+          )
+        )
+          continue;
+        occupied.push([left, top, left + width]);
+        g.fillStyle = color;
+        g.beginPath();
+        g.roundRect(left, top, width, 19, 8);
+        g.fill();
+        g.fillStyle = "white";
+        g.fillText(t, left + width / 2, top + 13);
+        break;
+      }
     }
-    g.textAlign = "start";
+    g.restore();
+  }
+  function planningMarks() {
+    if (ui.flows) {
+      const { origin, rows, selected } = ui.flows;
+      const max = Math.max(1, ...rows.map((v) => v.n));
+      for (const r of rows) {
+        path(
+          [origin, r.p],
+          r.lost > r.n / 2 ? "#c0472e99" : "#087b7799",
+          1 + 6 * Math.sqrt(r.n / max),
+        );
+        dot(r.p, 4, "#183949", "white", 1);
+      }
+      if (selected) {
+        path([origin, selected.p], "#172d46", 3);
+        dot(selected.p, 7, "#e04719", "white", 2);
+      }
+      dot(origin, 7, "white", "#132d38", 3);
+    }
+    ui.compare?.forEach(({ line }, i) => {
+      for (const leg of line.legs) path(leg, studyColors[i], 7 - i * 2);
+      for (const p of line.points) dot(p, 4, "white", studyColors[i], 2);
+    });
   }
   // Develop: the lot being shaped (lot.mjs), with a handle on each corner, a
   // + dot on each edge long enough to hold one, and a tag with its acres,
@@ -1714,6 +1768,7 @@ export function createMap(canvas, geo, data, s, ui) {
       for (const v of ui.review.hits) polygon(v.ring, "#f0652bbe", "#a1330d");
     if (ui.tab === 3) lotMarks();
     if (ui.cityGoals) cityMarks();
+    planningMarks();
     clearance();
     if (ui.ink) {
       c.globalAlpha = 0.78;
@@ -1845,6 +1900,14 @@ export function createMap(canvas, geo, data, s, ui) {
       render();
     },
     go,
+    frame(points) {
+      const xs=points.map(p=>p[0]),ys=points.map(p=>p[1]),
+        dx=Math.max(...xs)-Math.min(...xs),dy=Math.max(...ys)-Math.min(...ys);
+      z=Math.max(.001,Math.min(.35,(w<=760?w*.83:w*.43)/(dx+300),(w<=760?h*.32:h*.75)/(dy+300)));
+      x=Math.min(...xs)+dx/2;
+      y=Math.min(...ys)+dy/2+(w<=760?h*.19/z:0);
+      render();
+    },
     view,
     pan,
     buildings,

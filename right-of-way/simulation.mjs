@@ -1,3 +1,4 @@
+import { demand } from "./demand.mjs";
 // Background worker for Right of Way: ridership forecasts and road routing run here so
 // the map keeps panning while they compute. Same engine code as the main thread.
 import { dataUrl } from "./area.mjs";
@@ -34,6 +35,8 @@ self.onmessage = ({ data: m }) => {
     setTerrain(m.terrain || null, m.heights || null);
     return;
   }
+  if (m.kind === "demand")
+    return self.postMessage({ id: m.id, result: demand(m.state, data, m.origin) });
   if (m.kind === "bought") return setBought(m.ids);
   // Watch mode: where a planned line's track runs (ways.mjs).
   if (m.kind === "track") {

@@ -57,6 +57,7 @@ export const fareOf = (l) => ({
   perKm: l?.perKm,
   perZone: l?.perZone,
   offPeak: offOf(l),
+  ...(l?.pass ? { pass: l.pass } : {}),
 });
 
 // Zone number of a point: 1 within 6 km of either downtown, 2 to 12 km, …
@@ -71,7 +72,10 @@ const offShare = (off) => offPeak.share + (1 - offPeak.share) * offPeak.shift * 
 // What the average rider pays against the full price.
 export const mult = (l) => {
   const off = offOf(l);
-  return off ? 1 - offShare(off) * off : 1;
+  // Approximate a pass as its average effect across all boardings.
+  // 40% receive a 25% commuter discount or 30% receive half-price study passes.
+  const pass = l?.pass === "monthly" ? 0.9 : l?.pass === "student" ? 0.85 : 1;
+  return pass * (off ? 1 - offShare(off) * off : 1);
 };
 // Room for more riders a day: vehicles fill at the peak, and riders moved off
 // peak ride in seats that would run empty. 1 with no discount.

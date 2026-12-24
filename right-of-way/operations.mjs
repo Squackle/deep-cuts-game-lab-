@@ -6,7 +6,7 @@ export const labels = [
   "Park & ride",
   ...kinds.map((k) => k.name),
 ];
-import { rentRoll } from "./market.mjs";
+import { rentRoll, reserved } from "./market.mjs";
 import { kinds } from "./kinds.mjs";
 // Net monthly income after upkeep and property tax. m: the site's station
 // area from the forecast (results.markets).
@@ -37,8 +37,9 @@ export function advance(site, manager, cap = 1) {
     site.occupancy = before * 0.75;
     site.term = 12;
   }
-  const target =
-    Math.min(1, 0.94 - ((site.price ?? 1) - 1) * 1.65) * (cap ?? 1);
+  const guaranteed = reserved(site);
+  const target = guaranteed +
+    (1 - guaranteed) * Math.min(1, 0.94 - ((site.price ?? 1) - 1) * 1.65) * (cap ?? 1);
   site.occupancy =
     Math.round(
       Math.max(
@@ -56,12 +57,29 @@ export function advance(site, manager, cap = 1) {
         ),
       ) * 100,
     ) / 100;
+  if (guaranteed) site.occupancy = Math.max(guaranteed, site.occupancy);
   return before !== site.occupancy;
 }
 export function parking(sites, lines, stats) {
   const lots = new Map();
+  // Shared garages can lease to nearby occupied workplaces. One in five
+  // jobs will take a $60 monthly permit. Never lease the same job twice.
+  let tenants;
   for (const lot of sites) {
     if (!lot.spaces || lot.phase !== "open") continue;
+    let permits = 0;
+    if (lot.shared) {
+      tenants ??= sites.filter(v => v.phase === "open" && v.jobs > 0)
+        .map(v => ({ p: v.p, left: Math.floor(v.jobs * (v.occupancy ?? 1) / 5) }));
+      const allowance = Math.floor(lot.spaces / 3);
+      for (const employer of tenants) {
+        if (permits === allowance) break;
+        if (!employer.left || Math.hypot(lot.p[0] - employer.p[0], lot.p[1] - employer.p[1]) > 400) continue;
+        const n = Math.min(allowance - permits, employer.left);
+        permits += n;
+        employer.left -= n;
+      }
+    }
     let best = 0,
       line = -1,
       stop = -1;
@@ -87,8 +105,8 @@ export function parking(sites, lines, stats) {
       cars = Math.max(
         0,
         Math.min(
-          Math.round(best * lot.spaces),
-          lot.spaces,
+          Math.round(best * (lot.spaces - permits)),
+          lot.spaces - permits,
           Math.floor((r.limit - r.rides) / 2),
         ),
       );
@@ -99,7 +117,8 @@ export function parking(sites, lines, stats) {
       line,
       stop,
       cars,
-      net: (cars * (lot.fee || 0) * 22 - lot.spaces * 6) / 1e6,
+      permits,
+      net: (cars * (lot.fee || 0) * 22 + permits * 60 - lot.spaces * 6) / 1e6,
     });
   }
   return lots;

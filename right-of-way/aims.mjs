@@ -4,7 +4,7 @@
 // a loss, with money as a limit (stay solvent) rather than a goal.
 // Pure and DOM-free: the worker measures them (simulation.mjs "aims").
 import { area } from "./area.mjs";
-import { reach } from "./reach.mjs";
+import { reach, travel } from "./reach.mjs";
 import { region } from "./region.mjs";
 import { places } from "./places.mjs";
 
@@ -185,8 +185,12 @@ export function measure(lines, data, limits, { owned = [], full = true } = {}) {
     per.forEach((c, k) => {
       const r = reach(lines, data, c.p, { minutes: aims.minutes, owned, keep: true });
       // Residents of the city inside the area reached from its downtown.
-      let got = 0;
-      for (let z = 0; z < r.seen.length; z++) if (r.seen[z] && where[z] === k) got += data.home[z];
+      let got = 0, walk = 0;
+      for (let z = 0; z < r.seen.length; z++) if (r.seen[z] && where[z] === k) {
+        got += data.home[z];
+        if (dist(data.zones[z], c.p) <= travel.pace * aims.minutes) walk += data.home[z];
+      }
+      c.walk = walk;
       c.downtown = got;
     });
   const share = (a, b) => (b ? a / b : 0);
@@ -197,6 +201,7 @@ export function measure(lines, data, limits, { owned = [], full = true } = {}) {
       name: c.name,
       p: c.p,
       served: share(c.served, c.people),
+      walk: full ? share(c.walk, c.people) : null,
       downtown: full ? share(c.downtown, c.people) : null,
       // Its three biggest unserved clusters: [x, y, residents].
       gaps: [...c.cells.values()]

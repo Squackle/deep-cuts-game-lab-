@@ -317,12 +317,12 @@ export const loss = 0.1;
 // cushion. A rich network spends on its goals instead of saving (Logan,
 // Dec 23 2026: $62B in the bank, goals unmet, still "saving up").
 export const fundOf = (cash) => Math.max(0, cash - reserve - 2000) / 360;
-export function choose(tried, net = 0, { cover = false, fund = 0 } = {}) {
+export function choose(tried, net = 0, { cover = false, fund = 0, rank = null } = {}) {
   const room = Math.max(loss, 0.25 * net, fund / 2),
     better = (v, best) =>
-      !best ||
+      !best || (rank && rank(v) !== rank(best) ? rank(v) > rank(best) :
       v.o.profit > best.o.profit + 0.05 * Math.abs(best.o.profit) ||
-      (v.o.profit >= best.o.profit - 0.05 * Math.abs(best.o.profit) && (v.c.reach || 0) > (best.c.reach || 0));
+      (v.o.profit >= best.o.profit - 0.05 * Math.abs(best.o.profit) && (v.c.reach || 0) > (best.c.reach || 0)));
   if (cover) {
     let best = null;
     for (const v of tried)
