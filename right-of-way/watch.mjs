@@ -294,7 +294,9 @@ export function ideas(s, data, { skip = new Set(), H, P, D, C = [], need = [], c
         // cheapest step toward its goal.
         const zero = g.city.served < 0.05,
           n = out.length;
-        if (d >= 1500 && d <= 20000) add("cover", from, [x, y], [0, 1], straight(from, [x, y]), zero ? 3 : 1, 500);
+        // Coverage is a bus: cheap, built in a month, on streets already there
+        // (a $300M busway for coverage held the goals back).
+        if (d >= 1500 && d <= 20000) add("cover", from, [x, y], [0], straight(from, [x, y]), zero ? 3 : 1, 500);
         if (zero && out.length > n) out.at(-1).zero = true;
       }
     if (g.kind === "map")

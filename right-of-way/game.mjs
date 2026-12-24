@@ -1823,7 +1823,9 @@ function reviewLine() {
   const add = (what, v) => v && typeof v === "object" && v.points.length >= 2 && tries.push({ what, v, lines: swap(v) });
   // A line built for a goal stays open, though it may still change.
   if (l.floor) tries.length = 0;
-  if (l.points.length >= 3) {
+  // ...and is never shortened: that would undo the coverage it was built for
+  // (Dec 24 2026: coverage buses in Portland were cut back three times).
+  if (l.points.length >= 3 && !l.floor) {
     add("shortened", removeStop(base, 0, street, keep));
     add("shortened", removeStop(base, l.points.length - 1, street, keep));
   }
@@ -2365,7 +2367,8 @@ function planLine() {
     bot.target = line.points[Math.floor(line.points.length / 2)];
     bot.say =
 "Building " + modes[mode][0] + " " + w.route + " · fares " + signed(pick.fares) + " + blocks " + signed(pick.blocks) + "/mo · ready " + readyOn(w.done);
-    bot.next = s.month + 3;
+    // A coverage bus is built in a month: the next goal line can follow.
+    bot.next = s.month + (c.kind === "cover" && mode === 0 ? 1 : 3);
     notify(
       modes[mode][0] +
         " · " +
