@@ -1,4 +1,4 @@
-import { historicalCost } from "./observed.mjs";
+import { historicalCost, observedFor } from "./observed.mjs";
 import { area } from "./area.mjs";
 import { at as platformAt, longFleet, standbyCost, stationRadius, transferWait } from "./service-rules.mjs";
 import { tune } from "./settings.mjs";
@@ -333,8 +333,8 @@ export function quote(line, owned) {
     // The same line at today's US prices, and at high-wage Europe prices.
     us,
     eu,
-    expense: (line.kept && line.observed
-      ? line.observed.hourly * line.observed.hours
+    expense: (observedFor(line)
+      ? observedFor(line).hourly * observedFor(line).hours
       : running * hour * (16 - late) * 30) / 1e6 * (longer ? 1.19 : 1)
       + dispatch + (line.reserveFleet ? standbyCost(running, hour) : 0),
     capacity,
@@ -1065,7 +1065,7 @@ export function forecast(state, data) {
         (price[i].base + (raw ? (s.extra - s.discount) / raw : 0))) /
       1e6;
     // Prior receipts per boarding already include free transfers and passes.
-    if (lines[i].kept && lines[i].observed && price[i].flat)
+    if (observedFor(lines[i]) && price[i].flat)
       s.revenue = s.rides * 22 * price[i].base * lines[i].observed.collected / 1e6;
     delete s.discount;
     delete s.extra;

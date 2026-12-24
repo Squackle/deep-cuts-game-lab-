@@ -8,6 +8,9 @@ export function timetable(lines, accounts, fleet) {
       hours: (accounts.hours * fleet[i]) / total / 12,
       hourly: accounts.hour * (309.698 / 300.42),
       collected: accounts.fares / accounts.boardings / line.fare,
+      // The accounts describe this timetable on this route only.
+      every: line.every,
+      stops: line.points.length,
     };
   });
 }
@@ -33,4 +36,14 @@ export function historicalCost(line, km, fleet) {
       (45.04 + 0.736 * (Math.max(1986, Math.min(line.vintage, 2013)) - 2000))
     );
   return null;
+}
+
+// Reported accounts still describe the line: same route length and the
+// same timetable. A changed headway or route runs on the game's own costs.
+export function observedFor(line) {
+  const o = line.observed;
+  if (!o || !line.kept) return null;
+  if (o.every != null && o.every !== line.every) return null;
+  if (o.stops != null && o.stops !== line.points.length) return null;
+  return o;
 }
