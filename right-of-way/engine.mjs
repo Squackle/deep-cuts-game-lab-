@@ -1,5 +1,5 @@
 import { area } from "./area.mjs";
-import { at as platformAt, stationRadius, transferWait } from "./service-rules.mjs";
+import { at as platformAt, longFleet, standbyCost, stationRadius, transferWait } from "./service-rules.mjs";
 import { tune } from "./settings.mjs";
 import { parking } from "./operations.mjs";
 import { grants, interest, intercity, rules, uplift } from "./economy.mjs";
@@ -165,7 +165,8 @@ export function metro([x, y]) {
 export const inside = (p) => corridor(p) || metro(p);
 export function quote(line, owned) {
   const { points, mode, legs } = line;
-  const [, , perKm, stop, interval, hour, capacity] = modes[mode];
+  const [, , perKm, stop, interval, hour, seats] = modes[mode];
+  const longer = longFleet(line), capacity = longer ? Math.floor(seats * 1.4) : seats;
   const [cruise, dwell] = service[mode];
   let km = 0,
     rights = 0,
@@ -331,7 +332,9 @@ export function quote(line, owned) {
     // The same line at today's US prices, and at high-wage Europe prices.
     us,
     eu,
-    expense: (running * hour * (16 - late) * 30) / 1e6 + dispatch,
+    expense: (running * hour * (16 - late) * 30) / 1e6 * (longer ? 1.19 : 1)
+      + dispatch + (line.reserveFleet ? standbyCost(running, hour) : 0),
+    capacity,
     // Riders a day that fill the busiest rush hour (rush.mjs). An off-peak
     // discount spreads riders out, so more fit.
     limit: full(line, capacity, minutes, late),
@@ -406,7 +409,9 @@ export function census(zones, flows, trips = null) {
     total += n;
     links[a].push(b, n);
   }
-  return { zones, home, work, links, total, trips: decodeTrips(trips, zones.length) };
+  const survey=decodeTrips(trips, zones.length);
+  const noCarWorkers=survey ? home.reduce((n,h,i)=>n+h*survey.noCar[i],0) : 0;
+  return { zones, home, work, links, total, trips: survey, noCarWorkers };
 }
 
 // Zones bucketed into 1 km cells so each stop only checks nearby zones.
@@ -726,7 +731,7 @@ export function commuteNetwork(state, data) {
       };
       const r = stationRadius(lines[i], p);
       if (onFoot && walked(mode))
-        walkshed(onFoot, zones, p, r * walk.detour, within, reach);
+        walkshed(onFoot, zones, p, r * walk.detour, within, reach, platformAt(lines[i], p)?.crossings);
       else near(zones, p, r, reach);
     });
     for (const id of touched) {
@@ -781,6 +786,9 @@ export function forecast(state, data) {
     flow = new Float64Array(N * N),
     pool = new Float64Array(N * N),
     zoneTrips = new Float32Array(zones.length);
+  // Only detailed forecasts need the regional report. Count the census
+  // commuting pass before adding development, errands and air passengers.
+  let countWork = !!state.detail, workTrips = 0, noCarTrips = 0, carKm = 0;
   function assign(a, b, n) {
     if (a === b) return 0;
     const A = access[a],
@@ -826,6 +834,14 @@ export function forecast(state, data) {
       r += n * k * more * ((1 - h) * pick + h * free);
       market = n * (1 + more);
     } else arrive[area.of[b]] += r;
+    if (countWork) {
+      const w = n * k, noCar = T ? T.noCar[a] : 0;
+      const car = w * (1-noCar) * pick;
+      const free = noCar ? w * noCar / (1 + Math.exp((gap - others.nocar) / 10)) : 0;
+      workTrips += car + free;
+      noCarTrips += free;
+      carKm += car * distance(zones[a],zones[b])/1000;
+    }
     flow[key] += r;
     pool[key] += market;
     zoneTrips[a] += r;
@@ -836,6 +852,7 @@ export function forecast(state, data) {
     const row = links[a];
     for (let j = 0; j < row.length; j += 2) assign(a, row[j], row[j + 1]);
   }
+  countWork = false;
   // New projects use a separate gravity approximation, including unreachable destinations.
   for (const [id, counts] of added) {
     if (!access[id]) continue;
@@ -966,7 +983,7 @@ export function forecast(state, data) {
     // late. Worn or overworked fleets break down more.
     const raw = s.rides,
       l = lines[i],
-      seats = modes[l.mode][6],
+      seats = s.capacity,
       day = crowd(l, seats, s.every, raw, s.night),
       fault = breaks(l.mode, s.fleet, s.condition ?? 1, day.top),
       capped = Math.round(day.rides);
@@ -976,7 +993,7 @@ export function forecast(state, data) {
     s.potential = Math.round(crowd(l, seats, s.every, s.potential, s.night).rides);
     s.rush = day.fill;
     s.top = Math.round(day.top * 100) / 100;
-    s.late = Math.round((day.late + fault.late) * 100) / 100;
+    s.late = Math.round((day.late + fault.late * (l.reserveFleet ? 0.25 : 1)) * 100) / 100;
     s.breakdowns = Math.round(fault.n * 100) / 100;
     // Clearing and repairing breakdowns: counted with running costs in ops.
     s.repairs = fault.cost;
@@ -1088,6 +1105,10 @@ export function forecast(state, data) {
     settled: Math.round(settled),
     // Commuters who leave the car at home on a weekday.
     cars: Math.round(trips / 1.6),
+    commute: state.detail ? {
+      share:workTrips / Math.max(1,data.total*1.6), km:carKm,
+      without:T && data.noCarWorkers ? noCarTrips/(data.noCarWorkers*1.6) : null,
+    } : null,
     traffic: share,
     zoneTrips,
     walks,

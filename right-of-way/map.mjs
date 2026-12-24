@@ -102,20 +102,27 @@ export function createMap(canvas, geo, data, s, ui) {
     d = 1,
     dirty = false;
   // Slow phones draw fewer pixels per screen point (sharp.mjs).
+  // On compact touch screens, keep the backing store at CSS resolution.
+  // Respect the manual precision override and adaptive desktop settings.
+  const compact = !new URLSearchParams(location.search).has("sharp") &&
+    matchMedia("(pointer: coarse)").matches;
   const sharp = sharpness(() => resize());
   const screen = ([a, b]) => [cx + (a - x) * z, cy + (b - y) * z];
   const world = ([a, b]) => [x + (a - cx) / z, y + (b - cy) / z];
   function resize() {
     w = canvas.clientWidth;
     h = canvas.clientHeight;
-    const ratio = sharp.ratio;
-    if (ratio !== d) tiles.clear();
+    const ratio = compact && w <= 760 ? 1 : sharp.ratio;
+    if (ratio !== d) { tiles.clear(); keep.clear(); shown = ""; }
+    const changed = d !== ratio;
+    if (!changed && canvas.width === Math.floor(w*d) && canvas.height === Math.floor(h*d) && keep.size) return;
     d = ratio;
     canvas.width = w * d;
     canvas.height = h * d;
     c.setTransform(d, 0, 0, d, 0, 0);
     cx = w <= 760 ? w / 2 : (w + 320) / 2;
     cy = h * (w <= 760 ? 0.37 : 0.5);
+    if (changed || !keep.size) prewarm();
     render();
   }
   function go(index) {
@@ -137,7 +144,14 @@ export function createMap(canvas, geo, data, s, ui) {
     z = Math.min((w <= 760 ? w * 0.94 : w - 340) / 8800, h / 8500);
     render();
   }
+  let settlePan = 0;
   function pan(dx, dy) {
+    // Postpone expensive detailed basemap work while a finger is moving.
+    // A cached ancestor covers the missing tile until the gesture settles.
+    if (compact && w <= 760) {
+      clearTimeout(settlePan);
+      settlePan = setTimeout(() => { settlePan = 0; render(); }, 100);
+    }
     x = Math.max(west, Math.min(east, x - dx / z));
     y = Math.max(north, Math.min(south, y - dy / z));
     render();
@@ -152,7 +166,7 @@ export function createMap(canvas, geo, data, s, ui) {
   let reliefImage = null;
   function render() {
     moved = performance.now();
-    sharp.busy();
+    if (!(compact && w <= 760)) sharp.busy();
     if (!dirty) {
       dirty = true;
       requestAnimationFrame(paint);
@@ -560,6 +574,7 @@ export function createMap(canvas, geo, data, s, ui) {
     c.save();
     c.setTransform(1, 0, 0, 1, 0, 0);
     c.globalAlpha = alpha;
+    if (name === "base") { c.fillStyle = "#e7e5dc"; c.fillRect(0,0,c.canvas.width,c.canvas.height); }
     const edge = (v, o, s) => Math.round((s + (v - o) * z) * d);
     const i0 = Math.floor(left / size),
       i1 = Math.floor(right / size),
@@ -579,13 +594,14 @@ export function createMap(canvas, geo, data, s, ui) {
         v = edge(j * size, y, cy),
         u2 = edge((i + 1) * size, x, cx),
         v2 = edge((j + 1) * size, y, cy);
-      const tile = get(name, L, i, j, prewarming || spent < 7);
+      const coast = settlePan && name === "base" && L > -7;
+      const tile = get(name, L, i, j, prewarming || (!coast && spent < 7));
       if (tile) {
         c.drawImage(tile.canvas, u, v, u2 - u, v2 - v);
         continue;
       }
-      missing = true;
-      for (let up = 1; up <= 8; up++) {
+      if (!coast) missing = true;
+      for (let up = 1; up <= 14; up++) {
         const f = 2 ** up,
           pi = Math.floor(i / f),
           pj = Math.floor(j / f),
@@ -612,7 +628,10 @@ export function createMap(canvas, geo, data, s, ui) {
   // Coarse levels for the whole region stay in memory so any view has a fallback.
   function prewarm() {
     prewarming = true;
-    for (let L = -8; L <= -6; L++) {
+    // At 2x the previous three levels rasterized 203 Texas tiles and
+    // pinned 60 of 64 slots. Reserve only the coarsest fallback.
+    const L = Math.min(-8, level(4 * TILE / (Math.max(east-west,south-north) * d)) - 1);
+    {
       const size = span(L);
       for (
         let i = Math.floor((west - 25000) / size);
@@ -624,13 +643,9 @@ export function createMap(canvas, geo, data, s, ui) {
           j <= Math.floor((south + 25000) / size);
           j++
         ) {
-          let near = false;
-          for (let a = 0; a <= 4 && !near; a++)
-            for (let b = 0; b <= 4 && !near; b++)
-              near = inside([(i + a / 4) * size, (j + b / 4) * size]);
-          if (!near) continue;
+
           get("base", L, i, j, true);
-          if (L < -6) keep.add(tkey("base", L, i, j));
+          keep.add(tkey("base", L, i, j));
         }
     }
     prewarming = false;
@@ -665,7 +680,7 @@ export function createMap(canvas, geo, data, s, ui) {
     }
     for (const [step, ring] of [
       [0, 1],
-      [-1, 1],
+      [-1, 0],
     ]) {
       const L = level(z) + step,
         size = span(L);
@@ -1386,6 +1401,21 @@ export function createMap(canvas, geo, data, s, ui) {
       for (const i of shown) route(s.lines[i], i, false, box, bundle.lines[i], "under");
       for (const i of shown) route(s.lines[i], i, false, box, bundle.lines[i], "over");
     }
+    if (z >= .06 && ui.showStations !== false) {
+      for (const i of shown) {
+        const line = s.lines[i];
+        if (!line.crossingCount) continue;
+        for (const p of line.points)
+          for (const link of line.platforms?.[p.join(",")]?.crossings || []) {
+            g.save();
+            if (link.kind === "tunnel") g.setLineDash([5, 3]);
+            path([p, link.to], "#075f53", 4);
+            path([p, link.to], "#92efc2", 2);
+            dot(link.to, 3, "white", "#075f53", 1);
+            g.restore();
+          }
+      }
+    }
     const stations = ui.showStations !== false;
     if (stations) stops(bundle, skip, l, t, r, b);
     if (ui.tab === 0 && stations)
@@ -1499,6 +1529,7 @@ export function createMap(canvas, geo, data, s, ui) {
       parts.push(
         id(l),
         id(l.legs),
+        l.crossingCount || 0,
         l.points.length,
         l.mode,
         l.method,
@@ -1782,7 +1813,7 @@ export function createMap(canvas, geo, data, s, ui) {
       [20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000, 50000].find(
         (n) => n * z > 47,
       ) || 50000;
-    scale.style.width = m * z + "px";
+    if (scale.style.width !== m * z + "px") scale.style.width = m * z + "px";
     const label = m >= 1000 ? m / 1000 + " km" : m + " m";
     if (label !== scaleText) scale.textContent = scaleText = label;
     evict();
@@ -1790,8 +1821,18 @@ export function createMap(canvas, geo, data, s, ui) {
     else schedule();
   }
   resize();
-  prewarm();
   go(0);
+  // Prepare just the opening view and a small panning margin before
+  // handing control to the player. Other cities populate on demand.
+  if (compact && w <= 760) {
+    for (const L of new Set([level(z), -6])) {
+    const size = span(L);
+    const [l,t] = world([0,0]), [r,b] = world([w,h]);
+    for (let i = Math.floor(l/size)-1; i <= Math.floor(r/size)+1; ++i)
+      for (let j = Math.floor(t/size)-1; j <= Math.floor(b/size)+1; ++j)
+        get("base", L, i, j, true);
+    }
+  }
   new ResizeObserver(resize).observe(canvas);
   // The network framed in a picture: map, lines and stations drawn on another
   // 2D context of W x H points at 2 pixels a point, with none of the editing
@@ -1861,23 +1902,6 @@ export function createMap(canvas, geo, data, s, ui) {
     c.restore();
     return found;
   }
-  // More building footprints arrived (the outer metro files load after the
-  // game starts): redraw detailed tiles, keep the coarse prewarmed ones.
-  // Only tiles reaching beyond the first corridor can gain buildings.
-  function buildings() {
-    const old = (l, t, r, b) =>
-      corridor([l, t]) && corridor([r, t]) && corridor([l, b]) && corridor([r, b]);
-    for (const k of [...blocks.keys()]) {
-      const bx = Math.round(k / 4096),
-        by = k - bx * 4096;
-      if (!old(bx * 1000, by * 1000, bx * 1000 + 1000, by * 1000 + 1000))
-        blocks.delete(k);
-    }
-    for (const [k, v] of [...tiles])
-      if (k.startsWith("base|") && !keep.has(k) && !old(v.l, v.t, v.r, v.b))
-        tiles.delete(k);
-    render();
-  }
   return {
     // Elevation layer (terrain.mjs relief()): the picture, drawn each frame.
     relief(r) {
@@ -1910,7 +1934,6 @@ export function createMap(canvas, geo, data, s, ui) {
     },
     view,
     pan,
-    buildings,
     zoom,
     world,
     screen,

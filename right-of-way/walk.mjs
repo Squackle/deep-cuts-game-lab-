@@ -127,7 +127,7 @@ export function join(g, p) {
 }
 
 // Street metres from p to every junction within limit: a Map junction → metres.
-export function spread(g, p, limit) {
+export function spread(g, p, limit, crossings) {
   const seen = new Map(),
     heap = [];
   const push = (j, d) => {
@@ -160,6 +160,12 @@ export function spread(g, p, limit) {
   };
   const start = join(g, p);
   for (let i = 0; i < start.length; i += 2) push(start[i], start[i + 1]);
+  // A paid platform link enters the street graph at its far junction.
+  // Store coordinates rather than unstable vertex ids across data updates.
+  for (const link of crossings || []) {
+    const metres = crossingLength(p, link);
+    around(g, link.to, 1, (j, d) => push(j, metres + d));
+  }
   while (heap.length) {
     const [d, j] = pop();
     if (d > seen.get(j)) continue;
@@ -184,19 +190,20 @@ function zoneJoin(g, zones, id) {
 // street near it falls back to straight lines. Cached by stop and limit, since
 // stops rarely move and forecasts run many times a month.
 const sheds = new WeakMap();
-export function walkshed(g, zones, p, limit, candidates, visit) {
+export function walkshed(g, zones, p, limit, candidates, visit, crossings) {
   let cache = sheds.get(g);
   if (!cache) sheds.set(g, (cache = new WeakMap()));
   let mine = cache.get(zones);
   if (!mine) cache.set(zones, (mine = new Map()));
-  const key = p[0] + "," + p[1] + "," + limit;
+  const key = p[0] + "," + p[1] + "," + limit +
+    (crossings?.length ? "|" + JSON.stringify(crossings) : "");
   let list = mine.get(key);
   if (!list) {
     list = [];
-    if (!join(g, p).length)
+    if (!crossings?.length && !join(g, p).length)
       candidates(p, limit / walk.detour, (id, d) => list.push(id, d));
     else {
-      const reached = spread(g, p, limit);
+      const reached = spread(g, p, limit, crossings);
       candidates(p, limit, (id) => {
         const z = zoneJoin(g, zones, id);
         let best = Infinity;
@@ -211,4 +218,9 @@ export function walkshed(g, zones, p, limit, candidates, visit) {
     mine.set(key, list);
   }
   for (let i = 0; i < list.length; i += 2) visit(list[i], list[i + 1]);
+}
+
+// Approach distance includes ramps or stairs at both ends.
+export function crossingLength(p, { to, kind }) {
+  return Math.hypot(p[0] - to[0], p[1] - to[1]) + (kind === "bridge" ? 90 : 45);
 }

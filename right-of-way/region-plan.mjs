@@ -50,7 +50,7 @@ export function milestones(s, r, m) {
     ["Reach 100,000 weekday rides", r.rides >= 100000],
     ["Serve 40% of the region", m?.map >= 0.4],
     [
-      "Connect Austin and San Antonio by high-speed rail",
+      "Connect a regional city pair by high-speed rail",
       !!m?.hsr.some((h) => h.ok),
     ],
     ["Complete every major city", n > 0 && n === m.cities.length],
@@ -192,4 +192,58 @@ export function budgetPanel(el, s, r, money) {
       (short ? "<p>Cash runs out in month " + short + ".</p>" : "");
   };
   select.onchange();
+}
+
+// Split an unbuilt study at a station. The common stop belongs to both
+// phases. Build recalculates cost and demand against the current network.
+export function phaseOf(line, stop, second) {
+  const start = second ? stop : 0;
+  const end = second ? line.points.length - 1 : stop;
+  return {
+    ...line,
+    points: line.points.slice(start, end + 1),
+    legs: line.legs.slice(start, end),
+    kinds: line.kinds?.slice(start, end) || [],
+    via: [],
+  };
+}
+
+export function impacts(el, s, r) {
+  const box = document.createElement("section");
+  const add = (tag, text) => {
+    const node = document.createElement(tag);
+    node.textContent = text;
+    box.append(node);
+  };
+  add("b", "Travel and land · current network");
+  const pct = (x) => (100 * x).toFixed(1) + "%";
+  if (r.commute) {
+    const { share, without, km } = r.commute;
+    add("p", "Transit share of work trips · " + pct(share));
+    if (without != null)
+      add("p", "Among workers without cars · " + pct(without));
+    add(
+      "p",
+      Math.round(km * 0.621371).toLocaleString() +
+        " potential car miles avoided per weekday · " +
+        ((km * 0.25) / 1000).toFixed(1) +
+        " t CO₂",
+    );
+    add(
+      "small",
+      "2022 commute model at full adoption, before capacity limits. Assumes car-owning switchers drove alone, straight-line distance and 250 g CO₂/km. Excludes transit emissions.",
+    );
+  }
+  add(
+    "p",
+    (s.cleared?.length || 0).toLocaleString() +
+      " footprints cleared · " +
+      Math.round(s.removedFloor || 0).toLocaleString() +
+      " ft² recorded since tracking began",
+  );
+  add(
+    "small",
+    "Floor area includes nonresidential buildings. Occupancy of demolished buildings is unknown.",
+  );
+  el.append(box);
 }
