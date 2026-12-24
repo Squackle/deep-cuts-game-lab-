@@ -457,7 +457,9 @@ def airports(area, out):
         if p['type'] == 'small_airport' and p['scheduled_service'] != 'yes' and float(row['length_ft'] or 0) < 2500: continue
         fields[code] = p['name']
         runways.append([code, row['le_ident'] + '/' + row['he_ident'], *a, *b, round(float(row['width_ft'] or 75) * .3048)])
-    passengers = enplanements()
+    # Every US airport code, so each FAA row finds its own (not a neighbour's).
+    known = {c for p in ports.values() for c in (p['iata_code'], p['local_code'], p['gps_code']) if c}
+    passengers = enplanements(known)
     found = []
     for ident, p in ports.items():
         code = p['iata_code'] or p['local_code'] or p['gps_code'] or ident
@@ -470,22 +472,33 @@ def airports(area, out):
     return found, fields, runways
 
 
-def enplanements():
-    """Locid -> CY2025 enplanements, read from the FAA's published table (PDF, pdftotext)."""
+def enplanements(known=()):
+    """Locid -> CY2025 enplanements, read from the FAA's published table (PDF, pdftotext).
+    A row's columns can wrap, so the locid is the first airport code (known) on a line
+    that ends in the two years' counts and the change."""
     out = {}
     try:
         pdf = get('https://www.faa.gov/airports/planning_capacity/passenger_allcargo_stats/passenger/ARP-CY2025-commercial-service-enplanements.pdf', 'faa-cy2025.pdf')
         text = subprocess.run(['pdftotext', '-layout', str(pdf), '-'], capture_output=True, text=True, check=True).stdout
         lines = text.splitlines()
-        for line in lines:
-            # Rank, FAA region, state, locid, city, airport, service level, hub, CY2025, CY2024, change.
-            m = re.match(r'\s*\d+\s+(?:[A-Z]{1,3}\s+){1,2}([A-Z0-9]{3,4})\s+.*?\s([\d,]{3,})\s+([\d,]{3,})\s+-?[\d.]+%\s*$', line)
-            if m: out[m.group(1)] = int(m.group(2).replace(',', ''))
-        if len(out) < 300:
-            print('FAA sample', [l for l in lines if l.strip()][:12], [l for l in lines if ' PDX ' in l or ' AUS ' in l], flush=True)
+        rows = []
+        for k, line in enumerate(lines):
+            m = re.match(r'\s*\d+\s+(.*?)\s([\d,]{3,})\s+([\d,]{3,})\s+-?[\d.]+%\s*$', line)
+            if m: rows.append((k, int(m.group(2).replace(',', '')), [w for w in re.findall(r'\b[A-Z0-9]{3,4}\b', m.group(1)) if w in known]))
+        for k, n, words in rows:
+            if words and words[0] not in out: out[words[0]] = n
+        lost = []
+        for k, n, words in rows:
+            if words: continue
+            # The locid wrapped onto a line just below or above.
+            for j in (k + 1, k + 2, k - 1, k - 2):
+                code = next((w for w in re.findall(r'\b[A-Z0-9]{3,4}\b', lines[j] if 0 <= j < len(lines) else '') if w in known and w not in out), None)
+                if code: out[code] = n; break
+            else: lost.append(lines[k].strip()[:90])
+        if lost: print('FAA rows with no known airport', lost[:20], flush=True)
     except Exception as e:
         print('FAA enplanements unreadable', e, flush=True)
-    print('FAA enplanement rows', len(out), flush=True)
+    print('FAA enplanement rows', len(out), sorted(out)[:40], flush=True)
     return out
 
 
