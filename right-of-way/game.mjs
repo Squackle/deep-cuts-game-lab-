@@ -720,12 +720,14 @@ async function start() {
     sim = worker();
     sim.onmessage = heard;
     sim.onerror = () => (sim = null);
+    // The street file goes to the worker, not a copy: the page has its own
+    // street index (streets.mjs keeps no hold on the file).
     sim.postMessage({
       kind: "load",
       tune: { ...tune },
       zones,
       od: data.packed,
-      graph: graph.slice(0),
+      graph,
       walk: data.walk,
       old: rails?.old || null,
       rails: rails ? { freight: rails.freight, passenger: rails.passenger } : null,
@@ -734,7 +736,8 @@ async function start() {
       aero,
       airside: aeroways.airside,
       trips: others,
-    });
+    }, [graph]);
+    graph = null;
     loadData = { kind: "load", tune: { ...tune }, zones, od: data.packed, trips: others, walk: data.walk, old: rails?.old || null, terrain: ground && region.terrain, heights: ground, aero, airside: aeroways.airside };
     own();
   } catch {

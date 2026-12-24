@@ -1,25 +1,43 @@
 import { tile } from "./engine.mjs";
 // Endpoints share TIGER node IDs. Crossing geometry alone does not create a junction.
+// Every point along a street is a node (so a stop can snap anywhere on it),
+// but only junctions keep an edge list: a point inside a street piece has the
+// next and previous point as its neighbours, in that order, as the old
+// per-node lists had them. Ids, routes and their order are unchanged; a big
+// map (the Northeast has 10.7M points, 1.6M junctions) keeps 13 bytes a point
+// instead of about 28, and the file itself is let go once read.
 export function streets(buffer) {
-  const view = new DataView(buffer);
+  let view = new DataView(buffer);
   const read = (i) => view.getUint32(i, true);
   const junctions = read(0);
   let total = junctions,
-    count = 0;
+    pieces = 0,
+    jcount = 0;
   for (let k = 4; k < buffer.byteLength;) {
     const n = read(k + 8);
     total += n - 2;
-    count += n - 1;
+    pieces++;
+    jcount += 2;
     k += 20 + (n - 1) * 2;
   }
   const x = new Int32Array(total),
     y = new Int32Array(total);
-  const head = new Int32Array(total).fill(-1),
-    next = new Int32Array(count * 2),
-    dest = new Int32Array(count * 2);
+  // Junction edge lists (head insert, as before), only for edges leaving a junction.
+  const head = new Int32Array(junctions).fill(-1),
+    next = new Int32Array(jcount),
+    dest = new Int32Array(jcount);
+  // Points inside a piece: bit 1 first in its piece, bit 2 last. The piece's
+  // own ends sit in first/startJ/endJ (one entry a piece with inside points).
+  const flags = new Uint8Array(total),
+    first = new Int32Array(pieces),
+    startJ = new Int32Array(pieces),
+    endJ = new Int32Array(pieces),
+    owner = new Int32Array(total - junctions);
   let offset = 0,
-    index = junctions;
+    index = junctions,
+    inner = 0;
   function add(a, b) {
+    if (a >= junctions) return;
     dest[offset] = b;
     next[offset] = head[a];
     head[a] = offset++;
@@ -31,6 +49,14 @@ export function streets(buffer) {
     x[a] = view.getInt32(k + 12, true);
     y[a] = view.getInt32(k + 16, true);
     k += 20;
+    if (n > 2) {
+      first[inner] = index;
+      startJ[inner] = a;
+      endJ[inner++] = end;
+      flags[index] |= 1;
+      flags[index + n - 3] |= 2;
+      owner[index - junctions] = owner[index + n - 3 - junctions] = inner - 1;
+    }
     for (let j = 1; j < n; j++) {
       const b = j === n - 1 ? end : index++;
       x[b] = x[a] + view.getInt8(k++);
@@ -39,6 +65,20 @@ export function streets(buffer) {
       add(b, a);
       a = b;
     }
+  }
+  view = null;
+  // The piece holding an inside point at either end of its piece.
+  const pieceOf = (i) => owner[i - junctions];
+  // Calls fn with each neighbour of i, in the old edge-list order.
+  function around(i, fn) {
+    if (i < junctions) {
+      for (let e = head[i]; e >= 0; e = next[e]) fn(dest[e]);
+      return;
+    }
+    const f = flags[i];
+    const p = f ? pieceOf(i) : -1;
+    fn(f & 2 ? endJ[p] : i + 1);
+    fn(f & 1 ? startJ[p] : i - 1);
   }
   const point = (i) => [x[i], y[i]];
   // Junctions bucketed in 256 m cells (built the first time it is needed),
@@ -94,8 +134,7 @@ export function streets(buffer) {
       dist = limit;
     const reach = limit + 128;
     each(a, b, reach, (i) => {
-      for (let e = head[i]; e >= 0; e = next[e]) {
-        const j = dest[e];
+      around(i, (j) => {
         const dx = x[j] - x[i],
           dy = y[j] - y[i],
           t = Math.max(
@@ -107,7 +146,7 @@ export function streets(buffer) {
           dist = d;
           best = [point(i), point(j)];
         }
-      }
+      });
     });
     return best;
   }
@@ -168,12 +207,21 @@ export function streets(buffer) {
         for (let b = a; b !== start;) path.push(point((b = parent[b])));
         return path.reverse();
       }
-      for (let e = head[a]; e >= 0; e = next[e]) {
-        const b = dest[e],
-          d = cost + dist(a, b);
-        if (d >= length.get(b) || (owned && !owned.includes(tile(point(b)))))
-          continue;
-        length.set(b, d);
+      // Neighbours as the old edge lists gave them: a junction's list, or the
+      // next then the previous point along the piece.
+      let e = a < junctions ? head[a] : -1,
+        side = a < junctions ? 2 : 0;
+      const f = side ? 0 : flags[a],
+        p = f ? pieceOf(a) : -1;
+      while (side < 2 || e >= 0) {
+        let b;
+        if (side === 0) (b = f & 2 ? endJ[p] : a + 1), (side = 1);
+        else if (side === 1) (b = f & 1 ? startJ[p] : a - 1), (side = 3);
+        else (b = dest[e]), (e = next[e]);
+        const d = cost + dist(a, b);
+        if (d >= (stamps[b] === now ? lengths[b] : Infinity) || (owned && !owned.includes(tile(point(b))))) continue;
+        stamps[b] = now;
+        lengths[b] = d;
         parent[b] = a;
         push(b, d + dist(b, end));
       }
