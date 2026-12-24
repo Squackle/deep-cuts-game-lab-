@@ -814,7 +814,7 @@ if __name__ == '__main__':
         out = []
         for key, s in spec.items():
             aid = 'hsr' + key.replace('-', '')
-            if aid not in built: continue
+            if aid not in built or s.get('hold'): continue
             geo = corridor_geom(s).simplify(0.01)
             polys = list(geo.geoms) if geo.geom_type == 'MultiPolygon' else [geo]
             outline = [[[round(x, 2), round(y, 2)] for x, y in p.exterior.coords[:-1]] for p in polys if p.area > 0.002]
