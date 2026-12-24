@@ -162,10 +162,20 @@ export function ideas(s, data, { skip = new Set(), H, P, D, C = [], need = [], c
     }
     return null;
   };
+  // Lines with a stop near each 500 m zone, to keep new lines off streets
+  // that already carry two or more (Logan, Dec 24 2026: downtown had several
+  // lines stacked on the same streets).
+  const busy = new Map();
+  lines.forEach((l, i) => {
+    for (const k of around(l.points)) (busy.get(k) || busy.set(k, new Set()).get(k)).add(i);
+  });
+  const stacked = (pts) =>
+    pts.slice(1).filter((p) => (busy.get(key(p[0], p[1]))?.size || 0) >= 2).length > 0.5 * (pts.length - 1);
   const out = [];
   const add = (kind, a, b, modes, points, bonus, least = 3000) => {
     const id = kind + ":" + a.join() + ">" + b.join();
     if (skip.has(id)) return;
+    if (kind !== "hsr" && kind !== "extend" && stacked(points(modes[0]))) return;
     const same = (p, q) => near(p, q) < 1500;
     if (closed.some((c) => s.month - c.month < reopen && ((same(c.a, a) && same(c.b, b)) || (same(c.a, b) && same(c.b, a))))) return;
     const pts = points(modes[0]);
@@ -280,7 +290,14 @@ export function ideas(s, data, { skip = new Set(), H, P, D, C = [], need = [], c
         let from = stopsNear([x, y]);
         if (near(from, [x, y]) > 20000) from = g.city.p;
         const d = near(from, [x, y]);
-        if (d >= 1500 && d <= 20000) add("cover", from, [x, y], [0, 1], straight(from, [x, y]), 1, 500);
+        // A city nobody serves yet comes first: its first line is the
+        // cheapest step toward its goal.
+        const zero = g.city.served < 0.05,
+          n = out.length;
+        // Coverage is a bus where streets allow (cheap, built in a month); a
+        // busway only where they don't (choose() weighs reach per dollar).
+        if (d >= 1500 && d <= 20000) add("cover", from, [x, y], [0, 1], straight(from, [x, y]), zero ? 3 : 1, 500);
+        if (zero && out.length > n) out.at(-1).zero = true;
       }
     if (g.kind === "map")
       for (const town of g.towns || []) {
@@ -295,7 +312,7 @@ export function ideas(s, data, { skip = new Set(), H, P, D, C = [], need = [], c
 
 // The few ideas worth a forecast: the best radials, crosstown lines and one
 // regional line, so every kind gets a look.
-export function shortlist(list, n = { radial: 3, cross: 2, regional: 1, cover: 2, hsr: 2, extend: 2 }) {
+export function shortlist(list, n = { radial: 3, cross: 2, regional: 1, cover: 4, hsr: 2, extend: 2 }) {
   const left = { ...n };
   // An airport link always gets a look on top of the rest.
   return list.filter((c) => c.airport || left[c.kind]-- > 0);
@@ -316,7 +333,9 @@ export const loss = 0.1;
 // fund: a monthly loss its treasury can carry for 30 years past a $2B
 // cushion. A rich network spends on its goals instead of saving (Logan,
 // Dec 23 2026: $62B in the bank, goals unmet, still "saving up").
-export const fundOf = (cash) => Math.max(0, cash - reserve - 2000) / 360;
+// Lowered Dec 24 2026 (Logan, "Do all of it": with $2.15B and no debt it
+// still saved up): past a $300M cushion, 20 years of losses.
+export const fundOf = (cash) => Math.max(0, cash - reserve - 300) / 240;
 export function choose(tried, net = 0, { cover = false, fund = 0, rank = null } = {}) {
   const room = Math.max(loss, 0.25 * net, fund / 2),
     better = (v, best) =>
@@ -324,10 +343,16 @@ export function choose(tried, net = 0, { cover = false, fund = 0, rank = null } 
       v.o.profit > best.o.profit + 0.05 * Math.abs(best.o.profit) ||
       (v.o.profit >= best.o.profit - 0.05 * Math.abs(best.o.profit) && (v.c.reach || 0) > (best.c.reach || 0)));
   if (cover) {
-    let best = null;
-    for (const v of tried)
-      if (v.o && v.c.floor && net + v.o.profit >= -loss - fund && better(v, best)) best = v;
-    if (best) return best;
+    // Goals first: high-speed rail between the big cities once it can carry
+    // it, then the goal line that reaches the most people for its cost, the
+    // cities nobody serves yet counting double (Logan, Dec 24 2026: Kent and
+    // Burien sat at 0% near a stop for 160 years).
+    const carry = -loss - fund - 0.25 * Math.max(0, net),
+      ok = tried.filter((v) => v.o && v.c.floor && net + v.o.profit >= carry);
+    const hsr = ok.filter((v) => v.c.kind === "hsr" || v.c.hsr);
+    if (hsr.length) return hsr.reduce((a, v) => (v.o.profit > a.o.profit ? v : a));
+    const worth = (v) => ((v.c.reach || 0) * (v.c.zero ? 2 : 1)) / Math.max(1, v.cost || 1);
+    if (ok.length) return ok.reduce((a, v) => (rank && rank(v) !== rank(a) ? (rank(v) > rank(a) ? v : a) : worth(v) > worth(a) ? v : a));
   }
   let best = null;
   for (const v of tried) if (v.o && v.o.profit >= -room && better(v, best)) best = v;

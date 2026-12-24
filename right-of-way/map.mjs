@@ -1427,9 +1427,12 @@ export function createMap(canvas, geo, data, s, ui) {
         // A planned station is a dashed outline until it is built.
         const plan = v.plan && !ui.erasing;
         if (plan) g.setLineDash([3, 2]);
+        // Numbers past 99 get a wider dot and smaller digits, so "105"
+        // doesn't read as "05" (Logan, Dec 24 2026).
+        const wide = i + 1 >= 100;
         dot(
           v.p,
-          8,
+          wide ? (i + 1 >= 1000 ? 11 : 10) : 8,
           ui.erasing
             ? "#b3261e"
             : selected
@@ -1442,10 +1445,10 @@ export function createMap(canvas, geo, data, s, ui) {
         );
         g.setLineDash([]);
         const [a, u] = sp(v.p);
-        g.font = "bold 10px system-ui";
+        g.font = "bold " + (wide ? (i + 1 >= 1000 ? 7 : 8) : 10) + "px system-ui";
         g.textAlign = "center";
         g.fillStyle = plan && !selected ? "#173f50" : "white";
-        g.fillText(i + 1, a, u + 3);
+        g.fillText(i + 1, a, u + (wide ? 2.5 : 3));
         // Badge: a line already stopping here reaches an airport, or a line
         // of the chosen service would once it stops here.
         const on = bundle.stops.get(v.p[0] + "," + v.p[1]);
