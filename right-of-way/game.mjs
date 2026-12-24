@@ -78,7 +78,7 @@ import {
 import { makeUpdateWatcher } from "./updates.mjs";
 import { createSound } from "./sound.mjs";
 import { region } from "./region.mjs";
-import { area, areaKey, areaMode, dataUrl } from "./area.mjs";
+import { area as mapArea, areaKey, areaMode, dataUrl } from "./area.mjs";
 import {
   addStop,
   editCost,
@@ -189,7 +189,7 @@ const sandbox = sandboxOn(location.search) || viewing;
 // ?watch: the computer plays a city of its own, saved apart (watch.mjs).
 // ?real=capmetro or ?real=via: start as the real agency today (scenario.mjs).
 // A drawn area (?area=, area.mjs) has no real networks or daily map.
-const realId = sandbox || area ? null : realOn(location.search),
+const realId = sandbox || mapArea ? null : realOn(location.search),
   real = !!realId,
   agency = real ? agencies[realId] : null;
 // Watch in a scenario (a real network start) is always a takeover of it.
@@ -197,7 +197,7 @@ const watching = !sandbox && watchOn(location.search) && (!real || watchMine(loc
   // The computer plays your own city (?watch=mine).
   takeover = watching && watchMine(location.search);
 // ?daily opens today's shared map, in its own save slot (see daily.mjs).
-const dailyMode = !sandbox && !real && !watching && !area && dailyOn(location.search),
+const dailyMode = !sandbox && !real && !watching && !mapArea && dailyOn(location.search),
   day = dailyMode ? today() : "";
 const key = viewing
     ? null
@@ -627,15 +627,15 @@ async function start() {
   data = census(zones, od, others);
   // Airport jobs sit at the terminal, not between the runways (airports.mjs).
   gatherJobs(zones, data.home, data.work);
-  $("source").innerHTML = area
+  $("source").innerHTML = mapArea
     ? '<a href="https://lehd.ces.census.gov/data/">US Census LODES 8</a> · 2022 JT01 primary jobs. ' +
       num(data.total) +
       " home–work links aggregated to 500 m cells across " +
-      esc(area.name) +
+      esc(mapArea.name) +
       " (" +
       region.counties.length +
       " counties, " +
-      esc(area.states.join(", ")) +
+      esc(mapArea.states.join(", ")) +
       "). Roads, water and city limits from TIGER 2024, buildings from Microsoft footprints, rail and airports from OpenStreetMap, ground from AWS Terrain Tiles. Land prices are estimated from density and ACS home values." +
       (others ? ' Errand trips and households with no car per tract from the <a href="https://www.census.gov/programs-surveys/acs">ACS 2019–2023</a>.' : "")
     : '<a href="https://lehd.ces.census.gov/data/">US Census LODES 8</a> · Texas 2022 JT01 primary jobs. ' +
@@ -740,9 +740,9 @@ let sim = null,
 // A forecast worker. In a drawn area it starts from area-worker.mjs, which
 // takes the area first so the engine's places match the page's.
 function worker() {
-  if (!area) return new Worker(new URL("simulation.mjs", import.meta.url), { type: "module" });
+  if (!mapArea) return new Worker(new URL("simulation.mjs", import.meta.url), { type: "module" });
   const w = new Worker(new URL("area-worker.mjs", import.meta.url), { type: "module" });
-  w.postMessage({ kind: "area", area });
+  w.postMessage({ kind: "area", area: mapArea });
   return w;
 }
 // One more forecast worker with the data and owned corridors loaded.
@@ -5859,7 +5859,7 @@ function regionRows() {
   if (!g?.units) return "";
   let out = row(
     "Region / yr",
-    '<span title="New homes and jobs across ' + (area ? esc(area.name) : "the Austin and San Antonio metros") + ' last year, and the share your station areas won. Transit access to jobs and new homes speed it up.">▲' +
+    '<span title="New homes and jobs across ' + (mapArea ? esc(mapArea.name) : "the Austin and San Antonio metros") + ' last year, and the share your station areas won. Transit access to jobs and new homes speed it up.">▲' +
       num(g.units) +
       " · stations " +
       num(g.share * 100) +
@@ -6324,7 +6324,7 @@ function click(p) {
   if (collapsed) return;
   const k = tile(p),
     mid = k.split(",").map((v) => v * 4000 + 2000);
-  if (!inside(mid)) return notify(area ? "Outside your area" : "Outside the Texas study area");
+  if (!inside(mid)) return notify(mapArea ? "Outside your area" : "Outside the Texas study area");
   // Routes may bend over water and, with corridor rights, locked land.
   const free = ui.tab === 0 && (ui.erasing || tunnelling());
   ui.cursor = null;
@@ -7256,8 +7256,8 @@ function setup() {
   } else $("saves-go").hidden = true;
   $("day-go").textContent = dailyMode ? "Back to my city" : "Daily map";
   on("day-go", toDaily);
-  if (area) {
-    $("where").textContent = area.name;
+  if (mapArea) {
+    $("where").textContent = mapArea.name;
     $("daily-go").hidden = $("real-go").hidden = $("day-go").hidden = true;
     for (const id of ["real-capmetro", "real-via"]) if ($(id)) $(id).hidden = true;
   }
