@@ -362,9 +362,10 @@ test("computer: a real network it takes over stays near solvency for 10 years", 
   });
   await page.goto(url + "?real=via");
   await ready(page);
-  await page.click("#watch");
-  await page.locator("#takeBox").waitFor();
-  await Promise.all([page.waitForEvent("load"), page.click("#takeGo")]);
+  // On a phone the eye sits in the ≡ menu: press it by script.
+  await page.evaluate(() => document.querySelector("#watch").click());
+  await page.locator("#takeBox").waitFor({ state: "attached" });
+  await Promise.all([page.waitForEvent("load"), page.evaluate(() => document.querySelector("#takeGo").click())]);
   await ready(page);
   await page.waitForFunction(() => window.__rightOfWayWatch && document.querySelector("#jump10"), null, { timeout: 90000 });
   const start = await page.evaluate(() => window.__rightOfWayWatch());
