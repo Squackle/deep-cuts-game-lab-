@@ -6,6 +6,9 @@ name: Right of Way corridors
 # line in the commit message runs one job per corridor. stats prints a STATS line
 # (zones, commuter pairs, km2) and the outline; build publishes the pack as release
 # row-area-hsr<id> like a drawn area, then lists every built one in corridors.json.
+# Each pack also carries its region in 32 km tiles (cut-index.json, cut-*.bin) for
+# maps drawn inside it (right-of-way/cut.mjs). "check <id> <ring JSON>" builds that
+# ring fresh in the region's layout and compares it with a cut from the tiles.
 # The whole Boston–Washington line (17.9M commuters) ran at 8–14 fps on the phone
 # budget, so it ships as three: Boston–New Haven, New York–Philadelphia and
 # Philadelphia–Washington.
@@ -19,7 +22,7 @@ on:
   workflow_dispatch:
     inputs:
       line:
-        description: 'stats <ids|all>, build <ids|all> or list'
+        description: 'stats <ids|all>, build <ids|all>, list, or check <id> <ring JSON>'
         required: true
         default: 'stats all'
 permissions:
@@ -30,6 +33,7 @@ jobs:
     outputs:
       mode: ${{ steps.p.outputs.mode }}
       ids: ${{ steps.p.outputs.ids }}
+      line: ${{ steps.p.outputs.line }}
     steps:
       - uses: actions/checkout@v7
       - id: p
@@ -39,7 +43,11 @@ jobs:
           LINE="$INPUT"
           [ -n "$LINE" ] || LINE=$(git log -1 --format=%B | sed -n 's/^corridors: //p' | head -1)
           mode=$(echo "$LINE" | awk '{print $1}')
-          case "$mode" in stats|build|list) ;; *) mode=none ;; esac
+          case "$mode" in stats|build|list|check) ;; *) mode=none ;; esac
+          if [ "$mode" = check ]; then
+            { echo "mode=check"; echo "ids=[]"; echo "line<<EOF"; echo "$LINE"; echo "EOF"; } >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           ids=$(echo "$LINE" | cut -s -d' ' -f2-)
           if [ "$ids" = all ] || [ -z "$ids" ]; then ids=$(jq -c 'keys' right-of-way/corridors-spec.json)
           else ids=$(echo "$ids" | jq -Rc 'split(" ") | map(select(length > 0))'); fi
@@ -78,12 +86,14 @@ jobs:
             exit 0
           fi
           tag="row-area-$aid"
-          if gh release view "$tag" > /dev/null 2>&1; then gh release delete "$tag" --cleanup-tag --yes; fi
           mkdir -p "area/$aid"
           echo '{"step":"starting","done":0,"of":9}' > "area/$aid/progress.json"
-          gh release create "$tag" "area/$aid/progress.json" --prerelease --latest=false --target main \
+          # A built pack keeps being served while it is rebuilt; new files replace old ones.
+          if gh release view "$tag" --json assets -q '.assets[].name' 2>/dev/null | grep -qx manifest.json; then export KEEP=1
+          elif gh release view "$tag" > /dev/null 2>&1; then gh release delete "$tag" --cleanup-tag --yes; fi
+          [ -n "$KEEP" ] || gh release create "$tag" "area/$aid/progress.json" --prerelease --latest=false --target main \
             --title "Right of Way corridor $ID" --notes "Ready-made Right of Way high-speed rail corridor: $(jq -r --arg k "$ID" '.[$k].name' corridors-spec.json). Built by right-of-way/area.py from public data (Census LODES, TIGER, ACS, Microsoft building footprints, OpenStreetMap, AWS Terrain Tiles)."
-          export AREA_PROGRESS_HOOK="gh release upload $tag area/$aid/progress.json --clobber > /dev/null 2>&1 || true"
+          [ -n "$KEEP" ] || export AREA_PROGRESS_HOOK="gh release upload $tag area/$aid/progress.json --clobber > /dev/null 2>&1 || true"
           PYTHONDONTWRITEBYTECODE=1 python -u area.py corridor "$ID"
           ls -la "area/$aid"
           gh release upload "$tag" $(ls area/$aid/* | grep -v -e manifest.json -e progress.json) --clobber
@@ -120,3 +130,36 @@ jobs:
           git diff --cached --quiet && exit 0
           git commit -m "Right of Way: list built corridors for the Draw search (area.py corridor-list)"
           for i in 1 2 3; do git pull --rebase origin "${GITHUB_REF_NAME}" && git push && exit 0; sleep 10; done; exit 1
+  check:
+    # A shape drawn inside a region: built fresh in the region's layout, then compared with a cut.
+    needs: plan
+    if: needs.plan.outputs.mode == 'check'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      LINE: ${{ needs.plan.outputs.line }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      - name: Install
+        run: |
+          python -m pip install "pyshp>=3.0.13,<3.2" "shapely>=2.0,<3" "pillow>=10,<12"
+          sudo apt-get install -y -q poppler-utils > /dev/null
+      - name: Build fresh and compare with a cut
+        working-directory: right-of-way
+        run: |
+          id=$(echo "$LINE" | awk '{print $2}')
+          ring=$(echo "$LINE" | cut -d' ' -f3-)
+          echo "$ring" | jq -e 'type == "array"' > /dev/null
+          aid="hsr$(echo "$id" | tr -d -)"
+          mkdir -p /tmp/region
+          gh release download "row-area-$aid" -D /tmp/region -p 'cut-*' -p area.json -p limits.json -p rails.json -p aeroways.json -p elevation.z.bin
+          ls /tmp/region | head
+          PYTHONDONTWRITEBYTECODE=1 python -u area.py build cutcheck "$ring" "" --frame /tmp/region/cut-index.json
+          node ../scripts/right-of-way-cut-check.mjs area/cutcheck /tmp/region "$ring"

@@ -7,6 +7,7 @@
 import { art, rotate } from "./loading.mjs";
 
 import { MAX_KM2, MAX_PEOPLE } from "./limits.mjs";
+import { districtsOf } from "./cut.mjs";
 export { MAX_KM2, MAX_PEOPLE };
 export function peopleIn(ring, places) {
   let w = 180, e = -180, s = 90, n = -90, sum = 0;
@@ -16,6 +17,19 @@ export function peopleIn(ring, places) {
 }
 export const listKey = "right-of-way.areas.1";
 const API = "/api/right-of-way/areas";
+// The rail region a shape lies inside, if one is cut into tiles (cut.mjs): the
+// game then cuts the map from it in seconds instead of building it.
+export async function regionFor(ring, corridors, fetcher = fetch) {
+  const r = ring.map(([lon, lat]) => [Math.round(lon * 1000) / 1000, Math.round(lat * 1000) / 1000]);
+  for (const c of corridors) {
+    if (!r.every((p) => c.outline.some((o) => inRing(o, p)))) continue;
+    try {
+      const res = await fetcher("/api/right-of-way/area-file/" + c.id + "/cut-index.json");
+      if (res.ok && districtsOf(await res.json(), r)) return c.id;
+    } catch {}
+  }
+  return null;
+}
 
 // Two-city regions that could anchor high-speed rail, US only for now: each
 // map is built from US Census data. [name, [lon, lat], [lon, lat]].
@@ -688,10 +702,11 @@ export function openDraw({ el, store = localStorage, go = (u) => location.assign
   async function ask(extra = {}) {
     $("d-go").disabled = true;
     try {
+      const region = extra.retry ? null : await regionFor(ring, corridors, fetcher);
       const res = await fetcher(API, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ ring, name, anchors, ...extra }),
+        body: JSON.stringify({ ring, name, anchors, ...(region ? { region } : {}), ...extra }),
       });
       const st = await res.json();
       if (!res.ok || !st.id) throw Error(st.error || "Couldn't ask for the map.");

@@ -19,7 +19,11 @@ export const SENT_MS = 30 * 60e3;
 // Most new areas one visitor can ask for in a day, and most waiting at once.
 export const PER_DAY = 6;
 export const MAX_WAITING = 40;
-export const FILE = /^(area|manifest|progress|zones|base|road|rails|aeroways|limits)\.json$|^(commutes\.z|streets\.z|elevation\.z|walk|trips|buildings(-\d{1,2})?)\.bin$/;
+export const FILE = /^(area|manifest|progress|zones|base|road|rails|aeroways|limits|cut-index)\.json$|^(commutes\.z|streets\.z|elevation\.z|walk|trips|buildings(-\d{1,2})?|cut--?\d{1,3}_-?\d{1,3})\.bin$/;
+// A shape drawn inside a ready-made rail region (corridors.json) isn't built:
+// the game cuts it from the region's tiles (right-of-way/cut.mjs). Its row keeps
+// state 'cut' and the region's id, so it can still be shared and opened by id.
+export const REGION = /^hsr[a-z]{2,40}$/;
 
 const json = (v, status = 200, extra = {}) =>
   new Response(JSON.stringify(v), {
@@ -59,11 +63,12 @@ export async function ensure(db) {
   if (ready === db) return;
   await db
     .prepare(
-      "CREATE TABLE IF NOT EXISTS row_areas (id TEXT PRIMARY KEY, ring TEXT NOT NULL, name TEXT, anchors TEXT, created INTEGER NOT NULL, tries INTEGER NOT NULL DEFAULT 1, state TEXT NOT NULL DEFAULT 'queued', who TEXT, sent INTEGER)",
+      "CREATE TABLE IF NOT EXISTS row_areas (id TEXT PRIMARY KEY, ring TEXT NOT NULL, name TEXT, anchors TEXT, created INTEGER NOT NULL, tries INTEGER NOT NULL DEFAULT 1, state TEXT NOT NULL DEFAULT 'queued', who TEXT, sent INTEGER, region TEXT)",
     )
     .run();
   // Tables made before builds were started from here have no sent column.
   await db.prepare("ALTER TABLE row_areas ADD COLUMN sent INTEGER").run().catch(() => {});
+  await db.prepare("ALTER TABLE row_areas ADD COLUMN region TEXT").run().catch(() => {});
   ready = db;
 }
 
@@ -106,7 +111,9 @@ export async function releaseFile(id, name, ttl = 30, fetcher = fetch) {
 }
 
 export async function status(db, id, fetcher = fetch) {
-  const row = await db.prepare("SELECT id, name, created, tries, state FROM row_areas WHERE id = ?").bind(id).first();
+  const row = await db.prepare("SELECT id, name, created, tries, state, ring, anchors, region FROM row_areas WHERE id = ?").bind(id).first();
+  if (row?.state === "cut")
+    return { id, state: "ready", cut: row.region, name: row.name || "", ring: JSON.parse(row.ring), anchors: JSON.parse(row.anchors || "[]") };
   const done = await releaseFile(id, "manifest.json", 300, fetcher);
   if (done) {
     const m = await done.json();
@@ -142,6 +149,13 @@ export async function request(db, body, who, fetcher = fetch, env = {}) {
   const id = await idOf(ring);
   await ensure(db);
   const row = await db.prepare("SELECT state, tries FROM row_areas WHERE id = ?").bind(id).first();
+  // A cut that couldn't be made in the game (it reached past the region) is built after all.
+  if (row?.state === "cut" && body?.build) {
+    await db.prepare("UPDATE row_areas SET state = 'queued', region = NULL, created = ? WHERE id = ?").bind(Date.now(), id).run();
+    const again = await db.prepare("SELECT id, ring, name, anchors, tries FROM row_areas WHERE id = ?").bind(id).first();
+    if (again) await dispatch(db, env, item(again), fetcher);
+    return json(await status(db, id, fetcher));
+  }
   if (row) {
     if (body?.retry && row.state === "failed") {
       await db.prepare("UPDATE row_areas SET tries = tries + 1, state = 'queued', created = ?, sent = NULL WHERE id = ?").bind(Date.now(), id).run();
@@ -152,7 +166,17 @@ export async function request(db, body, who, fetcher = fetch, env = {}) {
   }
   const day = new Date().toISOString().slice(0, 10);
   const tag = await idOf([who || "", day]);
-  const mine = await db.prepare("SELECT COUNT(*) AS n FROM row_areas WHERE who = ?").bind(tag).first();
+  const region = REGION.test(body?.region || "") ? body.region : null;
+  if (region) {
+    const all = await db.prepare("SELECT COUNT(*) AS n FROM row_areas WHERE who = ?").bind(tag).first();
+    if ((all?.n || 0) >= 10 * PER_DAY) return json({ error: "That's today's limit of new maps. Try again tomorrow." }, 429);
+    await db
+      .prepare("INSERT INTO row_areas (id, ring, name, anchors, created, tries, state, who, region) VALUES (?, ?, ?, ?, ?, 1, 'cut', ?, ?)")
+      .bind(id, JSON.stringify(ring), clean(body?.name), JSON.stringify(anchors), Date.now(), tag, region)
+      .run();
+    return json(await status(db, id, fetcher), 201);
+  }
+  const mine = await db.prepare("SELECT COUNT(*) AS n FROM row_areas WHERE who = ? AND state != 'cut'").bind(tag).first();
   if ((mine?.n || 0) >= PER_DAY) return json({ error: "That's today's limit of new maps. Try again tomorrow." }, 429);
   const waiting = await db.prepare("SELECT COUNT(*) AS n FROM row_areas WHERE state = 'queued' AND created > ?").bind(Date.now() - 7 * 864e5).first();
   if ((waiting?.n || 0) >= MAX_WAITING) return json({ error: "Lots of maps are being built right now. Try again later." }, 429);

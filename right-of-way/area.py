@@ -216,7 +216,7 @@ def demand(area, states, out):
     ids = {c: i for i, c in enumerate(cells)}
     pairs = sorted((ids[a], ids[b], min(65535, n)) for (a, b), n in od.items())
     # Past 65,535 cells the ids need 32 bits: area.json says "wide" and the game reads Uint32.
-    area.wide = len(cells) >= 65536; area.npairs = len(pairs)
+    area.wide = len(cells) >= 65536; area.npairs = len(pairs); area.pairs = pairs
     raw = b''.join(struct.pack('<III' if area.wide else '<HHH', a, b, n) for a, b, n in pairs)
     with open(Path(out, 'commutes.z.bin'), 'wb') as f, gzip.GzipFile(fileobj=f, mode='wb', compresslevel=9, mtime=0) as g:
         g.write(raw)
@@ -257,12 +257,15 @@ def acs(area_counties, extra=()):
     return out
 
 
-def trips(area, states, cells, loc, tracts, out):
-    """trips.bin, as region.py trips(): 4 bytes a zone."""
+def trips(area, states, cells, loc, tracts, out, stats=None):
+    """trips.bin, as region.py trips(): 4 bytes a zone. stats: a rail region's own
+    income median and averages, so a map cut from the region (cut.mjs) and a map
+    built inside it with --frame give every zone the same numbers."""
     ids = {c: i for i, c in enumerate(cells)}
     cell = {b: ids[c] for b, c in loc.items() if c in ids}
     region_income = sorted(t['income'] for t in tracts.values() if t['income'])
     mid = region_income[len(region_income) // 2] if region_income else 60000
+    if stats: mid = stats['mid']
     def rate(t):
         if not t['workers']: return 1.0
         per = min(6.0, t['people'] / t['workers'])
@@ -292,6 +295,8 @@ def trips(area, states, cells, loc, tracts, out):
                 draw[z] += sum(float(row[c]) for c in errands)
     mean_hp = sum(hp) / max(1.0, sum(w))
     share = sum(draw) / max(1.0, sum(jobs))
+    if stats: mean_hp, share = stats['mean_hp'], stats['share']
+    area.stats = {'mid': mid, 'mean_hp': mean_hp, 'share': share}
     b = bytearray(4 * n)
     for i in range(n):
         if w[i]:
@@ -303,10 +308,11 @@ def trips(area, states, cells, loc, tracts, out):
         d = (draw[i] / jobs[i] / share) ** 0.7 if jobs[i] and share else 1.0
         b[4 * i + 3] = min(255, round(60 * min(3, max(0.2, d))))
     Path(out, 'trips.bin').write_bytes(bytes(b))
+    area.trip_bytes = b
     print('trips', n, flush=True)
 
 
-def rates(area, cells, home, work, loc, tracts, reference):
+def rates(area, cells, home, work, loc, tracts, reference, regional=None):
     """Land $/ft2 per 2 km cell: the Austin density fit times local home values (docstring)."""
     dens = Counter()
     for i, (x, y) in enumerate(cells):
@@ -318,15 +324,18 @@ def rates(area, cells, home, work, loc, tracts, reference):
         if t and t['value']: tv[x // 2000, y // 2000].append(t['value'])
     from statistics import median
     region_values = [t['value'] for t in tracts.values() if t['value']]
-    regional = median(region_values) if region_values else reference
-    out = {}
+    if regional is None: regional = median(region_values) if region_values else reference
+    area.stats = {**getattr(area, 'stats', {}), 'regional': regional, 'reference': reference}
+    out = {}; area.factor = {}
     l, t, r, b = (int(v) for v in area.g.bounds)
     for i in range(l // 2000 - 1, r // 2000 + 2):
         for j in range(t // 2000 - 1, b // 2000 + 2):
             if not area.keep(i * 2000 + 1000, j * 2000 + 1000): continue
             d = dens.get((i, j), 0) / 4
             v = median(tv[i, j]) if tv.get((i, j)) else regional
-            price = math.exp(FIT_A) * (d + 20) ** FIT_B * max(0.3, min(4, v / reference))
+            f = max(0.3, min(4, v / reference))
+            area.factor[f'{i},{j}'] = f
+            price = math.exp(FIT_A) * (d + 20) ** FIT_B * f
             out[f'{i},{j}'] = round(max(0.05, min(500, price)), 2)
     print('rate cells', len(out), 'home value', regional, 'Austin reference', reference, flush=True)
     return out
@@ -334,12 +343,17 @@ def rates(area, cells, home, work, loc, tracts, reference):
 
 def geography(area, cnt, states, out):
     data = defaultdict(lambda: defaultdict(list))
-    def add(k, line, tol):
+    area.lines = []
+    def add(k, line, tol, touch=None):
         if len(line) < 2: return
         path = LineString(line).simplify(tol, preserve_topology=False)
         if path.length < tol: return
         x, y = line[0]
-        data[k][f'{x // 4000},{y // 4000}'].append([round(c) for p in path.coords for c in p])
+        coords = [round(c) for p in path.coords for c in p]
+        data[k][f'{x // 4000},{y // 4000}'].append(coords)
+        # For cut tiles: the kept districts the line counts as touching.
+        if touch is None: touch = {(px // 4000, py // 4000) for px, py in line if area.keep(px, py)}
+        area.lines.append((k, f'{x // 4000},{y // 4000}', coords, sorted(touch)))
     jobs = [(st + co, layer) for st, co, _ in cnt for layer in ('roads', 'areawater')] + [(st, 'arealm') for st in states]
     for code, layer in jobs:
         try:
@@ -351,10 +365,11 @@ def geography(area, cnt, states, out):
             if layer == 'arealm' and m not in PARKS: continue
             if layer == 'areawater' and rec.record.AWATER < 2500: continue
             pts = rec.shape.points
-            if not any(area.keep(*area.xy(*p)) for p in pts[::10]): continue
+            touch = {(x // 4000, y // 4000) for x, y in (area.xy(*p) for p in pts[::10]) if area.keep(x, y)}
+            if not touch: continue
             k = ('hwy' if m == 'S1100' else 'main' if m == 'S1200' else 'road') if layer == 'roads' else ('park' if layer == 'arealm' else 'water')
             ends = list(rec.shape.parts) + [len(pts)]
-            for a, b in zip(ends, ends[1:]): add(k, [area.xy(*p) for p in pts[a:b]], 8)
+            for a, b in zip(ends, ends[1:]): add(k, [area.xy(*p) for p in pts[a:b]], 8, touch)
         print('geography', code, layer, flush=True)
     feeds = transit(area, add)
     for k in ['road', 'base']:
@@ -414,7 +429,9 @@ def roads(area, cnt, out):
         for rec in r.iterRecords(fields=['MTFCC', 'TNIDF', 'TNIDT', 'TLID']):
             if rec.MTFCC not in ('S1100', 'S1200', 'S1400', 'S1630', 'S1640') or rec.TLID in seen: continue
             pts = [area.xy(*p) for p in r.shape(rec.oid).points]
-            if len(pts) < 2 or not any(area.keep(*p) for p in pts): continue
+            if len(pts) < 2: continue
+            touch = sorted({(x // 4000, y // 4000) for x, y in pts if area.keep(x, y)})
+            if not touch: continue
             seen.add(rec.TLID)
             path = []
             for i, p in enumerate(pts):
@@ -424,11 +441,11 @@ def roads(area, cnt, out):
                         path.append(tuple(round(a + (b - a) * j / n) for a, b in zip(pts[i - 1], p)))
                 if not path or path[-1] != p: path.append(p)
             if len(path) < 2: continue
-            edges.append((nodes.setdefault(rec.TNIDF, len(nodes)), nodes.setdefault(rec.TNIDT, len(nodes)), path, rec.MTFCC in ('S1100', 'S1630')))
+            edges.append((nodes.setdefault(rec.TNIDF, len(nodes)), nodes.setdefault(rec.TNIDT, len(nodes)), path, rec.MTFCC in ('S1100', 'S1630'), touch))
         print('roads', st + co, len(edges), flush=True)
     buf = io.BytesIO()
     buf.write(struct.pack('<I', len(nodes)))
-    for a, b, path, _ in edges:
+    for a, b, path, *_ in edges:
         buf.write(struct.pack('<IIIii', a, b, len(path), *path[0]))
         for p, q in zip(path, path[1:]):
             dx, dy = q[0] - p[0], q[1] - p[1]
@@ -436,9 +453,10 @@ def roads(area, cnt, out):
     with open(Path(out, 'streets.z.bin'), 'wb') as f, gzip.GzipFile(fileobj=f, mode='wb', compresslevel=9, mtime=0) as g:
         g.write(buf.getvalue())
     bits = bytearray((len(edges) + 7) // 8)
-    for k, (_, _, _, no) in enumerate(edges):
+    for k, (_, _, _, no, _) in enumerate(edges):
         if no: bits[k >> 3] |= 1 << (k & 7)
     Path(out, 'walk.bin').write_bytes(bytes(bits))
+    area.edges = edges
     print('streets', len(edges), flush=True)
 
 
@@ -485,6 +503,7 @@ def footprints(area, out):
         with open(Path(out, 'buildings.bin'), 'wb') as raw_out, gzip.GzipFile(fileobj=raw_out, mode='wb', mtime=0): pass
         names = ['buildings.bin']
     print('building files', names, count, flush=True)
+    area.cells = cells
     return names[1:]
 
 
@@ -706,7 +725,75 @@ def downtowns(towns, anchors, area):
     return out[:6]
 
 
-def build(aid, ring, name='', anchors=None, geom=None, stats_only=False, cap=None):
+TILE = 8  # districts a side in a cut tile (32 km)
+
+
+def write_tiles(area, out, cnt, town, found, fields, runways, hoods, feeds, ground):
+    """A rail region in 32 km tiles, so the game can cut any shape drawn inside it
+    (cut.mjs) instead of building one. Everything is in the region's own layout
+    (origin and averages, cut-index.json "frame"): a map built inside the region
+    with --frame comes out the same as one cut from these tiles.
+    cut-<tx>_<ty>.bin (gzip): u32 JSON length, JSON {z: zones [id, x, y, 4 trip
+    bytes], p: commuter pairs [home, work, n] whose home is in the tile, g: map lines
+    [id, kind, key, coords, touched districts], r: land factor per 2 km cell, nb, ns},
+    then nb bytes of building cells (buildings.bin records) and ns bytes of street
+    edges: u32 id, u32 from, u32 to, u8 no walking, u16 n, n x (i16, i16) districts,
+    then the edge as in streets.z.bin (u32 points, i32 x, y, i8 steps)."""
+    T = TILE
+    kept = sorted(k for k, v in area.tiles.items() if v)
+    tiles = defaultdict(lambda: {'z': [], 'p': [], 'g': [], 'r': {}, 'b': bytearray(), 's': bytearray()})
+    tile = lambda d: (d[0] // T, d[1] // T)
+    for d in kept: tiles[tile(d)]
+    zones = json.loads(Path(out, 'zones.json').read_text())
+    zt = []
+    for i, (x, y) in enumerate(zones):
+        k = tile((x // 4000, y // 4000)); zt.append(k)
+        tiles[k]['z'].append([i, x, y, *area.trip_bytes[4 * i:4 * i + 4]])
+    for a, b, n in area.pairs: tiles[zt[a]]['p'] += [a, b, n]
+    for lid, (kind, key, coords, touch) in enumerate(area.lines):
+        for k in {tile(d) for d in touch}:
+            if k in tiles: tiles[k]['g'].append([lid, kind, key, coords, [v for d in touch for v in d]])
+    for key, f in area.factor.items():
+        i, j = map(int, key.split(','))
+        tiles[tile((i // 2, j // 2))]['r'][key] = f
+    for (a, c), buf in sorted(area.cells.items()):
+        tiles[tile((a // 16, c // 16))]['b'] += struct.pack('<hhI', a, c, len(buf) // 2) + buf
+    for gid, (a, b, path, no, touch) in enumerate(area.edges):
+        rec = struct.pack('<IIIBH', gid, a, b, 1 if no else 0, len(touch)) + b''.join(struct.pack('<hh', *d) for d in touch)
+        rec += struct.pack('<Iii', len(path), *path[0])
+        rec += b''.join(struct.pack('<bb', max(-128, min(127, q[0] - p[0])), max(-128, min(127, q[1] - p[1]))) for p, q in zip(path, path[1:]))
+        for k in {tile(d) for d in touch}:
+            if k in tiles: tiles[k]['s'] += rec
+    names = []
+    for (tx, ty), v in sorted(tiles.items()):
+        head = json.dumps({'z': v['z'], 'p': v['p'], 'g': v['g'], 'r': v['r'], 'nb': len(v['b']), 'ns': len(v['s'])}, separators=(',', ':')).encode()
+        name = f'cut-{tx}_{ty}.bin'; names.append(f'{tx}_{ty}')
+        with open(Path(out, name), 'wb') as f, gzip.GzipFile(fileobj=f, mode='wb', compresslevel=9, mtime=0) as g:
+            g.write(struct.pack('<I', len(head))); g.write(head); g.write(v['b']); g.write(v['s'])
+    # Which districts each county reaches, for the county list of a cut.
+    shapes = {}
+    want = {(s, c) for s, c, _ in cnt}
+    for rec in shapefile.Reader(str(get(TIGER + 'COUNTY/tl_2024_us_county.zip', 'counties.zip'))).iterShapeRecords() if want else []:
+        if (rec.record.STATEFP, rec.record.COUNTYFP) in want:
+            g = transform(lambda lon, lat, z=None: ((lon - area.lon0) * area.kx, (area.lat0 - lat) * area.ky), shape(rec.shape.__geo_interface__))
+            shapes[rec.record.STATEFP, rec.record.COUNTYFP] = prep(g)
+    counties = []
+    for s, c, n in cnt:
+        g = shapes.get((s, c))
+        if g is None: continue
+        ds = [v for d in kept if g.intersects(box(d[0] * 4000, d[1] * 4000, d[0] * 4000 + 4000, d[1] * 4000 + 4000)) for v in d]
+        if ds: counties.append([f'{n}, {STATES[s].upper()}', ds])
+    index = {
+        'v': 1, 'tile': T, 'tiles': names, 'districts': [v for d in kept for v in d],
+        'frame': {'origin': [area.lon0, area.lat0], **area.stats}, 'zones': len(zones), 'wide': area.wide,
+        'towns': town, 'runways': runways, 'fields': fields, 'airports': found, 'labels': hoods, 'feeds': feeds,
+        'counties': counties, 'terrain': ground,
+    }
+    Path(out, 'cut-index.json').write_text(json.dumps(index, separators=(',', ':')))
+    print('cut tiles', len(names), 'districts', len(kept), flush=True)
+
+
+def build(aid, ring, name='', anchors=None, geom=None, stats_only=False, cap=None, frame=None, tiles=False):
     out = Path('area', aid); out.mkdir(parents=True, exist_ok=True)
     area = Area(ring, geom=geom)
     km2 = area.g.area / 1e6
@@ -720,6 +807,8 @@ def build(aid, ring, name='', anchors=None, geom=None, stats_only=False, cap=Non
     town = towns(area, states, pop)
     # Origin: the biggest town (or the first anchor), so downtown sits at 0, 0 as in Austin.
     origin = (anchors[0] if anchors else (town[0][4], town[0][5]) if town else None)
+    # Inside a rail region (--frame): the region's own origin, so it lines up with a cut.
+    if frame: origin = frame['origin']
     if origin: area.set_origin(tuple(origin)); town = towns(area, states, pop)
     rings, bounds = write_rings(area)
     print('area', aid, name, round(km2), 'km2 states', states, 'counties', len(cnt), 'towns', len(town), flush=True)
@@ -736,8 +825,9 @@ def build(aid, ring, name='', anchors=None, geom=None, stats_only=False, cap=Non
     ref_vals = sorted(t['value'] for k, t in tracts.items() if k[:5] in AUSTIN_COUNTIES and t['value'])
     reference = ref_vals[len(ref_vals) // 2] if ref_vals else 300000
     mine = {k: v for k, v in tracts.items() if k[:5] in {s + c for s, c, _ in cnt}}
-    trips(area, states, cells, loc, mine, out)
-    rate = rates(area, cells, home, work, loc, mine, reference)
+    if frame: reference = frame['reference']
+    trips(area, states, cells, loc, mine, out, frame)
+    rate = rates(area, cells, home, work, loc, mine, reference, frame and frame['regional'])
     progress(steps[3], 3, len(steps), out)
     feeds = geography(area, cnt, states, out)
     progress(steps[4], 4, len(steps), out)
@@ -753,6 +843,7 @@ def build(aid, ring, name='', anchors=None, geom=None, stats_only=False, cap=Non
     limits(area, states, out)
     progress(steps[8], 8, len(steps), out)
     ground = terrain(area, bounds, out)
+    if tiles: write_tiles(area, out, cnt, town, found, fields, runways, hoods, feeds, ground)
     names = [f'{n}, {STATES[s].upper()}' for s, _, n in cnt]
     big = [t for t in town if t[3] >= 1500] or town[:20]
     pairs = []
@@ -835,12 +926,16 @@ if __name__ == '__main__':
         polys = list(out.geoms) if out.geom_type == 'MultiPolygon' else [out]
         print('OUTLINE', json.dumps([[[round(x, 2), round(y, 2)] for x, y in p.exterior.coords] for p in polys if p.area > 0.002]), flush=True)
         aid = 'hsr' + sys.argv[2].replace('-', '')
-        build(aid, None, spec['name'], spec['cities'][:1] + spec['cities'][-1:], geom=geo, stats_only=sys.argv[1] == 'corridor-stats', cap=400000)
+        build(aid, None, spec['name'], spec['cities'][:1] + spec['cities'][-1:], geom=geo, stats_only=sys.argv[1] == 'corridor-stats', cap=400000, tiles=True)
     elif sys.argv[1] == 'build':
         args = sys.argv[2:]
         anchors = None
         if '--anchors' in args:
             i = args.index('--anchors'); anchors = json.loads(args[i + 1]) or None; del args[i:i + 2]
+        frame = None
+        if '--frame' in args:
+            # A rail region's cut-index.json: build in its layout, to check cut.mjs.
+            i = args.index('--frame'); frame = json.loads(Path(args[i + 1]).read_text())['frame']; del args[i:i + 2]
         aid, ring = args[0], json.loads(args[1])
         if not re.fullmatch(r'[a-z0-9]{6,32}', aid): raise SystemExit('bad id')
-        build(aid, ring, args[2] if len(args) > 2 else '', anchors)
+        build(aid, ring, args[2] if len(args) > 2 else '', anchors, frame=frame)

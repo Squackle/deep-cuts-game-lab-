@@ -15,16 +15,17 @@ function fakeDb() {
         bind: (...a) => ((args = a), st),
         async run() {
           if (sql.startsWith("INSERT")) {
-            const [id, ring, name, anchors, created, who] = args;
-            rows.set(id, { id, ring, name, anchors, created, tries: 1, state: "queued", who });
+            const [id, ring, name, anchors, created, who, region] = args;
+            rows.set(id, { id, ring, name, anchors, created, tries: 1, state: sql.includes("'cut'") ? "cut" : "queued", who, region });
           } else if (sql.includes("SET state = 'ready'")) rows.get(args[0]).state = "ready";
           else if (sql.includes("SET state = 'failed'")) rows.get(args[0]).state = "failed";
           else if (sql.includes("tries = tries + 1")) Object.assign(rows.get(args[1]), { tries: rows.get(args[1]).tries + 1, state: "queued", created: args[0], sent: null });
           else if (sql.includes("SET sent")) rows.get(args[1]).sent = args[0];
+          else if (sql.includes("region = NULL")) Object.assign(rows.get(args[1]), { state: "queued", region: null, created: args[0] });
         },
         async first() {
           if (sql.includes("WHERE id = ?")) return rows.get(args[0]) || null;
-          if (sql.includes("WHERE who = ?")) return { n: [...rows.values()].filter((r) => r.who === args[0]).length };
+          if (sql.includes("WHERE who = ?")) return { n: [...rows.values()].filter((r) => r.who === args[0] && !(sql.includes("!= 'cut'") && r.state === "cut")).length };
           if (sql.includes("created < ?")) return { n: [...rows.values()].filter((r) => r.state === "queued" && r.created < args[0]).length };
           return { n: [...rows.values()].filter((r) => r.state === "queued").length };
         },
@@ -173,4 +174,26 @@ test("a retried area is started again", async () => {
   await handle(post({ ring: portland, retry: true }), env, gh.fetcher);
   assert.equal(gh.sent().length, 2);
   assert.equal(JSON.parse(JSON.parse(gh.sent()[1].init.body).inputs.area).tries, 2);
+});
+
+test("a shape inside a rail region is cut, not built", async () => {
+  const db = fakeDb();
+  const gh = actions(0);
+  const env = { MANA_DB: db, ROW_BUILD_TOKEN: "t" };
+  const res = await handle(post({ ring: portland, name: "Portland", region: "hsrcascadia" }), env, gh.fetcher);
+  assert.equal(res.status, 201);
+  const st = await res.json();
+  assert.deepEqual([st.state, st.cut, st.name], ["ready", "hsrcascadia", "Portland"]);
+  assert.deepEqual(st.ring, portland);
+  assert.equal(gh.sent().length, 0);
+  // Nothing for the builder, and cuts don't use up the day's builds.
+  assert.deepEqual(await (await handle(new Request("https://lab.test/x?queue=1"), env, github({}))).json(), []);
+  for (let i = 1; i < 7; i++) assert.equal((await handle(post({ ring: portland.map(([a, b]) => [a + i * 0.5, b]) }), { MANA_DB: db }, github({}))).status, 201);
+  // A bad region name is just a build.
+  const odd = await (await handle(post({ ring: portland.map(([a, b]) => [a, b + 1]), region: "../x" }, "5.5.5.5"), { MANA_DB: db }, github({}))).json();
+  assert.equal(odd.state, "queued");
+  // If the game finds it reaches past the region, it is built after all.
+  const again = await (await handle(post({ ring: portland, build: true }), env, gh.fetcher)).json();
+  assert.equal(again.state, "queued");
+  assert.equal(gh.sent().length, 1);
 });
