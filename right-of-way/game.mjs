@@ -830,6 +830,11 @@ function refreshLater(quiet = false) {
     cash: s.cash,
     debt: s.debt,
     cut: s.cut,
+    // A real network's sales tax and the services the game doesn't run: left
+    // out here, so once the worker answered, VIA and CapMetro lost their
+    // sales tax every month (Logan, Dec 24 2026: VIA at −$38M a month).
+    levy: s.levy,
+    overhead: s.overhead,
     detail: true,
   });
   pending = { state, sites: [...s.sites], quiet };
@@ -841,7 +846,7 @@ function refreshLater(quiet = false) {
 // whole: done gets the full result instead of the new line's stats.
 // settle: the last line is a plan, forecast at the service it would settle at.
 function preview(
-  { lines, sites, owned, manager, month, traffic, cash, debt, cut },
+  { lines, sites, owned, manager, month, traffic, cash, debt, cut, levy, overhead },
   done,
   whole = false,
   slot = "preview",
@@ -857,6 +862,8 @@ function preview(
     cash,
     debt,
     cut,
+    levy,
+    overhead,
   };
   if (!sim) {
     const r = (settle ? forecastPlan : forecast)(state, data);
@@ -1645,6 +1652,9 @@ function autoplay() {
 }
 function autoplayNow() {
   let changed = false;
+  // Below zero, cash costs 18% a year and service is cut after 3 months: a
+  // loan at 5% covers it while credit lasts.
+  if (s.cash < 0 && room() > 0 && borrowFor(0)) changed = true;
   // Finished construction goes straight onto a new line.
   for (const w of (s.works || []).slice())
     if (w.ready && w.line == null) {
@@ -1751,14 +1761,31 @@ function borrowFor(cost) {
 // the takeover is the way back.
 function reviewLine() {
   bot.reviewAt = s.month + 6;
-  const old = s.lines.filter(
-    // Five years in, its riders and the blocks by its stations have come.
-    (l) => s.month - (l.opened ?? 0) >= 60 && !(s.works || []).some((w) => w.line === l.id),
-  );
+  const r0 = seen(),
+    lineNet = (l) => {
+      const v = r0?.stats?.[s.lines.indexOf(l)];
+      return v ? (v.revenue || 0) + (v.grant || 0) - (v.expense || 0) : 0;
+    };
+  // While the network loses money it looks every month (Logan, Dec 24 2026:
+  // a real network with 75 routes ran deep into debt while the computer
+  // looked at one line every six months).
+  if ((r0?.net ?? 0) < 0) bot.reviewAt = s.month + 1;
+  const old = s.lines
+    .filter(
+      // Five years in, its riders and the blocks by its stations have come.
+      // A real network's routes (no opening month) are already grown.
+      (l) =>
+        s.month - (l.opened ?? -60) >= 60 &&
+        s.month - (l.looked ?? -999) >= 24 &&
+        !(s.works || []).some((w) => w.line === l.id),
+    )
+    // The line losing the most first.
+    .sort((a, b) => lineNet(a) - lineNet(b));
   if (!old.length) return false;
-  bot.reviewed = ((bot.reviewed ?? -1) + 1) % old.length;
-  const l = old[bot.reviewed],
-    i = s.lines.indexOf(l),
+  const l = old[0];
+  l.looked = s.month;
+  const i0 = s.lines.indexOf(l),
+    i = i0,
     swap = (v) => s.lines.map((o, j) => (j === i ? { ...o, ...v } : o)),
     keep = l.mode >= 2,
     street = (a, b) => roads.route(roads.snap(a, 0), roads.snap(b, 0), l.mode < 3 ? s.owned : null),
@@ -1813,7 +1840,12 @@ function reviewLine() {
   const decide = () => {
     bot.busy = false;
     let best = null;
-    for (const v of tries) if (v.net - before >= 0.03 && (!best || v.net > best.net)) best = v;
+    // Closing takes a clear gain and only a line few ride: each closure
+    // looked right on its own, but together they emptied VIA (Dec 24 2026).
+    const rides = (r0?.stats || []).reduce((a, v) => a + (v.rides || 0), 0),
+      mine = r0?.stats?.[i0]?.rides || 0,
+      enough = (v) => (v.what === "closed" ? v.net - before >= 0.1 && mine < 0.02 * rides : v.net - before >= 0.03);
+    for (const v of tries) if (enough(v) && (!best || v.net > best.net)) best = v;
     if (!best || !s.lines.includes(l)) return;
     const name = lineName(l),
       gain = best.net - before;
@@ -1851,7 +1883,9 @@ function reviewLine() {
 // topping fares up to the running costs), the most riders.
 function tuneFares() {
   bot.fareAt = s.month + 12;
-  const own = s.lines.filter((l) => !l.kept && s.month - (l.opened ?? 0) >= 12);
+  // A real network's routes keep their timetable (fleet.mjs), but the
+  // computer that took it over sets their fares.
+  const own = s.lines.filter((l) => s.month - (l.opened ?? -12) >= 12);
   if (!own.length) return false;
   bot.fared = ((bot.fared ?? -1) + 1) % own.length;
   const l = own[bot.fared],
@@ -7327,7 +7361,7 @@ function setup() {
         panel();
       }
     });
-    window.__rightOfWayWatch = () => ({ closed: s.closed || [], built: s.builtLog || [], fares: s.fareChanges || 0, cash: s.cash, debt: s.debt || 0, spikes, log: bot.log, ms: bot.ms, slow: bot.slow, next: bot.next, busy: bot.busy, month: s.month, kinds: s.lines.concat(s.works || []).map((l) => [l.mode, ...(l.kinds || [])].join()) });
+    window.__rightOfWayWatch = () => ({ closed: s.closed || [], built: s.builtLog || [], fares: s.fareChanges || 0, cash: s.cash, debt: s.debt || 0, net: seen()?.net ?? null, rides: seen()?.rides ?? null, fleet: (seen()?.stats || []).reduce((a, v) => a + (v.fleet || 0), 0), count: s.lines.length, decisions: (s.log?.decisions || []).slice(-80), years: (s.log?.years || []).slice(-12), spikes, log: bot.log, ms: bot.ms, slow: bot.slow, next: bot.next, busy: bot.busy, month: s.month, kinds: s.lines.concat(s.works || []).map((l) => [l.mode, ...(l.kinds || [])].join()) });
     // After the first forecast, which runs once setup is done.
     setTimeout(autoplay, 500);
     play(2);
