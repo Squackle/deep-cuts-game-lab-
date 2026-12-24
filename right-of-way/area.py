@@ -58,6 +58,7 @@ def get(url, name=None):
             p.with_suffix('.part').rename(p)
             return p
         except Exception as e:
+            if getattr(e, 'code', None) == 404: raise RuntimeError('not found: ' + url)
             print('retry', url, e, flush=True)
             time.sleep(10 * (attempt + 1))
     raise RuntimeError('download failed: ' + url)
@@ -184,8 +185,14 @@ def demand(area, states, out):
     od = Counter()
     for st in states:
         ab = STATES[st]
+        # LODES 2022 is missing for a few states (Michigan): take the newest year there is.
+        year = None
+        for y in (2022, 2021, 2020):
+            try: get(LODES + f'{ab}/od/{ab}_od_main_JT01_{y}.csv.gz'); year = y; break
+            except RuntimeError: print('no LODES', ab, y, flush=True)
+        if year is None: raise SystemExit(f'no commuting data for {ab}')
         for part in ('main', 'aux'):
-            try: path = get(LODES + f'{ab}/od/{ab}_od_{part}_JT01_2022.csv.gz')
+            try: path = get(LODES + f'{ab}/od/{ab}_od_{part}_JT01_{year}.csv.gz')
             except RuntimeError:
                 if part == 'aux': continue
                 raise
