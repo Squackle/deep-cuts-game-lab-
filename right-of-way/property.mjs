@@ -13,8 +13,12 @@ const money = (v) =>
       ? (Math.abs(v) * 1000).toFixed(1) + "K"
       : Math.round(Math.abs(v) * 1e6));
 const pct = (v) => (100 * v).toFixed(1) + "%";
-const pair = (key, value) =>
-  '<div class="assetPair"><span>' + key + "</span><b>" + value + "</b></div>";
+function add(host, tag, text = "") {
+  const node = document.createElement(tag);
+  node.textContent = text;
+  host.append(node);
+  return node;
+}
 
 // Run only for the selected property. Stress the cash flow of the existing
 // asset, holding leases and network fixed. No automatic future purchases.
@@ -109,9 +113,15 @@ export function propertyDesk(el, state, results, pay) {
   const details = document.createElement("details");
   el.append(details);
   details.open = view.expanded;
-  details.innerHTML =
-    '<summary>Investment &amp; outlook</summary><div class="assetBody"></div>';
-  const body = details.lastElementChild;
+  add(details, "summary", "Investment & outlook");
+  const body = add(details, "div");
+  body.className = "assetBody";
+  function pair(key, value) {
+    const row = add(body, "div");
+    row.className = "assetPair";
+    add(row, "span", key);
+    add(row, "b", value);
+  }
   function render() {
     view.expanded = details.open;
     if (!details.open) return;
@@ -121,57 +131,32 @@ export function propertyDesk(el, state, results, pay) {
     const m = results.markets?.[i];
     const a = underwriting(v, state, m, lot);
     const options = investments(v);
-    body.innerHTML =
-      (homes
-        ? pair("Homes leased", Math.round(leased) + " / " + homes) +
-          pair("Workforce homes", protectedHomes)
-        : "") +
-      (spaces
-        ? pair("Spaces in use", occupied + " / " + spaces) +
-          pair("Workplace permits", permits)
-        : "") +
-      '<select aria-label="Investment property">' +
-      open
-        .map(
-          (k) =>
-            '<option value="' +
-            k +
-            '"' +
-            (k === i ? " selected" : "") +
-            ">" +
-            label(k) +
-            "</option>",
-        )
-        .join("") +
-      "</select>" +
-      pair(
-        "Land gain now → mature",
-        pct(a.premium - 1) + " → " + pct(a.mature - 1),
-      ) +
-      pair("Land & construction", money(a.basis)) +
-      pair("Sale proceeds", money(a.exit)) +
-      pair("Net per month", money(a.net)) +
-      (a.basis
-        ? pair("Annual yield on cost", pct((12 * a.net) / a.basis))
-        : "") +
-      (lot
-        ? pair("Permits · transit cars", (lot.permits || 0) + " · " + lot.cars)
-        : "") +
-      (v.efficient ? pair("Efficient building", "−25% upkeep") : "") +
-      (v.workforce
-        ? pair("Reserved homes", Math.round(reserved(v) * v.homes))
-        : "") +
-      "<h4>Cumulative operating cash</h4>" +
-      '<div class="assetChart">' +
-      a.flows
-        .map(
-          (flow, n) =>
-            "<span>" + [5, 10, 30][n] + " yr<b>" + money(flow) + "</b></span>",
-        )
-        .join("") +
-      "</div>" +
-      "<p>With current occupancy, parking, prices and service. Includes wear, market cycles and station gains. Excludes new work, financing and sale.</p>";
-    body.querySelector("select").onchange = (e) => {
+    body.replaceChildren();
+    if (homes) {
+      pair("Homes leased", Math.round(leased) + " / " + homes);
+      pair("Workforce homes", protectedHomes);
+    }
+    if (spaces) {
+      pair("Spaces in use", occupied + " / " + spaces);
+      pair("Workplace permits", permits);
+    }
+    const select = add(body, "select");
+    select.setAttribute("aria-label", "Investment property");
+    for (const k of open) select.add(new Option(label(k), String(k), false, k === i));
+    pair("Land gain now → mature", pct(a.premium - 1) + " → " + pct(a.mature - 1));
+    pair("Land & construction", money(a.basis));
+    pair("Sale proceeds", money(a.exit));
+    pair("Net per month", money(a.net));
+    if (a.basis) pair("Annual yield on cost", pct((12 * a.net) / a.basis));
+    if (lot) pair("Permits · transit cars", (lot.permits || 0) + " · " + lot.cars);
+    if (v.efficient) pair("Efficient building", "−25% upkeep");
+    if (v.workforce) pair("Reserved homes", Math.round(reserved(v) * v.homes));
+    add(body, "h4", "Cumulative operating cash");
+    const chart = add(body, "div");
+    chart.className = "assetChart";
+    a.flows.forEach((flow, n) => add(add(chart, "span", [5, 10, 30][n] + " yr"), "b", money(flow)));
+    add(body, "p", "With current occupancy, parking, prices and service. Includes wear, market cycles and station gains. Excludes new work, financing and sale.");
+    select.onchange = (e) => {
       view.selected = sites[Number(e.target.value)];
       render();
       body.querySelector("select").focus();
