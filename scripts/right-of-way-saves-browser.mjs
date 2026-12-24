@@ -168,14 +168,19 @@ test("computer: a store full of other things still saves: the city comes as a fi
 test("computer: storage full of other long games still saves to a slot", async () => {
   const { page, errors } = await open({ [CAREER]: city(3) });
   // Other games' saves fill storage, as on Logan's phone (iOS gives ~5 MB).
+  // Filled to the last byte: big saves first, then smaller ones.
   await page.evaluate(() => {
-    const big = JSON.stringify({ month: 2200, lines: Array.from({ length: 4000 }, (_, i) => ({ id: i, route: "Line " + i, points: [[i, i], [i * 2, i * 3]] })) });
-    for (let i = 0; ; i++)
-      try {
-        localStorage.setItem("right-of-way.area.game" + i, big);
-      } catch {
-        break;
-      }
+    const game = (n) => JSON.stringify({ month: 2200, lines: Array.from({ length: n }, (_, i) => ({ id: i, route: "Line " + i, points: [[i, i], [i * 2, i * 3]] })) });
+    let i = 0;
+    for (let n = 4000; n >= 1; n >>= 1) {
+      const v = game(n);
+      for (;;)
+        try {
+          localStorage.setItem("right-of-way.area.game" + i++, v);
+        } catch {
+          break;
+        }
+    }
   });
   await page.click("#saves-go");
   await page.click('#saves [data-act="save"][data-id="s1"]');
