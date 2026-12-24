@@ -661,6 +661,7 @@ def build(aid, ring, name='', anchors=None):
         'region': {'counties': names, 'bounds': bounds, 'towns': [t[:4] for t in big], 'buildings': extra, 'rings': rings, 'terrain': ground},
         'rates': rate, 'airports': found, 'fields': fields, 'runways': runways,
         'downtowns': downtowns(town, anchors, area), 'pairs': pairs, 'transit': feeds,
+        'commuters': sum(home.values()),
         'built': time.strftime('%Y-%m-%d'),
     }
     Path(out, 'area.json').write_text(json.dumps(meta, separators=(',', ':')))

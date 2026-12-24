@@ -3296,7 +3296,7 @@ body.at-menu #menu {
 }
 .mmodes {
   display: grid;
-  grid-template-columns: repeat(6, 1fr);
+  grid-template-columns: repeat(7, 1fr);
   gap: 8px;
 }
 .mtile {
@@ -3318,7 +3318,7 @@ body.at-menu #menu {
 }
 @media (max-width: 600px) {
   .mmodes {
-    grid-template-columns: repeat(3, 1fr);
+    grid-template-columns: repeat(4, 1fr);
   }
   .mmap {
     height: 34vh;
@@ -3701,7 +3701,7 @@ dialog.guide h3 {
   display: none;
 }
 #menu.on-area .mmodes {
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(4, 1fr);
 }
 #draw {
   position: fixed;

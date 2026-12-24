@@ -165,7 +165,7 @@ import {
 } from "./daily.mjs";
 import { createDaily } from "./daily-ui.mjs";
 import { kindSymbol, symbolSvg, useSymbol } from "./symbols.mjs";
-import { areaScores, campusZones, fitFor, offer, offerPrice, openCampuses, pulls, starsFor, starText, yearly } from "./growth.mjs";
+import { areaScores, campusZones, fitFor, offer, offerPrice, openCampuses, pulls, scale as growthScale, starsFor, starText, yearly } from "./growth.mjs";
 import { clip, deliver, still } from "./picture.mjs";
 import { createSaves, disk } from "./saves-ui.mjs";
 import { backup, fit as fitStore } from "./saves.mjs";
@@ -7259,6 +7259,7 @@ function setup() {
   if (mapArea) {
     $("where").textContent = mapArea.name;
     // The map's towns to jump to (map.mjs places), then the whole map.
+    for (const n of document.querySelectorAll(".gnote")) n.innerHTML = n.innerHTML.replace("~150k homes", "~" + Math.max(1, Math.round(150 * growthScale)) + "k homes");
     $("city").innerHTML = [...mapPlaces.map((p) => p[0]), "Whole map"].map((n) => "<option>" + esc(n) + "</option>").join("");
     $("daily-go").hidden = $("real-go").hidden = $("day-go").hidden = true;
     for (const id of ["real-capmetro", "real-via"]) if ($(id)) $(id).hidden = true;

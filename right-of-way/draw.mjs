@@ -244,7 +244,7 @@ export function openDraw({ el, store = localStorage, go = (u) => location.assign
       g.beginPath();
       g.arc(x, y, Math.max(1.5, Math.min(6, Math.sqrt(p[4]) / 300)), 0, 7);
       g.fill();
-      if (p[4] >= min * 4 && named.every(([a, b]) => Math.abs(a - x) > 70 || Math.abs(b - y) > 18)) {
+      if (p[4] >= min * 8 && named.every(([a, b]) => Math.abs(a - x) > 90 || Math.abs(b - y) > 20)) {
         named.push([x, y]);
         g.fillStyle = "#dbe8e9";
         g.fillText(p[0], x, y - 8);
@@ -466,7 +466,9 @@ export function openDraw({ el, store = localStorage, go = (u) => location.assign
   }
   $("d-go").onclick = () => ask();
 
-  addEventListener("resize", () => (size(), paint()));
+  // The map keeps its pixels in step with its box (a status bar below it
+  // changes its height, as does turning a phone).
+  new ResizeObserver(() => (size(), paint())).observe(canvas);
   size();
   if (watching) {
     const mine = readList(store).find((a) => a.id === watching);

@@ -261,6 +261,7 @@ export function startMenu({ store = localStorage, go = (url) => location.assign(
     tile("m-via", paths.bus, "VIA") +
     tile("m-watch", paths.watch, "Watch") +
     tile("m-saves", paths.saves, "Saves") +
+    tile("m-draw2", paths.pen, "Draw") +
     "</div></div>";
   const set = settingsDialog({ store, onPaint: (p) => $("m-gear").classList.toggle("tuned", p !== "real") });
 
@@ -296,7 +297,7 @@ export function startMenu({ store = localStorage, go = (url) => location.assign(
       location.reload();
     } });
   };
-  $("m-draw").onclick = () => showDraw();
+  $("m-draw").onclick = $("m-draw2").onclick = () => showDraw();
   const drawn = new URLSearchParams(location.search).get("draw");
   if (drawn !== null) showDraw(/^[a-z0-9]{6,32}$/.test(drawn) ? drawn : null);
   // Picking a drawn area: its own city, sandbox, watch and saves (?area=).
