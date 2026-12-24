@@ -3703,7 +3703,7 @@ dialog.guide h3 {
 #menu.on-area .mmodes {
   grid-template-columns: repeat(4, 1fr);
 }
-#draw {
+#d-screen {
   position: fixed;
   inset: 0;
   z-index: 20;
@@ -3712,7 +3712,7 @@ dialog.guide h3 {
   background: #132d38;
   color: white;
 }
-#draw[hidden] {
+#d-screen[hidden] {
   display: none;
 }
 .dtop {
@@ -3838,7 +3838,7 @@ dialog.guide h3 {
 #d-status[hidden] {
   display: none;
 }
-#draw.following .dbar {
+#d-screen.following .dbar {
   display: none;
 }
 .dprog {

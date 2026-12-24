@@ -284,7 +284,7 @@ export function startMenu({ store = localStorage, go = (url) => location.assign(
   };
   // Draw: the US map, search and the build's progress (draw.mjs).
   const drawBox = document.createElement("div");
-  drawBox.id = "draw";
+  drawBox.id = "d-screen";
   drawBox.hidden = true;
   el.append(drawBox);
   const showDraw = (id = null) => {
