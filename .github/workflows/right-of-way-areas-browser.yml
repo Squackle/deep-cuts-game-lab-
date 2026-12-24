@@ -1,0 +1,59 @@
+name: Right of Way drawn areas (browser)
+on:
+  pull_request:
+    paths:
+      - 'right-of-way/**'
+      - 'scripts/right-of-way-areas-browser.mjs'
+      - '.github/workflows/right-of-way-areas-browser.yml'
+  push:
+    branches: ['claude/**']
+    paths:
+      - 'right-of-way/draw.mjs'
+      - 'right-of-way/area*.mjs'
+      - 'right-of-way/menu.mjs'
+      - 'right-of-way/boot.mjs'
+      - 'scripts/right-of-way-areas-browser.mjs'
+      - '.github/workflows/right-of-way-areas-browser.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: right-of-way-areas-browser-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+      - name: Install pinned isolated browser driver
+        run: |
+          npm install --prefix "$RUNNER_TEMP/row-browser" --no-save --no-package-lock --ignore-scripts playwright-core@1.56.1
+          node "$RUNNER_TEMP/row-browser/node_modules/playwright-core/cli.js" install --with-deps chromium
+      - name: A built test area (Portland, release row-area-testportland2)
+        run: |
+          mkdir -p "$RUNNER_TEMP/pack"
+          B=https://github.com/${{ github.repository }}/releases/download/row-area-testportland2
+          curl -fsSL "$B/manifest.json" -o "$RUNNER_TEMP/pack/manifest.json"
+          for f in $(jq -r '.files[]' "$RUNNER_TEMP/pack/manifest.json"); do curl -fsSL "$B/$f" -o "$RUNNER_TEMP/pack/$f"; done
+          ls -la "$RUNNER_TEMP/pack"
+      - name: Draw, search, build and play a drawn area, PC and phone (headless Chromium)
+        run: |
+          export PLAYWRIGHT_MODULE="$RUNNER_TEMP/row-browser/node_modules/playwright-core/index.mjs"
+          export ROW_AREA_DIR="$RUNNER_TEMP/pack" ROW_AREA_ID=testportland2
+          export ROW_SHOTS="$RUNNER_TEMP/row-shots"
+          node --test --test-concurrency=1 scripts/right-of-way-areas-browser.mjs
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: right-of-way-areas-shots-${{ github.event.pull_request.head.sha || github.sha }}
+          path: ${{ runner.temp }}/row-shots
+          if-no-files-found: ignore
+          retention-days: 7

@@ -1,0 +1,116 @@
+name: Right of Way areas
+# Builds map packs for play areas players draw on the US map (right-of-way/area.py)
+# and publishes each as a GitHub release, row-area-<id>, which the Lab serves through
+# functions/api/right-of-way/area-file.js. The Lab has no GitHub token, so this polls
+# the Lab's public build queue (functions/api/right-of-way/areas.js) every 5 minutes.
+# A push to a claude/ branch that changes area.py builds a test area ("area: {...}"
+# line in the commit message, or Portland) and "area-us" rebuilds the Draw map files.
+on:
+  schedule:
+    - cron: '*/5 * * * *'
+  push:
+    branches: ['claude/**']
+    paths:
+      - 'right-of-way/area.py'
+      - '.github/workflows/right-of-way-areas.yml'
+  workflow_dispatch:
+    inputs:
+      area:
+        description: 'One area to build: {"id": "...", "ring": [[lon, lat], ...], "name": "...", "anchors": [[lon, lat], ...]}'
+        required: false
+        default: ''
+permissions:
+  contents: write
+concurrency:
+  group: right-of-way-areas-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      LAB: https://deep-cuts-game-lab.pages.dev
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.ref }}
+      - name: Work to do
+        id: todo
+        env:
+          INPUT: ${{ github.event.inputs.area }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          MSG=$(git log -1 --format=%B)
+          if [ -n "$INPUT" ]; then echo "[$INPUT]" > /tmp/todo.json
+          elif [ "$EVENT" = push ]; then
+            if echo "$MSG" | grep -q '^area-us'; then echo us > /tmp/mode; echo '[]' > /tmp/todo.json
+            else
+              LINE=$(echo "$MSG" | sed -n 's/^area: //p')
+              [ -n "$LINE" ] || LINE='{"id":"testportland1","name":"Portland test","ring":[[-122.85,45.38],[-122.45,45.38],[-122.45,45.62],[-122.85,45.62]]}'
+              echo "[$LINE]" > /tmp/todo.json
+            fi
+          else
+            curl -fsS --retry 3 "$LAB/api/right-of-way/areas?queue=1" > /tmp/todo.json || echo '[]' > /tmp/todo.json
+          fi
+          echo "count=$(jq length /tmp/todo.json)" >> "$GITHUB_OUTPUT"
+          echo "mode=$(cat /tmp/mode 2>/dev/null || echo build)" >> "$GITHUB_OUTPUT"
+          cat /tmp/todo.json | head -c 2000
+      - uses: actions/setup-python@v6
+        if: steps.todo.outputs.count != '0' || steps.todo.outputs.mode == 'us'
+        with:
+          python-version: '3.12'
+      - name: Install
+        if: steps.todo.outputs.count != '0' || steps.todo.outputs.mode == 'us'
+        run: |
+          python -m pip install "pyshp>=3.0.13,<3.2" "shapely>=2.0,<3" "pillow>=10,<12"
+          sudo apt-get install -y -q poppler-utils > /dev/null
+      - name: Draw map files
+        if: steps.todo.outputs.mode == 'us'
+        working-directory: right-of-way
+        run: |
+          PYTHONDONTWRITEBYTECODE=1 python -u area.py us
+          git config user.name "github-actions[bot]"
+          git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
+          git add us-map.json us-places.json
+          git diff --cached --quiet && exit 0
+          git commit -m "Right of Way: rebuild Draw map files (area.py us)"
+          for i in 1 2 3; do git pull --rebase origin "${GITHUB_REF_NAME}" && git push && exit 0; sleep 10; done; exit 1
+      - name: Build areas
+        if: steps.todo.outputs.count != '0'
+        working-directory: right-of-way
+        run: |
+          start=$(date +%s)
+          for i in $(seq 0 $(( $(jq length /tmp/todo.json) - 1 ))); do
+            [ $(( $(date +%s) - start )) -gt 7200 ] && break
+            item=$(jq -c ".[$i]" /tmp/todo.json)
+            id=$(echo "$item" | jq -r .id)
+            tries=$(echo "$item" | jq -r '.tries // 1')
+            echo "$id" | grep -Eq '^[a-z0-9]{6,32}$' || continue
+            tag="row-area-$id"
+            if gh release view "$tag" > /dev/null 2>&1; then
+              old=$(gh release download "$tag" -p progress.json -O - 2>/dev/null || echo '{}')
+              if gh release view "$tag" --json assets -q '.assets[].name' | grep -qx manifest.json; then echo "$id built already"; continue; fi
+              if [ "$(echo "$old" | jq -r '.failed // empty')" != "" ] && [ "$(echo "$old" | jq -r '.try // 1')" -ge "$tries" ]; then echo "$id failed before"; continue; fi
+              gh release delete "$tag" --cleanup-tag --yes
+            fi
+            mkdir -p "area/$id"
+            echo '{"step":"starting","done":0,"of":9}' > "area/$id/progress.json"
+            gh release create "$tag" "area/$id/progress.json" --prerelease --latest=false --target main \
+              --title "Right of Way area $id" --notes "Map pack for a Right of Way play area: $(echo "$item" | jq -r '.name // "drawn area"'). Built by right-of-way/area.py from public data (Census LODES, TIGER, ACS, Microsoft building footprints, OpenStreetMap, AWS Terrain Tiles)."
+            export AREA_PROGRESS_HOOK="gh release upload $tag area/$id/progress.json --clobber > /dev/null 2>&1 || true"
+            ring=$(echo "$item" | jq -c .ring)
+            anchors=$(echo "$item" | jq -c '.anchors // []')
+            name=$(echo "$item" | jq -r '.name // ""')
+            if PYTHONDONTWRITEBYTECODE=1 python -u area.py build "$id" "$ring" "$name" --anchors "$anchors" 2>&1 | tee "/tmp/$id.log"; test ${PIPESTATUS[0]} -eq 0; then
+              ls -la "area/$id"
+              gh release upload "$tag" $(ls area/$id/* | grep -v -e manifest.json -e progress.json) --clobber
+              gh release upload "$tag" "area/$id/progress.json" --clobber
+              gh release upload "$tag" "area/$id/manifest.json" --clobber
+            else
+              why=$(grep -E 'SystemExit|Error|too many|limit|outside' "/tmp/$id.log" | tail -1 | cut -c1-200)
+              jq -n --arg w "${why:-build failed}" --argjson t "$tries" '{failed: $w, try: $t}' > "area/$id/progress.json"
+              gh release upload "$tag" "area/$id/progress.json" --clobber
+            fi
+            rm -rf "area/$id"
+          done

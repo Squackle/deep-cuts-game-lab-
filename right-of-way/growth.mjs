@@ -9,6 +9,7 @@
 // it. Now and then a big employer looks for a campus site and picks land
 // you offer near a strong station. Pure: game.mjs and the economy sim call
 // yearly() at the end of each game year. Room in homes + jobs.
+import { area } from "./area.mjs";
 import { change, quote } from "./engine.mjs";
 import { market, wonAt } from "./market.mjs";
 import { airports } from "./airports.mjs";
@@ -36,6 +37,12 @@ export const regional = {
   campusHomes: 0.6, // room for homes and shops a campus job adds nearby
 };
 
+// A drawn area (area.mjs) grows from its own size: the same pace, scaled by
+// its commuters against the 1,771,745 of the Austin and San Antonio map.
+export const scale = area?.commuters ? area.commuters / 1771745 : 1;
+if (scale !== 1)
+  for (const k of ["people", "jobs", "cap", "rest"]) regional[k] *= scale;
+
 // Big employers looking for a campus site.
 export const employers = {
   first: 4, // years before the first search
@@ -58,10 +65,12 @@ export const employers = {
 };
 
 // Downtown Austin and downtown San Antonio, game metres.
-export const downtowns = [
-  [0, 0],
-  [-71700, 93300],
-];
+export const downtowns = area
+  ? area.downtowns.map((d) => d.p)
+  : [
+      [0, 0],
+      [-71700, 93300],
+    ];
 const near = (p, pts) => Math.min(...pts.map((q) => Math.hypot(p[0] - q[0], p[1] - q[1])));
 const clamp = (v) => Math.max(0, Math.min(1, v));
 // What each kind of employer looks for beyond workers and riders. like(a):

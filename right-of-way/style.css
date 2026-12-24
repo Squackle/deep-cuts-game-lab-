@@ -3296,7 +3296,7 @@ body.at-menu #menu {
 }
 .mmodes {
   display: grid;
-  grid-template-columns: repeat(6, 1fr);
+  grid-template-columns: repeat(7, 1fr);
   gap: 8px;
 }
 .mtile {
@@ -3318,7 +3318,7 @@ body.at-menu #menu {
 }
 @media (max-width: 600px) {
   .mmodes {
-    grid-template-columns: repeat(3, 1fr);
+    grid-template-columns: repeat(4, 1fr);
   }
   .mmap {
     height: 34vh;
@@ -3660,4 +3660,218 @@ dialog.guide h3 {
     top: 64px;
     right: 6px;
   }
+}
+
+/* Drawn areas in the menu (menu.mjs) and the Draw screen (draw.mjs). */
+.mdraw {
+  flex: 0 0 140px;
+  justify-content: center;
+  align-items: center;
+  gap: 10px;
+  color: #ffb79f;
+  border-style: dashed;
+}
+.mdraw span {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.mdraw b {
+  color: white;
+  font-size: 16px;
+}
+.mdraw small {
+  color: #a9c2c5;
+}
+.mregion.marea {
+  flex-basis: min(100%, 220px);
+  cursor: pointer;
+}
+.marea .mmap path {
+  fill: #ff693d22;
+  stroke: #ff9c7d;
+}
+.marea .mname svg {
+  vertical-align: -2px;
+}
+#menu.on-area .mtowns,
+#menu.on-area #m-daily,
+#menu.on-area #m-capmetro,
+#menu.on-area #m-via {
+  display: none;
+}
+#menu.on-area .mmodes {
+  grid-template-columns: repeat(4, 1fr);
+}
+#d-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  background: #132d38;
+  color: white;
+}
+#d-screen[hidden] {
+  display: none;
+}
+.dtop {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  padding: 12px 14px 8px;
+}
+.dsearch {
+  flex: 1;
+  position: relative;
+}
+#d-q {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 11px 14px;
+  font-size: 16px;
+  color: white;
+  background: #ffffff14;
+  border: 1px solid #ffffff2a;
+  border-radius: 12px;
+}
+#d-q::placeholder {
+  color: #a9c2c5;
+}
+#d-list {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  right: 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  padding: 6px;
+  background: #1b3d4a;
+  border: 1px solid #ffffff22;
+  border-radius: 12px;
+  box-shadow: 0 10px 30px #0008;
+}
+#d-list[hidden] {
+  display: none;
+}
+#d-list button {
+  justify-content: flex-start;
+  gap: 10px;
+  padding: 9px 10px;
+  color: white;
+  background: none;
+  border: 0;
+  border-radius: 8px;
+  text-align: left;
+}
+#d-list button:hover,
+#d-list button:focus {
+  background: #ffffff14;
+}
+#d-list button.region {
+  color: #ffb79f;
+}
+#d-list b {
+  flex: 1;
+  color: white;
+}
+#d-list small {
+  color: #a9c2c5;
+}
+#d-map {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  touch-action: none;
+  cursor: grab;
+}
+#d-map.pen {
+  cursor: crosshair;
+}
+.dbar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px calc(12px + env(safe-area-inset-bottom));
+}
+#d-pen[aria-pressed="true"] {
+  background: #ff693d;
+  border-color: #ff693d;
+}
+#d-size {
+  flex: 1;
+  font-size: 15px;
+}
+#d-size b.over {
+  color: #ff8a80;
+}
+#d-size small {
+  color: #a9c2c5;
+}
+.derr {
+  color: #ffb4ab;
+  font-size: 14px;
+}
+#d-go,
+#d-play,
+#d-retry {
+  gap: 8px;
+  padding: 12px 18px;
+  border-radius: 14px;
+  font-size: 16px;
+  font-weight: 700;
+  color: white;
+  background: #ff693d;
+  border-color: #ff693d;
+}
+#d-go:disabled {
+  opacity: 0.4;
+}
+#d-status {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px calc(14px + env(safe-area-inset-bottom));
+  border-top: 1px solid #ffffff1f;
+}
+#d-status[hidden] {
+  display: none;
+}
+#d-screen.following .dbar {
+  display: none;
+}
+.dprog {
+  flex: 1;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 4px 10px;
+  align-items: baseline;
+}
+.dprog small {
+  color: #a9c2c5;
+}
+.dprog i {
+  grid-column: 1 / -1;
+  height: 6px;
+  border-radius: 3px;
+  background: #ffffff1a;
+  overflow: hidden;
+}
+.dprog u {
+  display: block;
+  height: 100%;
+  background: #ff693d;
+  transition: width 0.6s;
+}
+#d-go,
+#d-play,
+#d-retry {
+  flex: none;
+  width: auto;
+  margin: 0;
+}
+#d-size small {
+  text-transform: none;
+  font-size: 13px;
 }

@@ -1,6 +1,7 @@
 // The Stations tab: every station's riders, changes, walks, how full its
 // vehicles leave, waits, people nearby and land value. Cards on phones, a
 // table on computers. game.mjs passes in its helpers.
+import { area } from "./area.mjs";
 import { stationRadius } from "./service-rules.mjs";
 import { nearby } from "./engine.mjs";
 import { uplift } from "./economy.mjs";
@@ -8,7 +9,9 @@ import { landRate, sqft } from "./land.mjs";
 import { region } from "./region.mjs";
 
 // Names for stations: the nearest of these places.
-const names = [
+const names = area
+  ? [["Downtown", 0, 0], ...(area.labels || [])]
+  : [
   ["Downtown", -10, -300],
   ["UT Austin", 500, -2050],
   ["East Austin", 2560, 80],

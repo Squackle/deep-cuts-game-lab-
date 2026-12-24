@@ -3,6 +3,7 @@
 // as fast as possible"): one main goal and a few floors it must meet even at
 // a loss, with money as a limit (stay solvent) rather than a goal.
 // Pure and DOM-free: the worker measures them (simulation.mjs "aims").
+import { area } from "./area.mjs";
 import { reach, travel } from "./reach.mjs";
 import { region } from "./region.mjs";
 import { places } from "./places.mjs";
@@ -28,11 +29,11 @@ export const aims = {
 };
 // The scenario's major city pairs that high-speed rail should join (a Twin
 // Cities map would list Minneapolis and St. Paul).
-export const pairs = [["Austin", "San Antonio"]];
+export const pairs = area ? area.pairs : [["Austin", "San Antonio"]];
 
 const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 // A city's downtown: its named place on the map, else its own point.
-const alias = { Austin: "Downtown" };
+const alias = area ? {} : { Austin: "Downtown" };
 export const downtownOf = (name, at) => places.find((v) => v.name === (alias[name] || name))?.p || at;
 // Cities with floors: [{ name, pop, p (downtown) }].
 export const cities = () =>

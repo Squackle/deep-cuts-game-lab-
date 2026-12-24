@@ -1,3 +1,4 @@
+import { area } from "./area.mjs";
 import { at as platformAt, stationRadius, transferWait } from "./service-rules.mjs";
 import { tune } from "./settings.mjs";
 import { parking } from "./operations.mjs";
@@ -73,10 +74,13 @@ export const drive = {
   busy: { per: 500, most: 15 },
   fuel: 0.081,
   minutesPerDollar: 3,
-  parking: [
-    { name: "Downtown Austin", p: [0, 0], r: 1200, edge: 600, trip: 4.75 },
-    { name: "Downtown San Antonio", p: [-72400, 93400], r: 1200, edge: 600, trip: 1.75 },
-  ],
+  // A drawn area (area.mjs) has its own downtowns, priced by size in area.py.
+  parking: area
+    ? area.downtowns.map(({ name, p, r, edge, trip }) => ({ name, p, r, edge, trip }))
+    : [
+        { name: "Downtown Austin", p: [0, 0], r: 1200, edge: 600, trip: 4.75 },
+        { name: "Downtown San Antonio", p: [-72400, 93400], r: 1200, edge: 600, trip: 1.75 },
+      ],
 };
 // Parking a driver pays at the end of a trip to p, in dollars.
 export function parkingAt(p) {
@@ -113,6 +117,7 @@ export const tile = ([x, y]) =>
 // The first study area: a 48 km band along I-35 from Round Rock to San Antonio.
 // Kept so every district bought in an old save stays inside.
 export const corridor = ([x, y]) =>
+  !area &&
   y >= -32000 &&
   y < 116000 &&
   Math.abs(x + Math.min(72000, Math.max(0, y * 0.78))) < 24000;

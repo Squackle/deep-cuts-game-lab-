@@ -1,0 +1,185 @@
+// Right of Way drawn areas in headless Chromium, PC and phone: the menu's Draw
+// tile, town and region search, drawing by hand, asking for a build and
+// following it, then playing the built map (?area=). A small server here
+// stands in for the Lab: static files, the build queue (a fake that is ready
+// on the third look) and an area's files from ROW_AREA_DIR (a real pack,
+// downloaded by the workflow). Austin's own map must still open as before.
+//   ROW_AREA_DIR=/tmp/pack ROW_AREA_ID=testportland2 node --test scripts/right-of-way-areas-browser.mjs
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createServer } from "node:http";
+import { readFileSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { extname, join, normalize } from "node:path";
+const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || "playwright-core");
+
+const ROOT = new URL("..", import.meta.url).pathname;
+const PACK = process.env.ROW_AREA_DIR;
+const PACK_ID = process.env.ROW_AREA_ID || "testportland2";
+const SHOTS = process.env.ROW_SHOTS;
+const types = { ".html": "text/html", ".mjs": "text/javascript", ".js": "text/javascript", ".css": "text/css", ".json": "application/json", ".svg": "image/svg+xml" };
+let looks = 0;
+const asked = [];
+const server = createServer((req, res) => {
+  const u = new URL(req.url, "http://x");
+  if (u.pathname === "/api/right-of-way/areas") {
+    if (req.method === "POST") {
+      let body = "";
+      req.on("data", (c) => (body += c));
+      req.on("end", () => {
+        asked.push(JSON.parse(body));
+        looks = 0;
+        res.writeHead(201, { "content-type": "application/json" });
+        res.end(JSON.stringify({ id: PACK_ID, state: "queued", name: "Portland", ahead: 1 }));
+      });
+      return;
+    }
+    looks++;
+    const st = looks < 2 ? { state: "building", step: "buildings", done: 5, of: 9 } : { state: "ready", km2: 831 };
+    res.writeHead(200, { "content-type": "application/json" });
+    return res.end(JSON.stringify({ id: u.searchParams.get("id"), name: "Portland", ...st }));
+  }
+  const m = u.pathname.match(/^\/api\/right-of-way\/area-file\/([a-z0-9]+)\/([\w.-]+)$/);
+  if (m) {
+    const f = PACK && join(PACK, m[2]);
+    if (!f || m[1] !== PACK_ID || !existsSync(f)) return res.writeHead(404).end();
+    res.writeHead(200, { "content-type": m[2].endsWith(".json") ? "application/json" : "application/octet-stream" });
+    return res.end(readFileSync(f));
+  }
+  let p = normalize(decodeURIComponent(u.pathname));
+  if (p.endsWith("/")) p += "index.html";
+  const f = join(ROOT, p);
+  if (!f.startsWith(ROOT) || !existsSync(f)) return res.writeHead(404).end();
+  res.writeHead(200, { "content-type": types[extname(f)] || "application/octet-stream" });
+  res.end(readFileSync(f));
+});
+await new Promise((r) => server.listen(0, "127.0.0.1", r));
+const base = "http://127.0.0.1:" + server.address().port + "/right-of-way/";
+// CHROMIUM_PATH: a local Chromium (for running outside CI).
+const browser = await chromium.launch(
+  process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH, args: ["--no-sandbox", "--use-gl=swiftshader", "--enable-unsafe-swiftshader"] } : {},
+);
+test.after(async () => {
+  await browser.close();
+  server.close();
+});
+
+async function shot(page, name) {
+  if (!SHOTS) return;
+  mkdirSync(SHOTS, { recursive: true });
+  const png = await page.screenshot({ type: "jpeg", quality: 55 });
+  writeFileSync(join(SHOTS, name + ".jpg"), png);
+  if (process.env.ROW_SHOTS_LOG) console.log("SHOT " + name + " " + png.toString("base64"));
+}
+const sizes = [
+  ["pc", { width: 1280, height: 800 }],
+  ["phone", { width: 390, height: 844, isMobile: true, hasTouch: true, deviceScaleFactor: 2 }],
+];
+
+for (const [label, size] of sizes) {
+  test("draw: search, build and play a drawn area (" + label + ")", async () => {
+    const ctx = await browser.newContext({ viewport: { width: size.width, height: size.height }, isMobile: size.isMobile, hasTouch: size.hasTouch, deviceScaleFactor: size.deviceScaleFactor || 1 });
+    const page = await ctx.newPage();
+    const errors = [];
+    page.on("pageerror", (e) => (errors.push(String(e)), console.log("PAGE ERROR", label, String(e))));
+    page.on("console", (m) => m.type() === "error" && console.log("CONSOLE", label, m.text()));
+    page.on("requestfailed", (r) => console.log("FAILED", r.url()));
+    page.on("response", (r) => r.status() >= 400 && console.log("HTTP", r.status(), r.url()));
+    await page.goto(base);
+    await page.click("#m-draw");
+    await page.waitForSelector("#d-map");
+    // The US outline and towns load.
+    await page.waitForFunction(() => document.querySelector("#d-q") && performance.getEntriesByType("resource").some((r) => r.name.includes("us-places.json")));
+    await page.waitForTimeout(400);
+    await page.fill("#d-q", "georgetown");
+    await page.waitForSelector("#d-list:not([hidden]) button");
+    const options = await page.$$eval("#d-list button", (bs) => bs.map((b) => b.textContent));
+    assert.match(options[0], /Georgetown.*TX/);
+    assert.ok(options.some((o) => /Austin–San Antonio/.test(o)), options.join(" | "));
+    await shot(page, label + "-search");
+    await page.fill("#d-q", "portland");
+    await page.waitForFunction(() => document.querySelector("#d-list button")?.textContent.includes("OR"));
+    await page.click("#d-list button");
+    const km = await page.textContent("#d-size b");
+    assert.ok(+km.replace(/,/g, "") > 1000 && +km.replace(/,/g, "") < 30000, km);
+    assert.equal(await page.isDisabled("#d-go"), false);
+    await shot(page, label + "-picked");
+    // A region: a band joining two towns, under the limit.
+    await page.fill("#d-q", "dallas");
+    await page.waitForFunction(() => [...document.querySelectorAll("#d-list button")].some((b) => b.textContent.includes("Fort Worth")));
+    await page.click("#d-list button.region");
+    const band = +(await page.textContent("#d-size b")).replace(/,/g, "");
+    assert.ok(band > 3000 && band <= 30000, String(band));
+    // Drawing by hand with the pen.
+    await page.click("#d-pen");
+    const box = await page.locator("#d-map").boundingBox();
+    const cx = box.x + box.width / 2,
+      cy = box.y + box.height / 2,
+      r = Math.min(box.width, box.height) / 5;
+    await page.mouse.move(cx + r, cy);
+    await page.mouse.down();
+    for (let k = 1; k <= 24; k++) await page.mouse.move(cx + r * Math.cos((k / 24) * 2 * Math.PI), cy + r * Math.sin((k / 24) * 2 * Math.PI));
+    await page.mouse.up();
+    const drawn = +(await page.textContent("#d-size b")).replace(/,/g, "");
+    assert.ok(drawn > 0 && drawn !== band, String(drawn));
+    await shot(page, label + "-drawn");
+    // Back to Portland and build it.
+    await page.fill("#d-q", "portland or");
+    await page.waitForSelector("#d-list:not([hidden]) button");
+    await page.click("#d-list button");
+    await page.click("#d-go");
+    await page.waitForSelector("#d-status:not([hidden])");
+    assert.equal(asked.at(-1).name, "Portland");
+    assert.ok(asked.at(-1).ring.length >= 3 && asked.at(-1).anchors.length === 1);
+    await shot(page, label + "-waiting");
+    // The fake queue is ready on the second look (15 s apart).
+    await page.waitForSelector("#d-play", { timeout: 40000 });
+    await shot(page, label + "-ready");
+    await page.click("#d-play");
+    await page.waitForURL(/area=/);
+    await page.waitForFunction(() => document.querySelector("#where")?.textContent && document.querySelector("#source")?.textContent.includes("LODES"), null, { timeout: 60000 });
+    assert.match(await page.textContent("#where"), /Portland/);
+    assert.match(await page.textContent("#source"), /Portland/);
+    await page.waitForTimeout(3000);
+    await shot(page, label + "-playing");
+    // The menu now lists the area and plays it again.
+    await page.goto(base);
+    await page.waitForSelector(".marea");
+    await page.click(".marea");
+    await page.waitForSelector("#m-area-play");
+    assert.match(await page.textContent("#m-area-play"), /Continue|Play/);
+    assert.equal(await page.isVisible("#m-daily"), false);
+    await shot(page, label + "-menu-area");
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  });
+}
+
+test("Austin and San Antonio still open as before", async () => {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+  const errors = [];
+  page.on("pageerror", (e) => (errors.push(String(e)), console.log("PAGE ERROR austin", String(e))));
+  page.on("console", (m) => m.type() === "error" && console.log("CONSOLE austin", m.text()));
+  page.on("response", (r) => r.status() >= 400 && console.log("HTTP", r.status(), r.url()));
+  await page.goto(base + "?play");
+  await page.waitForFunction(() => document.querySelector("#source")?.textContent.includes("Austin"), null, { timeout: 60000 });
+  assert.match(await page.textContent("#where"), /Texas|Austin/);
+  await page.waitForTimeout(1500);
+  await shot(page, "austin");
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test("a drawn area plays in watch and sandbox too", async () => {
+  if (!PACK) return;
+  for (const mode of ["watch", "sandbox"]) {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+    const errors = [];
+    page.on("pageerror", (e) => (errors.push(String(e)), console.log("PAGE ERROR", mode, String(e))));
+    await page.goto(base + "?area=" + PACK_ID + "&" + mode);
+    await page.waitForFunction(() => document.querySelector("#source")?.textContent.includes("LODES"), null, { timeout: 60000 });
+    await page.waitForTimeout(mode === "watch" ? 15000 : 3000);
+    await shot(page, "area-" + mode);
+    assert.deepEqual(errors, []);
+    await page.close();
+  }
+});

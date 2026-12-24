@@ -7,6 +7,7 @@ import { aeroways, air, airportGrounds, airports, fieldLabels, runways, servesAi
 import { sharpness } from "./sharp.mjs";
 import { below, changes, kindAt } from "./depth.mjs";
 import { region } from "./region.mjs";
+import { area } from "./area.mjs";
 import { offset, ribbons, ringRadius } from "./ribbons.mjs";
 import { mids } from "./lot.mjs";
 import { field as heatField, palettes, shade as shadeHeat } from "./heat.mjs";
@@ -20,7 +21,7 @@ export const colors = [
   "#784ccc",
   "#d28700",
 ];
-export const places = [
+const austinPlaces = [
   ["Austin", 0, 0],
   ["Round Rock", 6200, -26700],
   ["Kyle", -12900, 30700],
@@ -32,7 +33,14 @@ export const places = [
   ["Bastrop", 41270, 17360],
   ["Dripping Springs", -33150, 8520],
 ];
-const labels = [
+// A drawn area (area.mjs) names its biggest towns in capitals instead.
+export const places = area
+  ? area.region.towns.filter(([, , , n], k) => k < 2 || n >= 150000).slice(0, 8).map(([n, x, y]) => [n, x, y])
+  : austinPlaces;
+// A drawn area labels its neighbourhoods (OpenStreetMap, area.py).
+const labels = area
+  ? (area.labels || []).slice(0, 150)
+  : [
   ["Downtown", -10, -300],
   ["UT Austin", 500, -2050],
   ["East Austin", 2560, 80],
@@ -1228,7 +1236,7 @@ export function createMap(canvas, geo, data, s, ui) {
         if (near([a, v], l, t, r, b, 2000 + pad))
           text("$" + ui.price(key) + "M", [a, v], z * 4000 > 140 ? 15 : 12, "#8a4a00");
       }
-    if (z > 0.06) {
+    if (z > 0.06 && !area) {
       for (const [name, a, v, angle] of [
         ["Lady Bird Lake", 1250, 1090, 0.6],
         ["Colorado River", -3040, -1900, 1.09],
@@ -1267,7 +1275,7 @@ export function createMap(canvas, geo, data, s, ui) {
       )
         text(name, [a, v], z > 0.09 ? 13 : 11, "#2c4b57");
     for (const [name, a, v] of places)
-      if ((z <= 0.034 || name !== "Austin") && near([a, v], l, t, r, b, pad))
+      if ((area || z <= 0.034 || name !== "Austin") && near([a, v], l, t, r, b, pad))
         text(name.toUpperCase(), [a, v], z < 0.006 ? 10 : 14, "#173b49");
     for (const site of ui.showSites === false ? [] : s.sites) {
       if (!near(site.p, l, t, r, b, pad + 600)) continue;
