@@ -47,8 +47,10 @@ const eqBytes = (name, a, b) => {
   line(name, A.equals(B), A.equals(B) ? A.length + " bytes" : "cut " + A.length + " vs fresh " + B.length + " bytes, first difference at " + first);
 };
 const eqJson = (name, a, b, note = "") => {
-  const ok = JSON.stringify(a) === JSON.stringify(b);
-  line(name, ok, ok ? note : note + " cut " + JSON.stringify(a).length + " vs fresh " + JSON.stringify(b).length + " chars");
+  const A = JSON.stringify(a ?? null),
+    B = JSON.stringify(b ?? null),
+    ok = A === B;
+  line(name, ok, ok ? note : note + " cut " + (A.length > 60 ? A.length + " chars" : A) + " vs fresh " + (B.length > 60 ? B.length + " chars" : B));
 };
 eqJson("zones", out.files["zones.json"], json(fresh, "zones.json"), out.files["zones.json"].length + " zones");
 eqBytes("commutes", new Uint8Array(out.files["commutes.z.bin"].buffer), gz(fresh, "commutes.z.bin"));
