@@ -631,7 +631,7 @@ async function start() {
   // elevation.z.bin: ground heights (terrain.mjs); without it the ground is flat.
   // trips.bin: who rides besides commuters (engine.mjs census()); without it
   // only commuters ride.
-  const extras = Promise.all((region.buildings || []).map(file)).catch(() => []);
+  let extras = Promise.all((region.buildings || []).map(file)).catch(() => []);
   let [base, streetMap, zones, od, graph, buildings, rails, noWalk, aero, heights, tripBytes] = await Promise.all(
     [
       "base.json",
@@ -698,7 +698,9 @@ async function start() {
   // Finish the street index before handing the map to the player.
   roads.snap([0, 0], 1);
   data.walk = walkGraph(graph, noWalk ? new Uint8Array(noWalk) : null);
-  db = ui.db = footprints(joinFootprints(buildings, await extras));
+  // Packed file by file, so the outlines are never all unpacked at once.
+  db = ui.db = footprints([buildings, ...(await extras)]);
+  extras = null;
   buildings = null;
   for (const site of s.sites)
     if (site.legacy) {
@@ -745,17 +747,6 @@ async function start() {
   }
   setup();
   refresh();
-}
-// Preserve the file order because save games refer to byte offsets.
-function joinFootprints(core, parts) {
-  if (!parts.length) return core;
-  const all = new Uint8Array(parts.reduce((n, b) => n + b.byteLength, core.byteLength));
-  let at = 0;
-  for (const b of [core, ...parts]) {
-    all.set(new Uint8Array(b), at);
-    at += b.byteLength;
-  }
-  return all.buffer;
 }
 // Forecasts in the background worker. Each request has an id, and only the newest
 // request may replace results or fill a preview, so slow answers never overwrite

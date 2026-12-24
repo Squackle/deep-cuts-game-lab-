@@ -122,49 +122,138 @@ export function validSite(p, s, water) {
 
 // The compact database stores one cell per first vertex, in metres relative to its 250 m grid.
 // No individual building objects are retained outside the viewport or impact review.
-export function footprints(buffer) {
-  const a = new Int16Array(buffer),
-    cells = new Map(),
-    starts = [];
-  for (let i = 0; i < a.length;) {
-    const count = (a[i + 2] & 65535) + 65536 * (a[i + 3] & 65535);
-    cells.set(a[i] * 65536 + a[i + 1], i);
-    starts.push(i);
-    i += 4 + count;
+// Building outlines (buildings.bin and the files after it, in order, as one
+// list). A footprint's id is its offset in that list of 16-bit words, as
+// saves keep it. The words are 250 m cells: x, y, a 32-bit word count, then
+// footprints [corners, stories, x, y, x, y, …] relative to the cell's corner.
+// They are kept packed (varints of each corner's step from the last, about
+// half the size) and unpacked cell by cell when asked, so a big map (the
+// Northeast holds 285 MB of outlines) never needs them all at once; ids,
+// rings and their order are the same as reading the words.
+export function footprints(buffers) {
+  const parts = Array.isArray(buffers) ? buffers : [buffers];
+  let size = 0,
+    cellCount = 0;
+  for (const b of parts) size += b.byteLength;
+  for (const b of parts) {
+    const a = new Int16Array(b);
+    for (let i = 0; i < a.length; i += 4 + (a[i + 2] & 65535) + 65536 * (a[i + 3] & 65535)) cellCount++;
   }
-  // World corner of the 250 m cell that stores a footprint id (ids are array offsets).
+  const keys = new Float64Array(cellCount),
+    orig = new Uint32Array(cellCount + 1),
+    cx = new Int16Array(cellCount),
+    cy = new Int16Array(cellCount),
+    at = new Uint32Array(cellCount + 1);
+  let out = new Uint8Array(Math.max(1024, Math.ceil(size * 0.6))),
+    o = 0,
+    k = 0,
+    base = 0;
+  const room = (n) => {
+    if (o + n <= out.length) return;
+    const bigger = new Uint8Array(Math.max(out.length * 2, o + n));
+    bigger.set(out.subarray(0, o));
+    out = bigger;
+  };
+  const put = (v) => {
+    let u = (v << 1) ^ (v >> 31);
+    room(5);
+    while (u >= 128) {
+      out[o++] = (u & 127) | 128;
+      u >>>= 7;
+    }
+    out[o++] = u;
+  };
+  for (const b of parts) {
+    const a = new Int16Array(b);
+    for (let i = 0; i < a.length;) {
+      const count = (a[i + 2] & 65535) + 65536 * (a[i + 3] & 65535);
+      keys[k] = a[i] * 65536 + a[i + 1];
+      cx[k] = a[i];
+      cy[k] = a[i + 1];
+      orig[k] = base + i;
+      at[k++] = o;
+      const end = i + 4 + count;
+      for (let j = i + 4; j < end;) {
+        const n = a[j++];
+        put(n);
+        put(a[j++]);
+        let px = 0,
+          py = 0;
+        for (let v = 0; v < n; v++) {
+          put(a[j] - px);
+          put(a[j + 1] - py);
+          px = a[j++];
+          py = a[j++];
+        }
+      }
+      i = end;
+    }
+    base += a.length;
+  }
+  orig[k] = base;
+  at[k] = o;
+  const data = out.slice(0, o);
+  out = null;
+  // Cells by key (files are sorted on their own, not one after another);
+  // where two files hold the same cell the later one counts, as it did.
+  const order = new Uint32Array(cellCount).map((_, i) => i).sort((p, q) => keys[p] - keys[q] || p - q),
+    sorted = Float64Array.from(order, (i) => keys[i]);
+  function find(q) {
+    let l = 0,
+      h = cellCount - 1,
+      hit = -1;
+    while (l <= h) {
+      const m = (l + h) >> 1;
+      if (sorted[m] <= q) {
+        if (sorted[m] === q) hit = m;
+        l = m + 1;
+      } else h = m - 1;
+    }
+    return hit < 0 ? -1 : order[hit];
+  }
+  // World corner of the 250 m cell that stores a footprint id.
   function locate(id) {
     let l = 0,
-      h = starts.length - 1;
+      h = cellCount - 1;
     while (l < h) {
       const m = (l + h + 1) >> 1;
-      if (starts[m] <= id) l = m;
+      if (orig[m] <= id) l = m;
       else h = m - 1;
     }
-    return [250 * a[starts[l]], 250 * a[starts[l] + 1]];
+    return [250 * cx[l], 250 * cy[l]];
   }
   function query([l, t, r, b], fn, pad = 750) {
-    for (
-      let x = Math.floor((l - pad) / 250);
-      x <= Math.floor((r + pad) / 250);
-      x++
-    )
-      for (
-        let y = Math.floor((t - pad) / 250);
-        y <= Math.floor((b + pad) / 250);
-        y++
-      ) {
-        const h = cells.get(x * 65536 + y);
-        if (h === undefined) continue;
-        const end = h + 4 + (a[h + 2] & 65535) + 65536 * (a[h + 3] & 65535);
-        for (let i = h + 4; i < end;) {
-          const id = i,
-            n = a[i++],
-            height = a[i++];
-          const ring = [];
-          for (let j = 0; j < n; j++)
-            ring.push([250 * x + a[i++], 250 * y + a[i++]]);
+    for (let x = Math.floor((l - pad) / 250); x <= Math.floor((r + pad) / 250); x++)
+      for (let y = Math.floor((t - pad) / 250); y <= Math.floor((b + pad) / 250); y++) {
+        const c = find(x * 65536 + y);
+        if (c < 0) continue;
+        let p = at[c],
+          id = orig[c] + 4;
+        const end = at[c + 1];
+        const next = () => {
+          let u = 0,
+            s = 0,
+            byte;
+          do {
+            byte = data[p++];
+            u |= (byte & 127) << s;
+            s += 7;
+          } while (byte & 128);
+          return (u >>> 1) ^ -(u & 1);
+        };
+        while (p < end) {
+          const n = next(),
+            height = next(),
+            ring = [];
+          let px = 0,
+            py = 0;
+          for (let j = 0; j < n; j++) {
+            px += next();
+            py += next();
+            ring.push([250 * x + px, 250 * y + py]);
+          }
           fn({ id, ring, height });
+          id += 2 + 2 * n;
         }
       }
   }
