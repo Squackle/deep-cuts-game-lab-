@@ -377,8 +377,9 @@ test("computer: a real network it takes over stays near solvency for 10 years", 
     console.log("VIA " + line(await page.evaluate(() => window.__rightOfWayWatch())));
   }
   const w = await page.evaluate(() => window.__rightOfWayWatch());
-  for (const y of w.years || []) console.log("VIAYEAR " + JSON.stringify(y));
-  for (const d of w.decisions || []) console.log("VIADO " + JSON.stringify(d));
+  // Each goal city shows its two shares on the map (Logan, Dec 24 2026).
+  console.log("CITIES " + w.cities.map((c) => (c.ok ? "✓ " : "") + c.name + " " + c.near + "/" + c.fast).join(", "));
+  assert.ok(w.cities.length >= 5 && w.cities.every((c) => c.p && /%/.test(c.near)), "city goals on the map");
   assert.ok(w.cash - w.debt > start.cash - start.debt - 600, "net worth fell too far: " + line(w));
   assert.ok(w.fleet <= start.fleet * 1.5, "fleet ballooned: " + line(w));
   assert.deepEqual(errors, []);

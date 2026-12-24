@@ -1960,6 +1960,15 @@ function measureAims() {
     if (!m) return;
     bot.aims = m;
     bot.need = unmet(m);
+    // Each city's two shares, on the map at its downtown (map.mjs cityMarks).
+    ui.cityGoals = m.cities.map((c) => ({
+      p: c.p,
+      name: c.name,
+      near: pct(c.served),
+      fast: pct(c.downtown ?? 0),
+      ok: c.served >= goalBars.served && (c.downtown ?? 0) >= goalBars.downtown,
+    }));
+    map.render?.();
     think();
   });
 }
@@ -1973,7 +1982,12 @@ function goalRows() {
   if (m) {
     const ok = m.cities.filter((c) => c.served >= goalBars.served && (c.downtown ?? 0) >= goalBars.downtown).length;
     rows.push(["Region served", m.map >= goalBars.map, pct(m.map) + " / " + pct(goalBars.map)]);
-    rows.push(["Cities", ok === m.cities.length, ok + "/" + m.cities.length]);
+    rows.push([
+      "Cities",
+      ok === m.cities.length,
+      ok + "/" + m.cities.length,
+      "A city ticks once " + pct(goalBars.served) + " of its residents live within 800 m of a stop and " + pct(goalBars.downtown) + " can reach its downtown in 45 minutes. The map shows each city's two shares.",
+    ]);
     for (const h of m.hsr) rows.push([h.a + "–" + h.b, h.ok, h.ok ? "HSR" : "—"]);
   }
   rows.push(["Net", net >= 0, signed(net) + "/mo"]);
@@ -1996,7 +2010,7 @@ function think() {
       ? ""
       : '<ol class="aims">' +
         goalRows()
-          .map(([name, ok, v]) => '<li class="' + (ok ? "ok" : ok === null ? "main" : "") + '"><i>' + (ok ? "✓" : ok === null ? "◷" : "") + "</i>" + esc(name) + "<small>" + esc(v) + "</small></li>")
+          .map(([name, ok, v, why]) => '<li class="' + (ok ? "ok" : ok === null ? "main" : "") + '"' + (why ? ' title="' + esc(why) + '"' : "") + "><i>" + (ok ? "✓" : ok === null ? "◷" : "") + "</i>" + esc(name) + "<small>" + esc(v) + "</small></li>")
           .join("") +
         "</ol><p>" +
         esc(next) +
@@ -7385,7 +7399,7 @@ function setup() {
         panel();
       }
     });
-    window.__rightOfWayWatch = () => ({ closed: s.closed || [], built: s.builtLog || [], fares: s.fareChanges || 0, cash: s.cash, debt: s.debt || 0, net: seen()?.net ?? null, rides: seen()?.rides ?? null, fleet: (seen()?.stats || []).reduce((a, v) => a + (v.fleet || 0), 0), count: s.lines.length, decisions: (s.log?.decisions || []).slice(-80), years: (s.log?.years || []).slice(-12), spikes, log: bot.log, ms: bot.ms, slow: bot.slow, next: bot.next, busy: bot.busy, month: s.month, kinds: s.lines.concat(s.works || []).map((l) => [l.mode, ...(l.kinds || [])].join()) });
+    window.__rightOfWayWatch = () => ({ closed: s.closed || [], built: s.builtLog || [], fares: s.fareChanges || 0, cash: s.cash, debt: s.debt || 0, net: seen()?.net ?? null, rides: seen()?.rides ?? null, fleet: (seen()?.stats || []).reduce((a, v) => a + (v.fleet || 0), 0), count: s.lines.length, cities: ui.cityGoals || [], decisions: (s.log?.decisions || []).slice(-80), years: (s.log?.years || []).slice(-12), spikes, log: bot.log, ms: bot.ms, slow: bot.slow, next: bot.next, busy: bot.busy, month: s.month, kinds: s.lines.concat(s.works || []).map((l) => [l.mode, ...(l.kinds || [])].join()) });
     // After the first forecast, which runs once setup is done.
     setTimeout(autoplay, 500);
     play(2);

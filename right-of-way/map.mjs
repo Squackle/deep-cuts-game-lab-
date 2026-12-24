@@ -956,6 +956,26 @@ export function createMap(canvas, geo, data, s, ui) {
     }
     g.textAlign = "start";
   }
+  // Watch: each goal city at its downtown, ticked once half its residents
+  // live within 800 m of a stop and half can reach its downtown in 45
+  // minutes, else both shares so far (Logan, Dec 24 2026: the city checkoff
+  // looked broken).
+  function cityMarks() {
+    g.font = "bold 11px system-ui";
+    g.textAlign = "center";
+    for (const v of ui.cityGoals) {
+      const [x, y] = sp(v.p),
+        t = v.ok ? "✓ " + v.name : v.name + " · " + v.near + " near · " + v.fast + " in 45",
+        w = g.measureText(t).width + 12;
+      g.fillStyle = v.ok ? "#18a46fe6" : "#132d38d9";
+      g.beginPath();
+      g.roundRect(x - w / 2, y - 30, w, 17, 8);
+      g.fill();
+      g.fillStyle = "#fff";
+      g.fillText(t, x, y - 18);
+    }
+    g.textAlign = "start";
+  }
   // Develop: the lot being shaped (lot.mjs), with a handle on each corner, a
   // + dot on each edge long enough to hold one, and a tag with its acres,
   // cost and how full the station area gets. A new lot settles in from a
@@ -1693,6 +1713,7 @@ export function createMap(canvas, geo, data, s, ui) {
     if (ui.review)
       for (const v of ui.review.hits) polygon(v.ring, "#f0652bbe", "#a1330d");
     if (ui.tab === 3) lotMarks();
+    if (ui.cityGoals) cityMarks();
     clearance();
     if (ui.ink) {
       c.globalAlpha = 0.78;
