@@ -27,6 +27,7 @@ import {
   districtPrice,
   landRate,
   sqft,
+  liftLand,
 } from "./land.mjs";
 import {
   modes,
@@ -653,6 +654,20 @@ async function start() {
       ? ' Errand trips and households with no car per tract from the <a href="https://www.census.gov/programs-surveys/acs">ACS 2019–2023</a>; shops, schools and clinics from LODES jobs by sector.'
       : "");
   roads = streets(graph);
+  // Track land near open stations is priced with the station premium. The
+  // line being edited doesn't raise the price of its own strip.
+  // Read once per 100 m cell and month, so planning many routes stays fast.
+  let liftKey = "",
+    liftCells = new Map();
+  liftLand((p) => {
+    const k = s.month + "|" + s.lines.reduce((n, l) => n + l.points.length + (l.opened ?? 0), 0) + "|" + s.lines.length + "|" + (liftSkip?.id ?? "");
+    if (k !== liftKey) (liftKey = k), (liftCells = new Map());
+    const c = Math.round(p[0] / 100) + "," + Math.round(p[1] / 100);
+    let u = liftCells.get(c);
+    if (u === undefined)
+      liftCells.set(c, (u = uplift(p, liftSkip ? s.lines.filter((l) => l !== liftSkip) : s.lines, s.month)));
+    return u;
+  });
   // Finish the street index before handing the map to the player.
   roads.snap([0, 0], 1);
   data.walk = walkGraph(graph, noWalk ? new Uint8Array(noWalk) : null);
@@ -3657,6 +3672,7 @@ function sharedTrack(plan, line) {
     ((sharedKey = key), (sharedFig = sharing(plan, line ? trackPath(line) : null, rest)));
   return sharedFig;
 }
+let liftSkip = null;
 function build() {
   const line = edited();
   if (!line) d.color = nextColor(s.lines);
@@ -3669,11 +3685,14 @@ function build() {
   const surface = runs.length > 0;
   const path = runs.flatMap((r, i) => (i ? [null, ...r] : r));
   const pathKey = surface ? path.join(";") : "";
-  const strip = surface ? pathKey + "|" + cleared.size : "";
-  // The buyout review only changes when the route or clearances change.
+  const strip = surface ? pathKey + "|" + cleared.size + "|" + s.month + "|" + s.lines.length : "";
+  // The buyout review only changes when the route, clearances or station
+  // premiums change.
   if (strip !== reviewed) {
     reviewed = strip;
+    liftSkip = line;
     reviewCache = surface ? impact(path, true, db, cleared, onStreet, onRailway) : null;
+    liftSkip = null;
   }
   const review = (ui.review = surface ? reviewCache : null);
   const before = line ? quote(line, s.owned) : null;
@@ -3685,7 +3704,9 @@ function build() {
     ? Math.max(editCost(before, q) - share.saved, shifted * q.rate, 0)
     : Math.max(0, q.cost - share.saved);
   const reserved = surface && !line && s.alternatives?.find(v=>v.option && v.pathKey===pathKey);
-  const credit = reserved ? Math.min(reserved.option,review.land*1.1) : 0;
+  // A reserved corridor's land is already owned: none of it is bought again,
+  // whatever it is worth now. The price was locked when it was reserved.
+  const credit = reserved && review ? review.land * 1.1 : 0;
   // Bridges and tunnels where new track crosses water (water.mjs).
   const old = new Set((line?.legs || []).map((v, i) => JSON.stringify(v) + kindAt(line, i))),
     wet = ready
@@ -3948,9 +3969,9 @@ function build() {
     "</p>";
   if(ready && !line && !viewing) appendPanel('<button id="saveStudy" disabled>Save comparison</button> <button id="compareStudy">Projects · '+(s.alternatives?.length||0)+'/3</button>');
   if($("compareStudy"))on("compareStudy",()=>office("Projects"));
-  if (credit) appendPanel('<p>Corridor payment credited · '+money(credit)+'</p>');
+  if (credit) appendPanel('<p>Reserved land already owned · '+money(credit)+' not charged</p>');
   if (ready && !line && d.mode>=2 && review?.land>0 && !reserved && !viewing && !sandbox)
-    appendPanel('<button id="preserve">Reserve corridor · '+money(review.land*1.1)+'</button><p class="note">Pay land now and protect this alignment from new development. Buildings stay until construction. Exact route only. Removing the study forfeits payment.</p>');
+    appendPanel('<button id="preserve">Reserve corridor · '+money(review.land*1.1)+'</button><p class="note">Buy the strip at today\'s price. Land near new stations gains value, so the price is locked. Buildings stay until construction. Exact route only. Releasing it sells the land at market value, less 5%.</p>');
   if ($("preserve")) $("preserve").disabled=true;
   if (ready && !instant && adds && runs.length && s.sites.some(v=>v.phase==="open" && !v.spaces))
     appendPanel('<p>Properties within 100 m of surface, elevated or cut-and-cover works lose 10% of rent during construction.</p>');
@@ -4779,6 +4800,11 @@ function checkout(picks, cost, rails = [], free = 0) {
     parts.push(rails.length === 1 ? rails[0].name : rails.length + " corridors");
   notify(parts.join(" + ") + " bought · " + money(total));
   refresh();
+}
+// What a reserved strip of land is worth today ($M, before sale costs).
+function corridorValue(plan) {
+  const path = grounded(plan).flatMap((r, i) => (i ? [null, ...r] : r));
+  return path.length ? impact(path, true, db, cleared, onStreet, onRailway).land * 1.1 : 0;
 }
 const plan = { use: 3, stories: 5, coverage: 55, share: 70 };
 function demolish(hits, ring) {
@@ -7120,7 +7146,11 @@ function office(page = "Demand") {
     el.querySelectorAll("[data-remove]").forEach(
       (b) =>
         (b.onclick = () => {
-          if(plans[b.dataset.remove].option&&!confirm("Forfeit this corridor payment and release the reservation?"))return;
+          const plan = plans[b.dataset.remove];
+          // Released corridor land is sold at today's value, less sale costs.
+          const back = plan.option ? corridorValue(plan.line) * (1 - rules.saleFee) : 0;
+          if (plan.option && !confirm("Release this corridor and sell its land for " + money(back) + "?")) return;
+          if (back) s.cash += back;
           plans.splice(+b.dataset.remove, 1);
           save();
           office(page);

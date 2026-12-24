@@ -35,12 +35,21 @@ export function shortcuts(graph, line, p, owned) {
   return [...options.values()].sort((a, b) => b.gain - a.gain);
 }
 
-// Concept estimates in millions, including approaches and lift access.
+// Millions of dollars, with stairs, two lifts and approaches, at high-wage
+// Europe prices. Checked against built projects:
+// - Network Rail: a station footbridge with two lifts over two platforms
+//   "costs £3-4 million" (about $4-5M), so ~$5M for a 30 m span here.
+// - Charlotte rail trail bridge over I-277, 85 m: $16.4M (2025); ~$15.5M here
+//   at US prices.
+// - Santa Clara Caltrain undercrossing under three tracks, 24 m tunnel plus a
+//   76 m ramp: $13.8M (2017); ~$14.5M here at US prices.
+// - Long Branch NJ Transit station pedestrian tunnel: $12.3M.
+// US prices run about twice Europe's for this work (a game assumption).
 export function linkCost(span, kind) {
   return (
-    (kind === "bridge" ? 1.1 + span * 0.012 : 2.4 + span * 0.026) *
+    (kind === "bridge" ? 3.5 + span * 0.05 : 5 + span * 0.09) *
     tune.cost *
-    (tune.prices === "us" ? 1.6 : 1)
+    (tune.prices === "us" ? 2 : 1)
   );
 }
 export function crossingDesk(

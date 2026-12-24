@@ -107,3 +107,14 @@ test("custom projects change intensity, programme, budget and employment", () =>
   assert.ok(project(area(ring), { ...plan, use: 1 }).homes === 0);
   assert.ok(project(area(ring), { ...plan, coverage: 40 }).cost < low.cost);
 });
+test("track land near open stations costs more, and only through the lift game.mjs sets", async () => {
+  const { liftLand } = await import("../right-of-way/land.mjs");
+  const path = [[-948, 1855], [-948, 2855]];
+  const plain = impact(path, true, { query() {} }, new Set()).land;
+  liftLand(() => 1.4);
+  const lifted = impact(path, true, { query() {} }, new Set()).land;
+  liftLand(null);
+  assert.ok(plain > 0);
+  assert.ok(Math.abs(lifted - plain * 1.4) < 1e-9);
+  assert.equal(impact(path, true, { query() {} }, new Set()).land, plain);
+});
