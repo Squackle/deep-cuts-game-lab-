@@ -490,12 +490,24 @@ def enplanements(known=()):
         lost = []
         for k, n, words in rows:
             if words: continue
-            # The locid wrapped onto a line just below or above.
-            for j in (k + 1, k + 2, k - 1, k - 2):
-                code = next((w for w in re.findall(r'\b[A-Z0-9]{3,4}\b', lines[j] if 0 <= j < len(lines) else '') if w in known and w not in out), None)
-                if code: out[code] = n; break
+            # A long locid wraps inside its column ("DF" above, "W" on the row):
+            # read the column's pieces from the lines around the row, top down.
+            m = re.match(r'(\s*\d+\s+(?:\S{1,3}\s+){1,2})(\S{1,4})', lines[k])
+            code = None
+            if m:
+                a = len(m.group(1))
+                pieces = [lines[j][max(0, a - 1):a + 5].strip() for j in range(k - 3, k + 4) if 0 <= j < len(lines)]
+                pieces = [x for x in pieces if re.fullmatch(r'[A-Z0-9]{1,4}', x)]
+                for i in range(len(pieces)):
+                    for e in range(i + 1, min(len(pieces), i + 3) + 1):
+                        c = ''.join(pieces[i:e])
+                        if c in known and c not in out: code = code or c
+            if code: out[code] = n
             else: lost.append(lines[k].strip()[:90])
-        if lost: print('FAA rows with no known airport', lost[:20], flush=True)
+        if lost:
+            print('FAA rows with no known airport', len(lost), lost[:8], flush=True)
+            for k, n, words in rows[:3]:
+                print('FAA around row', repr(lines[max(0, k - 2):k + 3]), flush=True)
     except Exception as e:
         print('FAA enplanements unreadable', e, flush=True)
     print('FAA enplanement rows', len(out), sorted(out)[:40], flush=True)
