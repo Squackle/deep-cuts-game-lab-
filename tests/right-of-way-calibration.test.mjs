@@ -73,3 +73,12 @@ test("released service and legacy saves keep ordinary vehicle pricing", () => {
   assert.notEqual(quote(line, s.owned).expense, quote(old, s.owned).expense);
   assert.equal(quote(line, s.owned).us, quote(old, s.owned).us);
 });
+test("reported accounts stop applying once the timetable or route changes", async () => {
+  const { timetable, observedFor } = await import("../right-of-way/observed.mjs");
+  const line = { fare: 1.25, every: 15, kept: true, points: [[0, 0], [1000, 0], [2000, 0]] };
+  timetable([line], { boardings: 100, fares: 80, hours: 1200, hour: 150 }, [4]);
+  assert.ok(observedFor(line));
+  assert.equal(observedFor({ ...line, every: 10 }), null);
+  assert.equal(observedFor({ ...line, points: line.points.slice(0, 2) }), null);
+  assert.equal(observedFor({ ...line, kept: false }), null);
+});
