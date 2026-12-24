@@ -118,13 +118,22 @@ export async function request(db, body, who, fetcher = fetch) {
 }
 
 // What the build workflow reads: every area still waiting, oldest first.
-export async function queue(db) {
+// One already built (its release has manifest.json) is marked ready instead.
+export async function queue(db, fetcher = fetch) {
   await ensure(db);
   const { results } = await db
     .prepare("SELECT id, ring, name, anchors, tries FROM row_areas WHERE state = 'queued' AND created > ? ORDER BY created LIMIT 10")
     .bind(Date.now() - 7 * 864e5)
     .all();
-  return (results || []).map((r) => ({ id: r.id, ring: JSON.parse(r.ring), name: r.name || "", anchors: JSON.parse(r.anchors || "[]"), tries: r.tries }));
+  const out = [];
+  for (const r of results || []) {
+    if (await releaseFile(r.id, "manifest.json", 300, fetcher)) {
+      await db.prepare("UPDATE row_areas SET state = 'ready' WHERE id = ?").bind(r.id).run();
+      continue;
+    }
+    out.push({ id: r.id, ring: JSON.parse(r.ring), name: r.name || "", anchors: JSON.parse(r.anchors || "[]"), tries: r.tries });
+  }
+  return out;
 }
 
 export async function handle(request_, env, fetcher = fetch) {
@@ -136,7 +145,7 @@ export async function handle(request_, env, fetcher = fetch) {
       const body = await request_.json().catch(() => null);
       return await request(db, body, request_.headers.get("cf-connecting-ip"), fetcher);
     }
-    if (url.searchParams.has("queue")) return json(await queue(db));
+    if (url.searchParams.has("queue")) return json(await queue(db, fetcher));
     const id = url.searchParams.get("id");
     if (!id || !/^[a-z0-9]{6,32}$/.test(id)) return json({ error: "No area." }, 400);
     await ensure(db);

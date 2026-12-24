@@ -57,7 +57,7 @@ test("a drawn area queues, builds and reads as ready", async () => {
   const st = await res.json();
   assert.equal(st.state, "queued");
   assert.match(st.id, /^[a-f0-9]{16}$/);
-  const q = await (await handle(new Request("https://lab.test/api/right-of-way/areas?queue=1"), env)).json();
+  const q = await (await handle(new Request("https://lab.test/api/right-of-way/areas?queue=1"), env, github({}))).json();
   assert.equal(q.length, 1);
   assert.deepEqual(q[0].ring, portland);
   // Same drawing again: the same id, no second row.
@@ -70,6 +70,15 @@ test("a drawn area queues, builds and reads as ready", async () => {
   const ready = await (await handle(new Request("https://lab.test/x?id=" + st.id), env, github({ "manifest.json": { name: "Portland", km2: 830, sizes: {} } }))).json();
   assert.equal(ready.state, "ready");
   assert.equal(db.rows.get(st.id).state, "ready");
+});
+
+test("the queue leaves out areas already built", async () => {
+  const db = fakeDb();
+  const env = { MANA_DB: db };
+  await handle(post({ ring: portland }), env, github({}));
+  const q = await (await handle(new Request("https://lab.test/x?queue=1"), env, github({ "manifest.json": { name: "Portland" } }))).json();
+  assert.deepEqual(q, []);
+  assert.equal([...db.rows.values()][0].state, "ready");
 });
 
 test("too big, too many and failed areas", async () => {
