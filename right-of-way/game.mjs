@@ -173,7 +173,7 @@ import { kindSymbol, symbolSvg, useSymbol } from "./symbols.mjs";
 import { areaScores, campusZones, fitFor, offer, offerPrice, openCampuses, pulls, scale as growthScale, starsFor, starText, yearly } from "./growth.mjs";
 import { clip, deliver, still } from "./picture.mjs";
 import { createSaves, disk } from "./saves-ui.mjs";
-import { backup, fit as fitStore } from "./saves.mjs";
+import { backup, download as downloadSave, fit as fitStore, readLive, writeLive } from "./saves.mjs";
 import { repairSave } from "./repair.mjs";
 import { networkLeg, reroute, shares, sharedLeg, sharing, path as trackPath } from "./reroute.mjs";
 import { choose, downtown, fundOf, hubs, ideas, people, reserve, shortlist, watchKey, watchMine, watchOn } from "./watch.mjs";
@@ -359,8 +359,9 @@ if (viewing) {
   s.nextLine = shared.nextLine;
 } else
   try {
+    // A save may be plain, deflated, or in IndexedDB (saves.mjs writeLive).
     const saved = localStorage.getItem(key),
-      old = JSON.parse(saved);
+      old = await readLive(localStorage, key);
     // Yesterday's daily save gives way to today's map.
     if (!dailyMode || old?.daily?.day === day) {
       fresh = !saved;
@@ -466,14 +467,29 @@ function save() {
   }
   write();
 }
+// Saving never fails (Logan, Dec 24 2026: "You have to be able to save the
+// city no matter what"): when localStorage is full, saves.mjs makes room,
+// deflates, or moves the game to IndexedDB; with no room anywhere the game
+// comes as a file to keep (once per visit, not every month).
+let writing = null,
+  handed = false;
 function write() {
   if (resetting || !key) return;
+  const json = JSON.stringify(s);
   try {
     // Old backups make way when storage is full.
-    fitStore(localStorage, key, JSON.stringify(s));
-  } catch {
-    notify("Storage unavailable. Progress cannot be saved.");
-  }
+    fitStore(localStorage, key, json);
+    return;
+  } catch {}
+  if (writing) return;
+  writing = writeLive(localStorage, key, json)
+    .then((where) => {
+      if (where !== "none" || handed) return;
+      handed = true;
+      downloadSave(json, "right-of-way-" + (key.replace(/^right-of-way\./, "") || "city") + ".json");
+      notify("No room left on this device, so your city was saved as a file. Open it from Saves.");
+    })
+    .finally(() => (writing = null));
 }
 const ui = {
   tab: 0,
@@ -1707,10 +1723,18 @@ function autoplayNow() {
     s.cut = false;
     changed = true;
   }
-  // Lines named before routeName() ("Cedar Hills–Cedar Hills").
+  // Lines named before routeName() ("Cedar Hills–Cedar Hills"), and lines
+  // sharing a name ("Bus Albany local" three times): numbered 2, 3, ….
+  const names = new Map();
   for (const l of s.lines) {
     const m = /^(.+)–\1$/.exec(l.route || "");
     if (m) (l.route = m[1] + " local"), (changed = true);
+    if (!l.route) continue;
+    const base = l.route.replace(/ \d+$/, ""),
+      n = (names.get(base) || 0) + 1;
+    names.set(base, n);
+    const want = n > 1 ? base + " " + n : l.route === base + " 1" ? base : l.route;
+    if (n > 1 && l.route !== want) (l.route = want), (changed = true);
   }
   // Finished construction goes straight onto a new line.
   for (const w of (s.works || []).slice())

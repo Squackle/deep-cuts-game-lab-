@@ -7,6 +7,9 @@ import {
   ago,
   backup,
   crashed,
+  download,
+  makeRoom,
+  writeLive,
   fit,
   fold,
   guard as keepBefore,
@@ -89,19 +92,54 @@ export function createSaves({ store, mode, key, notify, when, money, confirm = g
           l.backups.map((e) => row(e)).join("") +
           "</ul>"
         : "") +
-      (recovering ? '<button class="primary saves-go" data-act="close">Keep going</button>' : "");
+      (recovering
+        ? '<button class="primary saves-go" data-act="close">Keep going</button>'
+        : '<div class="saves-files"><button data-act="file-save">Save to a file</button><button data-act="file-open">Open a file</button></div>');
   }
   async function act(name, id) {
     if (name === "close") return dialog.close();
+    if (name === "file-save") return download(getJson(), "right-of-way-" + mode + ".json");
+    if (name === "file-open") {
+      const input = document.createElement("input");
+      input.type = "file";
+      input.accept = ".json,application/json";
+      input.onchange = async () => {
+        try {
+          const json = await input.files[0].text(),
+            v = JSON.parse(json);
+          if (!v || !Array.isArray(v.lines)) throw new Error("not a city");
+          if (!confirm("Load this city? Your game now is kept as a backup.")) return;
+          try {
+            await backup(store, mode, getJson(), "load");
+          } catch {}
+          if ((await writeLive(store, key, json)) === "none") return notify("This device has no room to open it.");
+          onLoad();
+        } catch {
+          notify("That file isn't a Right of Way city.");
+        }
+      };
+      input.click();
+      return;
+    }
     const n = +id.slice(1),
       filled = list(store, mode).slots[n - 1];
     if (name === "save") {
       if (filled && !confirm("Replace slot " + n + "?")) return;
+      const json = getJson();
       try {
-        await saveSlot(store, mode, n, getJson());
+        await saveSlot(store, mode, n, json);
         notify("Saved to slot " + n);
       } catch {
-        notify("Storage is full. Delete a slot to make room.");
+        // Saving never fails: make room (old backups, other games deflated)
+        // and try again; with no room at all, the game comes as a file.
+        try {
+          await makeRoom(store, key);
+          await saveSlot(store, mode, n, json);
+          notify("Saved to slot " + n);
+        } catch {
+          download(json, "right-of-way-slot-" + n + ".json");
+          notify("This device is out of room, so slot " + n + " was saved as a file. Open it here with Open a file.");
+        }
       }
     } else if (name === "delete") {
       if (!confirm("Delete slot " + n + "?")) return;
@@ -124,7 +162,7 @@ export function createSaves({ store, mode, key, notify, when, money, confirm = g
       try {
         fit(store, key, json);
       } catch {
-        return notify("Storage is full. Delete a slot to make room.");
+        if ((await writeLive(store, key, json)) === "none") return notify("This device has no room to open it.");
       }
       if (recovering) {
         recovering = "loaded";

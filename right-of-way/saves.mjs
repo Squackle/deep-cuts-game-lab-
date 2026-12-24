@@ -195,3 +195,106 @@ export function ago(at, now = Date.now()) {
   if (m < 24 * 60) return Math.round(m / 60) + " h ago";
   return new Date(at).toLocaleDateString("en-US", { month: "short", day: "numeric" });
 }
+
+// ── Saving never fails (Logan, Dec 24 2026: "You have to be able to save the
+// city no matter what", after "Storage is full" with every slot empty). A
+// phone gives a site about 5 MB of localStorage, and plain copies of several
+// long games fill it. When a write doesn't fit: old backups go, the plain
+// copies taken before edits go, other games' saves are deflated in place
+// (each still loads), this save is deflated, then it goes to IndexedDB
+// (far larger), and last of all it is handed over as a file to keep.
+export const IDB = "idb";
+const DB = "right-of-way",
+  STORE = "saves";
+function db() {
+  return new Promise((ok, no) => {
+    const r = indexedDB.open(DB, 1);
+    r.onupgradeneeded = () => r.result.createObjectStore(STORE);
+    r.onsuccess = () => ok(r.result);
+    r.onerror = () => no(r.error);
+  });
+}
+async function idb(mode, key, value) {
+  const d = await db();
+  return new Promise((ok, no) => {
+    const tx = d.transaction(STORE, mode),
+      req = mode === "readonly" ? tx.objectStore(STORE).get(key) : tx.objectStore(STORE).put(value, key);
+    tx.oncomplete = () => ok(req.result);
+    tx.onerror = tx.onabort = () => no(tx.error);
+  });
+}
+const keys = (store) => {
+  const out = [];
+  try {
+    for (let i = 0; i < store.length; i++) out.push(store.key(i));
+  } catch {}
+  return out;
+};
+// Room for one more write: returns true when anything was freed.
+export async function makeRoom(store, keep) {
+  let freed = false;
+  const all = readIndex(store);
+  while (dropOldest(store, all)) freed = true;
+  if (freed) writeIndex(store, all);
+  for (const k of keys(store))
+    if (k?.startsWith("right-of-way.before.")) (store.removeItem(k), (freed = true));
+  for (const k of keys(store)) {
+    if (!k?.startsWith("right-of-way.") || k === keep) continue;
+    const v = store.getItem(k);
+    if (!v || v.length < 20000 || v[0] !== "{") continue;
+    try {
+      const z = await pack(v);
+      store.removeItem(k);
+      store.setItem(k, z);
+      freed = true;
+    } catch {
+      try {
+        store.setItem(k, v);
+      } catch {}
+    }
+  }
+  return freed;
+}
+// A live save as an object, wherever it was kept. null when there is none.
+export async function readLive(store, key) {
+  const v = store.getItem(key);
+  if (v == null) return null;
+  if (v === IDB) return JSON.parse(await idb("readonly", key));
+  return JSON.parse(await unpack(v));
+}
+// The live save, written somewhere it will load from: "plain", "packed",
+// "idb", or "none" when even IndexedDB refused (the caller hands it over as
+// a file).
+export async function writeLive(store, key, json) {
+  try {
+    store.setItem(key, json);
+    return "plain";
+  } catch {}
+  await makeRoom(store, key);
+  try {
+    store.setItem(key, json);
+    return "plain";
+  } catch {}
+  try {
+    const z = await pack(json);
+    store.removeItem(key);
+    store.setItem(key, z);
+    return "packed";
+  } catch {}
+  try {
+    await idb("readwrite", key, json);
+    store.removeItem(key);
+    store.setItem(key, IDB);
+    return "idb";
+  } catch {}
+  return "none";
+}
+// A save as a file to keep, for when the device has no room at all.
+export function download(json, name) {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([json], { type: "application/json" }));
+  a.download = name;
+  document.body.append(a);
+  a.click();
+  setTimeout(() => (URL.revokeObjectURL(a.href), a.remove()), 1000);
+}

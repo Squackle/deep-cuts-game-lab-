@@ -142,7 +142,7 @@ test("computer: keep going after a crash, and a pre-edit copy is folded in", asy
   await page.close();
 });
 
-test("computer: a full store says so and nothing breaks", async () => {
+test("computer: a store full of other things still saves: the city comes as a file", async () => {
   const { page, errors } = await open({ [CAREER]: city(3) });
   // Fill what is left of storage.
   await page.evaluate(() => {
@@ -156,8 +156,32 @@ test("computer: a full store says so and nothing breaks", async () => {
         }
   });
   await page.click("#saves-go");
-  await page.click('#saves [data-act="save"][data-id="s3"]');
-  await page.waitForFunction(() => /full/.test(document.querySelector("#notice")?.textContent || ""));
+  // Logan, Dec 24 2026: "You have to be able to save the city no matter
+  // what." With no room anywhere it comes as a file.
+  const [file] = await Promise.all([page.waitForEvent("download"), page.click('#saves [data-act="save"][data-id="s3"]')]);
+  assert.match(file.suggestedFilename(), /right-of-way-slot-3\.json/);
+  await page.waitForFunction(() => /saved as a file/.test(document.querySelector("#notice")?.textContent || ""));
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test("computer: storage full of other long games still saves to a slot", async () => {
+  const { page, errors } = await open({ [CAREER]: city(3) });
+  // Other games' saves fill storage, as on Logan's phone (iOS gives ~5 MB).
+  await page.evaluate(() => {
+    const big = JSON.stringify({ month: 2200, lines: Array.from({ length: 4000 }, (_, i) => ({ id: i, route: "Line " + i, points: [[i, i], [i * 2, i * 3]] })) });
+    for (let i = 0; ; i++)
+      try {
+        localStorage.setItem("right-of-way.area.game" + i, big);
+      } catch {
+        break;
+      }
+  });
+  await page.click("#saves-go");
+  await page.click('#saves [data-act="save"][data-id="s1"]');
+  await page.waitForFunction(() => /Saved to slot 1/.test(document.querySelector("#notice")?.textContent || ""), null, { timeout: 60000 });
+  // The other games are still there, deflated.
+  assert.match(await stored(page, "right-of-way.area.game0"), /^z\./);
   assert.deepEqual(errors, []);
   await page.close();
 });

@@ -104,6 +104,9 @@ const show = {
 
 // What the saved city shows on Continue: its date and lines.
 export function summary(json) {
+  // Deflated or moved to IndexedDB to make room (saves.mjs writeLive): it's
+  // there, but its details aren't read here.
+  if (json === "idb" || json?.startsWith?.("z.")) return { date: "Saved city", lines: 0, home: null };
   try {
     const s = JSON.parse(json);
     if (!s || !Array.isArray(s.lines)) return null;
