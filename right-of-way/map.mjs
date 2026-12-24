@@ -36,8 +36,9 @@ const austinPlaces = [
 export const places = area
   ? area.region.towns.filter(([, , , n], k) => k < 2 || n >= 150000).slice(0, 8).map(([n, x, y]) => [n, x, y])
   : austinPlaces;
+// A drawn area labels its neighbourhoods (OpenStreetMap, area.py).
 const labels = area
-  ? []
+  ? (area.labels || []).slice(0, 150)
   : [
   ["Downtown", -10, -300],
   ["UT Austin", 500, -2050],

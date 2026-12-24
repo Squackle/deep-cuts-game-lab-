@@ -168,3 +168,18 @@ test("Austin and San Antonio still open as before", async () => {
   assert.deepEqual(errors, []);
   await page.close();
 });
+
+test("a drawn area plays in watch and sandbox too", async () => {
+  if (!PACK) return;
+  for (const mode of ["watch", "sandbox"]) {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+    const errors = [];
+    page.on("pageerror", (e) => (errors.push(String(e)), console.log("PAGE ERROR", mode, String(e))));
+    await page.goto(base + "?area=" + PACK_ID + "&" + mode);
+    await page.waitForFunction(() => document.querySelector("#source")?.textContent.includes("LODES"), null, { timeout: 60000 });
+    await page.waitForTimeout(mode === "watch" ? 15000 : 3000);
+    await shot(page, "area-" + mode);
+    assert.deepEqual(errors, []);
+    await page.close();
+  }
+});

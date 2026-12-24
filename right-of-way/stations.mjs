@@ -9,7 +9,7 @@ import { region } from "./region.mjs";
 
 // Names for stations: the nearest of these places.
 const names = area
-  ? [["Downtown", 0, 0]]
+  ? [["Downtown", 0, 0], ...(area.labels || [])]
   : [
   ["Downtown", -10, -300],
   ["UT Austin", 500, -2050],

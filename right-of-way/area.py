@@ -20,7 +20,7 @@ Land rates: Texas parcels have no national twin, so every area prices land the s
 way: an Austin fit of parcel land $/ft2 against commuters per km2 (r2 0.57), times the
 tract's ACS median home value over the Austin-San Antonio median.
 """
-import csv, gzip, io, json, math, os, re, struct, subprocess, sys, time, urllib.request, zipfile
+import csv, gzip, io, json, math, os, re, struct, subprocess, sys, time, urllib.parse, urllib.request, zipfile
 from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -530,6 +530,33 @@ def osm(area, found, runways, out):
     if p.exists(): terminals(found, json.loads(p.read_text()))
 
 
+def neighbourhoods(area):
+    """Named neighbourhoods and suburbs (OpenStreetMap place nodes), for station
+    names and map labels, as [name, x, y], the most important first."""
+    import rails
+    s, w, n, e = area.bbox(0)
+    q = f'[out:json][timeout:180];node["place"~"^(suburb|neighbourhood|quarter)$"]["name"]({s:.4f},{w:.4f},{n:.4f},{e:.4f});out;'
+    for attempt in range(6):
+        url = rails.SERVERS[attempt % len(rails.SERVERS)]
+        try:
+            req = urllib.request.Request(url, urllib.parse.urlencode({'data': q}).encode(), {'User-Agent': 'right-of-way-area/1'})
+            data = json.loads(urllib.request.urlopen(req, timeout=240).read())
+            break
+        except Exception as err:
+            print('retry', url, err, flush=True); time.sleep(15)
+    else:
+        return []
+    rank = {'suburb': 0, 'quarter': 1, 'neighbourhood': 2}
+    out = []
+    for el in sorted(data.get('elements', []), key=lambda v: rank.get(v['tags'].get('place'), 3)):
+        x, y = area.xy(el['lon'], el['lat'])
+        name = el['tags']['name'][:40]
+        if not area.keep(x, y) or any(math.dist((x, y), o[1:]) < 700 or o[0] == name for o in out): continue
+        out.append([name, x, y])
+    print('neighbourhoods', len(out), flush=True)
+    return out[:400]
+
+
 def limits(area, states, out):
     res = []
     for st in states:
@@ -642,6 +669,8 @@ def build(aid, ring, name='', anchors=None):
     progress(steps[6], 6, len(steps), out)
     found, fields, runways = airports(area, out)
     osm(area, found, runways, out)
+    try: hoods = neighbourhoods(area)
+    except Exception as err: print('neighbourhoods failed', err, flush=True); hoods = []
     progress(steps[7], 7, len(steps), out)
     limits(area, states, out)
     progress(steps[8], 8, len(steps), out)
@@ -661,7 +690,7 @@ def build(aid, ring, name='', anchors=None):
         'region': {'counties': names, 'bounds': bounds, 'towns': [t[:4] for t in big], 'buildings': extra, 'rings': rings, 'terrain': ground},
         'rates': rate, 'airports': found, 'fields': fields, 'runways': runways,
         'downtowns': downtowns(town, anchors, area), 'pairs': pairs, 'transit': feeds,
-        'commuters': sum(home.values()),
+        'commuters': sum(home.values()), 'labels': hoods,
         'built': time.strftime('%Y-%m-%d'),
     }
     Path(out, 'area.json').write_text(json.dumps(meta, separators=(',', ':')))

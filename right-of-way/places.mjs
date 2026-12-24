@@ -9,7 +9,7 @@ import { region } from "./region.mjs";
 // the Stations tab names stations after, plus the wider metro's towns). The
 // airports have goals of their own.
 export const places = (area
-  ? [["Downtown", 0, 0]]
+  ? [["Downtown", 0, 0], ...(area.labels || []).slice(0, 40)]
   : [
   ["Downtown", -10, -300],
   ["UT Austin", 500, -2050],
