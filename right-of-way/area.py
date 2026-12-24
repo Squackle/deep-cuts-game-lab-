@@ -34,7 +34,10 @@ LODES = 'https://lehd.ces.census.gov/data/lodes/LODES8/'
 ACS = 'https://www2.census.gov/programs-surveys/acs/summary_file/2023/table-based-SF/data/5YRData/acsdt5y2023-'
 CACHE = Path(os.environ.get('AREA_CACHE', '/tmp/area-cache'))
 CACHE.mkdir(parents=True, exist_ok=True)
-MAX_KM2 = 30000
+MAX_KM2 = 150000
+# Past about San Francisco–Los Angeles (8.2M commuters) phones slow down: the whole
+# Northeast (17.9M) drew 8–14 fps on the phone budget. Drawn areas stop at 9.5M.
+MAX_COMMUTERS = 9_500_000
 # Austin fit (area.py docstring): rate $/ft2 = exp(A) * (commuters a km2 + 20) ** B.
 FIT_A, FIT_B = -3.8525, 0.9449
 # Texas Austin and San Antonio metro counties, for the home value the fit is relative to.
@@ -174,6 +177,14 @@ def towns(area, states, pop):
     return out
 
 
+def lodes_year(ab, kind, stem):
+    """LODES 2022 is missing for a few states (Michigan): the newest year there is."""
+    for y in (2022, 2021, 2020):
+        try: get(LODES + f'{ab}/{kind}/{ab}_{stem}_{y}.csv.gz'); return y
+        except RuntimeError: print('no LODES', ab, kind, y, flush=True)
+    raise SystemExit(f'no LODES {kind} data for {ab}')
+
+
 def demand(area, states, out):
     ids = {}; zones = []; loc = {}
     for st in states:
@@ -185,12 +196,7 @@ def demand(area, states, out):
     od = Counter()
     for st in states:
         ab = STATES[st]
-        # LODES 2022 is missing for a few states (Michigan): take the newest year there is.
-        year = None
-        for y in (2022, 2021, 2020):
-            try: get(LODES + f'{ab}/od/{ab}_od_main_JT01_{y}.csv.gz'); year = y; break
-            except RuntimeError: print('no LODES', ab, y, flush=True)
-        if year is None: raise SystemExit(f'no commuting data for {ab}')
+        year = lodes_year(ab, 'od', 'od_main_JT01')
         for part in ('main', 'aux'):
             try: path = get(LODES + f'{ab}/od/{ab}_od_{part}_JT01_{year}.csv.gz')
             except RuntimeError:
@@ -265,7 +271,7 @@ def trips(area, states, cells, loc, tracts, out):
     errands = ('CNS07', 'CNS15', 'CNS16', 'CNS17', 'CNS18')
     for st in states:
         ab = STATES[st]
-        with gzip.open(get(LODES + f'{ab}/rac/{ab}_rac_S000_JT00_2022.csv.gz'), 'rt') as f:
+        with gzip.open(get(LODES + f'{ab}/rac/{ab}_rac_S000_JT00_{lodes_year(ab, "rac", "rac_S000_JT00")}.csv.gz'), 'rt') as f:
             for row in csv.DictReader(f):
                 z = cell.get(row['h_geocode']); t = tracts.get(row['h_geocode'][:11])
                 if z is None or not t: continue
@@ -274,7 +280,7 @@ def trips(area, states, cells, loc, tracts, out):
                 zc[z] += k * (t['workers_nocar'] / t['workers'] if t['workers'] else 0)
                 zh[z] += k * (t['homes_nocar'] / t['homes'] if t['homes'] else 0)
                 hp[z] += k * rate(t)
-        with gzip.open(get(LODES + f'{ab}/wac/{ab}_wac_S000_JT00_2022.csv.gz'), 'rt') as f:
+        with gzip.open(get(LODES + f'{ab}/wac/{ab}_wac_S000_JT00_{lodes_year(ab, "wac", "wac_S000_JT00")}.csv.gz'), 'rt') as f:
             for row in csv.DictReader(f):
                 z = cell.get(row['w_geocode'])
                 if z is None: continue
@@ -715,6 +721,9 @@ def build(aid, ring, name='', anchors=None, geom=None, stats_only=False, cap=Non
     print('area', aid, name, round(km2), 'km2 states', states, 'counties', len(cnt), 'towns', len(town), flush=True)
     progress(steps[1], 1, len(steps), out)
     cells, loc, home, work = demand(area, states, out)
+    people = sum(home.values())
+    if not cap and people > MAX_COMMUTERS:
+        raise SystemExit(f'too many people: {people / 1e6:.1f}M commuters, the limit is {MAX_COMMUTERS / 1e6:.1f}M. Draw a smaller area')
     if stats_only:
         print('STATS', json.dumps({'id': aid, 'name': name, 'km2': round(km2), 'zones': len(cells), 'pairs': area.npairs, 'commuters': sum(home.values()), 'states': states, 'counties': len(cnt), 'bytes': Path(out, 'commutes.z.bin').stat().st_size}), flush=True)
         return
@@ -800,6 +809,21 @@ def us():
 if __name__ == '__main__':
     if sys.argv[1] == 'us':
         us()
+    elif sys.argv[1] == 'corridor-list':
+        # corridors.json for the Draw search: each built corridor's outline, size and commuters.
+        # argv[2]: a JSON file {id: {km2, commuters}} from the built packs' area.json.
+        spec = json.loads(Path('corridors-spec.json').read_text())
+        built = json.loads(Path(sys.argv[2]).read_text())
+        out = []
+        for key, s in spec.items():
+            aid = 'hsr' + key.replace('-', '')
+            if aid not in built or s.get('hold'): continue
+            geo = corridor_geom(s).simplify(0.01)
+            polys = list(geo.geoms) if geo.geom_type == 'MultiPolygon' else [geo]
+            outline = [[[round(x, 2), round(y, 2)] for x, y in p.exterior.coords[:-1]] for p in polys if p.area > 0.002]
+            out.append({'id': aid, 'name': s['name'], 'km2': built[aid]['km2'], 'commuters': built[aid]['commuters'], 'outline': outline})
+        Path('corridors.json').write_text(json.dumps(out, separators=(',', ':')))
+        print('corridors', len(out), flush=True)
     elif sys.argv[1] in ('corridor', 'corridor-stats'):
         spec = json.loads(Path('corridors-spec.json').read_text())[sys.argv[2]]
         geo = corridor_geom(spec)

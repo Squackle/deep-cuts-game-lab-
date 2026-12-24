@@ -5,7 +5,10 @@ name: Right of Way corridors
 # claude/ branch with a "corridors: stats <ids|all>" or "corridors: build <ids|all>"
 # line in the commit message runs one job per corridor. stats prints a STATS line
 # (zones, commuter pairs, km2) and the outline; build publishes the pack as release
-# row-area-hsr<id> like a drawn area.
+# row-area-hsr<id> like a drawn area, then lists every built one in corridors.json.
+# The whole Boston–Washington line (17.9M commuters) ran at 8–14 fps on the phone
+# budget, so it ships as three: Boston–New Haven, New York–Philadelphia and
+# Philadelphia–Washington.
 on:
   push:
     branches: ['claude/**']
@@ -16,7 +19,7 @@ on:
   workflow_dispatch:
     inputs:
       line:
-        description: 'stats <ids|all> or build <ids|all>'
+        description: 'stats <ids|all>, build <ids|all> or list'
         required: true
         default: 'stats all'
 permissions:
@@ -36,7 +39,7 @@ jobs:
           LINE="$INPUT"
           [ -n "$LINE" ] || LINE=$(git log -1 --format=%B | sed -n 's/^corridors: //p' | head -1)
           mode=$(echo "$LINE" | awk '{print $1}')
-          case "$mode" in stats|build) ;; *) mode=none ;; esac
+          case "$mode" in stats|build|list) ;; *) mode=none ;; esac
           ids=$(echo "$LINE" | cut -s -d' ' -f2-)
           if [ "$ids" = all ] || [ -z "$ids" ]; then ids=$(jq -c 'keys' right-of-way/corridors-spec.json)
           else ids=$(echo "$ids" | jq -Rc 'split(" ") | map(select(length > 0))'); fi
@@ -45,7 +48,7 @@ jobs:
           echo "$mode $ids"
   corridor:
     needs: plan
-    if: needs.plan.outputs.mode != 'none'
+    if: needs.plan.outputs.mode == 'stats' || needs.plan.outputs.mode == 'build'
     runs-on: ubuntu-24.04
     timeout-minutes: 240
     strategy:
@@ -86,3 +89,34 @@ jobs:
           gh release upload "$tag" $(ls area/$aid/* | grep -v -e manifest.json -e progress.json) --clobber
           gh release upload "$tag" "area/$aid/progress.json" --clobber
           gh release upload "$tag" "area/$aid/manifest.json" --clobber
+  list:
+    # After builds: corridors.json (the Draw search's list) from every built corridor, committed to the branch.
+    needs: [plan, corridor]
+    if: always() && (needs.plan.outputs.mode == 'build' || needs.plan.outputs.mode == 'list')
+    runs-on: ubuntu-24.04
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - run: python -m pip install "pyshp>=3.0.13,<3.2" "shapely>=2.0,<3"
+      - name: List built corridors
+        working-directory: right-of-way
+        run: |
+          echo '{}' > /tmp/built.json
+          for key in $(jq -r 'keys[]' corridors-spec.json); do
+            aid="hsr$(echo "$key" | tr -d -)"
+            gh release view "row-area-$aid" --json assets -q '.assets[].name' 2>/dev/null | grep -qx manifest.json || continue
+            meta=$(gh release download "row-area-$aid" -p area.json -O - | jq -c '{km2, commuters}')
+            jq --arg k "$aid" --argjson v "$meta" '. + {($k): $v}' /tmp/built.json > /tmp/b && mv /tmp/b /tmp/built.json
+          done
+          cat /tmp/built.json
+          PYTHONDONTWRITEBYTECODE=1 python -u area.py corridor-list /tmp/built.json
+          git config user.name "github-actions[bot]"
+          git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
+          git add corridors.json
+          git diff --cached --quiet && exit 0
+          git commit -m "Right of Way: list built corridors for the Draw search (area.py corridor-list)"
+          for i in 1 2 3; do git pull --rebase origin "${GITHUB_REF_NAME}" && git push && exit 0; sleep 10; done; exit 1

@@ -7,7 +7,7 @@
 // while it builds, manifest.json once every file is up. GET ?id= reads those.
 // Requests sit in the Lab's D1 (bound as MANA_DB) in table row_areas.
 export const REPO = "Squackle/deep-cuts-game-lab-";
-export const MAX_KM2 = 30000;
+export const MAX_KM2 = 150000;
 export const MIN_KM2 = 40;
 // Most new areas one visitor can ask for in a day, and most waiting at once.
 export const PER_DAY = 6;
