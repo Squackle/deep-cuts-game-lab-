@@ -13,7 +13,7 @@ function grid(zones) {
   if (g) return g;
   g = new Map();
   zones.forEach(([x, y], id) => {
-    const k = (Math.floor(x / 1000) + 500) * 4096 + Math.floor(y / 1000) + 500;
+    const k = (Math.floor(x / 1000) + 2048) * 8192 + Math.floor(y / 1000) + 2048;
     if (!g.has(k)) g.set(k, []);
     g.get(k).push(id);
   });
@@ -24,7 +24,7 @@ function near(zones, [x, y], r, visit) {
   const g = grid(zones);
   for (let a = Math.floor((x - r) / 1000); a <= Math.floor((x + r) / 1000); a++)
     for (let b = Math.floor((y - r) / 1000); b <= Math.floor((y + r) / 1000); b++) {
-      const ids = g.get((a + 500) * 4096 + b + 500);
+      const ids = g.get((a + 2048) * 8192 + b + 2048);
       if (ids)
         for (const id of ids) {
           const d = Math.hypot(zones[id][0] - x, zones[id][1] - y);

@@ -2,7 +2,9 @@ name: Right of Way areas
 # Builds map packs for play areas players draw on the US map (right-of-way/area.py)
 # and publishes each as a GitHub release, row-area-<id>, which the Lab serves through
 # functions/api/right-of-way/area-file.js. The Lab has no GitHub token, so this polls
-# the Lab's public build queue (functions/api/right-of-way/areas.js) every 5 minutes.
+# the Lab's build queue (functions/api/right-of-way/areas.js). GitHub runs */5 crons
+# hours late, so a queue run keeps polling every 2 minutes for about 5h45m and then
+# starts the next one itself; the cron only restarts the chain if it ever breaks.
 # A push to a claude/ branch that changes area.py builds a test area ("area: {...}"
 # line in the commit message, or Portland) and "area-us" rebuilds the Draw map files.
 on:
@@ -21,13 +23,14 @@ on:
         default: ''
 permissions:
   contents: write
+  actions: write
 concurrency:
   group: right-of-way-areas-${{ github.ref }}
   cancel-in-progress: false
 jobs:
   build:
     runs-on: ubuntu-24.04
-    timeout-minutes: 180
+    timeout-minutes: 360
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       LAB: https://deep-cuts-game-lab.pages.dev
@@ -44,6 +47,7 @@ jobs:
           CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
         run: |
           MSG=$(git log -1 --format=%B)
+          echo "poll=$([ -z "$INPUT" ] && [ "$EVENT" != push ] && [ "$GITHUB_REF_NAME" = main ] && echo yes || echo no)" >> "$GITHUB_OUTPUT"
           if [ -n "$INPUT" ]; then echo "[$INPUT]" > /tmp/todo.json
           elif [ "$EVENT" = push ]; then
             if echo "$MSG" | grep -q '^area-us'; then echo us > /tmp/mode; echo '[]' > /tmp/todo.json
@@ -62,11 +66,11 @@ jobs:
           echo "mode=$(cat /tmp/mode 2>/dev/null || echo build)" >> "$GITHUB_OUTPUT"
           cat /tmp/todo.json | head -c 2000
       - uses: actions/setup-python@v6
-        if: steps.todo.outputs.count != '0' || steps.todo.outputs.mode == 'us'
+        if: steps.todo.outputs.count != '0' || steps.todo.outputs.mode == 'us' || steps.todo.outputs.poll == 'yes'
         with:
           python-version: '3.12'
       - name: Install
-        if: steps.todo.outputs.count != '0' || steps.todo.outputs.mode == 'us'
+        if: steps.todo.outputs.count != '0' || steps.todo.outputs.mode == 'us' || steps.todo.outputs.poll == 'yes'
         run: |
           python -m pip install "pyshp>=3.0.13,<3.2" "shapely>=2.0,<3" "pillow>=10,<12"
           sudo apt-get install -y -q poppler-utils > /dev/null
@@ -82,12 +86,19 @@ jobs:
           git commit -m "Right of Way: rebuild Draw map files (area.py us)"
           for i in 1 2 3; do git pull --rebase origin "${GITHUB_REF_NAME}" && git push && exit 0; sleep 10; done; exit 1
       - name: Build areas
-        if: steps.todo.outputs.count != '0'
+        if: steps.todo.outputs.count != '0' || steps.todo.outputs.poll == 'yes'
         working-directory: right-of-way
+        env:
+          POLL: ${{ steps.todo.outputs.poll }}
+          CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
         run: |
           start=$(date +%s)
+          # Polling stops taking new work after 5h45m (the job limit is 6 h; a build
+          # already started may run past it and the next run picks up what is left).
+          while true; do
           for i in $(seq 0 $(( $(jq length /tmp/todo.json) - 1 ))); do
-            [ $(( $(date +%s) - start )) -gt 7200 ] && break
+            [ $(( $(date +%s) - start )) -gt 18000 ] && break
             item=$(jq -c ".[$i]" /tmp/todo.json)
             id=$(echo "$item" | jq -r .id)
             tries=$(echo "$item" | jq -r '.tries // 1')
@@ -119,3 +130,18 @@ jobs:
             fi
             rm -rf "area/$id"
           done
+          [ "$POLL" = yes ] || break
+          [ $(( $(date +%s) - start )) -gt 20700 ] && break
+          sleep 120
+          curl -fsS --retry 3 -H "CF-Access-Client-Id: $CF_ACCESS_CLIENT_ID" -H "CF-Access-Client-Secret: $CF_ACCESS_CLIENT_SECRET" \
+            "$LAB/api/right-of-way/areas?queue=1" > /tmp/todo.json 2>/dev/null || echo '[]' > /tmp/todo.json
+          jq -e 'type == "array"' /tmp/todo.json > /dev/null 2>&1 || echo '[]' > /tmp/todo.json
+          [ "$(jq length /tmp/todo.json)" = 0 ] || { echo "queue at $(date -u +%H:%M)"; jq -c 'map(.id)' /tmp/todo.json; }
+          done
+      - name: Keep watching
+        if: always() && steps.todo.outputs.poll == 'yes'
+        run: |
+          # Start the next polling run unless one is already waiting.
+          waiting=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/right-of-way-areas.yml/runs?status=queued&per_page=5" -q '.workflow_runs | length')
+          pending=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/right-of-way-areas.yml/runs?status=pending&per_page=5" -q '.workflow_runs | length')
+          [ "$waiting" = 0 ] && [ "$pending" = 0 ] && gh api -X POST "repos/$GITHUB_REPOSITORY/actions/workflows/right-of-way-areas.yml/dispatches" -f ref=main || echo "a run is already waiting"

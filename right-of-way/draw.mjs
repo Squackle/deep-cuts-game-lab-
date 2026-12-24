@@ -44,6 +44,36 @@ export function km2(ring) {
   for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) a += pts[j][0] * pts[i][1] - pts[i][0] * pts[j][1];
   return Math.abs(a / 2);
 }
+// A drawn area's name: "Seattle–Eugene" when it is long (the biggest town near
+// each end), else "Austin area" after the biggest town in it. places are
+// [name, state, lon, lat, people], biggest first.
+export function nameFor(ring, places) {
+  const inside = places.filter((p) => inRing(ring, [p[2], p[3]]));
+  if (!inside.length) return { name: "Your area", anchors: [] };
+  const lat0 = ring.reduce((a, p) => a + p[1], 0) / ring.length,
+    pts = ring.map((p) => kmOf(p, lat0));
+  let far = 0,
+    ends = [0, 0];
+  for (let i = 0; i < pts.length; i++)
+    for (let j = i + 1; j < pts.length; j++) {
+      const d = Math.hypot(pts[i][0] - pts[j][0], pts[i][1] - pts[j][1]);
+      if (d > far) (far = d), (ends = [i, j]);
+    }
+  const big = inside[0],
+    one = { name: big[0] + " area", anchors: [[big[2], big[3]]] };
+  if (far < 120) return one;
+  const near = (e) =>
+    inside.find((p) => {
+      const q = kmOf([p[2], p[3]], lat0);
+      return Math.hypot(q[0] - pts[e][0], q[1] - pts[e][1]) < far * 0.16;
+    });
+  const a = near(ends[0]),
+    b = near(ends[1]);
+  if (!a || !b || a === b) return one;
+  // West or north first, as people say Seattle–Portland and Dallas–Houston.
+  const [w, e] = Math.abs(a[3] - b[3]) > Math.abs(a[2] - b[2]) ? (a[3] > b[3] ? [a, b] : [b, a]) : a[2] < b[2] ? [a, b] : [b, a];
+  return { name: w[0] + "–" + e[0], anchors: [[w[2], w[3]], [e[2], e[3]]] };
+}
 // A circle round a town, bigger for bigger towns, as [lon, lat] points.
 export function around([lon, lat], people) {
   const r = Math.min(45, Math.max(12, 12 + 18 * Math.sqrt(people / 1e6))),
@@ -275,8 +305,6 @@ export function openDraw({ el, store = localStorage, go = (u) => location.assign
     $("d-go").disabled = !ring.length || over || k < 40;
     paint();
   }
-  // The biggest town inside a hand-drawn area names it.
-  const biggestIn = (r) => places.find((p) => inRing(r, [p[2], p[3]]));
 
   // Pointer: drag pans (or draws with the pen), wheel and pinch zoom.
   const touches = new Map();
@@ -316,8 +344,8 @@ export function openDraw({ el, store = localStorage, go = (u) => location.assign
       drawing = null;
       setPen(false);
       if (r.length >= 3 && km2(r) > 1) {
-        const big = biggestIn(r);
-        setRing(r.slice(0, 400), big ? big[0] + " area" : "Your area", big ? [[big[2], big[3]]] : []);
+        const n = nameFor(r, places);
+        setRing(r.slice(0, 400), n.name, n.anchors);
       } else paint();
     }
   };
@@ -418,14 +446,14 @@ export function openDraw({ el, store = localStorage, go = (u) => location.assign
         : st.state === "building"
           ? steps[st.step] || st.step
           : st.state === "queued"
-            ? "Waiting" + (st.ahead ? " · " + st.ahead + " ahead" : "")
+            ? "In line" + (st.ahead ? " · " + st.ahead + " ahead" : "")
             : st.state === "failed"
               ? "Couldn't build: " + (st.why || "")
               : st.state === "offline"
                 ? "Can't reach the Lab. Trying again."
                 : "Not found";
     box.innerHTML =
-      '<div class="dprog"><b>' +
+      '<div class="dprog' + (st.state === "queued" || st.state === "offline" ? " wait" : "") + '"><b>' +
       esc(st.name || name || "Your map") +
       "</b><small>" +
       esc(line) +

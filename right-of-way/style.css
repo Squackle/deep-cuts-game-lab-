@@ -3875,3 +3875,16 @@ dialog.guide h3 {
   text-transform: none;
   font-size: 13px;
 }
+/* In line: a slow sliding glow so the bar never looks stuck. */
+.dprog.wait u {
+  width: 30% !important;
+  background: linear-gradient(90deg, #ff693d00, #ff693d, #ff693d00);
+  animation: dwait 1.8s ease-in-out infinite;
+}
+@keyframes dwait {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(340%); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dprog.wait u { animation: none; transform: none; }
+}
