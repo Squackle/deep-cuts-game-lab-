@@ -3830,10 +3830,28 @@ dialog.guide h3 {
 }
 #d-status {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 12px;
   padding: 12px 14px calc(14px + env(safe-area-inset-bottom));
   border-top: 1px solid #ffffff1f;
+}
+#d-row {
+  flex: 1 1 100%;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+#d-load {
+  flex: 1 1 100%;
+  text-align: center;
+}
+#d-line {
+  margin: 4px 0 0;
+  color: #cfe0e2;
+  font-size: 15px;
+  min-height: 1.3em;
+  animation: lfade 3.2s ease-in-out infinite;
 }
 #d-status[hidden] {
   display: none;
@@ -3887,4 +3905,89 @@ dialog.guide h3 {
 }
 @media (prefers-reduced-motion: reduce) {
   .dprog.wait u { animation: none; transform: none; }
+}
+/* Draw: size against the limit, filling as a shape is stretched. */
+#d-size {
+  min-width: 0;
+}
+.dmeter {
+  display: block;
+  height: 5px;
+  margin-top: 5px;
+  border-radius: 3px;
+  background: #ffffff1a;
+  overflow: hidden;
+}
+.dmeter u {
+  display: block;
+  height: 100%;
+  background: #5cc8a8;
+  transition: width 0.12s;
+}
+.dmeter.near u {
+  background: #ffb547;
+}
+.dmeter.over u {
+  background: #ff5a50;
+}
+.dhint {
+  color: #a9c2c5;
+}
+/* The loading scene (loading.mjs): Draw's wait and a drawn map's first load. */
+.lscene {
+  display: block;
+  width: min(100%, 360px);
+  height: auto;
+  margin: 0 auto;
+}
+.lsun { fill: #ffb547; opacity: 0.85; }
+.lhill2 { fill: #2f5a57; }
+.lhill { fill: #23453f; }
+.lcity rect { fill: #3d6670; }
+.lbridge rect { fill: #8fb3b6; }
+.ltrain rect { fill: #ff693d; }
+.ltrain .lwin { fill: #ffe8c2; }
+.ltrain { animation: ltrain 6s linear infinite; }
+@keyframes ltrain {
+  from { transform: translateX(-90px); }
+  to { transform: translateX(330px); }
+}
+@keyframes lfade {
+  0%, 100% { opacity: 0.35; }
+  15%, 85% { opacity: 1; }
+}
+#aload {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 24px;
+  background: #16262e;
+  color: #e9f2f3;
+  transition: opacity 0.5s;
+}
+#aload b { font-size: 22px; }
+#aload p { margin: 0; color: #cfe0e2; animation: lfade 3.2s ease-in-out infinite; }
+#aload.gone { opacity: 0; pointer-events: none; }
+@media (prefers-reduced-motion: reduce) {
+  .ltrain, #d-line, #aload p { animation: none; }
+}
+.dpeople {
+  white-space: nowrap;
+  font-weight: 700;
+}
+.dpeople svg {
+  vertical-align: -2px;
+  margin-right: 2px;
+}
+.dpeople.over {
+  color: #ff8a80;
+}
+/* A ready-made map plays straight away: no Build. */
+#d-screen.ready #d-go {
+  display: none;
 }

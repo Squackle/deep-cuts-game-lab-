@@ -24,47 +24,6 @@
    ]
   ]
  },
- "northeast": {
-  "name": "Boston\u2013New York\u2013Washington",
-  "cities": [
-   [
-    -71.018,
-    42.339
-   ],
-   [
-    -71.419,
-    41.823
-   ],
-   [
-    -72.925,
-    41.311
-   ],
-   [
-    -73.939,
-    40.663
-   ],
-   [
-    -74.173,
-    40.724
-   ],
-   [
-    -75.133,
-    40.009
-   ],
-   [
-    -75.532,
-    39.736
-   ],
-   [
-    -76.61,
-    39.3
-   ],
-   [
-    -77.017,
-    38.904
-   ]
-  ]
- },
  "boston-newhaven": {
   "name": "Boston\u2013Providence\u2013New Haven",
   "cities": [
@@ -101,7 +60,8 @@
     -75.133,
     40.009
    ]
-  ]
+  ],
+  "hold": "New York runs at about half the frame rate of San Francisco\u2013LA on the phone budget (dense streets and buildings in view): not listed until the map draws lighter there"
  },
  "philadelphia-washington": {
   "name": "Philadelphia\u2013Baltimore\u2013Washington",
