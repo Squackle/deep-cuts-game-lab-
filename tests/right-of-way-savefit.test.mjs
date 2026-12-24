@@ -46,13 +46,35 @@ test("with too little room even for a deflated copy, it says so and the caller h
   assert.equal(await makeRoom(s, "x"), false);
 });
 
-test("a network can't sink below zero for ever: past a limit the state takes over the rest", async () => {
-  const { settle, rules } = await import("../right-of-way/economy.mjs");
-  const s = { cash: -4900, lines: [] };
-  const notes = settle(s, { net: -800, stats: [], ops: 10 });
-  assert.equal(s.cash, -rules.bailout);
+test("a network can't owe more than its credit line while broke: the state takes over the rest", async () => {
+  const { settle, interest, rules } = await import("../right-of-way/economy.mjs");
+  // Logan's Austin watch, Feb 2636: a $26,180B loan and cash pinned below zero.
+  const s = { cash: -5000, debt: 26180000, lines: [] },
+    month = (op) => {
+      const owed = interest(s);
+      return settle(s, { net: op - owed, interest: owed, build: 0, stats: [] });
+    };
+  const notes = month(5);
   assert.ok(notes.some((n) => /state took over/.test(n)));
-  // Months on, it stays there: the overdraft can't compound past it.
-  for (let i = 0; i < 2400; i++) settle(s, { net: s.cash * 0.015, stats: [], ops: 10 });
-  assert.ok(s.cash >= -rules.bailout && Number.isFinite(s.cash));
+  assert.ok(s.debt + Math.max(0, -s.cash) <= rules.baseCredit + rules.creditMonths * 5 + 1e-6);
+  // 500 years on a $5M a month operating surplus: what it owes stays bounded
+  // and cash comes back above zero, so it can build again.
+  for (let i = 0; i < 6000; i++) month(5);
+  assert.ok(Number.isFinite(s.cash) && s.cash > 0, "cash " + s.cash);
+  assert.ok(s.debt <= rules.baseCredit + rules.creditMonths * 5, "debt " + s.debt);
+  // A network that loses money every month is carried at its credit line,
+  // never compounding past it.
+  const t = { cash: 0, debt: 0, lines: [] };
+  for (let i = 0; i < 6000; i++) {
+    const owed = interest(t);
+    settle(t, { net: -3 - owed, interest: owed, build: 0, stats: [] });
+  }
+  assert.ok(t.debt + Math.max(0, -t.cash) <= rules.baseCredit + 1e-6, "owes " + (t.debt - t.cash));
+});
+
+test("a network borrowing within its credit with cash in hand keeps its loan", async () => {
+  const { settle, rules } = await import("../right-of-way/economy.mjs");
+  const s = { cash: 50, debt: 2000, lines: [] };
+  settle(s, { net: -1, interest: 0, build: 0, stats: [] });
+  assert.equal(s.debt, 2000);
 });

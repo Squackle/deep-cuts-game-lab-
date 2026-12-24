@@ -1708,18 +1708,10 @@ function autoplayNow() {
   // Below zero, cash costs 18% a year and service is cut after 3 months: a
   // loan at 5% covers it while credit lasts.
   if (s.cash < 0 && room() > 0 && borrowFor(0)) changed = true;
-  // Past its credit, an agency below zero refinances what it owes as a
-  // longer loan at 5% rather than run up an 18% overdraft for ever: the
-  // overdraft compounded to −$635,935,323B in 185 years (Dec 24 2026).
-  else if (s.cash < 0) {
-    s.debt = (s.debt || 0) + Math.ceil(-s.cash);
-    logDecision(s, { act: "refinance", cost: -s.cash, reason: "overdraft turned into a 5% loan" });
-    bot.fix = "Refinanced " + money(-s.cash) + " of overdraft at 5%";
-    s.cash = Math.ceil(-s.cash) + s.cash;
-    s.red = 0;
-    s.cut = false;
-    changed = true;
-  }
+  // Past its credit it doesn't borrow again to pay interest: that moved the
+  // compounding into the loan ($26,180B by 2636, Logan, Dec 24 2026). The
+  // state takes over what a broke network owes past its credit line
+  // (economy.mjs settle).
   // Lines named before routeName() ("Cedar Hills–Cedar Hills"), and lines
   // sharing a name ("Bus Albany local" three times): numbered 2, 3, ….
   const names = new Map();
