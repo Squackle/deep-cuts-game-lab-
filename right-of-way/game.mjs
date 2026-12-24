@@ -27,6 +27,7 @@ import {
   districtPrice,
   landRate,
   sqft,
+  liftLand,
 } from "./land.mjs";
 import {
   modes,
@@ -56,7 +57,8 @@ import {
 } from "./corridors.mjs";
 import { compare, reach as jobsWithin } from "./reach.mjs";
 import { createTiming } from "./timing.mjs";
-import { TARMAC, aeroways, airports as airportsList, airsideAt, airportGrounds, apronAt, blocked, buildAirside, gatherJobs, runwayAt, setAeroways, why } from "./airports.mjs";
+import { TARMAC, aeroways, airports as airportsList, airsideAt, airportGrounds, apronAt, blocked as airBlocked, buildAirside, gatherJobs, runwayAt, setAeroways, why as airWhy } from "./airports.mjs";
+import { waterBlock, waterCost, waterWhy } from "./water.mjs";
 import { pick, track as trackOf, withBought } from "./ways.mjs";
 import { below, kindAt, kindsOf, levels, names, ramps, summary, tidy } from "./depth.mjs";
 import {
@@ -652,6 +654,20 @@ async function start() {
       ? ' Errand trips and households with no car per tract from the <a href="https://www.census.gov/programs-surveys/acs">ACS 2019–2023</a>; shops, schools and clinics from LODES jobs by sector.'
       : "");
   roads = streets(graph);
+  // Track land near open stations is priced with the station premium. The
+  // line being edited doesn't raise the price of its own strip.
+  // Read once per 100 m cell and month, so planning many routes stays fast.
+  let liftKey = "",
+    liftCells = new Map();
+  liftLand((p) => {
+    const k = s.month + "|" + s.lines.reduce((n, l) => n + l.points.length + (l.opened ?? 0), 0) + "|" + s.lines.length + "|" + (liftSkip?.id ?? "");
+    if (k !== liftKey) (liftKey = k), (liftCells = new Map());
+    const c = Math.round(p[0] / 100) + "," + Math.round(p[1] / 100);
+    let u = liftCells.get(c);
+    if (u === undefined)
+      liftCells.set(c, (u = uplift(p, liftSkip ? s.lines.filter((l) => l !== liftSkip) : s.lines, s.month)));
+    return u;
+  });
   // Finish the street index before handing the map to the player.
   roads.snap([0, 0], 1);
   data.walk = walkGraph(graph, noWalk ? new Uint8Array(noWalk) : null);
@@ -1547,6 +1563,19 @@ function rampOk(prevLeg, prevKind, leg, kind, mode) {
   return ramps({ mode, points: [0, 0, 0], kinds: [prevKind, kind] }, (i) => km[i]).every((v) => v.ok);
 }
 // Picks each stretch's way with its strip priced, about 6 ms a frame.
+// Open water (water.mjs): track crosses it only on a short bridge or in a
+// deep tunnel, and pays for it. The test needs the map's water shapes.
+function wetAt(p) {
+  try {
+    return map.water(p);
+  } catch {
+    return false;
+  }
+}
+function blocked(legs, mode, method) {
+  return airBlocked(legs, mode, method) || waterBlock(legs, mode, method, wetAt);
+}
+const why = (r, mode) => (r[0] === "water" ? waterWhy(r) : airWhy(r, mode));
 function pickTrack(t, mode, done) {
   if (!t || !t.options) return done(t);
   const legs = [],
@@ -1559,11 +1588,14 @@ function pickTrack(t, mode, done) {
   // Each way's strip is priced a kilometre or so at a time, so a 100 km
   // stretch (Austin to San Antonio) never holds up a frame.
   const start = () => {
-    const ways = t.options[i].filter((w) => rampOk(legs.at(-1), kinds.at(-1), w.leg, w.kind, mode)),
+    const ways = t.options[i].filter(
+        (w) => rampOk(legs.at(-1), kinds.at(-1), w.leg, w.kind, mode) && !waterBlock([curve(w.leg, mode)], mode, w.kind, wetAt),
+      ),
       price = new Map(),
       parts = [];
     for (const w of ways) {
-      const acc = { cost: 0, hits: new Map() };
+      // A bridge or tunnel where it crosses water.
+      const acc = { cost: waterCost([curve(w.leg, mode)], mode, w.kind, wetAt), hits: new Map() };
       price.set(w, acc);
       if (w.kind === "deep" || !db) continue;
       // Straight stretches are cut into points every kilometre first.
@@ -1654,6 +1686,11 @@ function autoplayNow() {
   // Below zero, cash costs 18% a year and service is cut after 3 months: a
   // loan at 5% covers it while credit lasts.
   if (s.cash < 0 && room() > 0 && borrowFor(0)) changed = true;
+  // Lines named before routeName() ("Cedar Hills–Cedar Hills").
+  for (const l of s.lines) {
+    const m = /^(.+)–\1$/.exec(l.route || "");
+    if (m) (l.route = m[1] + " local"), (changed = true);
+  }
   // Finished construction goes straight onto a new line.
   for (const w of (s.works || []).slice())
     if (w.ready && w.line == null) {
@@ -1663,7 +1700,7 @@ function autoplayNow() {
         l = assign(s, w, onto);
       if (l && floor) l.floor = true;
       if (l && (route || onto != null))
-        l.route = onto != null ? placeName(l.points[0]) + "–" + placeName(l.points.at(-1)) : route;
+        l.route = onto != null ? routeName(l.points[0], l.points.at(-1)) : route;
       if (l) {
         bot.aimsAt = 0;
         notify(lineName(l) + " opens · " + l.points.length + " stops");
@@ -1711,7 +1748,14 @@ function autoplayNow() {
 // next and the ideas it last weighed with their profit a month.
 const kindWord = { radial: "to downtown", cross: "crosstown", regional: "regional", cover: "coverage", hsr: "intercity" };
 // "Light rail to downtown", "Regional rail" (not "Regional regional").
-const routeOf = (c) => placeName(c.a) + "–" + placeName(c.b);
+// Both ends in the same place: named by the place and "local", never
+// "Cedar Hills–Cedar Hills" (Logan, Dec 24 2026).
+const routeName = (a, b) => {
+  const x = placeName(a),
+    y = placeName(b);
+  return x === y ? x + " local" : x + "–" + y;
+};
+const routeOf = (c) => routeName(c.a, c.b);
 const lineWord = (mode, kind) => (kind === "regional" ? modes[mode][0] + " rail" : modes[mode][0] + " " + kindWord[kind]);
 const signed = (v) => (v < 0 ? "−" : "+") + money(Math.abs(v || 0));
 // Rail plus property, as Hong Kong's MTR does it: a line is judged with the
@@ -1795,7 +1839,9 @@ function reviewLine() {
   const add = (what, v) => v && typeof v === "object" && v.points.length >= 2 && tries.push({ what, v, lines: swap(v) });
   // A line built for a goal stays open, though it may still change.
   if (l.floor) tries.length = 0;
-  if (l.points.length >= 3) {
+  // ...and is never shortened: that would undo the coverage it was built for
+  // (Dec 24 2026: coverage buses in Portland were cut back three times).
+  if (l.points.length >= 3 && !l.floor) {
     add("shortened", removeStop(base, 0, street, keep));
     add("shortened", removeStop(base, l.points.length - 1, street, keep));
   }
@@ -1891,7 +1937,14 @@ function tuneFares() {
   const l = own[bot.fared],
     i = s.lines.indexOf(l),
     tries = [];
-  for (const d of dials(l)) for (const v of d.trials) if (v !== valueOf(l, d.key)) tries.push({ key: d.key, v });
+  // One step either way from today's value, so fares move gradually (Logan,
+  // Dec 24 2026: BRT cut to $1 and light rail raised to $4 read as random).
+  for (const d of dials(l)) {
+    const now = valueOf(l, d.key),
+      all = [...new Set([...d.trials, now])].sort((a, b) => a - b),
+      k = all.indexOf(now);
+    for (const v of [all[k - 1], all[k + 1]]) if (v !== undefined) tries.push({ key: d.key, v });
+  }
   if (!tries.length) return false;
   bot.busy = true;
   // Riders are worth $1 a month per 10 a weekday: only a tie-break.
@@ -1911,7 +1964,10 @@ function tuneFares() {
   const decide = () => {
     bot.busy = false;
     const best = tries.reduce((a, v) => (v.score > (a?.score ?? -Infinity) ? v : a), null);
-    if (!best || !s.lines.includes(l) || best.score < before + 0.002) return;
+    // Only for a clear gain: $20k a month, or 2% of what the line earns.
+    const line = seen()?.stats?.[s.lines.indexOf(l)],
+      clear = Math.max(0.02, 0.02 * Math.abs((line?.revenue || 0) + (line?.grant || 0) - (line?.expense || 0)));
+    if (!best || !s.lines.includes(l) || best.score < before + clear) return;
     const was = valueOf(l, best.key);
     l[best.key] = best.v;
     const show = (k, v) => (k === "offPeak" ? Math.round(v * 100) + "% off-peak" : "$" + v.toFixed(2) + (k === "fare" ? "" : k === "perKm" ? "/km" : "/zone"));
@@ -2123,6 +2179,8 @@ function courtEmployer() {
 function offAirfield(points) {
   const out = [];
   for (const p of points) {
+    // No station in open water (water.mjs): the stop is left out.
+    if (wetAt(p)) continue;
     const code = airsideAt(p, TARMAC);
     let q = p;
     if (code) {
@@ -2234,9 +2292,11 @@ function planLine() {
     bot.busy = false;
     // Coverage gets its share (30%) of what lines cost while goals are unmet.
     const fund = fundOf(s.cash),
+      // Goals come first while the network pays its way and has money to
+      // spare; a network in the red builds them only in their share.
       cover =
         (bot.need || []).length > 0 &&
-        (fund > 0 || (s.spentCover || 0) < (1 - goalBars.ridership) * ((s.spentLines || 0) + 1));
+        ((fund > 0 && (base.net || 0) >= 0) || (s.spentCover || 0) < (1 - goalBars.ridership) * ((s.spentLines || 0) + 1));
     const pick = choose(tries, base.net || 0, { cover, fund, rank:s.strategy && s.strategy!=="balanced" ? v=>preference(v,s.strategy) : null });
     // What it weighed, for the browser check.
     bot.log = tries.map((v) => [v.c.kind, v.mode, Math.round(v.cost), v.o ? +v.o.profit.toFixed(2) : null, v.o?.payback ?? null]);
@@ -2323,7 +2383,8 @@ function planLine() {
     bot.target = line.points[Math.floor(line.points.length / 2)];
     bot.say =
 "Building " + modes[mode][0] + " " + w.route + " · fares " + signed(pick.fares) + " + blocks " + signed(pick.blocks) + "/mo · ready " + readyOn(w.done);
-    bot.next = s.month + 3;
+    // A coverage bus is built in a month: the next goal line can follow.
+    bot.next = s.month + (c.kind === "cover" && mode === 0 ? 1 : 3);
     notify(
       modes[mode][0] +
         " · " +
@@ -2361,6 +2422,9 @@ function develop(budget = null) {
   // A transit agency first: the computer puts no more into blocks than it has
   // put into lines (Logan, Dec 23 2026: most of its income came from blocks).
   if (!auto && watching && (s.spentBlocks || 0) > (s.spentLines || 0)) return;
+  // While transit goals are unmet, blocks get at most a quarter of what lines
+  // got (Logan, Dec 24 2026: hotels and data centres before the goals).
+  if (!auto && watching && (bot.need || []).length && (s.spentBlocks || 0) > 0.25 * (s.spentLines || 0)) return;
   bot.left = auto ? Math.min(budget, s.cash) : null;
   // Lots are weighed a few at a time, about 6 ms a frame, so the map keeps
   // moving; the forecast after the new blocks runs once, in the worker.
@@ -3608,6 +3672,7 @@ function sharedTrack(plan, line) {
     ((sharedKey = key), (sharedFig = sharing(plan, line ? trackPath(line) : null, rest)));
   return sharedFig;
 }
+let liftSkip = null;
 function build() {
   const line = edited();
   if (!line) d.color = nextColor(s.lines);
@@ -3620,11 +3685,14 @@ function build() {
   const surface = runs.length > 0;
   const path = runs.flatMap((r, i) => (i ? [null, ...r] : r));
   const pathKey = surface ? path.join(";") : "";
-  const strip = surface ? pathKey + "|" + cleared.size : "";
-  // The buyout review only changes when the route or clearances change.
+  const strip = surface ? pathKey + "|" + cleared.size + "|" + s.month + "|" + s.lines.length : "";
+  // The buyout review only changes when the route, clearances or station
+  // premiums change.
   if (strip !== reviewed) {
     reviewed = strip;
+    liftSkip = line;
     reviewCache = surface ? impact(path, true, db, cleared, onStreet, onRailway) : null;
+    liftSkip = null;
   }
   const review = (ui.review = surface ? reviewCache : null);
   const before = line ? quote(line, s.owned) : null;
@@ -3636,8 +3704,18 @@ function build() {
     ? Math.max(editCost(before, q) - share.saved, shifted * q.rate, 0)
     : Math.max(0, q.cost - share.saved);
   const reserved = surface && !line && s.alternatives?.find(v=>v.option && v.pathKey===pathKey);
-  const credit = reserved ? Math.min(reserved.option,review.land*1.1) : 0;
-  const sum = works + (review ? review.cost + review.clear - credit : 0);
+  // A reserved corridor's land is already owned: none of it is bought again,
+  // whatever it is worth now. The price was locked when it was reserved.
+  const credit = reserved && review ? review.land * 1.1 : 0;
+  // Bridges and tunnels where new track crosses water (water.mjs).
+  const old = new Set((line?.legs || []).map((v, i) => JSON.stringify(v) + kindAt(line, i))),
+    wet = ready
+      ? (d.legs || []).reduce(
+          (a, leg, i) => (old.has(JSON.stringify(leg) + kindAt(d, i)) ? a : a + waterCost([curve(leg, d.mode)], d.mode, kindAt(d, i), wetAt)),
+          0,
+        )
+      : 0;
+  const sum = works + wet + (review ? review.cost + review.clear - credit : 0);
   // New track or stops are built before they carry riders; an edit that only
   // drops stops takes effect at once.
   const adds =
@@ -3891,9 +3969,9 @@ function build() {
     "</p>";
   if(ready && !line && !viewing) appendPanel('<button id="saveStudy" disabled>Save comparison</button> <button id="compareStudy">Projects · '+(s.alternatives?.length||0)+'/3</button>');
   if($("compareStudy"))on("compareStudy",()=>office("Projects"));
-  if (credit) appendPanel('<p>Corridor payment credited · '+money(credit)+'</p>');
+  if (credit) appendPanel('<p>Reserved land already owned · '+money(credit)+' not charged</p>');
   if (ready && !line && d.mode>=2 && review?.land>0 && !reserved && !viewing && !sandbox)
-    appendPanel('<button id="preserve">Reserve corridor · '+money(review.land*1.1)+'</button><p class="note">Pay land now and protect this alignment from new development. Buildings stay until construction. Exact route only. Removing the study forfeits payment.</p>');
+    appendPanel('<button id="preserve">Reserve corridor · '+money(review.land*1.1)+'</button><p class="note">Buy the strip at today\'s price. Land near new stations gains value, so the price is locked. Buildings stay until construction. Exact route only. Releasing it sells the land at market value, less 5%.</p>');
   if ($("preserve")) $("preserve").disabled=true;
   if (ready && !instant && adds && runs.length && s.sites.some(v=>v.phase==="open" && !v.spaces))
     appendPanel('<p>Properties within 100 m of surface, elevated or cut-and-cover works lose 10% of rent during construction.</p>');
@@ -4074,6 +4152,8 @@ function build() {
   if (ready)
     on("open", () => {
       if (!readFare("ticket", d)) return;
+      const wide = (d.legs || []).map((leg, i) => blocked([curve(leg, d.mode)], d.mode, kindAt(d, i))).find((r) => r?.[0] === "water");
+      if (wide) return notify(why(wide, d.mode));
       if (review && grounded(d).some((t) => crossesSite(t, "surface")))
         return conflict("Track now crosses a development. Change the alignment.");
       if (
@@ -4720,6 +4800,11 @@ function checkout(picks, cost, rails = [], free = 0) {
     parts.push(rails.length === 1 ? rails[0].name : rails.length + " corridors");
   notify(parts.join(" + ") + " bought · " + money(total));
   refresh();
+}
+// What a reserved strip of land is worth today ($M, before sale costs).
+function corridorValue(plan) {
+  const path = grounded(plan).flatMap((r, i) => (i ? [null, ...r] : r));
+  return path.length ? impact(path, true, db, cleared, onStreet, onRailway).land * 1.1 : 0;
 }
 const plan = { use: 3, stories: 5, coverage: 55, share: 70 };
 function demolish(hits, ring) {
@@ -7061,7 +7146,11 @@ function office(page = "Demand") {
     el.querySelectorAll("[data-remove]").forEach(
       (b) =>
         (b.onclick = () => {
-          if(plans[b.dataset.remove].option&&!confirm("Forfeit this corridor payment and release the reservation?"))return;
+          const plan = plans[b.dataset.remove];
+          // Released corridor land is sold at today's value, less sale costs.
+          const back = plan.option ? corridorValue(plan.line) * (1 - rules.saleFee) : 0;
+          if (plan.option && !confirm("Release this corridor and sell its land for " + money(back) + "?")) return;
+          if (back) s.cash += back;
           plans.splice(+b.dataset.remove, 1);
           save();
           office(page);
@@ -7746,7 +7835,7 @@ function setup() {
         panel();
       }
     });
-    window.__rightOfWayWatch = () => ({ closed: s.closed || [], built: s.builtLog || [], fares: s.fareChanges || 0, cash: s.cash, debt: s.debt || 0, net: seen()?.net ?? null, rides: seen()?.rides ?? null, fleet: (seen()?.stats || []).reduce((a, v) => a + (v.fleet || 0), 0), count: s.lines.length, cities: ui.cityGoals || [], decisions: (s.log?.decisions || []).slice(-80), years: (s.log?.years || []).slice(-12), spikes, log: bot.log, ms: bot.ms, slow: bot.slow, next: bot.next, busy: bot.busy, month: s.month, kinds: s.lines.concat(s.works || []).map((l) => [l.mode, ...(l.kinds || [])].join()) });
+    window.__rightOfWayWatch = () => ({ closed: s.closed || [], built: s.builtLog || [], fares: s.fareChanges || 0, cash: s.cash, debt: s.debt || 0, net: seen()?.net ?? null, rides: seen()?.rides ?? null, fleet: (seen()?.stats || []).reduce((a, v) => a + (v.fleet || 0), 0), count: s.lines.length, say: bot.say, need: (bot.need || []).length, cities: ui.cityGoals || [], hsr: (bot.aims?.hsr || []).map((h) => h.ok), wet: s.lines.filter((l) => (l.legs || []).some((leg, i) => waterBlock([curve(leg, l.mode)], l.mode, kindAt(l, i), wetAt))).length, wetStops: s.lines.reduce((a, l) => a + l.points.filter((p) => wetAt(p)).length, 0), decisions: (s.log?.decisions || []).slice(-80), years: (s.log?.years || []).slice(-12), spikes, log: bot.log, ms: bot.ms, slow: bot.slow, next: bot.next, busy: bot.busy, month: s.month, kinds: s.lines.concat(s.works || []).map((l) => [l.mode, ...(l.kinds || [])].join()) });
     // After the first forecast, which runs once setup is done.
     setTimeout(autoplay, 500);
     play(2);

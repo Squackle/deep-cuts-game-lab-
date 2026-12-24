@@ -248,6 +248,12 @@ export function grounded(line) {
 // beside(a, b): true where a stretch runs on a real railway's right of way
 // (working or abandoned): the buildings beside the track stay, since the
 // railway's own strip is already clear (Logan, Dec 23 2026).
+// Land next to an open station costs more, as owners price in the line
+// (economy.mjs uplift). game.mjs supplies the multiplier; tests keep 1.
+let lift = () => 1;
+export function liftLand(f) {
+  lift = f || (() => 1);
+}
 export function impact(path, rail, db, cleared, street = null, beside = null) {
   const hits = new Map();
   let land = 0;
@@ -264,7 +270,7 @@ export function impact(path, rail, db, cleared, street = null, beside = null) {
       const m = Math.ceil(distance(a, b) / 100);
       for (let j = 0; j < m; j++) {
         const p = a.map((v, k) => v + ((b[k] - v) * (j + 0.5)) / m);
-        if (!street?.(p)) land += (landRate(p) * distance(a, b) * 20 * sqft) / m;
+        if (!street?.(p)) land += (landRate(p) * lift(p) * distance(a, b) * 20 * sqft) / m;
       }
       if (beside?.(a, b)) continue;
       const x0 = Math.floor((Math.min(a[0], b[0]) - 20) / C) - 1,
