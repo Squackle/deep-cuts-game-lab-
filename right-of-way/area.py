@@ -504,10 +504,7 @@ def enplanements(known=()):
                         if c in known and c not in out: code = code or c
             if code: out[code] = n
             else: lost.append(lines[k].strip()[:90])
-        if lost:
-            print('FAA rows with no known airport', len(lost), lost[:8], flush=True)
-            for k, n, words in rows[:3]:
-                print('FAA around row', repr(lines[max(0, k - 2):k + 3]), flush=True)
+        if lost: print('FAA rows with no known airport', len(lost), lost[:8], flush=True)
     except Exception as e:
         print('FAA enplanements unreadable', e, flush=True)
     print('FAA enplanement rows', len(out), sorted(out)[:40], flush=True)
