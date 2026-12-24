@@ -40,6 +40,8 @@ jobs:
         env:
           INPUT: ${{ github.event.inputs.area }}
           EVENT: ${{ github.event_name }}
+          CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
         run: |
           MSG=$(git log -1 --format=%B)
           if [ -n "$INPUT" ]; then echo "[$INPUT]" > /tmp/todo.json
@@ -51,7 +53,10 @@ jobs:
               echo "[$LINE]" > /tmp/todo.json
             fi
           else
-            curl -fsS --retry 3 "$LAB/api/right-of-way/areas?queue=1" > /tmp/todo.json || echo '[]' > /tmp/todo.json
+            # The Lab sits behind Cloudflare Access, as lab-live-health.yml.
+            curl -fsS --retry 3 -H "CF-Access-Client-Id: $CF_ACCESS_CLIENT_ID" -H "CF-Access-Client-Secret: $CF_ACCESS_CLIENT_SECRET" \
+              "$LAB/api/right-of-way/areas?queue=1" > /tmp/todo.json || echo '[]' > /tmp/todo.json
+            jq -e 'type == "array"' /tmp/todo.json > /dev/null || { echo "Queue answer was not a list:"; head -c 300 /tmp/todo.json; echo '[]' > /tmp/todo.json; }
           fi
           echo "count=$(jq length /tmp/todo.json)" >> "$GITHUB_OUTPUT"
           echo "mode=$(cat /tmp/mode 2>/dev/null || echo build)" >> "$GITHUB_OUTPUT"
