@@ -121,8 +121,9 @@ export function plan(l, t, held = false) {
   // leaving riders behind at the busiest hour runs the service that carries
   // the most (2% more at least) without losing money, as an agency would
   // (Logan, Dec 23 2026: a full airport line never added vehicles; a small
-  // loss allowed each month added up, Dec 24); any other runs the one that
-  // needs the least grant, so quiet lines still thin out.
+  // loss allowed each month added up, Dec 24). Any other changes only for
+  // more money: thinning at the same money lost riders on connecting lines
+  // that a line's own estimate doesn't see (VIA, Dec 24).
   const need = Math.max(margin.least, margin.share * (t.expense || 0)),
     crowded = full(t);
   for (const n of fleets) {
@@ -136,7 +137,7 @@ export function plan(l, t, held = false) {
     }
     if (crowded) {
       if (m < now && v.net >= here - 1e-6 && v.riders >= 1.02 * cur.riders && (!more || v.riders > more.riders)) more = v;
-    } else if (m > now && v.net >= here - 1e-6 && v.grant <= cur.grant - need && (!more || v.grant < more.grant)) more = v;
+    }
   }
   if (top - here >= need) return best;
   return more ? more.every : now;
