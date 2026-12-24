@@ -12,7 +12,8 @@ const length = (leg) => leg.slice(1).reduce((s, v, j) => s + distance(leg[j], v)
 
 // Bus and BRT on real streets: each stop snapped to a street within 300 m and
 // routed stop to stop. Null when it can't be, or when the route runs over
-// 1.3 times the straight line (it would zigzag).
+// 1.5 times the straight line (it would zigzag). 1.3 was too tight where
+// streets go round water and hills: Seattle's coverage buses never fit.
 export function streetLine(roads, points) {
   const at = points.map((p) => roads.snap(p, 300)).filter((v, i, a) => v >= 0 && v !== a[i - 1]);
   if (at.length < 2) return null;
@@ -24,7 +25,7 @@ export function streetLine(roads, points) {
   }
   const stops = at.map((i) => roads.point(i)),
     km = legs.reduce((a, g) => a + length(g), 0);
-  return km > 1.3 * distance(stops[0], stops.at(-1)) ? null : { points: stops, legs };
+  return km > 1.5 * distance(stops[0], stops.at(-1)) ? null : { points: stops, legs };
 }
 
 // Prices as if these old corridors were bought too. mine: the ids owned now.
