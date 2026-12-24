@@ -3864,3 +3864,14 @@ dialog.guide h3 {
   background: #ff693d;
   transition: width 0.6s;
 }
+#d-go,
+#d-play,
+#d-retry {
+  flex: none;
+  width: auto;
+  margin: 0;
+}
+#d-size small {
+  text-transform: none;
+  font-size: 13px;
+}

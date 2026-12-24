@@ -36,7 +36,7 @@ import {
   adoption,
 } from "./engine.mjs";
 import { forecast as forecastPlan, outlook, years } from "./outlook.mjs";
-import { createMap } from "./map.mjs";
+import { createMap, places as mapPlaces } from "./map.mjs";
 import { curve } from "./curves.mjs";
 import { railGraph, nearest, follow } from "./rails.mjs";
 import {
@@ -7258,6 +7258,8 @@ function setup() {
   on("day-go", toDaily);
   if (mapArea) {
     $("where").textContent = mapArea.name;
+    // The map's towns to jump to (map.mjs places), then the whole map.
+    $("city").innerHTML = [...mapPlaces.map((p) => p[0]), "Whole map"].map((n) => "<option>" + esc(n) + "</option>").join("");
     $("daily-go").hidden = $("real-go").hidden = $("day-go").hidden = true;
     for (const id of ["real-capmetro", "real-via"]) if ($(id)) $(id).hidden = true;
   }

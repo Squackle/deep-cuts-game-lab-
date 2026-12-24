@@ -18,6 +18,10 @@ if (wantsMenu(location.search, location.hash)) {
       if (!res.ok) throw Error(res.status);
       globalThis.__rowArea = await res.json();
       await import("./area.mjs");
+      const name = globalThis.__rowArea.name;
+      document.getElementById("where").textContent = name;
+      document.getElementById("notice").textContent = "Loading " + name + " streets, buildings & commutes…";
+      document.getElementById("center").title = "Return to " + (globalThis.__rowArea.region.towns[0]?.[0] || name);
     } catch {
       ready = false;
       const n = document.getElementById("notice");

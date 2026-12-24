@@ -87,11 +87,12 @@ export function simplify(pts, tol) {
     const [i, j] = stack.pop();
     const [ax, ay] = pts[i],
       [bx, by] = pts[j],
-      L = Math.hypot(bx - ax, by - ay) || 1e-9;
+      L = Math.hypot(bx - ax, by - ay);
     let best = -1,
       d = tol;
     for (let k = i + 1; k < j; k++) {
-      const e = Math.abs((bx - ax) * (ay - pts[k][1]) - (ax - pts[k][0]) * (by - ay)) / L;
+      // A closed loop's ends meet, so there it is the distance to that point.
+      const e = L < 1e-8 ? Math.hypot(pts[k][0] - ax, pts[k][1] - ay) : Math.abs((bx - ax) * (ay - pts[k][1]) - (ax - pts[k][0]) * (by - ay)) / L;
       if (e > d) (d = e), (best = k);
     }
     if (best >= 0) {
@@ -159,7 +160,7 @@ const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&l
 const short = (n) => (n >= 1e6 ? +(n / 1e6).toFixed(1) + "M" : n >= 1e3 ? Math.round(n / 1e3) + "k" : String(n));
 const svg = (d, s = 22) =>
   '<svg aria-hidden="true" width="' + s + '" height="' + s + '" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="' + d + '"/></svg>';
-const pen = "M4 20l4-1 11-11-3-3L5 16zM14 6l3 3";
+const penPath = "M4 20l4-1 11-11-3-3L5 16zM14 6l3 3";
 const play = "M7 4l13 8-13 8z";
 const steps = { starting: "Starting", places: "Towns", commutes: "Commutes", trips: "Trips", "roads and water": "Roads", streets: "Streets", buildings: "Buildings", "rail and airports": "Rail · airports", "city limits": "City limits", terrain: "Terrain", done: "Ready" };
 
@@ -170,7 +171,7 @@ export function openDraw({ el, store = localStorage, go = (u) => location.assign
     '<div class="dsearch"><input id="d-q" type="search" placeholder="Town or region" autocomplete="off" aria-label="Town or region" /><div id="d-list" role="listbox" hidden></div></div></div>' +
     '<canvas id="d-map" aria-label="Map of the US"></canvas>' +
     '<div class="dbar"><button id="d-pen" class="mround" title="Draw round an area" aria-label="Draw round an area" aria-pressed="false">' +
-    svg(pen) +
+    svg(penPath) +
     '</button><div id="d-size"></div><button id="d-go" class="primary" disabled>' +
     svg("M12 3v12M6 9l6 6 6-6M4 21h16") +
     "<span>Build</span></button></div>" +
