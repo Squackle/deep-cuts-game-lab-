@@ -6,11 +6,8 @@
 
 import { art, rotate } from "./loading.mjs";
 
-export const MAX_KM2 = 150000;
-// People too: past about 21M living in its towns a map slows phones down (area.py
-// stops at 9.5M commuters). Town populations (us-places.json) stand in for that:
-// San Francisco–LA is 19M (8.2M commuters, smooth), the Northeast 24M (17.9M, slow).
-export const MAX_PEOPLE = 21_000_000;
+import { MAX_KM2, MAX_PEOPLE } from "./limits.mjs";
+export { MAX_KM2, MAX_PEOPLE };
 export function peopleIn(ring, places) {
   let w = 180, e = -180, s = 90, n = -90, sum = 0;
   for (const [x, y] of ring) (w = Math.min(w, x)), (e = Math.max(e, x)), (s = Math.min(s, y)), (n = Math.max(n, y));
