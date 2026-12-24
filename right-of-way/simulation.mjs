@@ -1,5 +1,6 @@
 // Background worker for Right of Way: ridership forecasts and road routing run here so
 // the map keeps panning while they compute. Same engine code as the main thread.
+import { dataUrl } from "./area.mjs";
 import { census, forecast } from "./engine.mjs";
 import { streets } from "./streets.mjs";
 import { forecast as planned } from "./outlook.mjs";
@@ -49,7 +50,7 @@ self.onmessage = ({ data: m }) => {
       self.postMessage({ id: m.id, aims, track: null });
     };
     if (limits) return run();
-    return fetch(new URL("limits.json", import.meta.url))
+    return fetch(globalThis.__rowArea ? dataUrl("limits.json") : new URL("limits.json", import.meta.url))
       .then((r) => r.json())
       .then((v) => (limits = v))
       .catch(() => (limits = []))

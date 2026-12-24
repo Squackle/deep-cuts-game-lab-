@@ -310,7 +310,9 @@ export async function fromHash(hash) {
 }
 
 // A full share address for this page.
-export const linkFor = (href, code) => href.split(/[?#]/)[0] + "#net=" + code;
+// A drawn area's link keeps ?area=, so it opens on the same map.
+export const linkFor = (href, code) =>
+  href.split(/[?#]/)[0] + (globalThis.__rowArea ? "?area=" + globalThis.__rowArea.id : "") + "#net=" + code;
 
 // One line of text to go with the link.
 export function blurb(st) {

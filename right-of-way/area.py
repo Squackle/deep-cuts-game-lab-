@@ -327,10 +327,14 @@ def transit(area, add):
                     float(r['location.bounding_box.maximum_longitude']), float(r['location.bounding_box.maximum_latitude']))
         except (KeyError, ValueError): continue
         if b.area <= 0 or not b.intersects(area.ll): continue
-        share = b.intersection(area.ll).area / b.area
+        over = b.intersection(area.ll).area
         url = r.get('urls.latest') or ''
-        if share > 0.5 and url: found.append((-area.ll.intersection(b).area, r['id'], url, r.get('provider', '')))
+        # Feeds mostly inside the area, or covering a good part of it (a big agency).
+        if url and (over / b.area > 0.5 or over / area.ll.area > 0.2): found.append((-over, r['id'], url, r.get('provider', '')))
+    seen = set()
     for _, fid, url, provider in sorted(found)[:12]:
+        if provider and provider in seen: continue
+        seen.add(provider)
         try:
             z = zipfile.ZipFile(get(url, 'gtfs-' + fid + '.zip'))
             def rows_of(file): return csv.DictReader(io.TextIOWrapper(z.open(file + '.txt'), encoding='utf-8-sig'))
@@ -469,9 +473,13 @@ def enplanements():
     try:
         pdf = get('https://www.faa.gov/airports/planning_capacity/passenger_allcargo_stats/passenger/ARP-CY2025-commercial-service-enplanements.pdf', 'faa-cy2025.pdf')
         text = subprocess.run(['pdftotext', '-layout', str(pdf), '-'], capture_output=True, text=True, check=True).stdout
-        for line in text.splitlines():
-            m = re.match(r'\s*\d+\s+[A-Z]{2}\s+\S.*?\s([A-Z0-9]{3,4})\s+\S.*?\s(P|N)\s+(?:[LMSN]\s+)?([\d,]{4,})\s', line + ' ')
-            if m: out[m.group(1)] = int(m.group(3).replace(',', ''))
+        lines = text.splitlines()
+        for line in lines:
+            # Rank, FAA region, state, locid, city, airport, service level, hub, CY2025, CY2024, change.
+            m = re.match(r'\s*\d+\s+[A-Z]{2,3}\s+[A-Z]{2}\s+([A-Z0-9]{3,4})\s+.*?\s([\d,]{3,})\s+([\d,]{3,})\s+-?[\d.]+%?\s*$', line)
+            if m: out[m.group(1)] = int(m.group(2).replace(',', ''))
+        if len(out) < 300:
+            print('FAA sample', [l for l in lines if l.strip()][:12], [l for l in lines if ' PDX ' in l or ' AUS ' in l], flush=True)
     except Exception as e:
         print('FAA enplanements unreadable', e, flush=True)
     print('FAA enplanement rows', len(out), flush=True)
