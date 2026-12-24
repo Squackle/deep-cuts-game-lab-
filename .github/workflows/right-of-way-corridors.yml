@@ -1,0 +1,88 @@
+name: Right of Way corridors
+# Ready-made high-speed rail corridor packs (right-of-way/corridors-spec.json): each
+# corridor is a band along the line through its cities plus every Census urban area
+# near it, so the metros at both ends and along the way come whole. A push to a
+# claude/ branch with a "corridors: stats <ids|all>" or "corridors: build <ids|all>"
+# line in the commit message runs one job per corridor. stats prints a STATS line
+# (zones, commuter pairs, km2) and the outline; build publishes the pack as release
+# row-area-hsr<id> like a drawn area.
+on:
+  push:
+    branches: ['claude/**']
+    paths:
+      - 'right-of-way/corridors-spec.json'
+      - 'right-of-way/area.py'
+      - '.github/workflows/right-of-way-corridors.yml'
+  workflow_dispatch:
+    inputs:
+      line:
+        description: 'stats <ids|all> or build <ids|all>'
+        required: true
+        default: 'stats all'
+permissions:
+  contents: write
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    outputs:
+      mode: ${{ steps.p.outputs.mode }}
+      ids: ${{ steps.p.outputs.ids }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: p
+        env:
+          INPUT: ${{ github.event.inputs.line }}
+        run: |
+          LINE="$INPUT"
+          [ -n "$LINE" ] || LINE=$(git log -1 --format=%B | sed -n 's/^corridors: //p' | head -1)
+          mode=$(echo "$LINE" | awk '{print $1}')
+          case "$mode" in stats|build) ;; *) mode=none ;; esac
+          ids=$(echo "$LINE" | cut -s -d' ' -f2-)
+          if [ "$ids" = all ] || [ -z "$ids" ]; then ids=$(jq -c 'keys' right-of-way/corridors-spec.json)
+          else ids=$(echo "$ids" | jq -Rc 'split(" ") | map(select(length > 0))'); fi
+          echo "mode=$mode" >> "$GITHUB_OUTPUT"
+          echo "ids=$ids" >> "$GITHUB_OUTPUT"
+          echo "$mode $ids"
+  corridor:
+    needs: plan
+    if: needs.plan.outputs.mode != 'none'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix:
+        id: ${{ fromJson(needs.plan.outputs.ids) }}
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      ID: ${{ matrix.id }}
+      MODE: ${{ needs.plan.outputs.mode }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Install
+        run: |
+          python -m pip install "pyshp>=3.0.13,<3.2" "shapely>=2.0,<3" "pillow>=10,<12"
+          sudo apt-get install -y -q poppler-utils > /dev/null
+      - name: Corridor
+        working-directory: right-of-way
+        run: |
+          aid="hsr$(echo "$ID" | tr -d -)"
+          if [ "$MODE" = stats ]; then
+            PYTHONDONTWRITEBYTECODE=1 python -u area.py corridor-stats "$ID"
+            exit 0
+          fi
+          tag="row-area-$aid"
+          if gh release view "$tag" > /dev/null 2>&1; then gh release delete "$tag" --cleanup-tag --yes; fi
+          mkdir -p "area/$aid"
+          echo '{"step":"starting","done":0,"of":9}' > "area/$aid/progress.json"
+          gh release create "$tag" "area/$aid/progress.json" --prerelease --latest=false --target main \
+            --title "Right of Way corridor $ID" --notes "Ready-made Right of Way high-speed rail corridor: $(jq -r --arg k "$ID" '.[$k].name' corridors-spec.json). Built by right-of-way/area.py from public data (Census LODES, TIGER, ACS, Microsoft building footprints, OpenStreetMap, AWS Terrain Tiles)."
+          export AREA_PROGRESS_HOOK="gh release upload $tag area/$aid/progress.json --clobber > /dev/null 2>&1 || true"
+          PYTHONDONTWRITEBYTECODE=1 python -u area.py corridor "$ID"
+          ls -la "area/$aid"
+          gh release upload "$tag" $(ls area/$aid/* | grep -v -e manifest.json -e progress.json) --clobber
+          gh release upload "$tag" "area/$aid/progress.json" --clobber
+          gh release upload "$tag" "area/$aid/manifest.json" --clobber

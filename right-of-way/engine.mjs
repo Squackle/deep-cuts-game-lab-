@@ -429,7 +429,7 @@ function grid(zones) {
   return g;
 }
 const cell = (x, y) =>
-  (Math.floor(x / 1000) + 500) * 4096 + Math.floor(y / 1000) + 500;
+  (Math.floor(x / 1000) + 2048) * 8192 + Math.floor(y / 1000) + 2048;
 function near(zones, [x, y], r, visit) {
   const g = grid(zones),
     r2 = r * r;
@@ -439,7 +439,7 @@ function near(zones, [x, y], r, visit) {
       b <= Math.floor((y + r) / 1000);
       b++
     ) {
-      const ids = g.get((a + 500) * 4096 + b + 500);
+      const ids = g.get((a + 2048) * 8192 + b + 2048);
       if (ids)
         for (const id of ids) {
           const dx = zones[id][0] - x,

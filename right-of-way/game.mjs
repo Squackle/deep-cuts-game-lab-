@@ -591,7 +591,8 @@ async function file(path) {
           res.body.pipeThrough(new DecompressionStream("gzip")),
         ).arrayBuffer()
       : await res.arrayBuffer();
-  return path.startsWith("commutes") ? new Uint16Array(bytes) : bytes;
+  // A pack past 65,535 zones stores commuter pairs as 32-bit numbers (area.json "wide").
+  return path.startsWith("commutes") ? (mapArea?.wide ? new Uint32Array(bytes) : new Uint16Array(bytes)) : bytes;
 }
 async function start() {
   // rails.json also prices track on old rail corridors, so it loads with the

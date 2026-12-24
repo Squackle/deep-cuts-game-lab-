@@ -318,7 +318,7 @@ export function createMap(canvas, geo, data, s, ui) {
   const tkey = (name, L, i, j) => name + "|" + L + "|" + i + "|" + j + "|" + d;
   function block(bx, by) {
     // Building outlines per 1 km block, kept with least-recently-used eviction.
-    const k = bx * 4096 + by;
+    const k = bx * 65536 + by;
     let entry = blocks.get(k);
     if (entry) {
       blocks.delete(k);
@@ -715,7 +715,7 @@ export function createMap(canvas, geo, data, s, ui) {
         bt = b + 600;
       for (let bx = Math.floor(l / 1000); bx <= Math.floor(r / 1000); bx++)
         for (let by = Math.floor(t / 1000); by <= Math.floor(bt / 1000); by++)
-          blocks.delete(bx * 4096 + by);
+          blocks.delete(bx * 65536 + by);
       for (const [k, v] of tiles)
         if (
           k.startsWith("base|") &&

@@ -128,7 +128,7 @@ export function footprints(buffer) {
     starts = [];
   for (let i = 0; i < a.length;) {
     const count = (a[i + 2] & 65535) + 65536 * (a[i + 3] & 65535);
-    cells.set(a[i] * 4096 + a[i + 1], i);
+    cells.set(a[i] * 65536 + a[i + 1], i);
     starts.push(i);
     i += 4 + count;
   }
@@ -154,7 +154,7 @@ export function footprints(buffer) {
         y <= Math.floor((b + pad) / 250);
         y++
       ) {
-        const h = cells.get(x * 4096 + y);
+        const h = cells.get(x * 65536 + y);
         if (h === undefined) continue;
         const end = h + 4 + (a[h + 2] & 65535) + 65536 * (a[h + 3] & 65535);
         for (let i = h + 4; i < end;) {

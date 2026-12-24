@@ -58,6 +58,7 @@ def get(url, name=None):
             p.with_suffix('.part').rename(p)
             return p
         except Exception as e:
+            if getattr(e, 'code', None) == 404: raise RuntimeError('not found: ' + url)
             print('retry', url, e, flush=True)
             time.sleep(10 * (attempt + 1))
     raise RuntimeError('download failed: ' + url)
@@ -72,8 +73,8 @@ def progress(step, i, n, out):
 
 
 class Area:
-    def __init__(self, ring, origin=None):
-        self.ll = Polygon(ring).buffer(0)
+    def __init__(self, ring=None, origin=None, geom=None):
+        self.ll = geom if geom is not None else Polygon(ring).buffer(0)
         if origin is None:
             c = self.ll.centroid
             origin = (c.x, c.y)
@@ -103,6 +104,37 @@ class Area:
     def bbox(self, pad=0.03):
         w, s, e, n = self.ll.bounds
         return s - pad, w - pad, n + pad, e + pad
+
+
+def corridor_geom(spec):
+    """A high-speed rail corridor: a band along the line through its cities, joined
+    with every Census urban area (2020) near the line, widened, so each metro comes
+    whole with the suburbs its regional rail reaches."""
+    pts = spec['cities']
+    lat0 = sum(p[1] for p in pts) / len(pts)
+    kx = 111320 * math.cos(math.radians(lat0))
+    fwd = lambda lon, lat, z=None: (lon * kx, lat * 110900)
+    back = lambda x, y, z=None: (x / kx, y / 110900)
+    spine = LineString([fwd(*p) for p in pts])
+    band = spine.buffer(spec.get('width', 12) * 1000)
+    reach = spine.buffer(spec.get('reach', 30) * 1000)
+    rp = prep(reach)
+    parts = [band]
+    for name in ('UAC20/tl_2024_us_uac20.zip', 'UAC/tl_2024_us_uac20.zip'):
+        try:
+            r = shapefile.Reader(str(get(TIGER + name, 'uac20.zip'))); break
+        except Exception as e:
+            print('urban areas', name, e, flush=True); r = None
+    if r is None: raise SystemExit('urban areas unavailable')
+    w, s, e, n = transform(back, reach).bounds
+    for rec in r.iterShapeRecords():
+        bx = rec.shape.bbox
+        if bx[2] < w or bx[0] > e or bx[3] < s or bx[1] > n: continue
+        g = transform(fwd, shape(rec.shape.__geo_interface__))
+        if g.area < 10e6 or not rp.intersects(g): continue
+        parts.append(g.buffer(spec.get('pad', 5) * 1000))
+    geo = unary_union(parts).buffer(0)
+    return transform(back, geo)
 
 
 def counties(area):
@@ -153,8 +185,14 @@ def demand(area, states, out):
     od = Counter()
     for st in states:
         ab = STATES[st]
+        # LODES 2022 is missing for a few states (Michigan): take the newest year there is.
+        year = None
+        for y in (2022, 2021, 2020):
+            try: get(LODES + f'{ab}/od/{ab}_od_main_JT01_{y}.csv.gz'); year = y; break
+            except RuntimeError: print('no LODES', ab, y, flush=True)
+        if year is None: raise SystemExit(f'no commuting data for {ab}')
         for part in ('main', 'aux'):
-            try: path = get(LODES + f'{ab}/od/{ab}_od_{part}_JT01_2022.csv.gz')
+            try: path = get(LODES + f'{ab}/od/{ab}_od_{part}_JT01_{year}.csv.gz')
             except RuntimeError:
                 if part == 'aux': continue
                 raise
@@ -164,10 +202,12 @@ def demand(area, states, out):
                     if w in loc and h in loc: od[loc[h], loc[w]] += int(n)
         print('demand', ab, len(od), flush=True)
     cells = sorted({c for pair in od for c in pair})
-    if len(cells) >= 65536: raise SystemExit(f'too many 500 m cells with commuters ({len(cells)}); draw a smaller area')
+    if len(cells) >= 65536: print('WIDE zones', len(cells), flush=True)
     ids = {c: i for i, c in enumerate(cells)}
     pairs = sorted((ids[a], ids[b], min(65535, n)) for (a, b), n in od.items())
-    raw = b''.join(struct.pack('<HHH', a, b, n) for a, b, n in pairs)
+    # Past 65,535 cells the ids need 32 bits: area.json says "wide" and the game reads Uint32.
+    area.wide = len(cells) >= 65536; area.npairs = len(pairs)
+    raw = b''.join(struct.pack('<III' if area.wide else '<HHH', a, b, n) for a, b, n in pairs)
     with open(Path(out, 'commutes.z.bin'), 'wb') as f, gzip.GzipFile(fileobj=f, mode='wb', compresslevel=9, mtime=0) as g:
         g.write(raw)
     Path(out, 'zones.json').write_text(json.dumps([list(c) for c in cells]))
@@ -656,11 +696,11 @@ def downtowns(towns, anchors, area):
     return out[:6]
 
 
-def build(aid, ring, name='', anchors=None):
+def build(aid, ring, name='', anchors=None, geom=None, stats_only=False, cap=None):
     out = Path('area', aid); out.mkdir(parents=True, exist_ok=True)
-    area = Area(ring)
+    area = Area(ring, geom=geom)
     km2 = area.g.area / 1e6
-    if km2 > MAX_KM2 * 1.02: raise SystemExit(f'area {km2:.0f} km2 is over the {MAX_KM2} km2 limit')
+    if km2 > (cap or MAX_KM2) * 1.02: raise SystemExit(f'area {km2:.0f} km2 is over the {cap or MAX_KM2} km2 limit')
     steps = ['places', 'commutes', 'trips', 'roads and water', 'streets', 'buildings', 'rail and airports', 'city limits', 'terrain']
     progress(steps[0], 0, len(steps), out)
     cnt = counties(area)
@@ -675,6 +715,9 @@ def build(aid, ring, name='', anchors=None):
     print('area', aid, name, round(km2), 'km2 states', states, 'counties', len(cnt), 'towns', len(town), flush=True)
     progress(steps[1], 1, len(steps), out)
     cells, loc, home, work = demand(area, states, out)
+    if stats_only:
+        print('STATS', json.dumps({'id': aid, 'name': name, 'km2': round(km2), 'zones': len(cells), 'pairs': area.npairs, 'commuters': sum(home.values()), 'states': states, 'counties': len(cnt), 'bytes': Path(out, 'commutes.z.bin').stat().st_size}), flush=True)
+        return
     progress(steps[2], 2, len(steps), out)
     tracts = acs([s + c for s, c, _ in cnt], AUSTIN_COUNTIES)
     ref_vals = sorted(t['value'] for k, t in tracts.items() if k[:5] in AUSTIN_COUNTIES and t['value'])
@@ -712,7 +755,7 @@ def build(aid, ring, name='', anchors=None):
         'region': {'counties': names, 'bounds': bounds, 'towns': [t[:4] for t in big], 'buildings': extra, 'rings': rings, 'terrain': ground},
         'rates': rate, 'airports': found, 'fields': fields, 'runways': runways,
         'downtowns': downtowns(town, anchors, area), 'pairs': pairs, 'transit': feeds,
-        'commuters': sum(home.values()), 'labels': hoods,
+        'commuters': sum(home.values()), 'labels': hoods, **({'wide': True} if area.wide else {}),
         'built': time.strftime('%Y-%m-%d'),
     }
     Path(out, 'area.json').write_text(json.dumps(meta, separators=(',', ':')))
@@ -757,6 +800,14 @@ def us():
 if __name__ == '__main__':
     if sys.argv[1] == 'us':
         us()
+    elif sys.argv[1] in ('corridor', 'corridor-stats'):
+        spec = json.loads(Path('corridors-spec.json').read_text())[sys.argv[2]]
+        geo = corridor_geom(spec)
+        out = geo.simplify(0.01)
+        polys = list(out.geoms) if out.geom_type == 'MultiPolygon' else [out]
+        print('OUTLINE', json.dumps([[[round(x, 2), round(y, 2)] for x, y in p.exterior.coords] for p in polys if p.area > 0.002]), flush=True)
+        aid = 'hsr' + sys.argv[2].replace('-', '')
+        build(aid, None, spec['name'], spec['cities'][:1] + spec['cities'][-1:], geom=geo, stats_only=sys.argv[1] == 'corridor-stats', cap=400000)
     elif sys.argv[1] == 'build':
         args = sys.argv[2:]
         anchors = None
