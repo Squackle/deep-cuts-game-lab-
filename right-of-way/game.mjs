@@ -1,3 +1,7 @@
+import { demandPanel } from "./demand-ui.mjs";
+import { serviceDesk } from "./service.mjs";
+import { propertyDesk } from "./property.mjs";
+import { budgetPanel, shareText, preference, strategies, milestones as chapters, snapshot as recordAtlas, replay as playAtlas, studyColors } from "./region-plan.mjs";
 import { advance, lease, income, labels } from "./operations.mjs";
 import { movement } from "./movement.mjs";
 let sync;
@@ -1261,9 +1265,10 @@ function coachUpdate() {
 // A year's row in the run log, then its coverage and goals once the worker
 // has measured them (aims.mjs).
 function yearLog(r) {
+  recordAtlas(s,r);
   const y = logYear(s, r, lineName, modes.map((m) => m[0]));
   if (!sim) return;
-  const lines = s.lines.map((l) => ({ mode: l.mode, points: l.points, legs: l.legs, method: l.method, every: l.every })),
+  const lines = s.lines.map((l) => ({ mode: l.mode, points: l.points, legs: l.legs, method: l.method, platforms:l.platforms, every: l.every })),
     id = ask({ kind: "aims", lines, owned: [...s.owned] });
   tracking.set(id, (m) => addAims(s, y.m, m, goalBars));
 }
@@ -1666,6 +1671,7 @@ function autoplayNow() {
       if (l && (route || onto != null))
         l.route = onto != null ? placeName(l.points[0]) + "–" + placeName(l.points.at(-1)) : route;
       if (l) {
+        bot.aimsAt = 0;
         notify(lineName(l) + " opens · " + l.points.length + " stops");
         sound.play("open");
         changed = true;
@@ -1931,11 +1937,12 @@ function measureAims() {
   if (!sim || (bot.measuring && performance.now() - bot.measuring < 20000) || s.month < (bot.aimsAt || 0)) return;
   bot.measuring = performance.now();
   bot.aimsAt = s.month + 6;
-  const lines = [...s.lines, ...(s.works || []).filter((w) => w.ready)].map((l) => ({
+  const lines = s.lines.map((l) => ({
     mode: l.mode,
     points: l.points,
     legs: l.legs,
     method: l.method,
+    platforms: l.platforms,
     every: l.every,
   }));
   const id = ask({ kind: "aims", lines, owned: [...s.owned] });
@@ -1948,8 +1955,8 @@ function measureAims() {
     ui.cityGoals = m.cities.map((c) => ({
       p: c.p,
       name: c.name,
-      near: pct(c.served),
-      fast: pct(c.downtown ?? 0),
+      near: shareText(c.served),
+      fast: shareText(c.downtown ?? 0),
       ok: c.served >= goalBars.served && (c.downtown ?? 0) >= goalBars.downtown,
     }));
     map.render?.();
@@ -1965,12 +1972,12 @@ function goalRows() {
   rows.push(["Jobs in 45 min", null, m ? Math.round(m.access / 1000) + "k" : "…"]);
   if (m) {
     const ok = m.cities.filter((c) => c.served >= goalBars.served && (c.downtown ?? 0) >= goalBars.downtown).length;
-    rows.push(["Region served", m.map >= goalBars.map, pct(m.map) + " / " + pct(goalBars.map)]);
+    rows.push(["Region served", m.map >= goalBars.map, shareText(m.map,goalBars.map) + " / " + pct(goalBars.map)]);
     rows.push([
       "Cities",
       ok === m.cities.length,
       ok + "/" + m.cities.length,
-      "A city ticks once " + pct(goalBars.served) + " of its residents live within 800 m of a stop and " + pct(goalBars.downtown) + " can reach its downtown in 45 minutes. The map shows each city's two shares.",
+      "A city ticks once " + pct(goalBars.served) + " of its resident workers live within 800 m of a stop and " + pct(goalBars.downtown) + " can reach its downtown in 45 minutes. The map shows each city's two shares.",
     ]);
     for (const h of m.hsr) rows.push([h.a + "–" + h.b, h.ok, h.ok ? "HSR" : "—"]);
   }
@@ -1994,7 +2001,7 @@ function think() {
       ? ""
       : '<ol class="aims">' +
         goalRows()
-          .map(([name, ok, v, why]) => '<li class="' + (ok ? "ok" : ok === null ? "main" : "") + '"' + (why ? ' title="' + esc(why) + '"' : "") + "><i>" + (ok ? "✓" : ok === null ? "◷" : "") + "</i>" + esc(name) + "<small>" + esc(v) + "</small></li>")
+          .map(([name, ok, v, why]) => '<li class="' + (ok ? "ok" : ok === null ? "main" : "") + '"' + (why ? ' title="' + esc(why) + '"' : "") + "><i>" + (ok ? "✓" : ok === null ? "◷" : "") + "</i>" + (name==="Cities"?'<button id="citiesOpen">Cities ↗</button>':esc(name)) + "<small>" + esc(v) + "</small></li>")
           .join("") +
         "</ol><p>" +
         esc(next) +
@@ -2022,6 +2029,7 @@ function think() {
               .join("") +
             "</ul>"
           : ""));
+  if($("citiesOpen"))on("citiesOpen",()=>office("Cities"));
   for (const y of [10, 50])
     if ($("jump" + y))
       $("jump" + y).onclick = () => {
@@ -2235,7 +2243,7 @@ function planLine() {
       cover =
         (bot.need || []).length > 0 &&
         (fund > 0 || (s.spentCover || 0) < (1 - goalBars.ridership) * ((s.spentLines || 0) + 1));
-    const pick = choose(tries, base.net || 0, { cover, fund });
+    const pick = choose(tries, base.net || 0, { cover, fund, rank:s.strategy && s.strategy!=="balanced" ? v=>preference(v,s.strategy) : null });
     // What it weighed, for the browser check.
     bot.log = tries.map((v) => [v.c.kind, v.mode, Math.round(v.cost), v.o ? +v.o.profit.toFixed(2) : null, v.o?.payback ?? null]);
     // The ideas it weighed, best first, for the thinking panel.
@@ -2505,6 +2513,7 @@ function glide(p) {
   requestAnimationFrame(step);
 }
 function tour() {
+  if ($("planning") && !$("planning").hidden) return;
   if (performance.now() < hold) return;
   const stops = s.lines.flatMap((l) => l.points),
     p =
@@ -2515,6 +2524,7 @@ function tour() {
 }
 function play(n) {
   // The daily map stops after ten years; play shows the results again.
+  if (n && $("planning") && !$("planning").hidden) { officeSpeed=0;closeOffice(); }
   if (n && daily && over(s)) {
     n = 0;
     daily.show();
@@ -2859,7 +2869,7 @@ function resetRoute() {
   delete d.editing;
   delete d.color;
   // New lines start as flat fares; an edit copies its line's fare again.
-  for (const k of ["fareKind", "perKm", "perZone", "offPeak"]) delete d[k];
+  for (const k of ["fareKind", "perKm", "perZone", "offPeak", "pass", "platforms"]) delete d[k];
   ui.edits = [];
   ui.review = null;
   ui.sharing = null;
@@ -3263,6 +3273,7 @@ function editLine(l) {
     fare: l.fare,
     // Distance, zone and off-peak settings carry into the edit and its preview.
     ...fareOf(l),
+    platforms:copy(l.platforms),
     editing: l.id,
     color: l.color,
   });
@@ -3881,6 +3892,8 @@ function build() {
       ? " Construction can change at any station; going into a tunnel needs a portal."
       : "") +
     "</p>";
+  if(ready && !line && !viewing) appendPanel('<button id="saveStudy" disabled>Save comparison</button> <button id="compareStudy">Projects · '+(s.alternatives?.length||0)+'/3</button>');
+  if($("compareStudy"))on("compareStudy",()=>office("Projects"));
   const estimate = (r, plan) => {
     shift(r);
     map.render();
@@ -3889,6 +3902,15 @@ function build() {
       o = judge(r, plan, sum, months);
     $("gainRow").textContent = gain(r);
     if (o) {
+      if($("saveStudy")){
+        $("saveStudy").disabled=false;
+        $("saveStudy").onclick=()=>{
+          const plans=s.alternatives||=[];
+          if(plans.length>=3){notify("Remove a project to save another.");return office("Projects");}
+          plans.push({line:structuredClone(plan),km:q.km,cost:sum,months,hits:review?.hits.length||0,month:s.month,riders:o.riders,profit:o.profit,payback:o.payback,gain:r.settled-now().settled});
+          save();panel();office("Projects");
+        };
+      }
       $("pred").textContent = num(o.riders);
       $("profit").textContent = profitText(o);
       $("profit").parentNode.classList.toggle("neg", o.profit < 0);
@@ -5607,6 +5629,8 @@ function portfolio() {
     s.manager = !s.manager;
     refresh();
   });
+  appendPanel('<div id="propertyDesk"></div>');
+  propertyDesk($("propertyDesk"),s,results,pay);
   if (worn.length)
     on("refitAll", () =>
       pay(refitAll, () => {
@@ -5654,7 +5678,7 @@ function portfolio() {
                   : "Acquired",
             )
           : p
-            ? row("Parked / spaces", num(p.cars) + " / " + num(v.spaces)) +
+            ? row("Parked / spaces", num(p.cars + (p.permits || 0)) + " / " + num(v.spaces)) +
               row("Weekday rides", num(2 * p.cars)) +
               row("Net / month", money(p.net)) +
               row(
@@ -6315,6 +6339,10 @@ function panel() {
   coachUpdate();
 }
 function click(p) {
+  if ($("planning") && !$("planning").hidden) {
+    if (officePick) {const cb=officePick;officePick=null;cb(p);}
+    return;
+  }
   // Watch: taps only move the map.
   if (watching) return;
   // Travel time: the tap picks the spot instead.
@@ -6675,6 +6703,7 @@ function pointers() {
     start = last = point(e);
     touches.set(e.pointerId, last);
     moved = touches.size > 1;
+    if ($("planning") && !$("planning").hidden) { painting=picking=false; return; }
     painting = ui.marker >= 0 && !moved && e.button === 0;
     // Expand: drag picks a rectangle of tiles (Drag to pick on, or Shift on a PC).
     picking =
@@ -6844,6 +6873,294 @@ const car =
   "M5 17h14M6 17v2M18 17v2M4 17v-5l2-5h12l2 5v5M4 12h16M8 14.5h.01M16 14.5h.01";
 // The game's own menu (the header's ≡): field guide, settings, data export,
 // reset and the main menu, in every mode.
+let officeSpeed = 0,
+  officePick = null,
+  officeOrigin = null;
+function closeOffice() {
+  if (!$("planning") || $("planning").hidden) return;
+  $("planning").hidden = true;
+  officePick = null;
+  delete latest.demand;
+  ui.flows = ui.compare = null;
+  map.render();
+  if (!speed && officeSpeed) play(officeSpeed);
+}
+function office(page = "Demand") {
+  if (!sim || !map || !results) return notify("Waiting for the first forecast");
+  const box = $("planning");
+  if (box.hidden) {
+    officeSpeed = speed;
+    play(0);
+    marker(-1);
+  }
+  box.hidden = false;
+  hold = performance.now() + 20000;
+  officePick = null;
+  delete latest.demand;
+  ui.flows = ui.compare = null;
+  map.render();
+  const pages = [
+    "Demand",
+    "Projects",
+    "Service",
+    "Cities",
+    "History",
+    "Budget",
+  ];
+  box.innerHTML =
+    '<div class="planHead"><b>Regional planning</b><button id="planClose" aria-label="Close regional planning">×</button></div><nav>' +
+    pages
+      .map(
+        (n) => '<button aria-pressed="' + (page === n) + '">' + n + "</button>",
+      )
+      .join("") +
+    '</nav><div id="planBody"></div>';
+  $("planClose").onclick = closeOffice;
+  box
+    .querySelectorAll("nav button")
+    .forEach((b) => (b.onclick = () => office(b.textContent)));
+  const el = $("planBody");
+  if (page === "Budget") budgetPanel(el, s, results, money);
+  else if (page === "Service") {
+    serviceDesk(el, {
+      s,
+      getStats: () => results.stats,
+      getStations: () => results.stations,
+      pay,
+      refresh,
+      money,
+      lineName,
+      readonly: watching || viewing || !!(daily && over(s)),
+    });
+  } else if (page === "History") playAtlas(el, s.atlasYears || [], money);
+  else if (page === "Demand") {
+    demandPanel(el, {
+      origin:
+        officeOrigin ||
+        map.world([canvas.clientWidth / 2, canvas.clientHeight / 2]),
+      query: (origin, done) => {
+        officeOrigin = origin;
+        latest.demand = {
+          id: ask({
+            kind: "demand",
+            state: {
+              lines: s.lines,
+              sites: s.sites,
+              owned: s.owned,
+              month: s.month,
+              traffic: s.traffic,
+              cut: s.cut,
+              growth: s.growth,
+            },
+            origin,
+          }),
+          done,
+          whole: true,
+        };
+      },
+      name: placeName,
+      pick: (cb) => {
+        officePick = cb;
+        notify("Tap the map to choose an origin");
+      },
+      draw: (origin, rows, selected) => {
+        ui.flows = { origin, rows, selected };
+        map.render();
+      },
+    });
+  } else if (page === "Projects") {
+    const plans = s.alternatives || [];
+    ui.compare = plans;
+    map.render();
+    el.innerHTML =
+      "<p>Save up to three forecasts in Build after connecting stations. Estimates use conditions at the time of each study. Opening a study replaces your current sketch.</p>" +
+      plans
+        .map(
+          (v, i) =>
+            '<section style="border-left:4px solid ' +
+            studyColors[i] +
+            '"><b>' +
+            esc(modes[v.line.mode][0]) +
+            " · " +
+            v.km.toFixed(1) +
+            " km · " +
+            v.line.points.length +
+            " stops</b><p>" +
+            esc(placeName(v.line.points[0])) +
+            " → " +
+            esc(placeName(v.line.points.at(-1))) +
+            " · " +
+            readyOn(v.month) +
+            "</p>" +
+            "<strong>" +
+            money(v.cost) +
+            " · " +
+            v.months +
+            " mo · " +
+            v.hits +
+            " demolitions</strong><p>" +
+            num(v.riders) +
+            " line rides · " +
+            (v.gain >= 0 ? "+" : "") +
+            num(v.gain) +
+            " network rides/day<br>" +
+            signed(v.profit * 12) +
+            " / year · " +
+            paybackText(v, v.cost) +
+            ' payback</p><button data-see="' +
+            i +
+            '">Locate</button> ' +
+            (!viewing && !watching
+              ? '<button data-load="' +
+                i +
+                '">Open in Build</button> <button data-remove="' +
+                i +
+                '">Remove</button>'
+              : "") +
+            "</section>",
+        )
+        .join("");
+    el.querySelectorAll("[data-see]").forEach(
+      (b) => (b.onclick = () => map.frame(plans[b.dataset.see].line.points)),
+    );
+    el.querySelectorAll("[data-remove]").forEach(
+      (b) =>
+        (b.onclick = () => {
+          plans.splice(+b.dataset.remove, 1);
+          save();
+          office(page);
+        }),
+    );
+    el.querySelectorAll("[data-load]").forEach(
+      (b) =>
+        (b.onclick = () => {
+          const v = plans[b.dataset.load];
+          if (
+            v.line.points.some(
+              (p) => !s.stations.some((q) => distance(q.p, p) < 1),
+            )
+          )
+            return notify(
+              "A planned station was removed. Redraw this alignment.",
+            );
+          closeOffice();
+          resetRoute();
+          Object.assign(d, structuredClone(v.line));
+          ui.placing = ui.erasing = false;
+          ui.confirm = "";
+          if (ui.tab !== 0 || collapsed) $("tab0").click();
+          panel();
+          save();
+          map.frame(d.points);
+        }),
+    );
+  } else {
+    el.textContent = "Measuring the open network…";
+    const id = ask({ kind: "aims", lines: s.lines, owned: s.owned });
+    tracking.set(id, (m) => {
+      if (!el.isConnected || box.hidden) return;
+      if (!m) {
+        el.textContent = "Measurement unavailable. Reopen Cities to retry.";
+        return;
+      }
+      const goals = chapters(s, results, m);
+      el.innerHTML =
+        (watching
+          ? '<label>Computer priority <select id="strategy">' +
+            Object.entries(strategies)
+              .map(([k, n]) => '<option value="' + k + '">' + n + "</option>")
+              .join("") +
+            "</select></label><p>Applied at the next route decision, within the budget and coverage rules.</p>"
+          : "") +
+        "<details><summary>Regional milestones · " +
+        goals.filter((g) => g[1]).length +
+        " / " +
+        goals.length +
+        "</summary>" +
+        goals
+          .map(([n, ok]) => "<p>" + (ok ? "✓ " : "○ ") + n + "</p>")
+          .join("") +
+        "</details>" +
+        "<p>Both targets require 50% of resident workers in the 2022 commute data. Near measures 800 m in a straight line. Downtown includes walking and transit within 45 minutes.</p>" +
+        m.cities
+          .map(
+            (c, i) =>
+              '<section><button data-city="' +
+              i +
+              '">' +
+              (c.served >= 0.5 && c.downtown >= 0.5 ? "✓ " : "") +
+              esc(c.name) +
+              "</button>" +
+              [
+                ["Near", c.served],
+                ["Downtown", c.downtown],
+              ]
+                .map(
+                  ([label, n]) =>
+                    '<div class="goalMeter">' +
+                    label +
+                    '<meter min="0" max="1" value="' +
+                    n +
+                    '"></meter><b>' +
+                    esc(shareText(n)) +
+                    "</b></div>",
+                )
+                .join("") +
+              "<small>Walk alone " +
+              pct(c.walk) +
+              " · Transit adds " +
+              ((c.downtown - c.walk) * 100).toFixed(1) +
+              " pts</small>" +
+              (c.gaps.length
+                ? "<p>Explore unserved clusters</p>" +
+                  c.gaps
+                    .map(
+                      (g, j) =>
+                        '<button data-gap="' +
+                        i +
+                        "," +
+                        j +
+                        '">' +
+                        num(g[2]) +
+                        "</button>",
+                    )
+                    .join(" ")
+                : "") +
+              "</section>",
+          )
+          .join("");
+      if (watching) {
+        $("strategy").value = s.strategy || "balanced";
+        $("strategy").onchange = (e) => {
+          s.strategy = e.target.value;
+          save();
+        };
+      }
+      el.querySelectorAll("[data-city]").forEach(
+        (b) =>
+          (b.onclick = () => {
+            const c = m.cities[b.dataset.city];
+            closeOffice();
+            if (watching) {
+              bot.fold = true;
+              bot.thought = 0;
+              think();
+            }
+            map.view(c.p);
+          }),
+      );
+      el.querySelectorAll("[data-gap]").forEach(
+        (b) =>
+          (b.onclick = () => {
+            const [i, j] = b.dataset.gap.split(",");
+            officeOrigin = m.cities[i].gaps[j].slice(0, 2);
+            map.view(officeOrigin);
+            office("Demand");
+          }),
+      );
+    });
+  }
+}
 function gameMenu() {
   const fixed = dailyMode || viewing || (watching && !takeover);
   const set = settingsDialog({
@@ -6863,7 +7180,7 @@ function gameMenu() {
   box.id = "gameMenu";
   box.hidden = true;
   box.innerHTML =
-    '<div class="gm-tiles">' +
+    '<button id="gm-plan">Regional planning</button><div class="gm-tiles">' +
     tile("gm-guide", "M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3M12 17h.01M12 3a9 9 0 1 0 0 18 9 9 0 1 0 0-18", "Guide") +
     tile("gm-set", "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1", "Settings") +
     tile("gm-data", "M12 3v12M7 10l5 5 5-5M4 19h16", "Export") +
@@ -6886,6 +7203,9 @@ function gameMenu() {
     $("gm-files").hidden = true;
   });
   addEventListener("pointerdown", (e) => !box.hidden && !box.contains(e.target) && e.target.closest("#help") == null && close());
+  document.body.insertAdjacentHTML("beforeend",'<div id="planning" role="region" aria-label="Regional planning" hidden></div>');
+  on("gm-plan",()=>{close(); office();});
+  addEventListener("keydown",e=>{if(e.key==="Escape")closeOffice();});
   on("gm-guide", () => {
     close();
     play(0);

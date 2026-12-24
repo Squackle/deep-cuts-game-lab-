@@ -1,0 +1,61 @@
+.od-study {
+  display: grid;
+  gap: 8px;
+  font-size: 13px;
+  min-width: 0;
+}
+.od-study small {
+  display: block;
+  font-size: 12px;
+  opacity: 0.83;
+}
+.od-study .od-pair,
+.od-list button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.od-study .od-pair b:last-child,
+.od-list b {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.od-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.od-study button {
+  padding: 7px;
+  font-size: 12px;
+}
+.od-bar {
+  background: #ed764a;
+  border-radius: 6px;
+  overflow: hidden;
+}
+.od-bar i {
+  display: block;
+  height: 8px;
+  background: #128569;
+}
+.od-study summary {
+  cursor: pointer;
+  font-weight: 650;
+}
+.od-trip {
+  padding: 10px;
+  margin: 4px 0 8px;
+  background: #e7f4ee;
+  color: #142f3a;
+  border-radius: 10px;
+  display: grid;
+  gap: 4px;
+}
+.od-list {
+  display: grid;
+  gap: 3px;
+}
