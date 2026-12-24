@@ -110,7 +110,9 @@ for (const name of only)
     });
     await page.waitForTimeout(1500);
     const wide = await frames(page, true);
-    const mem = await page.evaluate(() => Math.round((performance.memory?.usedJSHeapSize || 0) / 1e6));
+    // Live memory, after a garbage collection: what the map keeps, not what it threw away.
+    await cdp.send("HeapProfiler.collectGarbage").catch(() => {});
+    const mem = Math.round((await cdp.send("Runtime.getHeapUsage")).usedSize / 1e6);
     const lines = await page.evaluate(() => document.querySelectorAll("#lineList .line, #lines .row").length);
     const row = { profile: name, target: t.label, load_s: load, heap_mb: mem, still: still.fps, pan: pan.fps, pan_p95_ms: pan.p95, wide: wide.fps, wide_p95_ms: wide.p95, lines, errors: errors.length };
     console.log(JSON.stringify(row));
