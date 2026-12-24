@@ -131,8 +131,9 @@ function actions(busy = 0, ok = true) {
   const calls = [];
   const fetcher = async (url, init = {}) => {
     calls.push({ url, init });
-    if (url.includes("api.github.com") && url.includes("/runs?")) return new Response(JSON.stringify({ total_count: url.includes("in_progress") ? busy : 0 }));
-    if (url.endsWith("/dispatches")) return new Response(null, { status: ok ? 204 : 403 });
+    const u = new URL(url);
+    if (u.host === "api.github.com" && u.pathname.endsWith("/runs")) return new Response(JSON.stringify({ total_count: u.searchParams.get("status") === "in_progress" ? busy : 0 }));
+    if (u.host === "api.github.com" && u.pathname.endsWith("/dispatches")) return new Response(null, { status: ok ? 204 : 403 });
     return new Response("no", { status: 404 });
   };
   return { calls, fetcher, sent: () => calls.filter((c) => c.url.endsWith("/dispatches")) };
