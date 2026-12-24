@@ -1398,7 +1398,7 @@ test("regional planning inspects demand, saves an alternative and upgrades an ac
   await page.click("#gm-plan");
   await page.locator(".od-tabs").waitFor();
   await page.locator("#planning nav").getByText("Budget").click();
-  await page.locator("#planBody select").selectOption("0.1");
+  await page.locator("#planBody select").selectOption({ label: "Down 10%" });
   assert.doesNotMatch(await page.innerText("#planBody"), /NaN/);
   await page.locator("#planning nav").getByText("Service").click();
   await page.locator(".service-desk select").nth(1).selectOption("monthly");
