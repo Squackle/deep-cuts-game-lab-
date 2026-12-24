@@ -1,3 +1,4 @@
+import { historicalCost } from "./observed.mjs";
 import { area } from "./area.mjs";
 import { at as platformAt, longFleet, standbyCost, stationRadius, transferWait } from "./service-rules.mjs";
 import { tune } from "./settings.mjs";
@@ -296,12 +297,12 @@ export function quote(line, owned) {
     late = hauled >= freight.least ? night.hours : 0;
   const eu =
       (track + stations + portals + rights * 2 + fleet * [0.65, 1, 5, 9, 32][mode]) * tune.cost,
-    us =
+    us = (historicalCost(line, km, running) ??
       (usTrack +
         usStations +
         portals * usToday.portal +
         rights * 2 +
-        fleet * [0.65, 1, 5, 9, 32][mode] * usToday.fleet) *
+        fleet * [0.65, 1, 5, 9, 32][mode] * usToday.fleet)) *
       tune.cost;
   return {
     km,
@@ -332,7 +333,9 @@ export function quote(line, owned) {
     // The same line at today's US prices, and at high-wage Europe prices.
     us,
     eu,
-    expense: (running * hour * (16 - late) * 30) / 1e6 * (longer ? 1.19 : 1)
+    expense: (line.kept && line.observed
+      ? line.observed.hourly * line.observed.hours
+      : running * hour * (16 - late) * 30) / 1e6 * (longer ? 1.19 : 1)
       + dispatch + (line.reserveFleet ? standbyCost(running, hour) : 0),
     capacity,
     // Riders a day that fill the busiest rush hour (rush.mjs). An off-peak
@@ -720,6 +723,8 @@ export function commuteNetwork(state, data) {
     within = (p, r, visit) => near(zones, p, r, visit);
   lines.forEach(({ points, mode }, i) => {
     const touched = [],
+      commuter = mode === 3 && lines[i].real,
+      pace = mode >= 3 && !commuter ? 150 : 80,
       fare = price[i].base;
     points.forEach((p, k) => {
       const reach = (id, d) => {
@@ -729,8 +734,17 @@ export function commuteNetwork(state, data) {
           stopOf[id] = k;
         }
       };
-      const r = stationRadius(lines[i], p);
-      if (onFoot && walked(mode))
+      // Commuter services in a local network use station walks and
+      // explicit bus transfers, not regional drive access at both ends.
+      const r = stationRadius(lines[i], p, commuter ? 2 : mode);
+      // Rail-only scenarios lack the local bus network. Allow a feeder
+      // journey including access walk, half a headway and a transfer.
+      if (lines[i].feeders)
+        near(zones, p, 4828, (id, d) => {
+          const bus = d * walk.detour * 60 / (modes[0][1] * 1000);
+          reach(id, 80 * (10 + 15 + change.penalty + bus));
+        });
+      if (onFoot && (walked(mode) || commuter))
         walkshed(onFoot, zones, p, r * walk.detour, within, reach, platformAt(lines[i], p)?.crossings);
       else near(zones, p, r, reach);
     });
@@ -741,8 +755,8 @@ export function commuteNetwork(state, data) {
       if (!access[id]) (served.push(id), (access[id] = []));
       access[id].push(
         net.base[i] + k,
-        d / (mode >= 3 ? 150 : 80) + net.wait[i] + fare * 3,
-        d / (mode >= 3 ? 150 : 80),
+        d / pace + net.wait[i] + fare * 3,
+        d / pace,
       );
     }
   });
@@ -1050,6 +1064,9 @@ export function forecast(state, data) {
         22 *
         (price[i].base + (raw ? (s.extra - s.discount) / raw : 0))) /
       1e6;
+    // Prior receipts per boarding already include free transfers and passes.
+    if (lines[i].kept && lines[i].observed && price[i].flat)
+      s.revenue = s.rides * 22 * price[i].base * lines[i].observed.collected / 1e6;
     delete s.discount;
     delete s.extra;
     farebox += s.revenue;

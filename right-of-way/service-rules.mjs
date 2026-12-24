@@ -22,10 +22,10 @@ export const upgrades = {
 };
 export const key = (p) => p[0] + "," + p[1];
 export const at = (line, p) => line?.platforms?.[key(p)];
-export function stationRadius(line, p) {
+export function stationRadius(line, p, mode = line?.mode) {
   const u = at(line, p);
   return (
-    (radius[line?.mode] ?? 800) + (u?.access ? 200 : 0) + (u?.bike ? 350 : 0)
+    (radius[mode] ?? 800) + (u?.access ? 200 : 0) + (u?.bike ? 350 : 0)
   );
 }
 export function transferWait(line, p, wait, distance) {
