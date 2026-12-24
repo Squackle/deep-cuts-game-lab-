@@ -138,7 +138,23 @@ export const usToday = {
   portal: 4,
   fleet: 1.3,
 };
+// US regional rail track is the average of those multiples and the Travis
+// County passenger rail memo (HNTB, 2026: Austin airport to San Antonio on
+// new 79-125 mph track in the SH 130 and I-10 medians). The memo's $40M a mile
+// at ground level and $80M a mile elevated, plus 45% contingency and 25% soft
+// costs, come to about $45M and $90M a km all-in, against the multiples'
+// $66M and $200M. Averaged: about $56M and $145M a km. The memo has no
+// station, tunnel or cut-and-cover figure, so those keep the multiples.
+export const memo = { surface: 45.05, elevated: 90.1 };
+usToday.regional = Object.fromEntries(
+  Object.entries(memo).map(([k, v]) => {
+    const eu = modes[3][2] + guideway[k];
+    return [k, (eu * usToday[k] + v) / 2 / eu];
+  }),
+);
 const usOf = (mode, k) => (mode < 2 ? usToday.road[mode] : (usToday[k] ?? 3));
+// Track (and the ground works under it) at US prices; stations stay on usOf.
+export const usTrackOf = (mode, k) => (mode === 3 && usToday.regional[k]) || usOf(mode, k);
 // The 13 counties of the Austin-Round Rock-San Marcos and San Antonio-New
 // Braunfels metro areas (region.mjs). Edges are bucketed into 1 km rows so a
 // point only casts its ray against the few edges in its row.
@@ -215,7 +231,7 @@ export function quote(line, owned) {
       const g = groundWorks(leg, kind, mode, guideway);
       if (g.cost) {
         track += g.cost;
-        usTrack += g.cost * usOf(mode, kind);
+        usTrack += g.cost * usTrackOf(mode, kind);
         earth += g.cost;
         viaduct += g.viaduct;
         bored += g.tunnel;
@@ -227,7 +243,7 @@ export function quote(line, owned) {
         length = distance(a, b) / 1000;
       km += length;
       track += length * rate;
-      usTrack += length * rate * usOf(mode, kind);
+      usTrack += length * rate * usTrackOf(mode, kind);
       const n = Math.ceil(length * 50);
       for (let k = 0; k < n; k++) {
         const x = a[0] + ((b[0] - a[0]) * (k + 0.5)) / n,
@@ -237,7 +253,7 @@ export function quote(line, owned) {
         if (c && owns(c)) {
           old += length / n;
           track -= (length / n) * cut;
-          usTrack -= (length / n) * cut * usOf(mode, kind);
+          usTrack -= (length / n) * cut * usTrackOf(mode, kind);
           saved += (length / n) * (cut + (free ? 0 : 2));
           if (haul) carried[c.id] = (carried[c.id] || 0) + length / n;
           continue;

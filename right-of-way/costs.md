@@ -40,6 +40,53 @@ the Green Line Extension near Boston, with no tunnel at all, cost $301M/km
 (Transit Costs Project). US tunnelled lines commonly run $500M–$1B+/km and the
 Southwest LRT in Minneapolis about $120M/km at ground level (not re-checked).
 
+### US regional rail: averaged with the Travis County memo
+
+Those multiples come from city lines that move utilities, rebuild streets,
+buy land and build big stations. A new regional line in a highway median
+costs less, so US regional track is now the average of the multiples and the
+Travis County passenger rail memo (HNTB, Austin airport to San Antonio on new
+79–125 mph track along SH 130 and I-10, 2026 dollars; copy in the channel's
+right-of-way-sources folder, section 3.1).
+
+The memo's hard costs are $40M a mile at ground level, $80M a mile elevated
+and $120M a mile for up to 9 miles of termini approaches, plus 45% contingency
+(FRA concept-stage guidance) and 25% soft costs. That makes about $45M a km at
+ground level and $90M a km elevated, all-in. It came from Brightline's
+dedicated Orlando–Brevard track (about $35M a mile in 2026) and TEX Rail
+(about $60M a mile), and assumes free highway right of way, few utility moves
+and no tunnels. The memo itself expects the real cost to be higher.
+
+| Regional track, US | Multiples | Memo | Game now |
+| --- | --- | --- | --- |
+| Ground level | $66M/km (3×) | $45M/km | $56M/km (2.52×) |
+| Elevated | $200M/km (3.5×) | $90M/km | $145M/km (2.54×) |
+
+Only Regional uses these; light rail and high speed keep the multiples. The
+memo gives no per-station, cut-and-cover or tunnel figure, so stations,
+portals and underground track keep the multiples too. Its termini rate is
+priced per mile of approach, not per station, so the game doesn't use it.
+Vehicles also stay as they were: the memo's $60M trains (two locomotives and
+three coaches, from the Front Range plan) are locomotive-hauled sets, not the
+game's electric multiple units. The memo's $300M maintenance yard has no
+match in the game.
+
+The memo's line at its own lengths (57.8 km at ground level, 100.9 km
+elevated including the termini approaches, two elevated stations, no fleet):
+
+| | US track and stations |
+| --- | --- |
+| Before (multiples) | about $24.1B |
+| Memo (infrastructure, all-in) | about $12.3B |
+| Game now | about $17.9B |
+
+The memo's full $13.5B adds the yard and six trains. Its running cost,
+$1.5–2M per corridor mile a year from TEX Rail and Brightline, is a check on
+the game's $970 a vehicle-hour; it doesn't set it.
+
+The calibration in calibration/ is unchanged by this: its only regional line,
+Austin's Red Line, uses the historical freight-upgrade price.
+
 ## Construction times
 
 A route is now built over months or years (works.mjs buildMonths), capped at

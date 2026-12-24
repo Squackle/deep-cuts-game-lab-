@@ -1,4 +1,4 @@
-import { quote, usToday, distance, modes } from "./engine.mjs";
+import { quote, usToday, usTrackOf, distance, modes } from "./engine.mjs";
 import { crossingDesk } from "./crossing.mjs";
 import { every, rangeOf } from "./fleet.mjs";
 import {
@@ -77,7 +77,7 @@ export function limited(line, step, month, owned) {
       [0, 0, 5, 9, 22][mode] *
         factor *
         tune.cost *
-        (tune.prices === "us" ? (usToday[method] ?? 3) : 1)
+        (tune.prices === "us" ? usTrackOf(mode, method) : 1)
     );
   }, 0);
   return { draft, stats, loops, loopCost };
