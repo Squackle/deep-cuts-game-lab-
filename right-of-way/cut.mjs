@@ -214,7 +214,8 @@ export function cut(index, tiles, ring, { id, name = "", anchors = null, regionI
   for (const k in geo) (k === "road" ? road : base)[k] = geo[k];
 
   // Places, airports and labels in the kept districts.
-  const towns = index.towns.filter((t) => kept(t[1], t[2])),
+  // Towns are kept by their census point ([6], [7]), as area.py towns() keeps them.
+  const towns = index.towns.filter((t) => kept(t[6] ?? t[1], t[7] ?? t[2])),
     big = towns.filter((t) => t[3] >= 1500).length ? towns.filter((t) => t[3] >= 1500) : towns.slice(0, 20);
   const runways = index.runways.filter((r) => kept(r[2], r[3]) && kept(r[4], r[5])),
     codes = new Set(runways.map((r) => r[0])),

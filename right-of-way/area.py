@@ -176,9 +176,31 @@ def towns(area, states, pop):
         for rec in r.iterRecords(fields=['GEOID', 'NAME', 'INTPTLAT', 'INTPTLON']):
             x, y = area.xy(rec.INTPTLON, rec.INTPTLAT)
             if rec.GEOID in pop and area.keep(x, y):
-                out.append([rec.NAME, x, y, pop[rec.GEOID], float(rec.INTPTLON), float(rec.INTPTLAT)])
+                out.append([rec.NAME, x, y, pop[rec.GEOID], float(rec.INTPTLON), float(rec.INTPTLAT), x, y, rec.GEOID])
     out.sort(key=lambda v: -v[3])
     return out
+
+
+def centres(area, states, town, work, least=50000):
+    """Moves each town of 50,000+ to its downtown: the busiest square kilometre of
+    jobs inside its city limits. A town's census point can sit far from it: New
+    Orleans's is out in New Orleans East, 13 km from the Central Business District.
+    The town keeps its census point at [6], [7] (which districts keep it)."""
+    want = {t[8]: t for t in town if t[3] >= least}
+    if not want: return
+    jobs = Counter()
+    for (x, y), n in work.items(): jobs[x, y] += n
+    near = lambda x, y: sum(jobs.get((x + 500 * i, y + 500 * j), 0) for i in range(-2, 3) for j in range(-2, 3))
+    for st in states:
+        r = shapefile.Reader(str(get(TIGER + f'PLACE/tl_2024_{st}_place.zip', f'place-{st}.zip')), encodingErrors='replace')
+        for rec in r.iterShapeRecords():
+            t = want.get(rec.record.GEOID)
+            if t is None: continue
+            g = prep(transform(lambda lon, lat, z=None: ((lon - area.lon0) * area.kx, (area.lat0 - lat) * area.ky), shape(rec.shape.__geo_interface__)))
+            best = max(((near(x, y), x, y) for (x, y) in jobs if g.contains(Point(x, y))), default=None)
+            if best and best[0] > 0:
+                if math.dist(best[1:], t[1:3]) > 3000: print('downtown of', t[0], 'moved', round(math.dist(best[1:], t[1:3])), 'm', flush=True)
+                t[1], t[2] = best[1], best[2]
 
 
 def lodes_year(ab, kind, stem):
@@ -824,6 +846,7 @@ def build(aid, ring, name='', anchors=None, geom=None, stats_only=False, cap=Non
     print('area', aid, name, round(km2), 'km2 states', states, 'counties', len(cnt), 'towns', len(town), flush=True)
     progress(steps[1], 1, len(steps), out)
     cells, loc, home, work = demand(area, states, out)
+    centres(area, states, town, work)
     people = sum(home.values())
     if not cap and people > MAX_COMMUTERS:
         raise SystemExit(f'too many people: {people / 1e6:.1f}M commuters, the limit is {MAX_COMMUTERS / 1e6:.1f}M. Draw a smaller area')
@@ -869,6 +892,7 @@ def build(aid, ring, name='', anchors=None, geom=None, stats_only=False, cap=Non
         'region': {'counties': names, 'bounds': bounds, 'towns': [t[:4] for t in big], 'buildings': extra, 'rings': rings, 'terrain': ground},
         'rates': rate, 'airports': found, 'fields': fields, 'runways': runways,
         'downtowns': downtowns(town, anchors, area), 'pairs': pairs, 'transit': feeds,
+        'home': list(town[0][1:3]) if town else [0, 0],
         'commuters': sum(home.values()), 'labels': hoods, **({'wide': True} if area.wide else {}),
         'built': time.strftime('%Y-%m-%d'),
     }

@@ -110,6 +110,8 @@ jobs:
             tries=$(echo "$item" | jq -r '.tries // 1')
             echo "$id" | grep -Eq '^[a-z0-9]{6,32}$' || continue
             tag="row-area-$id"
+            # "rebuild": true (a one-area run) builds a built map again with the current builder.
+            if [ "$(echo "$item" | jq -r '.rebuild // false')" = true ] && [ "$POLL" != yes ]; then gh release delete "$tag" --cleanup-tag --yes 2>/dev/null || true; fi
             if gh release view "$tag" > /dev/null 2>&1; then
               old=$(gh release download "$tag" -p progress.json -O - 2>/dev/null || echo '{}')
               if gh release view "$tag" --json assets -q '.assets[].name' | grep -qx manifest.json; then echo "$id built already"; continue; fi
