@@ -130,7 +130,11 @@ export function ideas(s, data, { skip = new Set(), H, P, D, C = [], need = [], c
   H ||= hubs(data, 60);
   P ||= people(data);
   D ||= downtown(H);
-  const big = C.length ? C.filter((c) => c.pop >= 500000).map((c) => c.p) : [D],
+  // Big downtowns: cities of 500,000 or more; a map without one (New Orleans,
+  // about 360,000) uses its biggest city, else the busiest place.
+  const huge = C.filter((c) => c.pop >= 500000).map((c) => c.p),
+    biggest = C.reduce((a, c) => (!a || c.pop > a.pop ? c : a), null),
+    big = huge.length ? huge : biggest ? [biggest.p] : [D],
     bigOf = (p) => big.reduce((a, c) => (near(c, p) < near(a, p) ? c : a), big[0]);
   const lines = [...s.lines, ...(s.works || [])].filter((l) => l.points?.length > 1),
     built = lines.flatMap((l) => l.points);

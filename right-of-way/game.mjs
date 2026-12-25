@@ -1314,6 +1314,7 @@ function yearLog(r) {
 }
 function month() {
   s.month++;
+  if (watching) unstick();
   // Watch runs fast: a forecast still in the worker isn't forced here on the
   // main thread (that stalled frames); last month's stands in.
   const cut = s.cut,
@@ -1489,7 +1490,16 @@ function month() {
   drilling();
   if (finished.length) coachUpdate();
   if (daily && over(s) && !s.daily.done) endDaily();
-  if (watching) autoplay();
+  if (watching) {
+    // A planning error must never hold up the months: the computer tries again next month.
+    try {
+      autoplay();
+    } catch (err) {
+      bot.busy = false;
+      bot.say = "Trying again next month";
+      console.error(err);
+    }
+  }
   // Auto develop (Develop tab): up to its share of cash on the blocks that
   // pay best, the watch computer's way.
   else if (s.auto?.on && s.cash > 0 && !s.cut) develop((s.cash * s.auto.pct) / 100);
@@ -4348,6 +4358,13 @@ function dial() {
 // Hyperspeed: the next month once the last forecast is back. A jump (10 or
 // 50 years) ends at its month, or early when the treasury goes below zero.
 let hyperOn = false;
+// Weighing a plan runs in steps between frames; if a step ever fails the plan
+// is dropped after two minutes, so hyperspeed never waits on it for good.
+function unstick() {
+  if (!bot.busy) return void (bot.busyAt = null);
+  bot.busyAt ??= performance.now();
+  if (performance.now() - bot.busyAt > 120000) (bot.busy = false), (bot.busyAt = null), (bot.waitFrom = null);
+}
 function hyper() {
   if (hyperOn) return;
   hyperOn = true;
@@ -4355,6 +4372,7 @@ function hyper() {
     if (speed !== 3) return (hyperOn = false);
     // While the computer weighs a plan, at most 2 months pass, so it still
     // builds at hyperspeed rather than watching decades go by.
+    unstick();
     if (bot.busy) bot.waitFrom ??= s.month;
     else bot.waitFrom = null;
     const thinking = bot.busy && s.month - bot.waitFrom >= 2;
