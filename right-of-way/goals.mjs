@@ -3,7 +3,7 @@
 // Pure state logic, no DOM, so node tests and a forecast worker can share it.
 import { coversFares, fareGate } from "./economy.mjs";
 import { region } from "./region.mjs";
-import { area } from "./area.mjs";
+import { area, homePoint } from "./area.mjs";
 import {
   crossed,
   gap,
@@ -117,7 +117,7 @@ export const lateGoals = [
     id: "rail",
     text: area ? "Rail within 1 km of Downtown" : "Rail within 1 km of Downtown, UT and the Domain",
     done: (s) =>
-      (area ? [[0, 0]] : [austin, [500, -2050], [2300, -14900]]).every((p) => railStop(s, p, 1000)),
+      (area ? [homePoint()] : [austin, [500, -2050], [2300, -14900]]).every((p) => railStop(s, p, 1000)),
   },
 ].filter((g) => (g.id !== "link" || linkEnds) && (g.id !== "fly" || flyGoal.length));
 export const lateOpen = (s) =>

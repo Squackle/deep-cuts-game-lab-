@@ -83,7 +83,7 @@ import {
 import { makeUpdateWatcher } from "./updates.mjs";
 import { createSound } from "./sound.mjs";
 import { region } from "./region.mjs";
-import { area as mapArea, areaKey, areaMode, dataUrl } from "./area.mjs";
+import { area as mapArea, areaKey, areaMode, dataUrl, homePoint } from "./area.mjs";
 import {
   addStop,
   editCost,
@@ -608,6 +608,14 @@ if (!Array.isArray(d.kinds) || d.kinds.length !== d.legs.length)
   d.kinds = d.legs.map((_, i) => d.kinds?.[i] || d.method);
 s.draft = d;
 async function file(path) {
+  // A map cut from a rail region (cut.mjs) made its files in memory; big ones
+  // are handed over once, so they can be let go.
+  const made = globalThis.__rowFiles;
+  if (made?.has(path)) {
+    const v = made.get(path);
+    if (path !== "rails.json" && path !== "limits.json") made.delete(path);
+    return v;
+  }
   const res = await fetch(dataUrl(path));
   if (!res.ok) throw Error(path);
   if (!path.endsWith(".bin")) return res.json();
@@ -7887,7 +7895,7 @@ function setup() {
   play(0);
   if (watching) {
     // Watch starts at full speed, framed on downtown Austin.
-    map.focus([[0, 0]]);
+    map.focus([homePoint()]);
     map.zoom(0.3);
     const wait = () => (hold = performance.now() + 20000);
     canvas.addEventListener("pointerdown", wait);

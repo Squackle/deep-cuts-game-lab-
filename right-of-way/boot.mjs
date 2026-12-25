@@ -15,8 +15,23 @@ if (wantsMenu(location.search, location.hash)) {
     try {
       if (!/^[a-z0-9]{6,32}$/.test(id)) throw Error("bad id");
       const res = await fetch("/api/right-of-way/area-file/" + id + "/area.json");
-      if (!res.ok) throw Error(res.status);
-      globalThis.__rowArea = await res.json();
+      if (res.ok) globalThis.__rowArea = await res.json();
+      else {
+        // Drawn inside a rail region: cut from its tiles here (cut.mjs), no build.
+        const st = await (await fetch("/api/right-of-way/areas?id=" + id)).json();
+        if (!st.cut) throw Error(res.status);
+        document.getElementById("notice").textContent = "Loading " + (st.name || "your map") + "…";
+        const { cutArea } = await import("./cut.mjs");
+        const made = await cutArea(st, id);
+        if (!made) {
+          // It reaches past the region after all: build it the usual way.
+          await fetch("/api/right-of-way/areas", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ring: st.ring, name: st.name, anchors: st.anchors, build: true }) });
+          location.replace("./?draw=" + id);
+          await new Promise(() => {});
+        }
+        globalThis.__rowArea = made.area;
+        globalThis.__rowFiles = new Map(Object.entries(made.files));
+      }
       await import("./area.mjs");
       const name = globalThis.__rowArea.name;
       document.getElementById("where").textContent = name;
