@@ -21,7 +21,9 @@ export async function onRequestGet({ params, request, waitUntil }) {
     const hit = await cache.match(key);
     if (hit) return hit;
   }
-  const res = await releaseFile(id, name, live ? 15 : index ? 60 : 86400, fetch, v);
+  // Index files are asked of GitHub under the current minute, so a copy cached
+  // before a rebuild (stored for a day) isn't served again.
+  const res = await releaseFile(id, name, live ? 15 : index ? 60 : 86400, fetch, index ? "m" + Math.floor(Date.now() / 60000) : v);
   if (!res) return new Response("Not built", { status: 404, headers: { "cache-control": "no-store" } });
   const out = new Response(res.body, {
     headers: {
