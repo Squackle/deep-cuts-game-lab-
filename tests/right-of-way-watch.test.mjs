@@ -147,3 +147,15 @@ test("a line it closed isn't offered again for 20 years", () => {
   const later = ideas({ lines: [], works: [], month: 90 + 241 }, data, { H, D, closed });
   assert.ok(later.some((c) => c.id === first.id), "offered again 20 years on");
 });
+
+test("a map with no city of 500,000 still gets ideas (a drawn New Orleans map)", () => {
+  const H = hubs(data, 60),
+    D = downtown(H),
+    C = [
+      { name: "Small", pop: 90000, p: [20000, 5000] },
+      { name: "Big", pop: 360000, p: [0, 0] },
+    ];
+  const list = ideas({ lines: [], works: [] }, data, { H, D, C });
+  assert.ok(list.length > 0);
+  assert.ok(list.some((v) => v.kind === "radial" && v.a[0] === 0 && v.a[1] === 0));
+});
