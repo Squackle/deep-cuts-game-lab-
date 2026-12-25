@@ -816,7 +816,7 @@ def write_tiles(area, out, cnt, town, found, fields, runways, hoods, feeds, grou
         ds = [v for d in kept if g.intersects(box(d[0] * 4000, d[1] * 4000, d[0] * 4000 + 4000, d[1] * 4000 + 4000)) for v in d]
         if ds: counties.append([f'{n}, {STATES[s].upper()}', ds])
     index = {
-        'v': 1, 'tile': T, 'tiles': names, 'districts': [v for d in kept for v in d],
+        'v': 1, 'stamp': str(int(time.time())), 'tile': T, 'tiles': names, 'districts': [v for d in kept for v in d],
         'frame': {'origin': [area.lon0, area.lat0], **area.stats}, 'zones': len(zones), 'wide': area.wide,
         'towns': town, 'runways': runways, 'fields': fields, 'airports': found, 'labels': getattr(area, 'places', hoods), 'feeds': feeds,
         'counties': counties, 'terrain': ground,
@@ -894,7 +894,7 @@ def build(aid, ring, name='', anchors=None, geom=None, stats_only=False, cap=Non
         'downtowns': downtowns(town, anchors, area), 'pairs': pairs, 'transit': feeds,
         'home': list(town[0][1:3]) if town else [0, 0],
         'commuters': sum(home.values()), 'labels': hoods, **({'wide': True} if area.wide else {}),
-        'built': time.strftime('%Y-%m-%d'),
+        'built': time.strftime('%Y-%m-%d'), 'stamp': str(int(time.time())),
     }
     Path(out, 'area.json').write_text(json.dumps(meta, separators=(',', ':')))
     files = sorted(p.name for p in out.iterdir() if p.name not in ('progress.json',))

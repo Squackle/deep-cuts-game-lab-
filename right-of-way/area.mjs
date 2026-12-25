@@ -21,7 +21,8 @@ export const areaIdOf = (search) => {
 export const areaBase = (id) => "/api/right-of-way/area-file/" + id + "/";
 // A map file's address: the area's copy, or the one beside the game.
 // A map cut from a rail region (cut.mjs) keeps its files in memory instead.
-export const dataUrl = (name) => (area ? area.urls?.[name] || areaBase(area.id) + name : name);
+// ?v= is the build's stamp, so a rebuilt map's files never mix with old copies.
+export const dataUrl = (name) => (area ? area.urls?.[name] || areaBase(area.id) + name + "?v=" + encodeURIComponent(area.stamp || area.built || "") : name);
 // Where the game's own centre is: the biggest town. area.py puts it at 0, 0; a cut
 // keeps its rail region's origin, so its biggest town sits elsewhere.
 export const homePoint = () => area?.home || [0, 0];

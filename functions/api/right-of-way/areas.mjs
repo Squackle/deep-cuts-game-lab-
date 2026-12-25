@@ -104,8 +104,8 @@ export async function dispatch(db, env, item, fetcher = fetch) {
 const item = (r) => ({ id: r.id, ring: JSON.parse(r.ring), name: r.name || "", anchors: JSON.parse(r.anchors || "[]"), tries: r.tries });
 
 // GitHub release files, read through the edge cache (fetch with cf cacheTtl).
-export async function releaseFile(id, name, ttl = 30, fetcher = fetch) {
-  const url = "https://github.com/" + REPO + "/releases/download/row-area-" + id + "/" + name;
+export async function releaseFile(id, name, ttl = 30, fetcher = fetch, v = "") {
+  const url = "https://github.com/" + REPO + "/releases/download/row-area-" + id + "/" + name + (v ? "?v=" + v : "");
   const res = await fetcher(url, { cf: { cacheTtl: ttl, cacheEverything: true }, redirect: "follow" });
   return res.ok ? res : null;
 }

@@ -389,11 +389,12 @@ export async function load(index, ring, get) {
 // The game's way in (boot.mjs): a cut map's area and files from its row in the
 // Lab's queue (functions/api/right-of-way/areas.mjs, state "cut").
 export async function cutArea(st, id, fetcher = fetch) {
-  const base = "/api/right-of-way/area-file/" + st.cut + "/",
-    get = (n) => fetcher(base + n);
-  const res = await get("cut-index.json");
+  const base = "/api/right-of-way/area-file/" + st.cut + "/";
+  const res = await fetcher(base + "cut-index.json");
   if (!res.ok) return null;
   const index = await res.json(),
+    // The region's other files at this build's stamp (a region can be rebuilt).
+    get = (n) => fetcher(base + n + "?v=" + encodeURIComponent(index.stamp || "")),
     t0 = performance.now(),
     got = await load(index, st.ring, get);
   if (!got) return null;
