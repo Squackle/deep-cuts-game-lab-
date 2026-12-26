@@ -1,3 +1,4 @@
+import { anchorReceipts } from "./observed.mjs";
 import { heightAt, putDesign, rangeOf, rampGrades } from "./depth.mjs";
 import { alignment as geoAlignment, signed as signedHeight, drawSection, tightest } from "./engineering.mjs";
 import { demandPanel } from "./demand-ui.mjs";
@@ -759,6 +760,9 @@ async function start() {
     sim = null;
   }
   setup();
+  // Only new agency starts have an unallocated prior-year fare budget.
+  if (s.lines.some(l => l.observed?.annualBoardings))
+    anchorReceipts(s.lines, forecast(s, data).stats);
   refresh();
 }
 // Forecasts in the background worker. Each request has an id, and only the newest
@@ -4346,9 +4350,14 @@ function build() {
     d.policy=e.target.value; ui.confirm=""; save(); update();
   };
   if(d.mode>=2 && d.auto===false && d.method!=="surface"){
-    const [lo,hi]=rangeOf[d.method], value=d.nextHeight??levels[d.method];
+    const [lo, hi] = rangeOf[d.method];
     $("autoWay").parentElement.insertAdjacentHTML("afterend",
-      '<label class="elevation">Next stretch <input type="range" id="elevation" min="'+lo+'" max="'+hi+'" value="'+value+'"><b id="heightValue">'+signedHeight(value)+'</b></label>');
+      '<label class="elevation">Next stretch <input type="range" id="elevation"><b id="heightValue"></b></label>');
+    const slider = $("elevation");
+    slider.min = lo;
+    slider.max = hi;
+    slider.value = d.nextHeight ?? levels[d.method];
+    $("heightValue").textContent = signedHeight(slider.valueAsNumber);
     $("elevation").oninput=e=>{
       d.nextHeight=+e.target.value;
       $("heightValue").textContent=signedHeight(d.nextHeight);

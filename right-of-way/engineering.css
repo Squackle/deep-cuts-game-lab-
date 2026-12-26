@@ -122,9 +122,11 @@ body.folded #railCard {
   }
 }
 @media (max-width: 760px) {
-  #railCard:not([hidden]) ~ #goal,
-  #railCard:not([hidden]) ~ #reach {
+  #railCard:not([hidden]) ~ #goal {
     display: none;
+  }
+  #railCard:has(~ #reach:not([hidden])) {
+    top: 170px;
   }
   .surveyHead {
     flex-wrap: wrap;

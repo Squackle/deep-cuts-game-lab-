@@ -8,6 +8,7 @@ export function timetable(lines, accounts, fleet) {
       hours: (accounts.hours * fleet[i]) / total / 12,
       hourly: accounts.hour * (309.698 / 300.42),
       collected: accounts.fares / accounts.boardings / line.fare,
+      annualBoardings: accounts.boardings,
       // The accounts describe this timetable on this route only.
       every: line.every,
       stops: line.points.length,
@@ -46,4 +47,26 @@ export function observedFor(line) {
   if (o.every != null && o.every !== line.every) return null;
   if (o.stops != null && o.stops !== line.points.length) return null;
   return o;
+}
+
+// Reconcile the opening model weekday with annual NTD accounts once per
+// agency mode. An extra model boarding is not necessarily a new paid trip.
+// Freeze this yield, so subsequent demand and fare changes affect revenue.
+// The scheduled bus and rail groups in scenario.mjs each have one account.
+export function anchorReceipts(lines, stats) {
+  const group = l => l.mode < 2 ? "bus" : l.mode;
+  const totals = new Map();
+  lines.forEach((l,i) => {
+    if (!observedFor(l)?.annualBoardings) return;
+    const k = group(l);
+    totals.set(k, (totals.get(k) || 0) + stats[i].rides);
+  });
+  for (const l of lines) {
+    const o = observedFor(l);
+    if (!o?.annualBoardings) continue;
+    const model = totals.get(group(l)) * 22 * 12;
+    if (model > 0)
+      o.collected = Math.min(1, o.collected * o.annualBoardings / model);
+    delete o.annualBoardings;
+  }
 }
