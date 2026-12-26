@@ -2116,6 +2116,8 @@ function think() {
   if (ui.hyper && performance.now() - (bot.thought || 0) < 400) return;
   bot.thought = performance.now();
   const building = (s.works || []).find((w) => !w.ready);
+  // A later fare notice can replace the closure text before the next paint.
+  const closed = s.log?.decisions?.findLast(v => v.act === "close" && s.month - v.m <= 12);
   const next = building
     ? "Building " + modes[building.mode][0] + " · ready " + readyOn(building.done)
     : bot.say || "Weighing its first line";
@@ -2132,6 +2134,7 @@ function think() {
         "</p>" +
         (bot.land ? "<p>" + esc(bot.land) + "</p>" : "") +
         (bot.fix ? "<p>" + esc(bot.fix) + "</p>" : "") +
+        (closed && !bot.fix?.includes(" closed") ? "<p>Closed " + esc(closed.line) + "</p>" : "") +
         // Timelapse: rides, treasury and jobs in 45 minutes over the years.
         ((s.timeline || []).length > 1
           ? '<div class="lapse">' +

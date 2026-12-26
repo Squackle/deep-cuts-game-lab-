@@ -83,7 +83,7 @@ test("reported accounts stop applying once the timetable or route changes", asyn
   assert.equal(observedFor({ ...line, kept: false }), null);
 });
 
-test("opening receipts reconcile by mode only once and never exceed posted fares", async () => {
+test("opening yields reconcile once by mode and never exceed historical receipts per boarding", async () => {
   const { timetable, anchorReceipts } = await import("../right-of-way/observed.mjs");
   const lines = [0, 1, 2].map(mode => ({
     mode, fare: 2, every: 15, kept: true, points: [[0, 0], [500, 0]],
@@ -93,7 +93,7 @@ test("opening receipts reconcile by mode only once and never exceed posted fares
   timetable(lines.slice(2), accounts, [1]);
   anchorReceipts(lines, [{rides: 120}, {rides: 80}, {rides: 10}]);
   const yields = () => lines.map(l => l.observed.collected);
-  assert.deepEqual(yields(), [0.25, 0.25, 1]);
+  assert.deepEqual(yields(), [0.25, 0.25, 0.5]);
   anchorReceipts(lines, lines.map(() => ({rides: 1000})));
-  assert.deepEqual(yields(), [0.25, 0.25, 1]);
+  assert.deepEqual(yields(), [0.25, 0.25, 0.5]);
 });

@@ -65,8 +65,11 @@ export function anchorReceipts(lines, stats) {
     const o = observedFor(l);
     if (!o?.annualBoardings) continue;
     const model = totals.get(group(l)) * 22 * 12;
-    if (model > 0)
+    // Missing weekend or unmodelled riders must never raise the effective
+    // fare above the historical yield. Extra boardings may be transfers.
+    if (model > o.annualBoardings)
       o.collected = Math.min(1, o.collected * o.annualBoardings / model);
+    else o.collected = Math.min(1, o.collected);
     delete o.annualBoardings;
   }
 }
