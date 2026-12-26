@@ -36,7 +36,21 @@ const austinAirports = [
     year: 2025,
   },
 ];
-export const airports = area ? area.airports : austinAirports;
+// Some older map packs identify the largest terminal-shaped footprint,
+// even when passenger service has moved. Use the passenger curb in the
+// pack's own projection. Keep the same runway and apron checks at every airport.
+// MSY: 1 Terminal Drive, north terminal (https://flymsy.com/directions/).
+const passengerCurbs = new Map([["MSY", [-90.25698, 29.99715]]]);
+export function passengerAirport(port, frame) {
+  const curb = passengerCurbs.get(port.code);
+  if (!curb || !frame?.origin || !frame.kx || !frame.ky) return port;
+  const terminal = [
+    Math.round((curb[0] - frame.origin[0]) * frame.kx),
+    Math.round((frame.origin[1] - curb[1]) * frame.ky),
+  ];
+  return { ...port, terminal };
+}
+export const airports = area ? (area.airports || []).map(a => passengerAirport(a, area)) : austinAirports;
 // The passenger airport whose terminal is within a short walk of p (air.walk,
 // or r if smaller), or null. Air riders board only at stops at the terminal,
 // so this is what serving an airport means.
@@ -165,12 +179,12 @@ export function runwayAt(p, pad = 0) {
   return null;
 }
 // The first runway the segment a-b touches, or null.
-export function crosses(a, b) {
+export function crosses(a, b, strips = runways) {
   const minX = Math.min(a[0], b[0]),
     maxX = Math.max(a[0], b[0]),
     minY = Math.min(a[1], b[1]),
     maxY = Math.max(a[1], b[1]);
-  for (const r of runways) {
+  for (const r of strips) {
     const half = r[6] / 2;
     if (
       Math.max(r[2], r[4]) + half < minX ||
@@ -249,6 +263,7 @@ export function setAeroways(d) {
     });
   aeroways.buildings = shape(d.buildings);
   aeroways.aprons = shape(d.aprons);
+  roadIndex = null;
   const mapped = new Set();
   for (const g of d.grounds || []) {
     if (!g.ring || g.ring.length < 6) continue;
@@ -314,16 +329,21 @@ export function blocked(legs, mode, method) {
   if (underground(mode, method)) return null;
   for (const leg of legs || [])
     for (let j = 1; j < (leg?.length || 0); j++) {
+      // Buses already follow mapped streets. The airside grid includes
+      // approach buffers and grass, so use actual footprints on roads.
       const r =
-        crosses(leg[j - 1], leg[j]) ||
-        apronCrosses(leg[j - 1], leg[j]) ||
-        // Viaducts may cross the airfield's grass and roads, not its tarmac
-        // or buildings; track on the ground crosses none of it.
-        airsideCrosses(leg[j - 1], leg[j], method === "elevated" ? TARMAC : AIRSIDE);
+        mode < 2
+          ? roadConflict(leg[j - 1], leg[j])
+          : crosses(leg[j - 1], leg[j]) ||
+            apronCrosses(leg[j - 1], leg[j]) ||
+            // Viaducts may cross the airfield's grass and roads, not its tarmac
+            // or buildings; track on the ground crosses none of it.
+            airsideCrosses(leg[j - 1], leg[j], method === "elevated" ? TARMAC : AIRSIDE);
       if (r) return r;
     }
   return null;
 }
+
 // Aprons (where aircraft park and taxi, aeroways.json) are as closed as the
 // runways: nothing at grade or in the air on them. Returned like a runway,
 // [code, "apron"], for why().
@@ -341,12 +361,12 @@ export function apronAt(p, pad = 0) {
   }
   return null;
 }
-export function apronCrosses(a, b) {
+export function apronCrosses(a, b, aprons = aeroways.aprons) {
   const minX = Math.min(a[0], b[0]),
     maxX = Math.max(a[0], b[0]),
     minY = Math.min(a[1], b[1]),
     maxY = Math.max(a[1], b[1]);
-  for (const ap of aeroways.aprons) {
+  for (const ap of aprons) {
     const [x0, y0, x1, y1] = ap.box;
     if (x1 < minX || x0 > maxX || y1 < minY || y0 > maxY) continue;
     if (inside(ap.ring, a) || inside(ap.ring, b)) return apronOf(ap);
@@ -359,10 +379,42 @@ export function apronCrosses(a, b) {
   }
   return null;
 }
+// Index only runway and apron bounds. TIGER edges are delta-encoded
+// with signed bytes, so a 128 m margin covers the other endpoint even
+// when a road crosses the cell boundary. No per-road graph allocation.
+let roadIndex;
+const roadCell = (x, y) => Math.floor(x / 1000) * 65536 + Math.floor(y / 1000);
+function indexRoadConflicts() {
+  const cells = new Map();
+  function add([x0, y0, x1, y1], pad, kind, item) {
+    for (let x = Math.floor((x0 - pad) / 1000); x <= Math.floor((x1 + pad) / 1000); x++)
+      for (let y = Math.floor((y0 - pad) / 1000); y <= Math.floor((y1 + pad) / 1000); y++) {
+        const key = roadCell(x * 1000, y * 1000);
+        if (!cells.has(key)) cells.set(key, { strips: [], aprons: [] });
+        cells.get(key)[kind].push(item);
+      }
+  }
+  for (const r of runways) {
+    const [, , x, y, u, v, width] = r;
+    add([Math.min(x, u), Math.min(y, v), Math.max(x, u), Math.max(y, v)], 128 + width / 2, "strips", r);
+  }
+  for (const ap of aeroways.aprons) add(ap.box, 128, "aprons", ap);
+  return cells;
+}
+export function roadZone(x, y) {
+  return (roadIndex ??= indexRoadConflicts()).get(roadCell(x, y));
+}
+export function roadConflict(a, b, zone) {
+  if (Math.abs(a[0] - b[0]) > 128 || Math.abs(a[1] - b[1]) > 128)
+    return crosses(a, b) || apronCrosses(a, b);
+  const cell = zone || roadZone(a[0], a[1]);
+  return cell ? crosses(a, b, cell.strips) || apronCrosses(a, b, cell.aprons) : null;
+}
+
 // Airside: the whole airfield, where aircraft move (runways with their
-// taxiways, aprons and the grass between), drawn light grey. Nothing at grade
-// or in the air crosses it and no station stands on it, for the player and
-// the watch computer alike; tunnels pass under (Logan, Dec 23 2026). Worked
+// taxiways, aprons and the grass between), drawn light grey. Ground rail
+// stays off the grid and tunnels pass under. Mapped bus roads use exact
+// runway and apron boundaries instead (roadConflict above). Worked
 // out on a 50 m grid over each airfield's grounds: a cell is airside within
 // 200 m of a runway (taxiways run alongside) or 60 m of an apron, and
 // anywhere else on the grounds more than 120 m from a public street and
@@ -482,4 +534,40 @@ export function why(r, mode) {
     (r[1] === "apron" ? " apron" : r[1] === "airfield" ? " airfield" : " runway " + r[1]) +
     (mode < 2 ? "." : ". Use Cut & cover or Deep tunnel to go under it.")
   );
+}
+
+// A terminal marker can be hundreds of metres inside a concourse. Keep
+// the station clearances used by the editor and reject isolated loops.
+const legalCurb = (p) => !runwayAt(p, 20) && !apronAt(p, 10) && !airsideAt(p, TARMAC);
+export function terminalStop(roads, tap, owned) {
+  const port = servesAirport(tap, 80);
+  return port ? roads.accessStop(port.terminal, air.walk - 0.01, owned, legalCurb) : null;
+}
+
+// Map packs use a building centroid as a fallback for the entrance. If
+// the nearest connected street is just beyond the walk radius, use the
+// street-facing edge of that same building. Never enlarge the walk shed
+// or infer an entrance across an apron or runway.
+export function resolveEntrances(roads) {
+  if (!area) return;
+  for (const port of airports) {
+    const [x, y] = port.terminal;
+    const node = roads.accessStop(port.terminal, air.walk + 128, null, legalCurb);
+    if (node < 0) continue;
+    const curb = roads.point(node);
+    const dist = (p) => Math.hypot(p[0] - curb[0], p[1] - curb[1]);
+    if (dist(port.terminal) < air.walk) continue;
+    let best = air.walk;
+    for (const {
+      ring,
+      box: [x0, y0, x1, y1],
+    } of aeroways.buildings) {
+      if (x < x0 || x > x1 || y < y0 || y > y1 || !inside(ring, [x, y])) continue;
+      for (const p of ring) {
+        if (dist(p) >= best || roadConflict(p, curb)) continue;
+        port.terminal = p.slice();
+        best = dist(p);
+      }
+    }
+  }
 }
