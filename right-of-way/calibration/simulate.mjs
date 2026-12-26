@@ -49,7 +49,7 @@ function rail() {
   return { lines, sites: [], owned: [] };
 }
 const s = builtIn ? realState(id, json("scenarios/" + id + ".json")) : rail();
-const { timetable } = await import("../observed.mjs");
+const { timetable, anchorReceipts } = await import("../observed.mjs");
 if (!builtIn)
   timetable(
     s.lines,
@@ -63,6 +63,8 @@ const data = census(
   read("trips.bin"),
 );
 data.walk = walkGraph(bytes("streets"), read("walk.bin"));
+s.month = 0;
+anchorReceipts(s.lines, forecast(s, data).stats);
 let out;
 for (s.month = 0; s.month < Number(months); s.month++) {
   const result = forecast(s, data);

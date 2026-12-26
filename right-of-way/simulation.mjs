@@ -26,7 +26,7 @@ self.onmessage = ({ data: m }) => {
     // The walkable streets, built once on the main thread (walk.mjs).
     if (m.walk) data.walk = m.walk;
     // Max profit's extra workers only forecast, so they skip the street graph.
-    roads = m.graph ? streets(m.graph) : null;
+    roads = m.graph ? streets(m.graph, m.restricted) : null;
     setOld(m.old ? { old: m.old } : null);
     // Working and old rail lines, for watch mode's track search (ways.mjs).
     rails = m.rails ? railGraph(m.rails) : null;
@@ -62,7 +62,7 @@ self.onmessage = ({ data: m }) => {
   if (m.kind === "route")
     return self.postMessage({
       id: m.id,
-      leg: roads.route(m.from, m.to, m.owned),
+      leg: roads.route(m.from, m.to, m.owned, m.policy),
     });
   if (m.kind === "reach")
     return self.postMessage({

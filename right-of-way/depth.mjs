@@ -23,6 +23,18 @@ const legCount = (r) => Math.max(0, (r.points?.length || 0) - 1);
 export const kindsOf = (r) =>
   Array.from({ length: legCount(r) }, (_, i) => kindAt(r, i));
 
+// Key by the two stations, so reversing or extending does not move a
+// height or motorway distance onto another stretch.
+const designKey = (a,b) => [a.slice(0,2).join(),b.slice(0,2).join()].sort().join("|");
+export function putDesign(line, a, b, value) {
+  (line.design ??= {})[designKey(a,b)] = value;
+}
+export const designAt = (line, i) => line.design?.[designKey(line.points[i],line.points[i+1])];
+export const rangeOf = {surface:[0,0],elevated:[4,40],cut:[-16,-4],deep:[-60,-17]};
+export function heightAt(line, i) {
+  const k = kindAt(line,i), spec = designAt(line,i);
+  return spec?.kind === k && Number.isFinite(spec.height) ? spec.height : levels[k];
+}
 // Portal and ramp structures, $M, where track changes level at a station.
 // Deep tunnels need a long ramp and a boring launch box; leaving a viaduct
 // for a tunnel needs the ramp down as well as the portal.
@@ -50,7 +62,7 @@ export function changes(r) {
   for (let i = 1; i < legCount(r); i++) {
     const a = kindAt(r, i - 1),
       b = kindAt(r, i);
-    if (a !== b)
+    if (a !== b || heightAt(r,i-1) !== heightAt(r,i))
       out.push({
         at: i,
         from: a,
@@ -74,13 +86,18 @@ export const platformRoom = 100;
 export function ramps(r, km) {
   const out = [];
   for (const c of changes(r)) {
-    const a = levels[c.from],
-      b = levels[c.to],
+    const a = heightAt(r,c.at-1),
+      b = heightAt(r,c.at),
       // The ramp lies in the stretch nearer the street.
       leg = Math.abs(a) <= Math.abs(b) ? c.at - 1 : c.at,
       need = Math.abs(a - b) / rampGrades[r.mode],
       have = km(leg) * 1000 - platformRoom;
     out.push({ at: c.at, need: Math.round(need), have: Math.round(have), ok: have >= need, leg, from: c.from, to: c.to });
+  }
+  // Two ramps sharing a short leg cannot each use its entire length.
+  for (let i = 1; i < out.length; i++) {
+    const a = out[i-1], b = out[i];
+    if (a.leg === b.leg && a.need + b.need > a.have) a.ok = b.ok = false;
   }
   return out;
 }
