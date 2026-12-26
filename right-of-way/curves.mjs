@@ -154,7 +154,7 @@ export function slowdown(leg, cruise) {
 // and the curve's speed in km/h.
 export const slow = (leg, cruise) =>
   shape(leg).bends
-    .map((f) => ({ p: f.p, kmh: Math.round(limit(f.r)), mid: mid(f) }))
+    .map((f) => ({ p: f.p, r: f.r, kmh: Math.round(limit(f.r)), mid: mid(f) }))
     .filter((b) => b.kmh < cruise);
 const mid = (f) => {
   const x = (f.from[0] + f.to[0]) / 2 - f.o[0],

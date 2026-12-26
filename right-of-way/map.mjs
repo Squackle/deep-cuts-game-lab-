@@ -1,3 +1,4 @@
+import {paint as trackPaint} from "./engineering.mjs";
 import { studyColors } from "./region-plan.mjs";
 import { inside, radius as reachOf, service, tile } from "./engine.mjs";
 import { corridors, owns, priceOf } from "./corridors.mjs";
@@ -874,9 +875,11 @@ export function createMap(canvas, geo, data, s, ui) {
     }
     if (phase === "under") return;
     for (const v of groups) {
-      if (dashed) g.setLineDash([9, 5]);
+      if (dashed) g.setLineDash([]);
       else if (below(v.k)) g.setLineDash(v.k === "cut" ? [14, 3] : [10, 7]);
-      stroke(v.runs, col, 5);
+      if (dashed && v.k === "elevated") stroke(v.runs, "#59477566", 10);
+      stroke(v.runs, dashed ? trackPaint[v.k] : col, dashed ? 6 : 5);
+      if (dashed) stroke(v.runs, "#ffffffaa", 1.5);
       // A grey wash over a deep tunnel's dashes, so it reads as underground.
       if (v.k === "deep" && !dashed) stroke(v.runs, "rgba(110,118,128,0.5)", 5);
       g.setLineDash([]);
@@ -960,7 +963,7 @@ export function createMap(canvas, geo, data, s, ui) {
       }
       for (const b of slow(leg, cruise)) {
         const [x, y] = sp(b.mid),
-          t = String(b.kmh),
+          t = "R " + Math.round(b.r) + " m · " + b.kmh + " km/h",
           w = t.length * 7 + 8;
         g.fillStyle = b.kmh < cruise * 0.6 ? "#c8283f" : "#d28700";
         g.beginPath();
@@ -1761,10 +1764,14 @@ export function createMap(canvas, geo, data, s, ui) {
         end = ui.hovered?.p || ui.cursor,
         pending = [draft.points.at(-1), ...via];
       if (end) pending.push(end);
-      if (pending.length > 1) {
-        c.setLineDash([6, 6]);
-        path(curve(pending, draft.mode), "#18a46f", 4);
-        c.setLineDash([]);
+      if (pending.length > 1 && (draft.mode>=2 || ui.sketch)) {
+        const fit=ui.sketch && (draft.mode<2 || ui.sketch.end===(end||via.at(-1))) ? ui.sketch : null;
+        const track=curve(fit?.leg || pending, draft.mode);
+        const col=ui.survey?.problem ? "#d65a10" : trackPaint[fit?.kind || (draft.mode<2?"road":draft.method)];
+        path(track,"#fff",10);
+        path(track,col,6);
+        path(track,"#ffffffb0",1.5);
+        if(draft.mode>=2 && via.length) bends({mode:draft.mode,legs:[pending]});
       }
       // Points that follow real track sit between the tapped bends.
       for (const v of via) if (v.length < 3) dot(v, 4, "white", "#18a46f", 2);
@@ -1798,8 +1805,9 @@ export function createMap(canvas, geo, data, s, ui) {
       dot(ui.reach.origin, 7, "#132d38", "white", 3);
       dot(ui.reach.origin, 2, "white");
     }
-    if (ui.review)
-      for (const v of ui.review.hits) polygon(v.ring, "#f0652bbe", "#a1330d");
+    const affected=ui.survey ? ui.survey.review : ui.review;
+    if (affected)
+      for (const v of affected.hits) polygon(v.ring, "#ed3438b8", "#a41d2c", 1.5);
     if (ui.tab === 3) lotMarks();
     if (ui.cityGoals) cityMarks();
     planningMarks();

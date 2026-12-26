@@ -6,7 +6,7 @@ import { tile } from "./engine.mjs";
 // per-node lists had them. Ids, routes and their order are unchanged; a big
 // map (the Northeast has 10.7M points, 1.6M junctions) keeps 13 bytes a point
 // instead of about 28, and the file itself is let go once read.
-export function streets(buffer) {
+export function streets(buffer, restricted = null) {
   let view = new DataView(buffer);
   const read = (i) => view.getUint32(i, true);
   const junctions = read(0);
@@ -28,6 +28,9 @@ export function streets(buffer) {
     dest = new Int32Array(jcount);
   // Points inside a piece: bit 1 first in its piece, bit 2 last. The piece's
   // own ends sit in first/startJ/endJ (one entry a piece with inside points).
+  // The TIGER walking mask marks S1100 and S1630. These are legal
+  // graph edges for vehicles but never stop locations on their own.
+  const fastEdges = restricted && new Uint8Array(jcount);
   const flags = new Uint8Array(total),
     first = new Int32Array(pieces),
     startJ = new Int32Array(pieces),
@@ -36,13 +39,19 @@ export function streets(buffer) {
   let offset = 0,
     index = junctions,
     inner = 0;
+  let segment = 0, fast = false;
   function add(a, b) {
+    if (fast) flags[a] |= 4;
+    else flags[a] |= 8;
     if (a >= junctions) return;
+    if (fastEdges) fastEdges[offset] = +fast;
     dest[offset] = b;
     next[offset] = head[a];
     head[a] = offset++;
   }
   for (let k = 4; k < buffer.byteLength;) {
+    fast = !!(restricted?.[segment >> 3] & (1 << (segment & 7)));
+    segment++;
     let a = read(k);
     const end = read(k + 4),
       n = read(k + 8);
@@ -75,7 +84,7 @@ export function streets(buffer) {
       for (let e = head[i]; e >= 0; e = next[e]) fn(dest[e]);
       return;
     }
-    const f = flags[i];
+    const f = flags[i] & 3;
     const p = f ? pieceOf(i) : -1;
     fn(f & 2 ? endJ[p] : i + 1);
     fn(f & 1 ? startJ[p] : i - 1);
@@ -113,10 +122,12 @@ export function streets(buffer) {
         if (c) for (let k = c[0]; k < c[0] + c[1]; k++) fn(order[k]);
       }
   }
-  function snap([a, b], limit = 160, owned = null) {
+  const canStop = i => i >= 0 && !(flags[i] & 4 && !(flags[i] & 8));
+  function snap([a, b], limit = 160, owned = null, stop = false) {
     let best = -1,
       dist = limit * limit;
     each(a, b, limit, (i) => {
+      if (stop && !canStop(i)) return;
       const dx = x[i] - a;
       if (dx * dx > dist) return;
       const d = dx * dx + (y[i] - b) ** 2;
@@ -158,7 +169,11 @@ export function streets(buffer) {
     parent = null,
     stamps = null,
     search = 0;
-  function route(start, end, owned) {
+  function route(start, end, owned, policy = "") {
+    // Cost in equivalent street metres. A* uses a lower bound even on
+    // express runs. Unspecified policy preserves the distance-only router.
+    const weight = !policy || policy === "manual" ? 1 : policy === "local" ? 8 :
+      policy === "express" ? 0.2 : 26 / 80;
     if (start < 0 || end < 0) return null;
     if (!lengths) {
       lengths = new Float64Array(total);
@@ -204,29 +219,36 @@ export function streets(buffer) {
       if (cost > length.get(a)) continue;
       if (a === end) {
         const path = [point(a)];
-        for (let b = a; b !== start;) path.push(point((b = parent[b])));
+        let motorway = 0;
+        for (let b = a; b !== start; b = parent[b]) {
+          if (flags[b] & 16) motorway += dist(b, parent[b]);
+          path.push(point(parent[b]));
+        }
+        if (policy && motorway) path.highway = motorway / 1000;
         return path.reverse();
       }
       // Neighbours as the old edge lists gave them: a junction's list, or the
       // next then the previous point along the piece.
       let e = a < junctions ? head[a] : -1,
         side = a < junctions ? 2 : 0;
-      const f = side ? 0 : flags[a],
+      const f = side ? 0 : flags[a] & 3,
         p = f ? pieceOf(a) : -1;
       while (side < 2 || e >= 0) {
+        const hwy = side < 2 ? flags[a] & 4 : fastEdges?.[e];
         let b;
         if (side === 0) (b = f & 2 ? endJ[p] : a + 1), (side = 1);
         else if (side === 1) (b = f & 1 ? startJ[p] : a - 1), (side = 3);
         else (b = dest[e]), (e = next[e]);
-        const d = cost + dist(a, b);
+        const d = cost + dist(a, b) * (hwy ? weight : 1);
         if (d >= (stamps[b] === now ? lengths[b] : Infinity) || (owned && !owned.includes(tile(point(b))))) continue;
         stamps[b] = now;
         lengths[b] = d;
         parent[b] = a;
-        push(b, d + dist(b, end));
+        flags[b] = (flags[b] & ~16) | (hwy ? 16 : 0);
+        push(b, d + dist(b, end) * Math.min(1, weight));
       }
     }
     return null;
   }
-  return { snap, point, route, near };
+  return { snap, point, route, near, canStop };
 }

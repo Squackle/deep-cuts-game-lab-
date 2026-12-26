@@ -90,14 +90,13 @@ export function fit(path, g, offset = 0) {
 // (legs are replaced, never changed). { cost, viaduct, tunnel, fill, cut } in
 // $M and km.
 let cache = new WeakMap();
-export function works(path, kind, mode, rates) {
+export function works(path, kind, mode, rates, offset = kind === "elevated" ? 8 : 0) {
   const none = { cost: 0, viaduct: 0, tunnel: 0, fill: 0, cut: 0 };
   if (!grid || mode < 2 || !path || path.length < 2 || (kind !== "surface" && kind !== "elevated")) return none;
-  const key = kind + mode;
+  const key = kind + mode + ":" + offset;
   let byKind = cache.get(path);
   if (byKind?.[key]) return byKind[key];
-  const offset = kind === "elevated" ? 8 : 0,
-    prof = fit(path, grades[mode], offset),
+  const prof = fit(path, grades[mode], offset),
     { fill, cut, width, slope } = earth,
     out = { ...none };
   for (let i = 1; i < prof.length; i++) {

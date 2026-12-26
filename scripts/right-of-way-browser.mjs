@@ -485,6 +485,7 @@ test("bus waypoints steer the route along the streets through them", async () =>
   const tap = async (p) => page.mouse.click(...(await spot(page, p)));
   await page.click("#connect");
   await page.locator(".hint", { hasText: "steer the route" }).waitFor();
+  await page.selectOption("#busPolicy", "manual");
   const bend = stop([900, 900]);
   await tap(south);
   await tap([900, 900]);
@@ -1412,4 +1413,52 @@ test("regional planning inspects demand, saves an alternative and upgrades an ac
   assert.equal(s.lines[1].expressOf, 1);
   assert.deepEqual(errors, []);
   await page.close();
+});
+
+test("live rail buyout matches the blueprint and a profile drag reprices it", async () => {
+  const points = [
+    [-1300, 1400],
+    [1550, -1650],
+  ];
+  const { page, errors } = await open(
+    save([], {
+      cash: 20000,
+      coached: true,
+      stations: points.map((p) => ({ p, plan: true })),
+    }),
+  );
+  try {
+    await page.click("#mode2");
+    await page.click("#connect");
+    await page.click("#elevated");
+    for (const v of [points[0], [-200, -1400]]) await page.mouse.click(...(await spot(page, v)));
+    const end = await spot(page, points[1]);
+    await page.mouse.move(...end);
+    await page.locator("#surveyCurve", { hasText: /R \d+ m/ }).waitFor();
+    const impact = await page.innerText("#surveyImpact");
+    const total = await page.innerText("#surveyTotal");
+    assert.match(impact, /^[1-9]\d* demolition/);
+    await page.mouse.click(...end);
+    await page.locator("#surveyLabel", { hasText: "Blueprint" }).waitFor();
+    assert.equal(await page.innerText("#surveyImpact"), impact);
+    assert.equal(await page.innerText("#surveyTotal"), total);
+    await page.click("#profileSwitch");
+    const handle = await page.locator("#sectionGraph [data-leg]").boundingBox();
+    const x = handle.x + handle.width / 2,
+      y = handle.y + handle.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x, y - 20, { steps: 4 });
+    await page.mouse.up();
+    await page.waitForFunction(
+      (old) => document.querySelector("#surveyTotal").textContent !== old,
+      total,
+    );
+    const state = await saved(page);
+    assert.ok(Object.values(state.draft.design)[0].height > 8);
+    assert.equal(state.cash, 20000);
+    assert.deepEqual(errors, []);
+  } finally {
+    await page.close();
+  }
 });

@@ -78,12 +78,14 @@ export function migrateWorks(s) {
 // km: new track to lay, which sets how long it takes.
 export function startWork(
   s,
-  { points, legs, kinds, mode, method, fare, line = null, cost = 0, km = 0, slow },
+  { points, legs, kinds, design, policy, mode, method, fare, line = null, cost = 0, km = 0, slow },
 ) {
   migrateWorks(s);
   const months = buildMonths(mode, slow ?? method, km);
   const w = {
     id: s.nextWork++,
+    ...(design && { design: structuredClone(design) }),
+    ...(policy && { policy }),
     line,
     mode,
     method: mode < 2 ? "road" : method,
@@ -213,6 +215,8 @@ export function assign(s, w, target) {
       tidy(l);
     }
   }
+  if (w.design) l.design = { ...l.design, ...w.design };
+  if (w.policy) l.policy = w.policy;
   s.works.splice(k, 1);
   return l;
 }

@@ -1,3 +1,6 @@
+import { anchorReceipts } from "./observed.mjs";
+import { heightAt, putDesign, rangeOf, rampGrades } from "./depth.mjs";
+import { alignment as geoAlignment, signed as signedHeight, drawSection, tightest } from "./engineering.mjs";
 import { demandPanel } from "./demand-ui.mjs";
 import { serviceDesk } from "./service.mjs";
 import { propertyDesk } from "./property.mjs";
@@ -19,6 +22,7 @@ import {
   footprints,
   hasRate,
   impact,
+  appraise,
   overlaps,
   grounded,
   project,
@@ -31,6 +35,7 @@ import {
 } from "./land.mjs";
 import {
   modes,
+  service,
   quote,
   census,
   forecast,
@@ -175,7 +180,7 @@ import { clip, deliver, still } from "./picture.mjs";
 import { createSaves, disk } from "./saves-ui.mjs";
 import { backup, download as downloadSave, fit as fitStore, readLive, writeLive } from "./saves.mjs";
 import { repairSave } from "./repair.mjs";
-import { networkLeg, reroute, shares, sharedLeg, sharing, path as trackPath } from "./reroute.mjs";
+import { networkLeg, reroute, shares, sharing, path as trackPath } from "./reroute.mjs";
 import { choose, downtown, fundOf, hubs, ideas, people, reserve, shortlist, watchKey, watchMine, watchOn } from "./watch.mjs";
 import { relief, setTerrain } from "./terrain.mjs";
 let reliefMade = false;
@@ -688,7 +693,7 @@ async function start() {
     (others
       ? ' Errand trips and households with no car per tract from the <a href="https://www.census.gov/programs-surveys/acs">ACS 2019–2023</a>; shops, schools and clinics from LODES jobs by sector.'
       : "");
-  roads = streets(graph);
+  roads = streets(graph, noWalk ? new Uint8Array(noWalk) : null);
   // Track land near open stations is priced with the station premium. The
   // line being edited doesn't raise the price of its own strip.
   // Read once per 100 m cell and month, so planning many routes stays fast.
@@ -738,6 +743,7 @@ async function start() {
       zones,
       od: data.packed,
       graph,
+      restricted: noWalk ? new Uint8Array(noWalk) : null,
       walk: data.walk,
       old: rails?.old || null,
       rails: rails ? { freight: rails.freight, passenger: rails.passenger } : null,
@@ -754,6 +760,9 @@ async function start() {
     sim = null;
   }
   setup();
+  // Only new agency starts have an unallocated prior-year fare budget.
+  if (s.lines.some(l => l.observed?.annualBoardings))
+    anchorReceipts(s.lines, forecast(s, data).stats);
   refresh();
 }
 // Forecasts in the background worker. Each request has an id, and only the newest
@@ -929,9 +938,10 @@ function travelTime(message, done) {
   latest.reach = { done, id: ask({ kind: "reach", ...message }) };
 }
 // Road routing for a new leg. Returns through done(leg); null when no path.
-function route(from, to, owned, done) {
-  if (!sim) return done(roads.route(from, to, owned));
-  latest.route = { done, id: ask({ kind: "route", from, to, owned }) };
+function route(from, to, owned, done, slot="route") {
+  const policy = d.policy || "fastest";
+  if (!sim) return done(roads.route(from, to, owned, policy));
+  latest[slot] = { done, id: ask({ kind: "route", from, to, owned, policy }) };
 }
 // Ride counter counts up to the new total and flashes the gain. One text
 // update per frame for under a second, so it costs nothing next to the map.
@@ -2106,6 +2116,8 @@ function think() {
   if (ui.hyper && performance.now() - (bot.thought || 0) < 400) return;
   bot.thought = performance.now();
   const building = (s.works || []).find((w) => !w.ready);
+  // A later fare notice can replace the closure text before the next paint.
+  const closed = s.log?.decisions?.findLast(v => v.act === "close" && s.month - v.m <= 12);
   const next = building
     ? "Building " + modes[building.mode][0] + " · ready " + readyOn(building.done)
     : bot.say || "Weighing its first line";
@@ -2122,6 +2134,7 @@ function think() {
         "</p>" +
         (bot.land ? "<p>" + esc(bot.land) + "</p>" : "") +
         (bot.fix ? "<p>" + esc(bot.fix) + "</p>" : "") +
+        (closed && !bot.fix?.includes(" closed") ? "<p>Closed " + esc(closed.line) + "</p>" : "") +
         // Timelapse: rides, treasury and jobs in 45 minutes over the years.
         ((s.timeline || []).length > 1
           ? '<div class="lapse">' +
@@ -2858,7 +2871,7 @@ function autoStretch(pos) {
   // Track already built between the two stations: the line runs on it.
   const net = onTrack(last, pos);
   if (net) {
-    if (attachRail(pos, net.leg, net.kind)) panel();
+    if (attachRail(pos, net.leg, net.kind, net.height)) panel();
     return next();
   }
   ui.autoBusy = true;
@@ -2866,10 +2879,7 @@ function autoStretch(pos) {
     plan = key();
   botTrack(d.mode, [last, pos], (t) => {
     if (plan !== key()) return ((ui.autoQueue = []), next());
-    const ways = (t?.options?.[0] || []).filter(
-        (w) => !w.buy.length && rampOk(d.legs.at(-1), d.kinds.at(-1), w.leg, w.kind, d.mode),
-      ),
-      w = pick(ways, (w) => stripCost(w.leg, w.kind, d.mode));
+    const {ways, w} = chooseStretch(t);
     if (!w) notify("No way to build track between these stations.");
     else if (attachRail(pos, w.leg, w.kind)) {
       ui.lastWays = { leg: w.leg, ways };
@@ -2881,12 +2891,13 @@ function autoStretch(pos) {
 }
 // Adds a rail stretch and its end station to the route being drawn; false
 // (with a notice) when it can't be built.
-function attachRail(pos, leg, kind) {
-  if (crossesSite(curve(leg, d.mode))) return conflict("Track conflicts with a project. Bend around it."), false;
+function attachRail(pos, leg, kind, height = levels[kind]) {
+  if (crossesSite(curve(leg, d.mode),kind)) return conflict("Track conflicts with a project. Bend around it."), false;
   const strip = blocked([curve(leg, d.mode)], d.mode, kind);
   if (strip) return notify(why(strip, d.mode)), false;
   d.legs.push(leg);
   d.kinds.push(kind);
+  putDesign(d, d.points.at(-1), pos, {kind, height});
   d.points.push(pos);
   const q = quote(d, s.owned),
     // Changing level at a station needs a ramp at the trains' grade.
@@ -3012,6 +3023,9 @@ function resetRoute() {
   d.legs = [];
   d.kinds = [];
   d.via = [];
+  delete d.design;
+  delete d.nextHeight;
+  delete d.policy;
   delete d.editing;
   delete d.color;
   // New lines start as flat fares; an edit copies its line's fare again.
@@ -3062,19 +3076,20 @@ function withDraft() {
 function leg(a, b) {
   const along = d.mode >= 2 && onTrack(a, b);
   if (along) return along.leg;
-  return routed()
-    ? roads.route(
+  if (!routed()) return [a,b];
+  const part=roads.route(
         roads.snap(a, 0),
         roads.snap(b, 0),
-        d.mode < 3 ? s.owned : null,
-      )
-    : [a, b];
+        d.mode < 3 ? s.owned : null, d.policy || "fastest",
+      );
+  if (part) putDesign(d,a,b,{highway:part.highway||0});
+  return part;
 }
 // Editing an open line: a new station goes where it adds the least track,
 // a station already on the line comes off it.
 function editStop(pos) {
   const k = d.points.findIndex((a) => distance(a, pos) < 1);
-  if (k < 0 && routed() && roads.snap(pos, 0) < 0)
+  if (k < 0 && routed() && !roads.canStop(roads.snap(pos, 0)))
     return notify(
       "Choose a road station. Plan it in Bus or BRT mode to snap.",
     );
@@ -3114,7 +3129,21 @@ function editStop(pos) {
 }
 // Rail between two stations over the track already built (open lines and
 // track under construction), when it's there: { leg, kind } or null.
-const onTrack = (a, b) => networkLeg([...others(), ...(s.works || [])], a, b, d.mode);
+function onTrack(a, b) {
+  const lines = [...others(), ...(s.works || [])];
+  const match = networkLeg(lines, a, b, d.mode);
+  if (!match) return null;
+  for (const line of lines) {
+    if (!line.design || !shares(line.mode, d.mode)) continue;
+    const i = line.points.findIndex(p => distance(p, a) < 1);
+    const j = line.points.findIndex(p => distance(p, b) < 1);
+    if (i >= 0 && j >= 0 && Math.abs(i-j) === 1 && kindAt(line,Math.min(i,j))===match.kind) {
+      match.height = heightAt(line, Math.min(i,j));
+      break;
+    }
+  }
+  return match;
+}
 // Open lines other than the one being edited.
 const others = () => s.lines.filter((l) => l.id !== d.editing);
 // Lines through the station at p whose track this route could share.
@@ -3406,6 +3435,8 @@ function editLine(l) {
   const copy = (v) => structuredClone(v);
   resetRoute();
   Object.assign(d, {
+    design: copy(l.design||{}),
+    policy:l.policy || (l.mode < 2 ? "manual" : undefined),
     points: copy(l.points),
     legs: copy(
       l.legs?.length === l.points.length - 1
@@ -3436,7 +3467,10 @@ function selectStation(p) {
     .sort((a, b) => distance(p, a.p) - distance(p, b.p))[0];
   if (ui.erasing) return eraseStation(found);
   if (ui.placing) {
-    const node = roads.snap(p, 180, s.owned);
+    const node = roads.snap(p, 180, s.owned, true);
+    const nearestRoad = routed() ? roads.snap(p, 18, s.owned) : -1;
+    if (nearestRoad >= 0 && !roads.canStop(nearestRoad))
+      return notify("Highway · place the stop on a connecting street.");
     if (routed() && node < 0)
       return notify("Place a stop within 180 m of a road.");
     const pos = routed() ? roads.point(node) : p.map(Math.round);
@@ -3466,22 +3500,23 @@ function selectStation(p) {
       return notify("Stations must be at least 150 m apart.");
     if (d.points.some((a) => distance(a, pos) < 1))
       return notify("Already on this route.");
-    if (routed() && roads.snap(pos, 0) < 0)
+    if (routed() && !roads.canStop(roads.snap(pos, 0)))
       return notify(
         "Choose a road station. Plan it in Bus or BRT mode to snap.",
       );
-    const attach = (leg) => {
+    const attach = (leg, kind=d.method, height=d.nextHeight ?? levels[kind]) => {
       if (last) {
         if (!leg)
           return notify(
             "No connected road path. Check unlocked districts and station locations.",
           );
-        if (crossesSite(curve(leg, d.mode)))
+        if (crossesSite(curve(leg, d.mode),kind))
           return conflict("Track conflicts with a project. Bend around it.");
-        const strip = blocked([curve(leg, d.mode)], d.mode, d.method);
+        const strip = blocked([curve(leg, d.mode)], d.mode, kind);
         if (strip) return notify(why(strip, d.mode));
         d.legs.push(leg);
-        d.kinds.push(d.method);
+        d.kinds.push(kind);
+        if (d.mode >= 2) putDesign(d,last,pos,{kind,height});
       }
       d.points.push(pos);
       if (d.mode < 3 && quote(d, s.owned).locked) {
@@ -3503,13 +3538,9 @@ function selectStation(p) {
     // buttons change its method.
     if (last && d.mode >= 2 && d.auto !== false && !d.via.length)
       return autoStretch(pos);
-    const along = last && !d.via.length && (d.mode >= 2 ? onTrack(last, pos) : sharedLeg(others(), last, pos, d.mode));
+    const along = last && !d.via.length && d.mode >= 2 && onTrack(last, pos);
     if (along) {
-      attach(along.leg);
-      // Built as the shared track is, not as the next stretch would be.
-      if (d.legs.at(-1) === along.leg && d.mode >= 2 && along.kind)
-        d.kinds[d.kinds.length - 1] = along.kind;
-      return;
+      return attach(along.leg, along.kind, along.height ?? levels[along.kind]);
     }
     if (!last || !routed())
       return attach(
@@ -3534,6 +3565,7 @@ function selectStation(p) {
         d.points.length,
         String(d.points.at(-1)),
         d.via.flat().join(" "),
+        d.policy,
         d.mode,
         d.method,
       ].join();
@@ -3551,7 +3583,12 @@ function selectStation(p) {
             parts.push(leg);
             return step(i + 1);
           }
-          attach(leg && joined([...parts, leg]));
+          if (leg) {
+            parts.push(leg);
+            const highway = parts.reduce((n, part) => n + (part.highway || 0), 0);
+            putDesign(d, last, pos, { highway });
+          }
+          attach(leg && joined(parts));
           panel();
           map.render();
         },
@@ -3572,14 +3609,14 @@ function impactRows(v) {
 // Forecasts with the line being drawn, cached by route so hovering is cheap.
 // They run in the worker; done(result) fires when the newest one lands.
 const previews = new Map();
-function forecastDraft(extra, done, slot) {
-  const line = extra
+function forecastDraft(extra, done, slot, prepared) {
+  const line = prepared || (extra
     ? {
         ...d,
         points: [...d.points, extra],
         legs: [...d.legs, drawn(d.points.at(-1), d.via, extra)],
       }
-    : d;
+    : d);
   if (line.points.length < 2) return done(null, line);
   const base = now(),
     key =
@@ -3587,6 +3624,7 @@ function forecastDraft(extra, done, slot) {
         line.mode,
         line.method,
         line.kinds?.join(),
+        JSON.stringify(line.design),
         line.fare,
         kindOf(line),
         line.perKm,
@@ -3595,7 +3633,7 @@ function forecastDraft(extra, done, slot) {
         s.lines.length,
         s.month,
         d.editing,
-        extra ? d.via.flat().join() : "",
+        line.mode < 2 ? line.legs.map(leg => leg.flat().join()).join("/") : "",
         // Dragged bends change the track without changing the stops.
         line.mode >= 2
           ? line.legs.map((v) => v.slice(1, -1).flat().join(" ")).join("/")
@@ -3630,21 +3668,6 @@ function shift(r) {
 const gain = (r) => "+" + num(r.settled - now().settled);
 // What confirming a drawn line costs now and how long it takes to build, as
 // the Build panel works it out (the panel adds any surface buyout).
-function costOf(plan) {
-  const old = edited(),
-    q = quote(plan, s.owned),
-    before = old ? quote(old, s.owned) : null,
-    share = sharedTrack(plan, old),
-    km = Math.max(0, q.km - (before?.km || 0) - share.borrowed),
-    adds =
-      !old ||
-      km > 0.005 ||
-      plan.points.some((p) => !old.points.some((v) => distance(v, p) < 1));
-  return {
-    spend: Math.max(0, (old ? editCost(before, q) : q.cost) - share.saved),
-    months: adds ? buildMonths(plan.mode, plan.method, km) : 0,
-  };
-}
 // Riders, profit a month and payback for a drawn line, from its forecast.
 // Other lines gain feeders or lose riders to it; that counts too.
 function judge(r, plan, spend, months) {
@@ -3694,12 +3717,15 @@ function hover(e, p) {
       )[0];
   tag.style.left = e.clientX + 16 + "px";
   tag.style.top = e.clientY - 12 + "px";
+  if (found && found === ui.hovered) return;
   // The route being drawn follows the pointer until the next tap.
   if (tunnelling()) {
     ui.cursor = map.world(p);
+    inspectMove(found?.p || ui.cursor, found);
     map.render();
   }
   if ((found || null) === (ui.hovered || null)) return;
+  tag.hidden = true;
   ui.hovered = found || null;
   if (!found) {
     tag.hidden = true;
@@ -3714,12 +3740,16 @@ function hover(e, p) {
     );
     return map.render();
   }
+  if (!tunnelling()) forecastStop(found);
+}
+function forecastStop(found, prepared, bill, token) {
+  const tag = $("gain");
   forecastDraft(
     found.p,
     (r, plan) => {
-      if (ui.hovered !== found) return;
+      if (ui.hovered !== found || (prepared && token !== inspecting)) return;
       shift(r);
-      const { spend, months } = costOf(plan),
+      const { sum: spend, months } = bill || measureBuild(plan,edited()),
         o = judge(r, plan, spend, months);
       tag.textContent =
         gain(r) +
@@ -3727,7 +3757,7 @@ function hover(e, p) {
       tag.hidden = false;
       map.render();
     },
-    "hover",
+    "hover", prepared,
   );
   map.render();
 }
@@ -3761,28 +3791,274 @@ function sharedTrack(plan, line) {
   return sharedFig;
 }
 let liftSkip = null;
-function build() {
-  const line = edited();
-  if (!line) d.color = nextColor(s.lines);
+const railCard = $("railCard");
+let inspecting = 0,
+  reviewTimer,
+  profileScale = 1,
+  elevDrag;
+function setHeight(target, i, height) {
+  const kind = kindAt(target, i),
+    [lo, hi] = rangeOf[kind];
+  putDesign(target, target.points[i], target.points[i + 1], {
+    kind,
+    height: Math.max(lo, Math.min(hi, Math.round(height))),
+  });
+}
+function showSurvey(line, bill, pending = false, warning = "") {
+  if (
+    !line.legs.length ||
+    collapsed ||
+    ui.tab !== 0 ||
+    ui.placing ||
+    ui.erasing ||
+    ui.sharing ||
+    watching
+  ) {
+    railCard.hidden = true;
+    return;
+  }
+  const { q, review, works, credit, sum, wet, months } = bill;
+  const hits = review?.hits.length || 0,
+    bus = line.mode < 2;
+  const tight = !bus && tightest(line.legs);
+  const bad = q.steep[0];
+  const problem =
+    warning ||
+    (bad
+      ? "Ramp needs " + bad.need + " m · " + Math.max(0, bad.have) + " m available"
+      : q.locked && line.mode < 3
+        ? "Locked district"
+        : "");
+  railCard.hidden = false;
+  $("surveyTotal").textContent = money(sum);
+  $("surveyLength").textContent = q.km.toFixed(2) + " km · " + span(months);
+  $("surveyLabel").textContent = pending ? "Preview" : "Blueprint";
+  $("surveyImpact").textContent = bus
+    ? q.highway.toFixed(1) + " km highway · " + Math.round(q.times.at(-1)) + " min"
+    : hits +
+      " demolition" +
+      (hits === 1 ? "" : "s") +
+      " · " +
+      money((review?.cost || 0) + (review?.clear || 0) - credit);
+  $("surveyImpact").classList.toggle("danger", !!hits);
+  $("surveyCurve").textContent =
+    problem ||
+    (tight
+      ? "R " + tight.r + " m · " + Math.min(tight.speed, service[line.mode][0]) + " km/h"
+      : "");
+  $("surveyCurve").classList.toggle(
+    "danger",
+    !!problem || (tight && tight.speed < service[line.mode][0] * 0.6),
+  );
+  $("surveyDetail").textContent =
+    "Works " +
+    money(works) +
+    " · Water " +
+    money(wet) +
+    " · Buyout " +
+    money((review?.cost || 0) - credit) +
+    " · Removal " +
+    money(review?.clear || 0);
+  $("profileSwitch").hidden = bus;
+  $("surveyProfile").hidden = bus || !ui.showProfile;
+  if (!bus && ui.showProfile) {
+    const profile = drawSection($("sectionGraph"), line, wetAt);
+    profileScale = profile.scale;
+    $("gradeLimit").textContent =
+      (100 * profile.peak).toFixed(1) +
+      "% grade · " +
+      (rampGrades[line.mode] * 100).toFixed(1) +
+      "% max · Drag to adjust";
+  }
+  ui.survey = { review, problem };
+}
+function clearSurvey() {
+  inspecting++;
+  clearTimeout(reviewTimer);
+  ui.survey = ui.sketch = null;
+  railCard.hidden = true;
+}
+function inspectMove(end, found = false) {
+  if (!tunnelling()) return;
+  const token = ++inspecting;
+  const start = d.points.at(-1);
+  const finish = (leg, kind, auto = false, highway = 0, height = levels[kind]) => {
+    if (token !== inspecting) return;
+    const test = leg
+      ? {
+          ...d,
+          points: [...d.points, end],
+          legs: [...d.legs, leg],
+          kinds: [...d.kinds, kind],
+          design: { ...d.design },
+        }
+      : d;
+    if (leg && d.mode < 2) putDesign(test, start, end, { highway });
+    if (leg && d.mode >= 2)
+      setHeight(test, test.legs.length - 1, auto ? height : (d.nextHeight ?? levels[kind]));
+    const route = leg && curve(leg, d.mode);
+    const stop = route && blocked([route], d.mode, kind);
+    const issue = stop
+      ? why(stop, d.mode)
+      : route && crossesSite(route, kind)
+        ? "Development in path"
+        : "";
+    ui.sketch = leg && { leg, kind, end };
+    const bill = measureBuild(test, edited());
+    showSurvey(test, bill, !!leg, issue);
+    if (leg && found && !issue) forecastStop(found, test, bill, token);
+    map.render();
+  };
+  clearTimeout(reviewTimer);
+  function read() {
+    reviewTimer = null;
+    if (token !== inspecting) return;
+    if (!end) return finish(null);
+    if (d.mode < 2) {
+      const target = roads.snap(end, found ? 0 : 180, s.owned, !!found);
+      if (target < 0) {
+        ui.sketch = null;
+        return finish(null);
+      }
+      const stops = [
+        start,
+        ...(end === d.via.at(-1) ? d.via.slice(0, -1) : d.via),
+        roads.point(target),
+      ];
+      const parts = [];
+      const next = (i) =>
+        route(
+          roads.snap(stops[i - 1], 0),
+          roads.snap(stops[i], 0),
+          s.owned,
+          (part) => {
+            if (token !== inspecting) return;
+            if (!part) return finish(null);
+            parts.push(part);
+            if (i + 1 < stops.length) return next(i + 1);
+            finish(
+              joined(parts),
+              "road",
+              false,
+              parts.reduce((n, p) => n + (p.highway || 0), 0),
+            );
+          },
+          "previewStreet",
+        );
+      return next(1);
+    }
+    if (found && !d.via.length) {
+      const shared = onTrack(start, end);
+      if (shared) return finish(shared.leg, shared.kind, true, 0, shared.height);
+      if (d.auto !== false) {
+        return botTrack(d.mode, [start, end], (t) => {
+          if (token !== inspecting) return;
+          const { w } = chooseStretch(t);
+          if (w) finish(w.leg, w.kind, true);
+          else {
+            $("surveyCurve").textContent = "No available alignment";
+            ui.sketch = null;
+          }
+        });
+      }
+    }
+    const tail = found ? railTail(d.via.at(-1) || start, end) : [];
+    const via = found
+      ? [...d.via, ...(tail.length ? tail : corridorTail(start, end))]
+      : end === d.via.at(-1)
+        ? d.via.slice(0, -1)
+        : d.via;
+    finish(drawn(start, via, end), d.method);
+  }
+  // Coalesce to the newest pointer. Do not wait for movement to stop.
+  const delay = Math.max(0, (ui.nextInspection || 0) - performance.now());
+  reviewTimer = setTimeout(() => {
+    ui.nextInspection = performance.now() + 70;
+    read();
+  }, delay);
+}
+function chooseStretch(t) {
+  const ways = (t?.options?.[0] || []).filter(
+    (w) => !w.buy.length && rampOk(d.legs.at(-1), d.kinds.at(-1), w.leg, w.kind, d.mode),
+  );
+  return { ways, w: pick(ways, (w) => stripCost(w.leg, w.kind, d.mode)) };
+}
+$("profileSwitch").onclick = () => {
+  ui.showProfile = !ui.showProfile;
+  $("profileSwitch").setAttribute("aria-expanded", String(ui.showProfile));
+  panel();
+  map.render();
+};
+const sectionGraph = $("sectionGraph");
+sectionGraph.onpointerdown = (e) => {
+  const i = Number(e.target.dataset.leg);
+  if (!Number.isInteger(i) || i >= d.legs.length) return;
+  const scale = (profileScale * sectionGraph.getBoundingClientRect().height) / 104;
+  elevDrag = { i, y: e.clientY, scale, height: heightAt(d, i) };
+  sectionGraph.setPointerCapture(e.pointerId);
+};
+sectionGraph.onpointermove = (e) => {
+  if (!elevDrag) return;
+  const { i, y, scale, height } = elevDrag;
+  setHeight(d, i, height + (y - e.clientY) / scale);
+  ui.confirm = "";
+  inspectMove(null);
+};
+sectionGraph.onlostpointercapture = () => {
+  if (!elevDrag) return;
+  elevDrag = null;
+  save();
+  panel();
+  map.render();
+};
+function exportAlignment() {
+  const url = URL.createObjectURL(
+    new Blob([JSON.stringify(geoAlignment(d, mapArea))], { type: "application/geo+json" }),
+  );
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "right-of-way.geojson";
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+// Only the moving stretch needs a new spatial query. Bend edits replace
+// the leg array. A weak key lets discarded pointer previews be collected.
+const appraisals = new WeakMap();
+function routeImpact(plan) {
+  const epoch = [plan.mode, plan.editing, cleared.size, s.month, s.lines.length].join();
+  const hits = new Map();
+  let land = 0;
+  plan.legs.forEach((leg, i) => {
+    if (kindAt(plan, i) === "deep") return;
+    let entry = appraisals.get(leg);
+    if (entry?.epoch !== epoch) {
+      const path = curve(leg, plan.mode);
+      entry = { epoch, value: impact(path, true, db, cleared, onStreet, onRailway) };
+      appraisals.set(leg, entry);
+    }
+    land += entry.value.land * 1e6;
+    for (const v of entry.value.hits) hits.set(v.id, v);
+  });
+  return appraise(hits, land);
+}
+function measureBuild(d,line) {
   const q = quote(d, s.owned),
     ready = d.points.length >= 2;
-  ui.hovered = null;
-  $("gain").hidden = true;
   // Every stretch but a deep tunnel buys out a 20 m strip (free along streets).
   const runs = ready ? grounded(d) : [];
   const surface = runs.length > 0;
   const path = runs.flatMap((r, i) => (i ? [null, ...r] : r));
   const pathKey = surface ? path.join(";") : "";
-  const strip = surface ? pathKey + "|" + cleared.size + "|" + s.month + "|" + s.lines.length : "";
+  const strip = surface ? pathKey + "|" + d.mode + "|" + d.editing + "|" + cleared.size + "|" + s.month + "|" + s.lines.length : "";
   // The buyout review only changes when the route, clearances or station
   // premiums change.
   if (strip !== reviewed) {
     reviewed = strip;
     liftSkip = line;
-    reviewCache = surface ? impact(path, true, db, cleared, onStreet, onRailway) : null;
+    reviewCache = surface ? routeImpact(d) : null;
     liftSkip = null;
   }
-  const review = (ui.review = surface ? reviewCache : null);
+  const review = surface ? reviewCache : null;
   const before = line ? quote(line, s.owned) : null;
   const share = sharedTrack(d, line);
   // Track moved to a new alignment is built again, even when no longer;
@@ -3824,6 +4100,18 @@ function build() {
   );
   const slow = pace(d, (i) => !built.has(JSON.stringify(d.legs[i]) + kindAt(d, i)));
   const months = adds && !instant ? buildMonths(d.mode, slow, newKm) : 0;
+  return { q, ready, runs, surface, pathKey, review, before, share, shifted, works, reserved, credit, wet, sum, adds, newKm, instant, slow, months };
+}
+function build() {
+  const line = edited();
+  if (!line) d.color = nextColor(s.lines);
+  ui.hovered=null;
+  $("gain").hidden=true;
+  const bill=measureBuild(d,line);
+  const { q, ready, runs, surface, pathKey, review, before, share, shifted, works, reserved, credit, wet, sum, adds, newKm, instant, slow, months }=bill;
+  ui.review=review;
+  showSurvey(d,bill);
+  if (d.via.length) inspectMove(d.via.at(-1));
   const plan = ready
     ? [d.points.flat().join(), d.mode, d.kinds.join(), sum.toFixed(3)].join("|")
     : "";
@@ -3888,6 +4176,12 @@ function build() {
           )
           .join("") +
         "</div>") +
+    (d.mode < 2 ?
+      '<div class="busRoute"><label for="busPolicy">Road routing</label><select id="busPolicy">'+
+      ["fastest","local","express","manual"].map(k=>'<option value="'+k+'" '+((d.policy||"fastest")===k?'selected':'')+'>'+k[0].toUpperCase()+k.slice(1)+'</option>').join("")+
+      '</select></div><small>'+(d.policy==="manual"?"Tap roads to set waypoints between stops.":"Highways and ramps allowed · stops on streets")+'</small>'+
+      (ready?row("Highway travel",q.highway.toFixed(1)+" km · "+Math.round(q.times.at(-1))+" min total"):"")
+      :"")+
     (d.mode >= 2
       ? '<small>Stretch</small><div class="pair methods">' +
         button("autoWay", "Auto <small>cheapest</small>", d.auto !== false ? "active" : "") +
@@ -4055,6 +4349,28 @@ function build() {
       ? " Construction can change at any station; going into a tunnel needs a portal."
       : "") +
     "</p>";
+  if ($("busPolicy")) $("busPolicy").onchange=e=>{
+    d.policy=e.target.value; ui.confirm=""; save(); update();
+  };
+  if(d.mode>=2 && d.auto===false && d.method!=="surface"){
+    const [lo, hi] = rangeOf[d.method];
+    $("autoWay").parentElement.insertAdjacentHTML("afterend",
+      '<label class="elevation">Next stretch <input type="range" id="elevation"><b id="heightValue"></b></label>');
+    const slider = $("elevation");
+    slider.min = lo;
+    slider.max = hi;
+    slider.value = d.nextHeight ?? levels[d.method];
+    $("heightValue").textContent = signedHeight(slider.valueAsNumber);
+    $("elevation").oninput=e=>{
+      d.nextHeight=+e.target.value;
+      $("heightValue").textContent=signedHeight(d.nextHeight);
+    };
+    $("elevation").onchange=()=>{save();update();};
+  }
+  if(ready){
+    appendPanel('<button id="exportTrack">Export alignment · GeoJSON</button>');
+    on("exportTrack",exportAlignment);
+  }
   if(ready && !line && !viewing) appendPanel('<button id="saveStudy" disabled>Save comparison</button> <button id="compareStudy">Projects · '+(s.alternatives?.length||0)+'/3</button>');
   if($("compareStudy"))on("compareStudy",()=>office("Projects"));
   if (credit) appendPanel('<p>Reserved land already owned · '+money(credit)+' not charged</p>');
@@ -4170,6 +4486,7 @@ function build() {
   if (d.mode >= 2) {
     on("autoWay", () => {
       d.auto = true;
+      delete d.nextHeight;
       save();
       update();
     });
@@ -4180,6 +4497,7 @@ function build() {
         if (k === d.method && d.auto === false) return;
         d.auto = false;
         d.method = k;
+        delete d.nextHeight;
         ui.confirm = "";
         const last = ui.lastWays;
         if (last && d.legs.at(-1) === last.leg) {
@@ -4187,7 +4505,7 @@ function build() {
             b = last.leg.at(-1),
             w = pick(last.ways.filter((v) => v.kind === k)),
             leg = w ? w.leg : [a, b];
-          if (crossesSite(curve(leg, d.mode))) conflict("Track conflicts with a project. Bend around it.");
+          if (crossesSite(curve(leg, d.mode), k)) conflict("Track conflicts with a project. Bend around it.");
           else if (blocked([curve(leg, d.mode)], d.mode, k)) notify(why(blocked([curve(leg, d.mode)], d.mode, k), d.mode));
           else {
             d.legs[d.legs.length - 1] = leg;
@@ -4240,6 +4558,7 @@ function build() {
   if (ready)
     on("open", () => {
       if (!readFare("ticket", d)) return;
+      if(q.steep.length && (!line || JSON.stringify(q.steep)!==JSON.stringify(before.steep))) return notify("Not enough room for the ramp. Move the station or adjust height.");
       const wide = (d.legs || []).map((leg, i) => blocked([curve(leg, d.mode)], d.mode, kindAt(d, i))).find((r) => r?.[0] === "water");
       if (wide) return notify(why(wide, d.mode));
       if (review && grounded(d).some((t) => crossesSite(t, "surface")))
@@ -4276,6 +4595,7 @@ function build() {
         if (!adds) {
           delete line.kept;
           Object.assign(line, {
+            design: d.design, policy:d.policy,
             points: d.points,
             legs: d.legs,
             kinds: d.kinds.slice(),
@@ -4286,6 +4606,7 @@ function build() {
           sound.play("update");
         } else {
           const w = startWork(s, {
+            design: d.design, policy:d.policy,
             points: d.points,
             legs: d.legs,
             kinds: d.kinds,
@@ -6528,6 +6849,7 @@ function dropBridges(site) {
   });
 }
 function panel() {
+  clearSurvey();
   ui.review = null;
   ui.cursor = null;
   timing?.update();
@@ -6667,7 +6989,8 @@ function trackAt(sp, px) {
       l.legs?.length === l.points.length - 1
         ? l.legs
         : l.points.slice(1).map((q, i) => [l.points[i], q]);
-    legs.forEach((leg, i) => {
+    legs.forEach((raw, i) => {
+      const leg = curve(raw, l.mode);
       for (let j = 1; j < leg.length; j++) {
         const g = toLeg(w, leg[j - 1], leg[j]);
         if (g < gap) ((gap = g), (best = { l, i }));
@@ -6692,7 +7015,7 @@ function depthAt(sp, x, y, px) {
     " · " +
     names[k] +
     " <b>" +
-    level(k) +
+    signedHeight(heightAt(hit.l,hit.i)).replace("-", "−") +
     "</b>";
   tag.classList.toggle("under", below(k));
   tag.style.left = x + 16 + "px";
@@ -6997,7 +7320,10 @@ function pointers() {
       );
     } else if (holding) {
       if (distance(start, p) > 4) moved = true;
-      if (moved) moveBend(holding, map.world(p));
+      if (moved) {
+        moveBend(holding,map.world(p));
+        inspectMove(holding.end!=null ? map.world(p) : d.via.at(-1));
+      }
     } else if (lotHold) {
       if (distance(start, p) > 4) moved = true;
       if (moved) lotDrag(lotHold, p);
@@ -7060,6 +7386,13 @@ function pointers() {
     if (e.pointerType === "mouse") $("depth").hidden = true;
     if (!ui.cursor) return;
     ui.cursor = null;
+    $("gain").hidden = true;
+    ui.hovered=null;
+    if (ui.tab===0 && d.points.length) {
+      clearSurvey();
+      showSurvey(d,measureBuild(d,edited()));
+      if (d.via.length) inspectMove(d.via.at(-1));
+    }
     map.render();
   };
   // Right-click a corner of the lot being shaped to remove it.

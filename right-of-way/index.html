@@ -14,6 +14,7 @@
     <link rel="stylesheet" href="demand.css" />
     <link rel="stylesheet" href="property.css" />
     <link rel="stylesheet" href="service.css" />
+    <link rel="stylesheet" href="engineering.css" />
   </head>
   <body>
     <section id="menu"></section>
@@ -65,6 +66,14 @@
         id="map"
         aria-label="Central Texas map. Drag to pan, scroll to zoom, click to place."
       ></canvas>
+      <div id="railCard" hidden>
+        <div class="surveyHead"><b id="surveyLabel"></b><span id="surveyLength"></span><strong id="surveyTotal"></strong></div>
+        <div class="surveyHead"><span id="surveyImpact"></span><span id="surveyCurve"></span>
+          <button id="profileSwitch" aria-expanded="false">Profile ↕</button></div>
+        <div id="surveyDetail"></div>
+        <div id="surveyProfile" hidden><svg id="sectionGraph" viewBox="0 0 480 104" preserveAspectRatio="none" aria-label="Track elevation and ground profile"></svg>
+        <span id="gradeLimit"></span></div>
+      </div>
       <aside>
         <nav id="tabs"></nav>
         <section id="panel"></section>

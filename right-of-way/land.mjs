@@ -404,6 +404,11 @@ export function impact(path, rail, db, cleared, street = null, beside = null) {
       if (!cleared.has(v.id) && overlaps(path, v.ring)) hits.set(v.id, v);
     });
   }
+  return appraise(hits, land);
+}
+
+// Adjacent stretches can affect the same building. Charge once per footprint.
+export function appraise(hits, land) {
   let improvements = 0,
     clear = 0,
     floor = 0;
