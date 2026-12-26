@@ -62,7 +62,7 @@ import {
 } from "./corridors.mjs";
 import { compare, reach as jobsWithin } from "./reach.mjs";
 import { createTiming } from "./timing.mjs";
-import { TARMAC, aeroways, airports as airportsList, airsideAt, airportGrounds, apronAt, blocked as airBlocked, buildAirside, gatherJobs, runwayAt, setAeroways, why as airWhy } from "./airports.mjs";
+import { resolveEntrances, terminalStop, roadConflict, TARMAC, aeroways, airports as airportsList, airsideAt, airportGrounds, apronAt, blocked as airBlocked, buildAirside, gatherJobs, runwayAt, setAeroways, why as airWhy } from "./airports.mjs";
 import { waterBlock, waterCost, waterWhy } from "./water.mjs";
 import { pick, track as trackOf, withBought } from "./ways.mjs";
 import { below, kindAt, kindsOf, levels, names, ramps, summary, tidy } from "./depth.mjs";
@@ -672,8 +672,6 @@ async function start() {
   data = census(zones, od, others);
   // The packed links (data.packed) replace the raw pairs, here and in the worker.
   od = null;
-  // Airport jobs sit at the terminal, not between the runways (airports.mjs).
-  gatherJobs(zones, data.home, data.work);
   $("source").innerHTML = mapArea
     ? '<a href="https://lehd.ces.census.gov/data/">US Census LODES 8</a> · 2022 JT01 primary jobs. ' +
       num(data.total) +
@@ -725,6 +723,8 @@ async function start() {
   s.cleared = [...cleared];
   mapLayers = { ...base, ...streetMap };
   airfields();
+  resolveEntrances(roads);
+  gatherJobs(zones, data.home, data.work);
   splitOld();
   map = createMap(canvas, mapLayers, data, s, ui);
   if (watching) ui.spike = spike;
@@ -779,7 +779,7 @@ let sim = null,
 function worker() {
   if (!mapArea) return new Worker(new URL("simulation.mjs", import.meta.url), { type: "module" });
   const w = new Worker(new URL("area-worker.mjs", import.meta.url), { type: "module" });
-  w.postMessage({ kind: "area", area: mapArea });
+  w.postMessage({ kind: "area", area: { ...mapArea, airports: airportsList } });
   return w;
 }
 // One more forecast worker with the data and owned corridors loaded.
@@ -2931,6 +2931,8 @@ function bend(p) {
     const node = roads.snap(p, 180, d.mode < 3 ? s.owned : null);
     if (node < 0) return notify("Bend on a street · buses follow roads.");
     pos = roads.point(node);
+    const obstacle = roadConflict(pos, pos);
+    if (obstacle) return notify(why(obstacle, d.mode));
     if (distance(pos, from) < 1) return;
   } else {
     // With real rail shown, a bend near it lands on the track, and the route
@@ -3467,9 +3469,11 @@ function selectStation(p) {
     .sort((a, b) => distance(p, a.p) - distance(p, b.p))[0];
   if (ui.erasing) return eraseStation(found);
   if (ui.placing) {
-    const node = roads.snap(p, 180, s.owned, true);
+    const curb = routed() ? terminalStop(roads, p, s.owned) : null;
+    if (curb === -1) return notify("No connected curb in unlocked districts. Try the airport access road.");
+    const node = curb ?? roads.snap(p, 180, s.owned, true);
     const nearestRoad = routed() ? roads.snap(p, 18, s.owned) : -1;
-    if (nearestRoad >= 0 && !roads.canStop(nearestRoad))
+    if (curb == null && nearestRoad >= 0 && !roads.canStop(nearestRoad))
       return notify("Highway · place the stop on a connecting street.");
     if (routed() && node < 0)
       return notify("Place a stop within 180 m of a road.");

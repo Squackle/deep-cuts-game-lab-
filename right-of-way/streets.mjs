@@ -1,3 +1,4 @@
+import { roadConflict, roadZone } from "./airports.mjs";
 import { tile } from "./engine.mjs";
 // Endpoints share TIGER node IDs. Crossing geometry alone does not create a junction.
 // Every point along a street is a node (so a stop can snap anywhere on it),
@@ -123,7 +124,7 @@ export function streets(buffer, restricted = null) {
       }
   }
   const canStop = i => i >= 0 && !(flags[i] & 4 && !(flags[i] & 8));
-  function snap([a, b], limit = 160, owned = null, stop = false) {
+  function snap([a, b], limit = 160, owned = null, stop = false, accept = null) {
     let best = -1,
       dist = limit * limit;
     each(a, b, limit, (i) => {
@@ -131,7 +132,7 @@ export function streets(buffer, restricted = null) {
       const dx = x[i] - a;
       if (dx * dx > dist) return;
       const d = dx * dx + (y[i] - b) ** 2;
-      if (d <= dist && (!owned || owned.includes(tile(point(i))))) {
+      if (d <= dist && (!owned || owned.includes(tile(point(i)))) && (!accept || accept(point(i), i))) {
         best = i;
         dist = d;
       }
@@ -233,6 +234,7 @@ export function streets(buffer, restricted = null) {
         side = a < junctions ? 2 : 0;
       const f = side ? 0 : flags[a] & 3,
         p = f ? pieceOf(a) : -1;
+      const zone = policy && roadZone(x[a], y[a]);
       while (side < 2 || e >= 0) {
         const hwy = side < 2 ? flags[a] & 4 : fastEdges?.[e];
         let b;
@@ -241,6 +243,9 @@ export function streets(buffer, restricted = null) {
         else (b = dest[e]), (e = next[e]);
         const d = cost + dist(a, b) * (hwy ? weight : 1);
         if (d >= (stamps[b] === now ? lengths[b] : Infinity) || (owned && !owned.includes(tile(point(b))))) continue;
+        // Policies are used by road services. Unweighted searches also
+        // serve cut-and-cover rail, which may pass under an airport.
+        if (zone && roadConflict(point(a), point(b), zone)) continue;
         stamps[b] = now;
         lengths[b] = d;
         parent[b] = a;
@@ -250,5 +255,23 @@ export function streets(buffer, restricted = null) {
     }
     return null;
   }
-  return { snap, point, route, near, canStop };
+  // Airport loops can be disconnected or cut off by an apron. Only
+  // search the local graph on a terminal tap, never during rendering.
+  function accessStop(center, reach, owned, eligible) {
+    const isolated = new Set();
+    function connected(p, start) {
+      if (isolated.has(start) || !eligible(p)) return false;
+      const seen = new Set([start]);
+      for (const a of seen) {
+        if (Math.hypot(x[a]-center[0], y[a]-center[1]) > reach * 2) return true;
+        around(a, b => {
+          if (!seen.has(b) && !roadConflict(point(a), point(b))) seen.add(b);
+        });
+      }
+      for (const id of seen) isolated.add(id);
+      return false;
+    }
+    return snap(center, reach, owned, true, connected);
+  }
+  return { snap, point, route, near, canStop, accessStop };
 }
