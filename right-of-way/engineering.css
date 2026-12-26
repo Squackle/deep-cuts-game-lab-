@@ -1,0 +1,135 @@
+#railCard {
+  position: absolute;
+  bottom: 88px;
+  left: calc(50% + 140px);
+  transform: translateX(-50%);
+  width: min(492px, calc(100% - 390px));
+  border: 1px solid #abc8bf;
+  background: #fffefa;
+  color: #183c43;
+  border-radius: 14px;
+  padding: 12px 16px;
+  box-shadow: var(--shadow);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+#railCard[hidden],
+#railCard [hidden],
+body.folded #railCard {
+  display: none;
+}
+.surveyHead,
+.busRoute,
+.elevation {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  justify-content: space-between;
+}
+#surveyLabel {
+  font-size: 10px;
+  letter-spacing: 1.4px;
+  text-transform: uppercase;
+  color: #00765a;
+}
+#surveyTotal {
+  font-size: 19px;
+  margin-left: auto;
+}
+#surveyImpact {
+  font-weight: 700;
+}
+#surveyCurve {
+  font-size: 12px;
+}
+#railCard .danger {
+  color: #b43122;
+}
+#surveyDetail,
+#gradeLimit {
+  color: #536e74;
+  font-size: 11px;
+  line-height: 1.6;
+}
+#surveyDetail {
+  border-top: 1px solid #d8e3de;
+  padding-top: 5px;
+  margin-top: 6px;
+}
+#profileSwitch {
+  pointer-events: auto;
+  font-size: 12px;
+  padding: 5px 9px;
+  margin-left: auto;
+}
+#sectionGraph {
+  width: 100%;
+  height: 108px;
+  display: block;
+  touch-action: none;
+  pointer-events: auto;
+}
+#sectionGraph circle[data-leg] {
+  cursor: ns-resize;
+}
+.busRoute,
+.elevation {
+  font-size: 13px;
+  font-weight: bold;
+  margin: 10px 0;
+}
+.busRoute select {
+  font: inherit;
+  color: inherit;
+  background: #f1f6f3;
+  border: 1px solid #b9ccc8;
+  padding: 7px;
+  border-radius: 8px;
+}
+.elevation input {
+  width: 44%;
+  accent-color: #008269;
+}
+#exportTrack {
+  margin-top: 8px;
+}
+@media (max-width: 760px) {
+  #railCard {
+    left: 8px;
+    top: 64px;
+    bottom: auto;
+    width: calc(100% - 16px);
+    transform: none;
+    padding: 7px 10px;
+    font-size: 11px;
+  }
+  #surveyTotal {
+    font-size: 16px;
+  }
+  #surveyDetail {
+    display: none;
+  }
+  #sectionGraph {
+    height: 78px;
+  }
+  #surveyCurve,
+  #gradeLimit {
+    font-size: 10px;
+  }
+  .surveyHead {
+    gap: 4px;
+  }
+}
+@media (max-width: 760px) {
+  #railCard:not([hidden]) ~ #goal,
+  #railCard:not([hidden]) ~ #reach {
+    display: none;
+  }
+  .surveyHead {
+    flex-wrap: wrap;
+  }
+  #surveyCurve {
+    margin-left: auto;
+  }
+}

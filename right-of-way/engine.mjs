@@ -1,3 +1,4 @@
+import { hasTerrain } from "./terrain.mjs";
 import { historicalCost, observedFor } from "./observed.mjs";
 import { area } from "./area.mjs";
 import { at as platformAt, longFleet, standbyCost, stationRadius, transferWait } from "./service-rules.mjs";
@@ -10,7 +11,7 @@ import { cycleOf, every, vehicles } from "./fleet.mjs";
 import { airports, air, daily } from "./airports.mjs";
 import { prices } from "./fares.mjs";
 import { breaks, crowd, full, night } from "./rush.mjs";
-import { changes, kindAt, levels as depthOf, ramps } from "./depth.mjs";
+import { designAt, heightAt, changes, kindAt, levels as depthOf, ramps } from "./depth.mjs";
 import { works as groundWorks } from "./terrain.mjs";
 import { region } from "./region.mjs";
 import { curve, slowdown } from "./curves.mjs";
@@ -207,7 +208,7 @@ export function quote(line, owned) {
     legKm = [],
     mine = new Set(owned);
   // Rail runs the curves fitted to its bends, slowing for tight ones.
-  let lost = 0, dwellSaved = 0, dispatch = 0;
+  let highway = 0, lost = 0, dwellSaved = 0, dispatch = 0;
   if (line.platforms) {
     for (const p of points) if (platformAt(line, p)?.pulse) dispatch += 0.006;
   }
@@ -219,7 +220,13 @@ export function quote(line, owned) {
       lost += slowdown(legs[i - 1], cruise).lost;
     }
     const kind = kindAt(line, i - 1),
-      rate = rateOf(kind),
+      height = mode >= 2 ? heightAt(line, i-1) : 0,
+      // Deeper shafts and excavation. Elevated pier height is priced
+      // against actual ground by terrain. Flat maps use the same 3%/m.
+      extra = kind === "deep" || kind === "cut"
+        ? Math.max(0, Math.abs(height) - Math.abs(depthOf[kind])) * guideway[kind] * 0.03
+        : kind === "elevated" && !hasTerrain() ? Math.max(0,height-8) * guideway.elevated * 0.03 : 0,
+      rate = rateOf(kind) + extra,
       // Rail along an old corridor you own needs no rights or districts; at
       // surface level the graded bed is there too, so the base track costs
       // less, and light rail or regional track carries freight at night.
@@ -228,7 +235,7 @@ export function quote(line, owned) {
     // The ground: fill, cuts, viaducts and tunnels where hills and valleys
     // are steeper than its trains climb (terrain.mjs).
     if (mode >= 2) {
-      const g = groundWorks(leg, kind, mode, guideway);
+      const g = groundWorks(leg, kind, mode, guideway, height);
       if (g.cost) {
         track += g.cost;
         usTrack += g.cost * usTrackOf(mode, kind);
@@ -271,7 +278,8 @@ export function quote(line, owned) {
       if (platformAt(line, points[i - 1])?.level) dwellSaved += dwell * 0.15;
       if (platformAt(line, points[i])?.level) dwellSaved += dwell * 0.15;
     }
-    times.push((km * 60) / cruise + i * dwell + lost - dwellSaved);
+    if (mode < 2) highway += Math.min(km-before, Math.max(0, designAt(line,i-1)?.highway || 0));
+    times.push(((km-highway)*60)/cruise + highway*60/80 + i*dwell + lost - dwellSaved);
   }
   let stations = 0,
     usStations = 0;
@@ -322,6 +330,7 @@ export function quote(line, owned) {
       tune.cost;
   return {
     km,
+    highway,
     rate,
     station,
     times,
