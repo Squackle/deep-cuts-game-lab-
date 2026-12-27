@@ -14,6 +14,7 @@ const games = new Map([
   ["ARCHEMANCY", "/archemancy/"],
   ["Mana Legends", "/mana-legends/"],
   ["Right of Way", "/right-of-way/"],
+  ["Austin Below", "/austin-below/"],
 ]);
 let browser;
 before(async () => {
@@ -29,7 +30,7 @@ for (const [name, width, height, mobile] of [
   ["mobile", 390, 844, true],
   ["short-phone", 360, 540, true],
 ]) {
-  test(name + " catalog renders seven covers and opens Mana Legends", { timeout: 45000 }, async () => {
+  test(name + " catalog renders eight covers and plays Mana Legends and Austin Below", { timeout: 85000 }, async () => {
     const context = await browser.newContext({ viewport: { width, height }, isMobile: mobile, hasTouch: mobile, reducedMotion: "reduce" });
     context.setDefaultTimeout(10000);
     try {
@@ -57,7 +58,7 @@ for (const [name, width, height, mobile] of [
         }, games.size);
         const bounds = await page.evaluate(() => ({
           width: document.documentElement.scrollWidth,
-          tileBottom: document.querySelector(".game-transit").getBoundingClientRect().bottom,
+          tileBottom: document.querySelector(".game-austin").getBoundingClientRect().bottom,
           footerTop: document.querySelector(".lab-footer").getBoundingClientRect().top,
         }));
         assert.ok(bounds.width <= width, "No catalog horizontal overflow");
@@ -89,6 +90,35 @@ for (const [name, width, height, mobile] of [
       await page.getByRole("button", { name: "Settings", exact: true }).click();
       assert.equal(await page.getByRole("checkbox", { name: "Sound effects" }).isChecked(), true, "New players start with sound on (2.14.0)");
       await page.getByRole("button", { name: "Close", exact: true }).click();
+      await page.goto(origin + "/");
+      await page.getByRole("link", { name: "Playtest Austin Below", exact: true }).click();
+      await page.waitForURL(origin + "/austin-below/");
+      assert.equal(await page.title(), "Austin Below · Game Lab");
+      const tools = page.getByRole("navigation", { name: "Map construction tools" });
+      const seaholm = page.getByRole("button", { name: "Select Seaholm" });
+      const congress = page.getByRole("button", { name: "Select Congress" });
+      await tools.getByRole("button", { name: /Station/ }).click();
+      await seaholm.click();
+      await congress.click();
+      await page.getByRole("button", { name: /Vendor floor/ }).click();
+      await tools.getByRole("button", { name: /Tunnel/ }).click();
+      if (mobile) {
+        await seaholm.tap();
+        await congress.tap();
+      } else {
+        await seaholm.dragTo(congress);
+      }
+      await page.getByText("Mint Line is open.", { exact: false }).waitFor();
+      await page.getByRole("button", { name: "Triple speed" }).click();
+      await page.getByText("Complete", { exact: true }).waitFor({ timeout: 21000 });
+      assert.ok(Number(await page.locator("#trips").textContent()) >= 40);
+      assert.ok(Number.parseInt(await page.locator("#vendor-count").textContent(), 10) >= 12);
+      await page.getByRole("button", { name: "Surface", exact: true }).click();
+      await page.getByRole("button", { name: "Cutaway", exact: true }).click();
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      if (artifactDir) await page.screenshot({ path: join(artifactDir, name + "-austin-below.png"), fullPage: true });
+      await page.reload();
+      await page.getByText("Complete", { exact: true }).waitFor();
       assert.deepEqual(errors, [], "Catalog and game boot without runtime errors");
     } finally {
       await context.close();

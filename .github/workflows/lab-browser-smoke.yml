@@ -11,6 +11,7 @@ on:
       - 'stackbreaker/**'
       - 'mana-heist/**'
       - 'mana-legends/**'
+      - 'austin-below/**'
       - 'scripts/lab-catalog-browser.mjs'
       - 'graftbound/**'
       - 'archemancy/**'
