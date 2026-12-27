@@ -94,7 +94,7 @@ for (const [name, width, height, mobile] of [
       await page.getByRole("link", { name: "Playtest Austin Below", exact: true }).click();
       await page.waitForURL(origin + "/austin-below/");
       assert.equal(await page.title(), "Austin Below · Game Lab");
-      await page.getByText("ALPHA 0.2.1", { exact: true }).waitFor();
+      await page.getByText("ALPHA 0.3", { exact: true }).waitFor();
       assert.equal(await page.locator("#debt").textContent(), "$5.20M");
       const button = name => page.getByRole("button", { name, exact: true });
       await button("Fit map").click();
@@ -121,27 +121,47 @@ for (const [name, width, height, mobile] of [
       await button("Zoom out").click();
       await button("Fit map").click();
 
-      await pick(3, 15);
-      const occupiedParcel = page.getByRole("button", { name: /^Buy / });
-      await occupiedParcel.click();
-      await button("Demolish existing building").click();
-      await button("Compact tower · up to 5 floors").waitFor();
-
+      await button("Stations").click();
+      await page.getByText(/Metro permit · 0\/6 floors/).waitFor();
       await pick(4, 16);
       await button("Buy Seaholm").click();
       await button("Compact tower · up to 5 floors").click();
+      await page.getByRole("heading", { name: "Seaholm Tower", exact: true }).waitFor();
+
       await button("Add apartments").click();
-      await button("Stations").click();
+      await button("Close tower panel").click();
+      await button("Floor 1, Apartments, vacant").click();
+      await button("Lease floor 1").click();
+      await button("Roof, add floor").click();
+      await button("Add offices").click();
+      await button("Building manager").click();
+      await button("Hire building manager").click();
+      await button("Maintenance budget $120k").click();
+
+      await button("Build floor").click();
+      await button("Add retail").click();
+      await button("Add offices").click();
+      await button("Add apartments").click();
+      await button("Tower utilities").click();
+      await button("Add power").click();
+      await button("Add water").click();
+      await button("Add elevator").click();
+      await button("Triple speed").click();
+      await page.getByText("Metro permit earned. Build a station from the city map.", { exact: true }).waitFor();
+      await button("Close tower panel").click();
+      if (artifactDir) await page.screenshot({ path: join(artifactDir, name + "-austin-tower.png") });
+      await button("Back to city map").click();
+
+      await pick(4, 16);
+      await pick(4, 16);
+      await page.getByRole("heading", { name: "Seaholm Tower", exact: true }).waitFor();
+      await button("Tower metro access").click();
+      await button("Open station tools at this tower").click();
       await button("Build street entrance").click();
-      await button("Build covered entrance").click();
-      await button("Build station parking").click();
-      for (const [x, y, name] of [[12, 16, "South Congress"], [12, 12, "Frost Plaza"]]) {
-        await pick(x, y);
-        await button("Buy " + name).click();
-        await button("Build street entrance").click();
-      }
+      await pick(12, 16);
+      await button("Buy South Congress").click();
+      await button("Build street entrance").click();
       await button("Basement 1").click();
-      await button("Build B1 concourse").click();
       for (const [x, y] of [[4, 16], [12, 16]]) {
         await pick(x, y, 1);
         await button("Build B1 concourse").click();
@@ -152,27 +172,16 @@ for (const [name, width, height, mobile] of [
       await pick(8, 16, 1);
       await pick(12, 16, 1);
       await button("Mint Line, basement 1, 2 stations").waitFor();
-
-      await button("Stations").click();
-      await button("Build escalators").click();
-      await button("Extend platform").click();
-      await button("Basement 2").click();
-      for (const [x, y] of [[12, 16], [12, 12]]) {
-        await pick(x, y, 2);
-        await button("Build B2 concourse").click();
-        await button("Build north–south platform").click();
-      }
-      await button("Draw tunnels").click();
-      await pick(12, 16, 2);
-      await pick(12, 12, 2);
-      await button("Cedar Line, basement 2, 2 stations").waitFor();
-      await button("Show other track levels").click();
-      await button("Triple speed").click();
       await page.waitForFunction(() => Number(document.querySelector("#trips").textContent) > 0, {}, { timeout: 22000 });
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
       if (artifactDir) await page.screenshot({ path: join(artifactDir, name + "-austin-below.png") });
       await page.reload();
-      await button("Cedar Line, basement 2, 2 stations").waitFor();
+      await button("Mint Line, basement 1, 2 stations").waitFor();
+      await button("Fit map").click();
+      await pick(4, 16);
+      await button("Open Seaholm tower").click();
+      await button("Building manager").click();
+      await button("Dismiss manager").waitFor();
       await button("How to play").click();
       const legacy = page.getByRole("link", { name: "Play Alpha 0.1" });
       await legacy.click();

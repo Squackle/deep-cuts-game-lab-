@@ -61,11 +61,13 @@ test('all dry city grid lots are buyable except civic grounds, with demolition r
   assert.equal(buildOnLot(state, occupied.id, 'demolish').ok, true);
   assert.equal(state.cash, initial - occupied.existing.removal);
   assert.equal(buildOnLot(state, occupied.id, 'demolish').ok, false);
+  state.progress.portfolio = true;
   assert.equal(buildOnLot(state, occupied.id, 'tower', 'compact').ok, true);
 });
 
 test('station upgrades require their respective modules and retain existing sandbox saves', () => {
   const base = newSandbox();
+  base.progress.metro = true;
   const id = 'library';
   for (const what of ['parcel', 'entrance']) assert.equal(buildOnLot(base, id, what).ok, true);
   const state = loadSandbox(JSON.stringify(base));
