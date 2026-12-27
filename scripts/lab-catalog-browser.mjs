@@ -30,7 +30,7 @@ for (const [name, width, height, mobile] of [
   ["mobile", 390, 844, true],
   ["short-phone", 360, 540, true],
 ]) {
-  test(name + " catalog renders eight covers and plays Mana Legends and Austin Below", { timeout: 85000 }, async () => {
+  test(name + " catalog renders eight covers and plays Mana Legends and Austin Below", { timeout: 110000 }, async () => {
     const context = await browser.newContext({ viewport: { width, height }, isMobile: mobile, hasTouch: mobile, reducedMotion: "reduce" });
     context.setDefaultTimeout(10000);
     try {
@@ -94,31 +94,78 @@ for (const [name, width, height, mobile] of [
       await page.getByRole("link", { name: "Playtest Austin Below", exact: true }).click();
       await page.waitForURL(origin + "/austin-below/");
       assert.equal(await page.title(), "Austin Below · Game Lab");
-      const tools = page.getByRole("navigation", { name: "Map construction tools" });
-      const seaholm = page.getByRole("button", { name: "Select Seaholm" });
-      const congress = page.getByRole("button", { name: "Select Congress" });
-      await tools.getByRole("button", { name: /Station/ }).click();
-      await seaholm.click();
-      await congress.click();
-      await page.getByRole("button", { name: /Vendor floor/ }).click();
-      await tools.getByRole("button", { name: /Tunnel/ }).click();
-      if (mobile) {
-        await seaholm.tap();
-        await congress.tap();
-      } else {
-        await seaholm.dragTo(congress);
+      await page.getByText("ALPHA 0.2", { exact: true }).waitFor();
+      assert.equal(await page.locator("#debt").textContent(), "$5.20M");
+      const button = name => page.getByRole("button", { name, exact: true });
+      await button("Fit map").click();
+      const city = page.locator("#city");
+      const box = await city.boundingBox();
+      const scale = Math.min(box.width / 1710, box.height / 941);
+      const pick = async (x, y, depth = 0, quarter = 0) => {
+        const dx = x + .5 - 10;
+        const dy = y + .5 - 11;
+        const [u, v] = quarter === 1 ? [dy, -dx] : [dx, dy];
+        const px = box.x + box.width / 2 + (u - v) * 40 * scale;
+        const py = box.y + box.height * .51 + ((u + v) * 19 + depth * 20) * scale;
+        if (mobile) await page.touchscreen.tap(px, py);
+        else await page.mouse.click(px, py);
+      };
+
+      await button("Rotate right").click();
+      await pick(5, 3, 0, 1);
+      await button("Buy West Campus").waitFor();
+      await button("Close selected parcel").click();
+      await button("Fit map").click();
+      await button("Zoom in").click();
+      await button("Zoom out").click();
+      await button("Fit map").click();
+
+      await pick(4, 16);
+      await button("Buy Seaholm").click();
+      await button("Compact tower · up to 5 floors").click();
+      await button("Add apartments").click();
+      await button("Stations").click();
+      await button("Build street entrance").click();
+      for (const [x, y, name] of [[12, 16, "South Congress"], [12, 12, "Frost Plaza"]]) {
+        await pick(x, y);
+        await button("Buy " + name).click();
+        await button("Build street entrance").click();
       }
-      await page.getByText("Mint Line is open.", { exact: false }).waitFor();
-      await page.getByRole("button", { name: "Triple speed" }).click();
-      await page.getByText("Complete", { exact: true }).waitFor({ timeout: 21000 });
-      assert.ok(Number(await page.locator("#trips").textContent()) >= 40);
-      assert.ok(Number.parseInt(await page.locator("#vendor-count").textContent(), 10) >= 12);
-      await page.getByRole("button", { name: "Surface", exact: true }).click();
-      await page.getByRole("button", { name: "Cutaway", exact: true }).click();
+      await button("Basement 1").click();
+      await button("Build B1 concourse").click();
+      for (const [x, y] of [[4, 16], [12, 16]]) {
+        await pick(x, y, 1);
+        await button("Build B1 concourse").click();
+        await button("Build east–west platform").click();
+      }
+      await button("Draw tunnels").click();
+      await pick(4, 16, 1);
+      await pick(8, 16, 1);
+      await pick(12, 16, 1);
+      await button("Mint Line, basement 1, 2 stations").waitFor();
+
+      await button("Stations").click();
+      await button("Basement 2").click();
+      for (const [x, y] of [[12, 16], [12, 12]]) {
+        await pick(x, y, 2);
+        await button("Build B2 concourse").click();
+        await button("Build north–south platform").click();
+      }
+      await button("Draw tunnels").click();
+      await pick(12, 16, 2);
+      await pick(12, 12, 2);
+      await button("Cedar Line, basement 2, 2 stations").waitFor();
+      await button("Show other track levels").click();
+      await button("Triple speed").click();
+      await page.waitForFunction(() => Number(document.querySelector("#trips").textContent) > 0, {}, { timeout: 22000 });
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-      if (artifactDir) await page.screenshot({ path: join(artifactDir, name + "-austin-below.png"), fullPage: true });
+      if (artifactDir) await page.screenshot({ path: join(artifactDir, name + "-austin-below.png") });
       await page.reload();
-      await page.getByText("Complete", { exact: true }).waitFor();
+      await button("Cedar Line, basement 2, 2 stations").waitFor();
+      await button("How to play").click();
+      const legacy = page.getByRole("link", { name: "Play Alpha 0.1" });
+      await legacy.click();
+      await page.getByRole("heading", { name: "Opening day", exact: true }).waitFor();
       assert.deepEqual(errors, [], "Catalog and game boot without runtime errors");
     } finally {
       await context.close();
