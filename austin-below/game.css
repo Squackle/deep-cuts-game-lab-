@@ -193,3 +193,14 @@ dialog footer button { padding: 7px 11px; background: #31493f; border: 1px solid
   .camera { top: 82px; }
   .bottom { bottom: 6px; }
 }
+
+@media (hover: hover) {
+  .dock .symbol { position: relative; }
+  .dock .symbol::after {
+    content: attr(aria-label); position: absolute; left: 50%; bottom: calc(100% + 10px);
+    transform: translateX(-50%); border: 1px solid var(--border); border-radius: 4px;
+    background: var(--panel-solid); color: var(--ink); padding: 4px 7px;
+    white-space: nowrap; font: 650 .72rem system-ui, sans-serif; opacity: 0; pointer-events: none;
+  }
+  .dock .symbol:hover::after, .dock .symbol:focus-visible::after { opacity: 1; }
+}

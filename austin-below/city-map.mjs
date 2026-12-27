@@ -48,6 +48,10 @@ export function createMap(canvas) {
     return [[dx, dy], [dy, -dx], [-dx, -dy], [-dy, dx]][camera.quarter];
   }
 
+  function centerY() {
+    return frame.height * (frame.width <= 600 && frame.height <= 650 ? .40 : .51);
+  }
+
   function scale() {
     return Math.min(frame.width / 1710, frame.height / 941) * camera.zoom;
   }
@@ -56,13 +60,13 @@ export function createMap(canvas) {
     const [u, v] = rotated(x, y);
     const s = scale();
     return { x: frame.width / 2 + camera.panX + (u - v) * TILE_X * s,
-      y: frame.height * .51 + camera.panY + ((u + v) * TILE_Y - z) * s };
+      y: centerY() + camera.panY + ((u + v) * TILE_Y - z) * s };
   }
 
   function inverse(x, y, z) {
     const s = scale();
     const across = (x - frame.width / 2 - camera.panX) / (TILE_X * s);
-    const forward = (y - frame.height * .51 - camera.panY + z * s) / (TILE_Y * s);
+    const forward = (y - centerY() - camera.panY + z * s) / (TILE_Y * s);
     const u = (across + forward) / 2;
     const v = (forward - across) / 2;
     const [dx, dy] = [[u, v], [-v, u], [-u, -v], [v, -u]][camera.quarter];
@@ -349,9 +353,22 @@ export function createMap(canvas) {
       ctx.setLineDash([]);
       return;
     }
-    line(track, '#0d1d27', Math.max(6, scale() * 19));
-    line(track, color, Math.max(2.2, scale() * 6));
-    line(track, '#f6fbe6c0', Math.max(.65, scale() * 1.3));
+    const s = scale();
+    line(track, '#11232d', Math.max(6, s * 20));
+    for (let i = 1; i < points.length; i++) {
+      const a = points[i - 1];
+      const b = points[i];
+      const dx = b.x - a.x;
+      const dy = b.y - a.y;
+      const length = Math.abs(dx) + Math.abs(dy);
+      const offsets = dx ? [0, .11] : [.11, 0];
+      const along = (fraction, side) => project(a.x + dx * fraction + offsets[0] * side, a.y + dy * fraction + offsets[1] * side, z);
+      line([along(0, -1), along(1, -1)], color, Math.max(1.1, s * 2.5));
+      line([along(0, 1), along(1, 1)], color, Math.max(1.1, s * 2.5));
+      for (let j = .12; j < length; j += .24) {
+        line([along(j / length, -1.32), along(j / length, 1.32)], '#82958bba', Math.max(.65, s * 1.35));
+      }
+    }
   }
 
   function stationAtDepth(state, lot, settings, z) {
@@ -362,6 +379,10 @@ export function createMap(canvas) {
     const platform = level.platform;
     const tint = platform?.line != null ? COLORS[platform.line] : '#b9d2cf';
     slab(x - .40, y - .4, .8, .8, z + 1, '#3b5260', '#90acaf');
+    const shaftX = x + .24;
+    const shaftY = y - .33;
+    block(shaftX, shaftY, .15, .16, z + 1, z + 15, ['#a6bab0', '#527672', '#6d9388'], '#a3c8b078');
+    line([project(shaftX + .09, shaftY + .15, z + 3), project(shaftX + .09, shaftY + .15, z + 13)], '#e4d296', .9);
     if (platform) {
       const alongX = platform.axis === 'x';
       const w = alongX ? 1.06 : .35;
@@ -383,7 +404,13 @@ export function createMap(canvas) {
     for (const item of LANDMARKS) backgroundBuilding(item);
     ctx.globalAlpha = 1;
     const z = -DEPTH * settings.depth;
-    block(0, 0, WIDTH, HEIGHT, z - 9, z, ['#23343c', '#23313c', '#1e2934'], '#7a938d89');
+    block(0, 0, WIDTH, HEIGHT, z - 24, z - 14, ['#203440', '#192a33', '#223741'], '#354650');
+    block(0, 0, WIDTH, HEIGHT, z - 14, z - 8, ['#474947', '#334047', '#3b4b4d'], '#84908a4c');
+    block(0, 0, WIDTH, HEIGHT, z - 8, z, ['#23343c', '#35454c', '#2b3e4a'], '#7a938d89');
+    ctx.globalAlpha = .17;
+    for (const road of ROAD_X) slab(road - .17, 0, .34, LAKE, z + .10, '#769795');
+    for (const road of ROAD_Y) slab(0, road - .17, WIDTH, .34, z + .10, '#769795');
+    ctx.globalAlpha = 1;
     for (let x = 1; x < WIDTH; x++) line([project(x, 0, z), project(x, HEIGHT, z)], '#a5bcb51f');
     for (let y = 1; y < HEIGHT; y++) line([project(0, y, z), project(WIDTH, y, z)], '#a5bcb51f');
     for (const lot of PARCELS) parcelStatus(state, lot, settings);
@@ -403,8 +430,9 @@ export function createMap(canvas) {
         const alongX = pose.axis === 'x';
         const w = alongX ? .43 : .17;
         const d = alongX ? .17 : .43;
-        block(pose.x - w / 2 + (alongX ? shift : 0), pose.y - d / 2 + (alongX ? 0 : shift), w, d, z + 3, z + 11,
-          ['#e5ead1', COLORS[route.id], '#70978f'], '#f1fae8');
+        const car = { x: pose.x - w / 2 + (alongX ? shift : 0), y: pose.y - d / 2 + (alongX ? 0 : shift), w, d };
+        block(car.x, car.y, car.w, car.d, z + 3, z + 11, ['#e5ead1', COLORS[route.id], '#70978f'], '#f1fae8');
+        windows(car, z + 6, z + 8, '#315764', 3);
       }
     }
     if (settings.rail?.length > 1) trackArt(settings.rail, z + 6, settings.railValid ? '#dcf9a3' : '#ffb38c', true);
@@ -467,7 +495,7 @@ export function createMap(canvas) {
     return { cell, id: id ?? PARCELS.find(lot => lot.x === cell.x && lot.y === cell.y)?.id };
   }
 
-  function zoom(factor, x = frame.width / 2, y = frame.height * .51) {
+  function zoom(factor, x = frame.width / 2, y = centerY()) {
     const anchor = inverse(x, y, 0);
     camera.zoom = Math.max(.7, Math.min(5, camera.zoom * factor));
     const here = project(anchor.x, anchor.y);
@@ -476,11 +504,11 @@ export function createMap(canvas) {
   }
 
   function rotate(direction) {
-    const center = inverse(frame.width / 2, frame.height * .51, 0);
+    const center = inverse(frame.width / 2, centerY(), 0);
     camera.quarter = (camera.quarter + direction + 4) % 4;
     const here = project(center.x, center.y);
     camera.panX += frame.width / 2 - here.x;
-    camera.panY += frame.height * .51 - here.y;
+    camera.panY += centerY() - here.y;
   }
 
   function pan(x, y) {

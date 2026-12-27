@@ -101,12 +101,13 @@ for (const [name, width, height, mobile] of [
       const city = page.locator("#city");
       const box = await city.boundingBox();
       const scale = Math.min(box.width / 1710, box.height / 941);
+      const mapCenter = box.height * (box.width <= 600 && box.height <= 650 ? .40 : .51);
       const pick = async (x, y, depth = 0, quarter = 0) => {
         const dx = x + .5 - 10;
         const dy = y + .5 - 11;
         const [u, v] = quarter === 1 ? [dy, -dx] : [dx, dy];
         const px = box.x + box.width / 2 + (u - v) * 40 * scale;
-        const py = box.y + box.height * .51 + ((u + v) * 19 + depth * 20) * scale;
+        const py = box.y + mapCenter + ((u + v) * 19 + depth * 20) * scale;
         if (mobile) await page.touchscreen.tap(px, py);
         else await page.mouse.click(px, py);
       };
