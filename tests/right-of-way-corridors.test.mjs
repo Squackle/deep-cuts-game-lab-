@@ -82,7 +82,12 @@ test("the real corridors include the MoKan between east Austin and Pflugerville"
   setOld(JSON.parse(readFileSync(new URL("../right-of-way/rails.json", import.meta.url))));
   assert.ok(corridors.length >= 20, String(corridors.length));
   const mokan = nearCorridor([8406, -1552], 50).c;
-  assert.ok(mokan.km > 20 && mokan.km < 40, String(mokan.km));
+  const parts = corridors.filter(c => c.legacy === mokan.legacy);
+  const total = parts.reduce((n,c) => n + c.km, 0);
+  assert.ok(total > 20 && total < 40, String(total));
+  assert.ok(parts.every(c => c.km <= 10.001));
+  setBought(["73,4"]);
+  assert.ok(parts.every(owns), "legacy purchase keeps the full Austin corridor");
   assert.match(mokan.name, /Austin/);
   assert.equal(new Set(corridors.map((c) => c.id)).size, corridors.length, "ids are unique");
   assert.equal(new Set(corridors.map((c) => c.name)).size, corridors.length, "names are unique");
@@ -215,5 +220,35 @@ test("freight fees reach the month's money and the books", () => {
   const e = snapshot({ cash: 0, debt: 0, month: 11, lines: [l] }, on);
   assert.ok(e.fr > 0);
   assert.ok(Math.abs(incomeOf(e) - incomeOf({ ...e, fr: 0 }) - e.fr) < 1e-9);
+  reset();
+});
+
+test("buying a stretch keeps branches, nearby lines and the rest of a long alignment separate", () => {
+  const data = {
+    old: {
+      a: [
+        [0, 0, 10000, 0, 35000, 0],
+        [10000, 0, 10000, 7000],
+        [0, 150, 9000, 150],
+      ],
+    },
+  };
+  setOld(data);
+  const pick = (x, y) => nearCorridor([x, y], 1).c;
+  const first = pick(2000, 0);
+  assert.equal(priceOf(first), 10);
+  assert.deepEqual(first.mid, [5000, 0]);
+  assert.equal(corridors.length, 6);
+  assert.equal(new Set(corridors.map((c) => c.id)).size, 6);
+  assert.ok(Math.abs(corridors.reduce((n, c) => n + c.km, 0) - 51) < 1e-6);
+  const other = pick(32000, 0);
+  const ids = [first.id, other.id];
+  setOld(data);
+  setBought(JSON.parse(JSON.stringify(ids)));
+  assert.ok(onMine(2000, 0) && onMine(32000, 0));
+  assert.ok(!onMine(10000, 3000) && !onMine(2000, 150) && !onMine(13000, 0));
+  assert.ok(onMine(9999, 0) && !onMine(10001, 0));
+  setBought([first.legacy]);
+  assert.ok(corridors.every(owns));
   reset();
 });

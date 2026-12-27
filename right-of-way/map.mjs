@@ -1245,8 +1245,13 @@ export function createMap(canvas, geo, data, s, ui) {
     // Price on each picked corridor, at its middle.
     if (railPicks)
       for (const c of corridors)
-        if (railPicks.has(c.id) && !owns(c) && near(c.mid, l, t, r, b, pad))
-          text("$" + priceOf(c) + "M", c.mid, 13, "#8a4a00");
+        if (railPicks.has(c.id) && !owns(c)) {
+          const line = c.lines[0], price = priceOf(c);
+          dot(line.slice(0, 2), 4, "white", "#e07b00", 2);
+          dot(line.slice(-2), 4, "white", "#e07b00", 2);
+          if (near(c.mid, l, t, r, b, pad))
+            text(price < 1 ? "$" + Math.round(price * 1000) + "k" : "$" + +price.toFixed(2) + "M", c.mid, 13, "#8a4a00");
+        }
     // Price on each picked tile once tiles are big enough to read it.
     if (picks?.size && 4000 * z > 56)
       for (const key of picks) {

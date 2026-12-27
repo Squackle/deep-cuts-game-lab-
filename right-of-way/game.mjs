@@ -590,7 +590,8 @@ const stationsTab = createStations({
 let reviewed = "",
   reviewCache = null;
 let daily = null;
-let speed = 0,
+let resumeSpeed = 1,
+  speed = 0,
   results,
   data,
   map,
@@ -2688,6 +2689,7 @@ function play(n) {
     n = 0;
     daily.show();
   }
+  if (n) resumeSpeed = n;
   speed = ui.speed = n;
   // Hyperspeed (watch only): no vehicles or riders, a month as soon as the
   // last one's forecast is back, about 10 a second.
@@ -2704,7 +2706,7 @@ function play(n) {
     .join("");
   ["Pause", "One month every 5 seconds", "One month per second", ...(watching ? ["Hyperspeed"] : [])].forEach(
     (name, i) => {
-      $("sp" + i).title = name;
+      $("sp" + i).title = name + (i === 0 ? " · Space to pause or resume" : "");
       on("sp" + i, () => play(i));
     },
   );
@@ -2809,21 +2811,25 @@ const tell = (text) => (/^Track (conflicts|now crosses)/.test(text) ? conflict :
 // the sandbox and shared views. The worker keeps its own copy.
 let oldNet = null;
 function own() {
+  oldNet = null;
   const ids = sandbox ? "all" : s.rails || [];
   setBought(ids);
   sim?.postMessage({ kind: "bought", ids });
 }
 // The corridor graph, for track that follows a corridor between stations.
 function corridorNet() {
-  if (!oldNet && railData?.old) oldNet = railGraph({ old: railData.old });
+  if (!oldNet && railData?.old) {
+    const owned = corridors.filter(owns).flatMap(c => c.lines);
+    oldNet = railGraph({ old: { owned } });
+  }
   return oldNet;
 }
-// Two stops on the same corridor you own: rail between them follows it.
+// Two stops on connected sections you own: rail between them follows it.
 function corridorTail(from, pos) {
   if (d.mode < 2 || d.via.length) return [];
   const a = nearCorridor(from, 40, true),
     b = a && nearCorridor(pos, 40, true);
-  if (!b || a.c !== b.c || !corridorNet()) return [];
+  if (!b || !corridorNet()) return [];
   const path = follow(oldNet, from, pos, 40);
   return path ? path.map((p) => p.map(Math.round)) : [];
 }
@@ -5141,7 +5147,7 @@ function expand() {
     (s.free ? row("Free tiles", s.free) : "") +
     (corridors.length
       ? row(
-          '<span title="Abandoned rail lines you can buy whole">' + icon(railIcon) + " Old rail</span>",
+          '<span title="Abandoned rail sections you can buy separately">' + icon(railIcon) + " Old rail</span>",
           mine + " / " + corridors.length,
         )
       : "") +
@@ -5169,7 +5175,7 @@ function expand() {
           .map((c) =>
             row(
               '<span class="corridor">' + icon(railIcon) + " " + esc(c.name) + "</span>",
-              c.km.toFixed(0) + " km · " + money(priceOf(c)),
+              (c.km < 1 ? num(c.km * 1000) + " m" : c.km.toFixed(2) + " km") + " · " + money(priceOf(c)),
             ),
           )
           .join("") +
@@ -5182,7 +5188,7 @@ function expand() {
       : "") +
     '<div class="hint">Price: 1.5% of 2024 appraised land value, or $1M per 1,000 residents and jobs if more. Regional and high-speed lines can cross locked tiles with corridor rights; unlock both station areas.' +
     (corridors.length
-      ? " Tap brown dashed old rail to buy a whole corridor at $" +
+      ? " Tap brown dashed rail to select sections up to 10 km. Tap again to remove. $" +
         corridorRate +
         "M/km: rail on it needs no rights or districts, and freight pays to use it at night."
       : "") +
@@ -5218,7 +5224,7 @@ function checkout(picks, cost, rails = [], free = 0) {
   if (picks.length)
     parts.push(picks.length === 1 ? "District" : picks.length + " districts");
   if (rails.length)
-    parts.push(rails.length === 1 ? rails[0].name : rails.length + " corridors");
+    parts.push(rails.length === 1 ? rails[0].name : rails.length + " rail sections");
   notify(parts.join(" + ") + " bought · " + money(total));
   refresh();
 }
@@ -6892,7 +6898,7 @@ function click(p) {
   if (ui.tab === 3 && runwayAt(p))
     return notify(runwayAt(p)[0] + " runway · choose a site beside it.");
   if (ui.tab === 2) {
-    // A tap on old rail picks the whole corridor.
+    // Each tap toggles just the nearest section.
     const old = nearCorridor(p, onScreen(14));
     if (old) {
       if (owns(old.c)) return notify(old.c.name + " · yours");
@@ -7807,6 +7813,20 @@ function gameMenu() {
   on("gm-decisions", () => send(toCsv(log().decisions), "csv", "text/csv", "decisions"));
 }
 function setup() {
+  // Preserve Space for typing, form controls, and keyboard navigation.
+  let keyboardFocus = false;
+  addEventListener("pointerdown", () => { keyboardFocus = false; }, true);
+  addEventListener("keydown", (e) => {
+    if (e.key === "Tab") keyboardFocus = true;
+    if (e.code !== "Space" || e.defaultPrevented || e.isComposing ||
+        e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return;
+    const target = document.activeElement;
+    if (target?.isContentEditable || target?.closest("input, textarea, select, [role=textbox]") ||
+        (keyboardFocus && target?.closest("button, a")) ||
+        document.querySelector('dialog[open], [aria-modal="true"]:not([hidden]), #planning:not([hidden])')) return;
+    e.preventDefault();
+    if (!e.repeat) play(speed ? 0 : resumeSpeed);
+  });
   if (dailyMode) {
     daily = createDaily({
       s,
