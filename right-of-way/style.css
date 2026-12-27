@@ -3296,7 +3296,7 @@ body.at-menu #menu {
 }
 .mmodes {
   display: grid;
-  grid-template-columns: repeat(7, 1fr);
+  grid-template-columns: repeat(8, 1fr);
   gap: 8px;
 }
 .mtile {
@@ -3315,6 +3315,44 @@ body.at-menu #menu {
 .mtile em {
   font-style: normal;
   color: #ffb79f;
+}
+#m-reset {
+  color: #ffb1a0;
+}
+#m-reset span {
+  color: #d6e2e3;
+}
+#m-ask {
+  width: min(320px, 88vw);
+  padding: 22px 20px 18px;
+  text-align: center;
+  color: #142f3a;
+}
+#m-ask > svg {
+  color: #c4371a;
+}
+#m-ask p {
+  margin: 10px 0 18px;
+  font-size: 16px;
+  font-weight: 650;
+}
+#m-ask div {
+  display: flex;
+  gap: 10px;
+}
+#m-ask button {
+  flex: 1;
+  padding: 12px;
+  font-size: 15px;
+  border-radius: 12px;
+}
+#m-ask .mdanger {
+  color: white;
+  background: #d8431f;
+  border-color: #d8431f;
+}
+#m-ask .mdanger:hover {
+  background: #bf3815;
 }
 @media (max-width: 600px) {
   .mmodes {
@@ -3683,9 +3721,32 @@ dialog.guide h3 {
 .mdraw small {
   color: #a9c2c5;
 }
+.mareabox {
+  flex: 1 0 min(100%, 220px);
+  display: flex;
+  position: relative;
+}
 .mregion.marea {
-  flex-basis: min(100%, 220px);
+  flex: 1;
+  min-width: 0;
   cursor: pointer;
+}
+.mx {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border-radius: 50%;
+  color: #d6e2e3;
+  background: #132d38cc;
+  border-color: #ffffff2a;
+}
+.mx:hover {
+  color: white;
+  background: #d8431f;
+  border-color: #d8431f;
 }
 .marea .mmap path {
   fill: #ff693d22;
@@ -3701,7 +3762,7 @@ dialog.guide h3 {
   display: none;
 }
 #menu.on-area .mmodes {
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(5, 1fr);
 }
 #d-screen {
   position: fixed;

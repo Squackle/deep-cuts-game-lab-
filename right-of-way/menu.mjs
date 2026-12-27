@@ -3,9 +3,9 @@
 // modules, so it shows at once; the game itself loads after a choice.
 import { region } from "./region.mjs";
 import { number, today } from "./days.mjs";
-import { backup } from "./saves.mjs";
+import { backup, forgetArea, wipe } from "./saves.mjs";
 import { clean, presetOf, presets, readSettings, steps, writeSettings } from "./settings.mjs";
-import { openDraw, readList } from "./draw.mjs";
+import { drop, openDraw, readList } from "./draw.mjs";
 
 // The same keys as sandbox.mjs (careerKey) and game.mjs (start town), kept
 // here so the menu doesn't load the engine. A test checks they match.
@@ -66,6 +66,9 @@ const paths = {
   real: "M12 21s-6-5.5-6-11a6 6 0 0 1 12 0c0 5.5-6 11-6 11zM12 10h.01",
   hard: "M12 3c1 4 6 6 6 11a6 6 0 0 1-12 0c0-3 2-4 2-7 2 1 3 3 3 5 1-3 0-6 1-9z",
   pen: "M4 20l4-1 11-11-3-3L5 16zM14 6l3 3",
+  x: "M6 6l12 12M18 6L6 18",
+  reset: "M4 12a8 8 0 1 0 2.4-5.7M4 4v5h5",
+  bin: "M4 7h16M10 11v6M14 11v6M5 7l1 13h12l1-13M9 7V4h6v3",
 };
 // A drawn area's outline ([lon, lat] points) as a small map, like mapSvg.
 function areaSvg(ring) {
@@ -161,6 +164,30 @@ function mapSvg(r, pick) {
   );
 }
 
+// A yes/no sheet: icon, one line, Cancel and a red button. Resolves true on yes.
+function ask(d, text, yes) {
+  document.getElementById("m-ask")?.remove();
+  document.body.insertAdjacentHTML(
+    "beforeend",
+    '<dialog id="m-ask">' +
+      icon(d, 30) +
+      "<p>" +
+      esc(text) +
+      '</p><div><button data-v="">Cancel</button><button data-v="1" class="mdanger">' +
+      esc(yes) +
+      "</button></div></dialog>",
+  );
+  const box = document.getElementById("m-ask");
+  return new Promise((ok) => {
+    box.onclick = (e) => {
+      const b = e.target.closest("button");
+      if (b || e.target === box) box.close(b?.dataset.v || "");
+    };
+    box.addEventListener("close", () => (ok(box.returnValue === "1"), box.remove()), { once: true });
+    box.showModal();
+  });
+}
+
 export function startMenu({ store = localStorage, go = (url) => location.assign(url) } = {}) {
   const el = $("menu");
   const r = regions[0];
@@ -208,7 +235,9 @@ export function startMenu({ store = localStorage, go = (url) => location.assign(
     areas
       .map(
         (a) =>
-          '<button class="mregion marea" data-area="' +
+          '<div class="mareabox" data-box="' +
+          esc(a.id) +
+          '"><button class="mregion marea" data-area="' +
           esc(a.id) +
           '" aria-pressed="false">' +
           areaSvg(a.ring || []) +
@@ -217,7 +246,13 @@ export function startMenu({ store = localStorage, go = (url) => location.assign(
           "</b><small>" +
           (a.ready ? "" : icon(paths.clock, 14) + " ") +
           Number(a.km2 || 0).toLocaleString("en-US") +
-          " km²</small></span></button>",
+          ' km²</small></span></button><button class="mx" data-forget="' +
+          esc(a.id) +
+          '" title="Delete map" aria-label="Delete ' +
+          esc(a.name) +
+          '">' +
+          icon(paths.x, 16) +
+          "</button></div>",
       )
       .join("") +
     '<button id="m-draw" class="mregion mdraw" aria-label="Draw a map">' +
@@ -265,6 +300,7 @@ export function startMenu({ store = localStorage, go = (url) => location.assign(
     tile("m-watch", paths.watch, "Watch") +
     tile("m-saves", paths.saves, "Saves") +
     tile("m-draw2", paths.pen, "Draw") +
+    tile("m-reset", paths.reset, "Reset") +
     "</div></div>";
   const set = settingsDialog({ store, onPaint: (p) => $("m-gear").classList.toggle("tuned", p !== "real") });
 
@@ -351,6 +387,25 @@ export function startMenu({ store = localStorage, go = (url) => location.assign(
   $("m-watch").onclick = () => go(flag("watch"));
   $("m-saves").onclick = () => go(flag("saves"));
   $("m-gear").onclick = set.open;
+  // The x on a drawn map: off this device with its saves (the built map
+  // stays on the server for anyone else who drew it).
+  for (const b of el.querySelectorAll("[data-forget]"))
+    b.onclick = async () => {
+      const id = b.dataset.forget,
+        a = areas.find((x) => x.id === id);
+      if (!(await ask(paths.bin, a?.name || "Map", "Delete"))) return;
+      drop(id, store);
+      await forgetArea(store, id);
+      if (chosen?.id === id) return location.reload();
+      areas.splice(areas.indexOf(a), 1);
+      b.closest(".mareabox").remove();
+    };
+  // Reset everything: every city, save, map and setting on this device.
+  $("m-reset").onclick = async () => {
+    if (!(await ask(paths.reset, "Delete every city, save, map and setting?", "Reset"))) return;
+    await wipe(store);
+    location.replace(location.pathname);
+  };
   // A share link pasted into this tab opens it.
   addEventListener("hashchange", () => /^#net=/.test(location.hash) && location.reload());
 }

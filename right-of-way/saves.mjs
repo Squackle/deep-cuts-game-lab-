@@ -298,3 +298,46 @@ export function download(json, name) {
   a.click();
   setTimeout(() => (URL.revokeObjectURL(a.href), a.remove()), 1000);
 }
+
+// ── Deleting (menu.mjs): one drawn map's saves, or everything on this device.
+const forgetIdb = (names) =>
+  db()
+    .then(
+      (d) =>
+        new Promise((ok) => {
+          const tx = d.transaction(STORE, "readwrite");
+          for (const k of names) tx.objectStore(STORE).delete(k);
+          tx.oncomplete = tx.onerror = tx.onabort = () => (d.close(), ok());
+        }),
+    )
+    .catch(() => {});
+// Every key a drawn map wrote: live saves (key + ".area." + id, area.mjs
+// areaKey), its slots and backups (mode + ":" + id) and their blobs.
+export async function forgetArea(store, id) {
+  const all = readIndex(store),
+    idbKeys = [];
+  for (const m of Object.keys(all))
+    if (m.endsWith(":" + id)) {
+      for (const e of [...all[m].slots, ...all[m].backups]) if (e) store.removeItem(blobKey(m, e.id));
+      delete all[m];
+    }
+  try {
+    writeIndex(store, all);
+  } catch {}
+  for (const k of keys(store))
+    if (k?.startsWith("right-of-way.") && (k.endsWith(".area." + id) || k.endsWith(":" + id) || k.includes(":" + id + "."))) {
+      if (store.getItem(k) === IDB) idbKeys.push(k);
+      store.removeItem(k);
+    }
+  if (idbKeys.length && globalThis.indexedDB) await forgetIdb(idbKeys);
+}
+// Reset everything: every Right of Way key in this browser and its
+// IndexedDB copies. Other Game Lab games keep theirs.
+export async function wipe(store) {
+  for (const k of keys(store)) if (k?.startsWith("right-of-way.")) store.removeItem(k);
+  if (!globalThis.indexedDB) return;
+  await new Promise((ok) => {
+    const r = indexedDB.deleteDatabase(DB);
+    r.onsuccess = r.onerror = r.onblocked = () => ok();
+  });
+}

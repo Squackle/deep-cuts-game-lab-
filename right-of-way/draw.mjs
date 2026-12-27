@@ -221,6 +221,13 @@ export function remember(entry, store = localStorage) {
     store.setItem(listKey, JSON.stringify(list.slice(0, 12)));
   } catch {}
 }
+// Takes a drawn area off this device's list (its saves: saves.mjs forgetArea).
+// The built map stays on the server for anyone else who drew it.
+export function drop(id, store = localStorage) {
+  try {
+    store.setItem(listKey, JSON.stringify(readList(store).filter((a) => a.id !== id)));
+  } catch {}
+}
 
 const $ = (id) => document.getElementById(id);
 const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);

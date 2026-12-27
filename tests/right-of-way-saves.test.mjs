@@ -29,6 +29,10 @@ function store(cap = Infinity) {
   const size = () => [...m].reduce((n, [k, v]) => n + k.length + v.length, 0);
   return {
     m,
+    get length() {
+      return m.size;
+    },
+    key: (i) => [...m.keys()][i] ?? null,
     getItem: (k) => (m.has(k) ? m.get(k) : null),
     removeItem: (k) => m.delete(k),
     setItem(k, v) {
@@ -160,4 +164,36 @@ test("times read short", () => {
   assert.equal(ago(now - 5 * 60000, now), "5 min ago");
   assert.equal(ago(now - 3 * 3600000, now), "3 h ago");
   assert.match(ago(now - 3 * 86400000, now), /^Dec 19$/);
+});
+
+test("deleting a drawn map removes only its own saves; reset removes every Right of Way key", async () => {
+  const { forgetArea, wipe } = await import("../right-of-way/saves.mjs");
+  const { drop, listKey, readList } = await import("../right-of-way/draw.mjs");
+  const s = store();
+  const id = "abc123x";
+  s.setItem(listKey, JSON.stringify([{ id, name: "Austin area" }, { id: "keep999", name: "Kept" }]));
+  s.setItem(careerKey, game(3));
+  s.setItem(careerKey + ".area." + id, game(5));
+  s.setItem(careerKey + ".area.keep999", game(6));
+  s.setItem("right-of-way.watch.3.area." + id, game(2));
+  s.setItem(beforeKey("city:" + id), game(5));
+  await saveSlot(s, "city:" + id, 1, game(5));
+  await backup(s, "city:" + id, game(4), "auto", 1);
+  await saveSlot(s, "city:keep999", 2, game(6));
+  await saveSlot(s, "city", 1, game(3));
+  s.setItem("mana-legends.save", "{}");
+
+  drop(id, s);
+  await forgetArea(s, id);
+  assert.deepEqual(readList(s).map((a) => a.id), ["keep999"]);
+  const left = [...s.m.keys()];
+  assert.ok(!left.some((k) => k.includes(id)), "nothing of the map left: " + left.join(" "));
+  assert.ok(s.getItem(careerKey) && s.getItem(careerKey + ".area.keep999"), "other cities stay");
+  const idx = JSON.parse(s.getItem(indexKey));
+  assert.ok(idx.city.slots[0] && idx["city:keep999"].slots[1], "other slots stay");
+  assert.equal(idx["city:" + id], undefined);
+  assert.ok(await read(s, "city:keep999", "s2"));
+
+  await wipe(s);
+  assert.deepEqual([...s.m.keys()], ["mana-legends.save"], "other games keep theirs");
 });

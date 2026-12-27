@@ -146,6 +146,62 @@ test("the plain address opens the menu: town, settings, then a new city there", 
   await page.close();
 });
 
+test("menu: the x deletes a drawn map and its saves; Reset clears everything after a yes", async () => {
+  const page = await browser.newPage({ viewport: { width: 390, height: 800 } });
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  const id = "abc123x";
+  const ring = [[-97.9, 30.1], [-97.5, 30.1], [-97.5, 30.5], [-97.9, 30.5]];
+  await page.addInitScript(
+    ([key, s, id, ring]) => {
+      if (sessionStorage.getItem("seeded")) return;
+      localStorage.setItem("right-of-way.areas.1", JSON.stringify([
+        { id, name: "Austin area", km2: 1700, ring, ready: true },
+        { id: "keep999", name: "Kept area", km2: 900, ring, ready: true },
+      ]));
+      localStorage.setItem(key, s);
+      localStorage.setItem(key + ".area." + id, s);
+      localStorage.setItem(key + ".area.keep999", s);
+      localStorage.setItem("right-of-way.settings.1", JSON.stringify({ cost: 2 }));
+      localStorage.setItem("other-game.save", "1");
+      sessionStorage.setItem("seeded", "1");
+    },
+    [KEY, save([]), id, ring],
+  );
+  await page.goto(url);
+  await page.waitForSelector('[data-forget="' + id + '"]');
+  await shot(page, "menu-delete-x");
+  // Cancel keeps it.
+  await page.click('[data-forget="' + id + '"]');
+  await page.click('#m-ask button[data-v=""]');
+  assert.equal(await page.locator('.marea[data-area="' + id + '"]').count(), 1);
+  await page.click('[data-forget="' + id + '"]');
+  await shot(page, "menu-delete-ask");
+  await page.click("#m-ask .mdanger");
+  await page.waitForFunction((id) => !document.querySelector('.marea[data-area="' + id + '"]'), id);
+  const keys = () => page.evaluate(() => Object.keys(localStorage).sort());
+  let left = await keys();
+  assert.ok(!left.some((k) => k.includes(id)), left.join(" "));
+  assert.ok(left.includes(KEY) && left.includes(KEY + ".area.keep999"), left.join(" "));
+  assert.equal(await page.locator(".marea").count(), 1);
+  // Reset: Cancel changes nothing, Reset clears every Right of Way key.
+  await page.click("#m-reset");
+  await page.click('#m-ask button[data-v=""]');
+  assert.deepEqual(await keys(), left);
+  await page.click("#m-reset");
+  await shot(page, "menu-reset-ask");
+  await Promise.all([page.waitForNavigation(), page.click("#m-ask .mdanger")]);
+  await page.waitForSelector("#m-new");
+  left = await keys();
+  assert.deepEqual(left.filter((k) => k.startsWith("right-of-way.")), []);
+  assert.ok(left.includes("other-game.save"), "other Game Lab games keep theirs");
+  assert.equal(await page.locator(".marea").count(), 0);
+  assert.equal(await page.locator("#m-continue").count(), 0);
+  await shot(page, "menu-after-reset");
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
 test("a new deploy shows the reload popup, and Reload keeps the save", async () => {
   const { page, errors } = await open(save([bus([south, downtown])]));
   // Watcher requests for style.css carry ?v=; serve the real file, plus a
