@@ -1,0 +1,57 @@
+export const WIDTH = 20;
+export const HEIGHT = 22;
+export const LAKE = 19;
+export const MONTH_SECONDS = 65;
+export const ROAD_X = [2.65, 7.55, 11.65, 16.35, 19.1];
+export const ROAD_Y = [4.75, 7.25, 10.45, 13.6, 15.72, 18.35];
+
+export const NEIGHBORHOODS = [
+  { id: 'ut', name: 'UT Austin', label: [8, 2], color: '#c98c61' },
+  { id: 'capitol', name: 'Capitol', label: [12, 7], color: '#a7b8c4' },
+  { id: 'seaholm', name: 'Seaholm', label: [3, 14], color: '#a4c8a6' },
+  { id: 'warehouse', name: 'Warehouse', label: [8, 13], color: '#e0b184' },
+  { id: 'congress', name: 'Congress', label: [14, 13], color: '#9fbddc' },
+  { id: 'rainey', name: 'Rainey', label: [17, 17], color: '#c0a5ce' },
+];
+
+export const PARCELS = [
+  { id: 'ut-west', name: 'West Campus', zone: 'ut', x: 5, y: 3, cost: 255, demand: [.95, .57, .86] },
+  { id: 'ut-east', name: 'East Campus', zone: 'ut', x: 13, y: 3, cost: 290, demand: [.9, .7, .83] },
+  { id: 'drag', name: 'The Drag', zone: 'ut', x: 7, y: 5, cost: 335, demand: [.92, .68, .93] },
+  { id: 'capitol-west', name: 'West Capitol', zone: 'capitol', x: 8, y: 8, cost: 280, demand: [.74, .76, .62] },
+  { id: 'capitol-east', name: 'East Capitol', zone: 'capitol', x: 15, y: 8, cost: 310, demand: [.65, .92, .59] },
+  { id: 'medical', name: 'Medical District', zone: 'capitol', x: 17, y: 5, cost: 320, demand: [.62, .93, .75] },
+  { id: 'west-sixth', name: 'West Sixth', zone: 'seaholm', x: 3, y: 11, cost: 245, demand: [.83, .61, .85] },
+  { id: 'seaholm', name: 'Seaholm', zone: 'seaholm', x: 4, y: 16, cost: 225, demand: [.93, .51, .70] },
+  { id: 'library', name: 'Library Block', zone: 'seaholm', x: 6, y: 16, cost: 300, demand: [.86, .68, .83] },
+  { id: 'warehouse', name: 'Warehouse', zone: 'warehouse', x: 8, y: 14, cost: 285, demand: [.79, .68, .91] },
+  { id: 'republic', name: 'Republic Square', zone: 'warehouse', x: 8, y: 11, cost: 325, demand: [.82, .78, .87] },
+  { id: 'plaza', name: 'Frost Plaza', zone: 'congress', x: 12, y: 12, cost: 435, demand: [.58, .97, .9] },
+  { id: 'congress', name: 'South Congress', zone: 'congress', x: 12, y: 16, cost: 460, demand: [.65, .98, .86] },
+  { id: 'trinity', name: 'Trinity', zone: 'congress', x: 15, y: 13, cost: 375, demand: [.82, .84, .78] },
+  { id: 'rainey', name: 'Rainey Street', zone: 'rainey', x: 17, y: 17, cost: 315, demand: [.94, .55, .88] },
+];
+export const LOT = Object.fromEntries(PARCELS.map(parcel => [parcel.id, parcel]));
+export const POINTS = [
+  { id: 'union', x: 9.5, y: 3.5, homes: 10, jobs: 38, shops: 19 },
+  { id: 'campus', x: 11.5, y: 4.5, homes: 26, jobs: 28, shops: 8 },
+  { id: 'government', x: 12.5, y: 8.5, homes: 5, jobs: 46, shops: 7 },
+  { id: 'market', x: 6.5, y: 12.5, homes: 29, jobs: 14, shops: 26 },
+  { id: 'lakefront', x: 5.5, y: 18.5, homes: 45, jobs: 12, shops: 18 },
+  { id: 'office-core', x: 13.5, y: 14.5, homes: 12, jobs: 58, shops: 23 },
+  { id: 'trail', x: 17.5, y: 18.5, homes: 33, jobs: 7, shops: 24 },
+];
+export const FOOTPRINTS = {
+  compact: { name: 'Compact tower', price: 195, size: .48, floors: 5, capacity: 20, icon: 'smallTower' },
+  standard: { name: 'Standard tower', price: 295, size: .66, floors: 8, capacity: 29, icon: 'tower' },
+  wide: { name: 'Wide tower', price: 405, size: .82, floors: 11, capacity: 39, icon: 'wideTower' },
+};
+export const FLOORS = {
+  apartments: { name: 'Apartments', price: 110, rent: 4.0, color: '#a5c6a0', icon: 'home' },
+  offices: { name: 'Offices', price: 130, rent: 4.5, color: '#9bbad1', icon: 'briefcase' },
+  retail: { name: 'Retail', price: 95, rent: 2.6, color: '#e3b384', icon: 'shop' },
+};
+export const COLORS = ['#bcef9d', '#ecaa7d', '#8ccdf5', '#eab1d9', '#e8ce76', '#b6a4f2'];
+export const LINE_NAMES = ['Mint', 'Cedar', 'Lake', 'Orchid', 'Gold', 'Violet'];
+export const distance = (a, b) => Math.abs(a.x - b.x) + Math.abs(a.y - b.y);
+export const coord = parcel => ({ x: parcel.x + .5, y: parcel.y + .5 });
