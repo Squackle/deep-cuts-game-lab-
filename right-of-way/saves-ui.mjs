@@ -70,7 +70,7 @@ export function createSaves({ store, mode, key, notify, when, money, confirm = g
       meta +
       (n && !recovering ? b("save", disk, "Save here") : "") +
       (e ? b("load", back, "Load") : "") +
-      (n && e && !recovering ? b("delete", bin, "Delete") : "") +
+      (e && !recovering ? b("delete", bin, "Delete") : "") +
       "</li>"
     );
   }
@@ -121,8 +121,8 @@ export function createSaves({ store, mode, key, notify, when, money, confirm = g
       input.click();
       return;
     }
-    const n = +id.slice(1),
-      filled = list(store, mode).slots[n - 1];
+    const n = id[0] === "s" ? +id.slice(1) : 0,
+      filled = n && list(store, mode).slots[n - 1];
     if (name === "save") {
       if (filled && !confirm("Replace slot " + n + "?")) return;
       const json = getJson();
@@ -142,7 +142,7 @@ export function createSaves({ store, mode, key, notify, when, money, confirm = g
         }
       }
     } else if (name === "delete") {
-      if (!confirm("Delete slot " + n + "?")) return;
+      if (!confirm(n ? "Delete slot " + n + "?" : "Delete this backup?")) return;
       remove(store, mode, id);
     } else if (name === "load") {
       let json;

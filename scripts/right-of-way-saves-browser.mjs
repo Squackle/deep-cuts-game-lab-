@@ -210,3 +210,29 @@ test("phone: the saves button fits in the header and the panel opens", async () 
   assert.deepEqual(errors, []);
   await page.close();
 });
+
+test("phone: each auto backup has its own delete", async () => {
+  const fake = new Map();
+  const mem = {
+    getItem: (k) => (fake.has(k) ? fake.get(k) : null),
+    setItem: (k, v) => fake.set(k, String(v)),
+    removeItem: (k) => fake.delete(k),
+  };
+  await backup(mem, "city", city(2), "auto", Date.now() - 600000);
+  await backup(mem, "city", city(3), "auto", Date.now() - 300000);
+  const { page, errors } = await open(
+    { [CAREER]: city(4), ...Object.fromEntries(fake) },
+    { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true },
+  );
+  await page.tap("#saves-go");
+  const bins = page.locator('#saves [data-act="delete"]');
+  const n = await bins.count(),
+    had = (await index(page)).city.backups.length;
+  assert.ok(n >= 2 && n === had, "one per backup (slots are empty): " + n);
+  await shot(page, "saves-backup-delete");
+  await bins.first().tap();
+  await page.waitForFunction((n) => document.querySelectorAll('#saves [data-act="delete"]').length === n - 1, n);
+  assert.equal((await index(page)).city.backups.length, had - 1);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
