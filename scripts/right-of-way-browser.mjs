@@ -1168,7 +1168,7 @@ test("real rail lines show from Layers, and rail bends on them follow the track"
   await page.close();
 });
 
-test("old rail corridors are bought whole in Expand, then track on them is cheaper and carries freight", async () => {
+test("old rail sections are bought separately in Expand, then track on them is cheaper and carries freight", async () => {
   // A regional draft along the old line through Round Rock: every rails.json
   // vertex between the two stations.
   const rr = [
@@ -1192,7 +1192,7 @@ test("old rail corridors are bought whole in Expand, then track on them is cheap
   const km = Number(text.match(/([\d.]+) km/)[1]);
   assert.ok(km > 1.5 && km < 2.2, text);
   assert.match(text, /Expand/);
-  // Expand: tap the brown dashed line to pick the whole corridor.
+  // Expand: tap the brown dashed line to pick the local section.
   await page.click("#tab2");
   await page.selectOption("#city", "Round Rock");
   await page.waitForTimeout(600);
@@ -1458,6 +1458,29 @@ test("live rail buyout matches the blueprint and a profile drag reprices it", as
     assert.ok(Object.values(state.draft.design)[0].height > 8);
     assert.equal(state.cash, 20000);
     assert.deepEqual(errors, []);
+  } finally {
+    await page.close();
+  }
+});
+
+test("Space toggles pause and resumes the last speed without stealing form input", async () => {
+  const { page, errors } = await open(save([], {coached:true}));
+  try {
+    const speed = () => page.locator("#speed .active").getAttribute("id");
+    await page.keyboard.press("Space");
+    assert.equal(await speed(),"sp1");
+    await page.click("#sp2");
+    await page.keyboard.down("Space");
+    await page.keyboard.down("Space");
+    await page.keyboard.up("Space");
+    assert.equal(await speed(),"sp0");
+    await page.keyboard.press("Space");
+    assert.equal(await speed(),"sp2");
+    await page.locator("#busPolicy").focus();
+    await page.keyboard.press("Space");
+    await page.keyboard.press("Escape");
+    assert.equal(await speed(),"sp2");
+    assert.deepEqual(errors,[]);
   } finally {
     await page.close();
   }
