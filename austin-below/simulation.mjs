@@ -105,7 +105,7 @@ export function build(state, district, type) {
     default:
       tower.floors.push(type);
   }
-  return { ok: true, message: type === 'tunnel' ? 'Mint Line is open. First departure in 3 seconds.' : `${BUILDS[type].name} built · ${DISTRICTS[district].name}` };
+  return { ok: true, message: type === 'tunnel' ? 'Mint Line is open. Trains now serve both districts.' : `${BUILDS[type].name} built · ${DISTRICTS[district].name}` };
 }
 
 function demand(state, origin) {
