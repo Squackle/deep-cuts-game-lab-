@@ -1,9 +1,9 @@
+import { civicLand } from './streets.mjs';
+
 export const WIDTH = 20;
 export const HEIGHT = 22;
 export const LAKE = 19;
 export const MONTH_SECONDS = 65;
-export const ROAD_X = [2.65, 7.55, 11.65, 16.35, 19.1];
-export const ROAD_Y = [4.75, 7.25, 10.45, 13.6, 15.72, 18.35];
 
 export const NEIGHBORHOODS = [
   { id: 'ut', name: 'UT Austin', label: [8, 2], color: '#c98c61' },
@@ -14,7 +14,7 @@ export const NEIGHBORHOODS = [
   { id: 'rainey', name: 'Rainey', label: [17, 17], color: '#c0a5ce' },
 ];
 
-export const PARCELS = [
+const NAMED_PARCELS = [
   { id: 'ut-west', name: 'West Campus', zone: 'ut', x: 5, y: 3, cost: 255, demand: [.95, .57, .86] },
   { id: 'ut-east', name: 'East Campus', zone: 'ut', x: 13, y: 3, cost: 290, demand: [.9, .7, .83] },
   { id: 'drag', name: 'The Drag', zone: 'ut', x: 7, y: 5, cost: 335, demand: [.92, .68, .93] },
@@ -31,11 +31,53 @@ export const PARCELS = [
   { id: 'trinity', name: 'Trinity', zone: 'congress', x: 15, y: 13, cost: 375, demand: [.82, .84, .78] },
   { id: 'rainey', name: 'Rainey Street', zone: 'rainey', x: 17, y: 17, cost: 315, demand: [.94, .55, .88] },
 ];
+export function cityNoise(x, y) {
+  const value = Math.sin(x * 73.41 + y * 91.73) * 8501.31;
+  return value - Math.floor(value);
+}
+
+const named = new Map(NAMED_PARCELS.map(parcel => [`${parcel.x}:${parcel.y}`, { ...parcel, featured: true }]));
+
+function makeParcel(x, y) {
+  const landmark = x === 13 && y === 12 ? 'frost' : x === 4 && y === 17 ? 'plant' : null;
+  const random = cityNoise(x, y);
+  const zone = NEIGHBORHOODS.reduce((closest, item) => {
+    const d = candidate => Math.abs(candidate.label[0] - x) + Math.abs(candidate.label[1] - y);
+    return d(item) < d(closest) ? item : closest;
+  });
+  const demand = {
+    ut: [.91, .60, .83], capitol: [.70, .81, .68], seaholm: [.90, .56, .72],
+    warehouse: [.73, .74, .89], congress: [.68, .94, .81], rainey: [.88, .58, .83],
+  }[zone.id].map((value, i) => Math.max(.35, Math.min(.98, value + (cityNoise(x + i, y + 23) - .5) * .18)));
+  const tall = x > 6 && x < 17 && y > 10;
+  const height = landmark === 'frost' ? 57 : landmark === 'plant' ? 13 :
+    Math.round(7 + random * (tall ? 45 : 22));
+  const existing = landmark || random > .45 ? {
+    kind: landmark || Math.floor(random * 4),
+    height,
+    occupants: Math.max(4, Math.round(height * 1.9)),
+    removal: 35 + Math.round(height * 1.35),
+  } : null;
+  return {
+    id: `lot-${x}-${y}`, x, y, zone: zone.id, existing, demand,
+    name: landmark === 'frost' ? 'Frost Tower' : landmark === 'plant' ? 'Seaholm Power Plant' : `${zone.name} lot ${x + 1}·${y + 1}`,
+    cost: Math.round(105 + random * 105 + (zone.id === 'congress' ? 70 : 0) + (existing ? 38 : 0)),
+  };
+}
+
+export const PARCELS = [];
+for (let y = 0; y < LAKE; y++) {
+  for (let x = 0; x < WIDTH; x++) {
+    if (!civicLand(x, y)) PARCELS.push(named.get(`${x}:${y}`) ?? makeParcel(x, y));
+  }
+}
 export const LOT = Object.fromEntries(PARCELS.map(parcel => [parcel.id, parcel]));
+const parcelsAt = new Map(PARCELS.map(parcel => [`${parcel.x}:${parcel.y}`, parcel]));
+export const parcelAt = (x, y) => parcelsAt.get(`${x}:${y}`);
 export const POINTS = [
   { id: 'union', x: 9.5, y: 3.5, homes: 10, jobs: 38, shops: 19 },
   { id: 'campus', x: 11.5, y: 4.5, homes: 26, jobs: 28, shops: 8 },
-  { id: 'government', x: 12.5, y: 8.5, homes: 5, jobs: 46, shops: 7 },
+  { id: 'government', x: 11.8, y: 9.65, homes: 5, jobs: 46, shops: 7 },
   { id: 'market', x: 6.5, y: 12.5, homes: 29, jobs: 14, shops: 26 },
   { id: 'lakefront', x: 5.5, y: 18.5, homes: 45, jobs: 12, shops: 18 },
   { id: 'office-core', x: 13.5, y: 14.5, homes: 12, jobs: 58, shops: 23 },

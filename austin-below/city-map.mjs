@@ -1,43 +1,25 @@
-import { COLORS, FLOORS, FOOTPRINTS, HEIGHT, LAKE, LOT, NEIGHBORHOODS, PARCELS, ROAD_X, ROAD_Y, WIDTH, coord } from './districts.mjs';
-import { personPose, platformKey, towerUse, trainPose } from './sandbox.mjs';
+import { COLORS, FLOORS, FOOTPRINTS, HEIGHT, LAKE, LOT, NEIGHBORHOODS, PARCELS, WIDTH,
+  cityNoise, coord, parcelAt } from './districts.mjs';
+import { personPose, platformKey, siteNeedsClearing, towerUse, trainPose } from './sandbox.mjs';
+import { CAMPUS_GREEN, CAPITOL_GROUNDS, CURB_DRIVES, INTERSECTIONS, ROAD_SEGMENTS, ROAD_WIDTH, SIDEWALK,
+  carPose, garageDrives, onStreet, parkingBays } from './streets.mjs';
 
 const TILE_X = 40;
 const TILE_Y = 19;
 const DEPTH = 20;
 const FOREST = ['#598169', '#779575', '#496e58'];
-const LANDMARKS = [
-  { x: 10.1, y: 3, w: .75, d: .8, h: 28, kind: 'ut' },
-  { x: 11, y: 8, w: 1.08, d: .65, h: 21, kind: 'capitol' },
-  { x: 13.55, y: 12.35, w: .65, d: .7, h: 53, kind: 'frost' },
-  { x: 4.88, y: 17.48, w: 1.06, d: .65, h: 13, kind: 'plant' },
+const campusTower = { x: 10.1, y: 3, w: .75, d: .8, h: 28, kind: 'ut' };
+const VEHICLE_PALETTES = [
+  ['#d7b997', '#86766b', '#ae9782'], ['#add1cd', '#58777f', '#73a3a7'],
+  ['#e4ab8e', '#88564e', '#bd7766'], ['#d3d6cc', '#7f8d8b', '#9aa8a1'],
+  ['#97b3d3', '#5b6e88', '#748aa4'], ['#d3c484', '#867d51', '#afa266'],
 ];
 
-const fixedNoise = (x, y) => {
-  const value = Math.sin(x * 73.41 + y * 91.73) * 8501.31;
-  return value - Math.floor(value);
-};
-
-const occupied = (x, y) => PARCELS.some(lot => lot.x === x && lot.y === y);
-const isRoad = (x, y) => ROAD_X.some(road => Math.abs(x - road) < .52) || ROAD_Y.some(road => Math.abs(y - road) < .51);
-const onPark = (x, y) => (x > 9 && x < 12 && y > 1 && y < 5) ||
-  (x > 9.6 && x < 13.4 && y > 7.6 && y < 10.4) || (x < 3.3 && y > 13);
-
-const buildings = [];
-for (let y = 1; y < LAKE - 1; y++) {
-  for (let x = 1; x < WIDTH - 1; x++) {
-    const random = fixedNoise(x, y);
-    if (random < .28 || occupied(x, y) || isRoad(x + .48, y + .48) || onPark(x + .5, y + .5) ||
-        LANDMARKS.some(item => Math.abs(item.x - x) + Math.abs(item.y - y) < 1.25)) continue;
-    const tall = x > 6 && x < 17 && y > 10;
-    const officeCore = tall && x > 10 && random > .81 &&
-      !PARCELS.some(lot => Math.abs(lot.x - x) + Math.abs(lot.y - y) < 2);
-    const height = (tall ? 12 : 7) + Math.floor(random * (officeCore ? 53 : tall ? 31 : 13));
-    buildings.push({ x: x + .17, y: y + .16, w: .49 + random * .24, d: .51 + random * .15, h: height, kind: Math.floor(random * 4) });
-  }
-}
-
 export function createMap(canvas) {
-  const ctx = canvas.getContext('2d', { alpha: false });
+  const display = canvas.getContext('2d', { alpha: false });
+  let ctx = display;
+  const terrainCache = document.createElement('canvas');
+  let terrainKey = '';
   let frame = { width: 1, height: 1, ratio: 1 };
   let hits = [];
   const camera = { zoom: 1, quarter: 0, panX: 0, panY: 0 };
@@ -139,51 +121,165 @@ export function createMap(canvas) {
     ], FOREST[Math.floor(seed * FOREST.length)]);
   }
 
-  function terrain() {
-    block(0, 0, WIDTH, HEIGHT, -13, 0, ['#506361', '#37494a', '#283e45'], '#a4b5a64d');
-    slab(0, LAKE, WIDTH, HEIGHT - LAKE, .5, '#315b66');
-    slab(0, LAKE - .25, WIDTH, .3, 1, '#67846f');
-    for (let i = 0; i < 69; i++) {
-      const x = fixedNoise(i, 4) * (WIDTH - 1);
-      const y = LAKE + .18 + fixedNoise(i, 14) * (HEIGHT - LAKE - .4);
-      line([project(x, y, 1), project(x + .15 + fixedNoise(i, 19) * .8, y, 1)], i % 3 ? '#659ba349' : '#a7c2ab5e');
+  function streetSlab(segment, halfWidth, z, tint) {
+    const { a, b, axis } = segment;
+    if (axis === 'x') slab(a.x, a.y - halfWidth, b.x - a.x, halfWidth * 2, z, tint);
+    else slab(a.x - halfWidth, a.y, halfWidth * 2, b.y - a.y, z, tint);
+  }
+
+  function streetArt() {
+    const asphalt = '#263c44';
+    const curb = '#a7aaa0';
+    const half = ROAD_WIDTH / 2;
+    for (const segment of ROAD_SEGMENTS) streetSlab(segment, SIDEWALK + .062, .85, curb);
+    for (const { x, y } of INTERSECTIONS) slab(x - SIDEWALK - .062, y - SIDEWALK - .062, .764, .764, .92, curb);
+    for (const segment of ROAD_SEGMENTS) {
+      streetSlab(segment, half + .025, 1, '#53666a');
+      streetSlab(segment, half, 1.05, asphalt);
     }
-    for (const x of [3, 11.65, 17.8]) {
-      block(x, LAKE - .34, .42, HEIGHT - LAKE + .33, .5, 3, ['#827c6e', '#526569', '#536063'], '#a5aaa468');
-      line([project(x + .31, LAKE, 5), project(x + .31, HEIGHT, 5)], '#b5ad8d', 1.3);
-    }
-    slab(9.38, .9, 2.63, 4.05, 1, '#69836b');
-    slab(9.65, 7.68, 3.6, 2.69, 1, '#6b856a');
-    slab(1, 13.9, 1.58, 4.47, 1, '#637e69');
-    for (let x = 0; x < WIDTH; x++) {
-      for (let y = 0; y < LAKE; y++) {
-        const centerX = x + .5;
-        const centerY = y + .5;
-        if (onPark(centerX, centerY) || occupied(x, y) || isRoad(centerX, centerY)) continue;
-        const variant = fixedNoise(x + 2, y + 1);
-        slab(x + .07, y + .08, .84, .84, .6, variant > .65 ? '#5e6f6b' : '#566765', '#bdc2a729');
+    for (const { x, y, legs } of INTERSECTIONS) {
+      if (!Object.keys(legs).length) continue;
+      slab(x - half, y - half, ROAD_WIDTH, ROAD_WIDTH, 1.15, asphalt);
+      for (const [direction, active] of Object.entries(legs)) {
+        if (!active) continue;
+        const alongX = direction === 'west' || direction === 'east';
+        const sign = direction === 'west' || direction === 'north' ? -1 : 1;
+        for (let stripe = -.15; stripe < .16; stripe += .061) {
+          if (alongX) slab(x + sign * SIDEWALK - .060, y + stripe, .12, .027, 1.37, '#e0d9c0');
+          else slab(x + stripe, y + sign * SIDEWALK - .060, .027, .12, 1.37, '#e0d9c0');
+        }
+        const stop = sign * (SIDEWALK + .092);
+        if (alongX) slab(x + stop - .013, y - sign * .163 - .007, .028, .16, 1.4, '#e5dec698');
+        else slab(x + sign * .006 - (sign < 0 ? .14 : 0), y + stop - .013, .14, .028, 1.4, '#e5dec698');
       }
-    }
-    for (const [list, alongX] of [[ROAD_Y, true], [ROAD_X, false]]) {
-      const limit = alongX ? WIDTH : LAKE;
-      for (const road of list) {
-        if (alongX) slab(0, road - .18, WIDTH, .36, 1.1, '#2d414a', '#99a89b68');
-        else slab(road - .18, 0, .36, LAKE, 1, '#2d414a', '#99a89b68');
-        for (let i = .13; i < limit - .18; i += .46) {
-          const at = position => alongX ? project(position, road, 1.3) : project(road, position, 1.3);
-          line([at(i), at(i + .19)], '#c3baa275', .8);
+      if (Object.keys(legs).length === 4 && (x + y) % 3 !== 0) {
+        for (const sign of [-1, 1]) {
+          const px = x + sign * .32;
+          const py = y - sign * .32;
+          block(px, py, .022, .023, 1.4, 8.4, ['#b3a990', '#565e5d', '#6f7670']);
+          block(px - .018, py, .064, .04, 7, 10, ['#385254', '#283d41', '#415754']);
+          const lamp = project(px + .024, py + .027, 8.6);
+          ctx.fillStyle = sign > 0 ? '#d7a086' : '#c6e4a4';
+          ctx.fillRect(lamp.x - .6, lamp.y - .6, 1.2, 1.2);
         }
       }
     }
-    for (let i = 0; i < 43; i++) {
-      const x = .18 + i * .455;
-      tree(x, LAKE - .16, fixedNoise(i, 2));
-    }
-    for (let y = 1; y < 18; y += 1.1) {
-      for (let x = 1; x < 19; x += 1.5) {
-        if (onPark(x, y) && !isRoad(x, y)) tree(x, y, fixedNoise(x, y));
+    for (const { a, b, axis } of ROAD_SEGMENTS) {
+      const horizontal = axis === 'x';
+      const at = position => horizontal ? project(position, a.y, 1.3) : project(a.x, position, 1.3);
+      const first = horizontal ? a.x : a.y;
+      const last = horizontal ? b.x : b.y;
+      for (let i = first + .48; i < last - .50; i += .42) {
+        line([at(i), at(Math.min(last - .45, i + .16))], '#ddbb787d', Math.max(.65, scale()));
       }
     }
+  }
+
+  function grounds() {
+    for (const area of [CAPITOL_GROUNDS, CAMPUS_GREEN]) {
+      slab(area.x + .24, area.y + .24, area.w - .48, area.h - .48, 1.4, '#6b8967', '#b2bfa180');
+    }
+    // The Capitol's stone promenade continues the Congress Avenue axis through the grounds.
+    slab(11.78, 8.15, .43, 1.59, 2, '#b8ad94');
+    slab(10.21, 8.38, 3.57, .26, 1.8, '#a7a18b');
+    slab(10.8, 9.02, 2.42, .42, 2, '#b8a991');
+    slab(9.24, 3.15, 2.5, .35, 2, '#b4a991');
+    for (const x of [10.36, 10.83, 13.18, 13.63]) {
+      tree(x, 7.46, cityNoise(x, 7));
+      tree(x, 9.56, cityNoise(x, 9));
+    }
+    for (const x of [9.44, 10.05, 11.34]) {
+      tree(x, 1.63, cityNoise(x, 3));
+      tree(x, 4.43, cityNoise(x, 4));
+    }
+  }
+
+  function terrain() {
+    const signature = [frame.width, frame.height, frame.ratio, camera.zoom, camera.quarter, camera.panX, camera.panY].join(':');
+    if (signature !== terrainKey) {
+      terrainKey = signature;
+      const { width, height, ratio } = frame;
+      terrainCache.width = Math.max(1, Math.round(width * ratio));
+      terrainCache.height = Math.max(1, Math.round(height * ratio));
+      ctx = terrainCache.getContext('2d');
+      ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+      ctx.lineJoin = 'round';
+      block(0, 0, WIDTH, HEIGHT, -13, 0, ['#65776a', '#37494a', '#283e45'], '#a4b5a64d');
+      slab(0, LAKE, WIDTH, HEIGHT - LAKE, .5, '#315b66');
+      slab(0, LAKE - .15, WIDTH, .25, 1, '#67846f');
+      for (let i = 0; i < 61; i++) {
+        const x = cityNoise(i, 4) * (WIDTH - 1);
+        const y = LAKE + .22 + cityNoise(i, 14) * (HEIGHT - LAKE - .5);
+        line([project(x, y, 1), project(x + .15 + cityNoise(i, 19) * .8, y, 1)], i % 3 ? '#659ba349' : '#a7c2ab5e');
+      }
+      for (const x of [3, 12, 19]) {
+        block(x - .18, LAKE - .12, .36, HEIGHT - LAKE + .11, .5, 3, ['#827c6e', '#526569', '#536063'], '#a5aaa468');
+        line([project(x + .12, LAKE, 5), project(x + .12, HEIGHT, 5)], '#b5ad8d', 1.3);
+      }
+      for (const lot of PARCELS) {
+        const tint = cityNoise(lot.x + 2, lot.y + 1) > .62 ? '#647566' : '#596b60';
+        slab(lot.x + .14, lot.y + .14, .72, .72, .52, tint, '#bcc5a53d');
+      }
+      streetArt();
+      grounds();
+      for (let i = 0; i < 43; i++) tree(.18 + i * .455, LAKE + .43, cityNoise(i, 2));
+      ctx = display;
+    }
+    ctx.drawImage(terrainCache, 0, 0, frame.width, frame.height);
+  }
+
+  function dome(x, y) {
+    const profile = [[.47, 24], [.47, 32], [.49, 33], [.45, 35], [.42, 39],
+      [.34, 44], [.23, 48], [.115, 51], [.10, 56], [.075, 57], [0, 60]];
+    const faces = [];
+    const count = 22;
+    const ring = (radius, z, index) => {
+      const theta = index / count * Math.PI * 2;
+      return { x: x + Math.cos(theta) * radius, y: y + Math.sin(theta) * radius, z };
+    };
+    for (let tier = 1; tier < profile.length; tier++) {
+      for (let i = 0; i < count; i++) {
+        const lower = profile[tier - 1];
+        const upper = profile[tier];
+        const vertices = [ring(...lower, i), ring(...lower, i + 1), ring(...upper, i + 1), ring(...upper, i)];
+        const middle = (i + .5) / count * Math.PI * 2;
+        const light = Math.round(Math.cos(middle + 1.8) * 19);
+        const shade = tier === 2 || tier === 3 ? 20 : tier === 1 && i % 2 ? -8 : 0;
+        const rgb = [177, 132, 112].map(value => value + light + shade);
+        const order = vertices.reduce((sum, point) => sum + rotated(point.x, point.y).reduce((n, value) => n + value, 0), 0);
+        faces.push({ vertices, tint: `rgb(${rgb.join(',')})`, order });
+      }
+    }
+    faces.sort((a, b) => a.order - b.order || a.vertices[0].z - b.vertices[0].z);
+    for (const face of faces) polygon(face.vertices.map(point => project(point.x, point.y, point.z)), face.tint);
+    const foot = project(x, y, 59);
+    const crown = project(x, y, 65);
+    line([foot, crown], '#f2d7ad', Math.max(1, scale() * 1.75));
+    const hand = project(x + .056, y - .035, 66);
+    line([project(x, y, 63), hand], '#e9cea6', Math.max(1, scale()));
+  }
+
+  function capitol() {
+    const stone = ['#cdab92', '#a97d69', '#ba907c'];
+    const trim = ['#e2c0a2', '#b48c74', '#c5a18a'];
+    const roof = ['#82947d', '#647d70', '#738c76'];
+    const wings = [[10.54, 8.05, 1.09, .67], [12.35, 8.05, 1.09, .67]];
+    for (const [x, y, w, d] of wings) {
+      block(x, y, w, d, 1, 16, stone, '#edc7aa66');
+      for (const level of [5, 11]) windows({ x, y, w, d }, level, level + 3.7, '#5d5753', 6);
+      block(x - .025, y - .025, w + .05, d + .05, 16, 18, trim);
+      block(x + .06, y + .07, w - .12, d - .14, 18, 21, roof);
+    }
+    block(11.35, 7.90, 1.28, .96, 1, 22, stone, '#ebc3a789');
+    block(11.28, 7.88, 1.42, .99, 22, 24, trim);
+    for (let i = 0; i < 4; i++) {
+      const y = 8.88 + i * .072;
+      block(11.56 - i * .045, y, .86 + i * .09, .30, 1, 5 - i, trim);
+    }
+    for (let i = 0; i < 6; i++) block(11.57 + i * .154, 8.88, .055, .055, 5, 16, trim, '#e1baa27a');
+    block(11.51, 8.77, .95, .25, 16, 18, trim);
+    polygon([project(11.49, 9.02, 18), project(12.47, 9.02, 18), project(11.98, 9.02, 24)], '#d7ad91', '#edcbad92');
+    dome(12, 8.34);
   }
 
   function windows(item, low, high, glow, count = 4) {
@@ -223,14 +319,6 @@ export function createMap(canvas) {
       ctx.beginPath();
       ctx.arc(clock.x, clock.y, Math.max(1.6, 3 * scale()), 0, 2 * Math.PI);
       ctx.fill();
-    } else if (kind === 'capitol') {
-      block(x + .23, y + .12, .58, .40, h, h + 8, ['#b7a28e', '#a88777', '#967665']);
-      const dome = project(x + w / 2, y + d / 2, h + 6);
-      ctx.beginPath();
-      ctx.ellipse(dome.x, dome.y, 12 * scale(), 12 * scale(), 0, Math.PI, 2 * Math.PI);
-      ctx.fillStyle = '#ba9686';
-      ctx.fill();
-      line([project(x + w / 2, y + d / 2, h + 18), project(x + w / 2, y + d / 2, h + 24)], '#e3bc9a', Math.max(1, 2 * scale()));
     } else if (kind === 'frost') {
       const apex = project(x + w * .5, y + d * .5, h + 18);
       const roof = corners(x, y, w, d, h);
@@ -240,23 +328,42 @@ export function createMap(canvas) {
     }
   }
 
+  function inFrame(x, y, height = 0) {
+    const foot = project(x, y);
+    const pad = 42 * scale() + 24;
+    return foot.x > -pad && foot.x < frame.width + pad &&
+      foot.y > -pad && foot.y - height * scale() < frame.height + pad;
+  }
+
   function parcelStatus(state, lot, settings) {
     const owned = Boolean(state.holdings[lot.id]);
     const selected = settings.selected === lot.id;
     const hovered = settings.hover === lot.id;
-    const tint = selected || hovered ? '#f6dd9a' : owned ? '#bddc9d' : '#b4cabba0';
-    const inset = .08;
+    const available = settings.land && !settings.depth && !lot.existing;
+    if (!owned && !selected && !hovered && !available && (!lot.featured || settings.depth)) return;
+    const tint = selected || hovered ? '#f6dd9a' : owned ? '#c6e8a8' : available ? '#d6d6a992' : '#c1d2bca0';
     const z = settings.depth ? -DEPTH * settings.depth + .35 : 1.5;
-    const points = corners(lot.x + inset, lot.y + inset, .84, .84, z);
-    polygon(points, selected ? '#748569cc' : owned ? '#6b8276a8' : '#344c4cb0', tint, selected ? 2 : 1);
-    hits.push({ id: lot.id, points });
-    if (!owned && settings.depth === 0) {
-      const c = coord(lot);
-      const position = project(c.x, c.y, 2);
-      if (scale() > .33 || selected || hovered) {
-        label(selected || hovered ? `$${lot.cost}k` : '+', position, selected || hovered ? 13 : 12, tint, true);
-      }
+    slab(lot.x + .19, lot.y + .19, .62, .62, z, selected ? '#859369b8' : owned ? '#789470a8' : available ? '#7083726e' : '#344c4cb0',
+      tint, selected ? 2 : 1);
+  }
+
+  function buildingHit(id, item, height = item.h) {
+    const { x, y, w, d } = item;
+    const roof = corners(x, y, w, d, height);
+    const floor = corners(x, y, w, d, 1);
+    hits.push({ id, points: roof });
+    for (const side of [[1, 2], [2, 3], [3, 0], [0, 1]][camera.quarter]) {
+      const next = (side + 1) % 4;
+      hits.push({ id, points: [roof[side], roof[next], floor[next], floor[side]] });
     }
+  }
+
+  function existingBuilding(lot) {
+    const { kind, height } = lot.existing;
+    const item = { x: lot.x + .24, y: lot.y + .225, w: kind === 'plant' ? .61 : .53,
+      d: kind === 'plant' ? .44 : .53, h: height, kind };
+    backgroundBuilding(item);
+    buildingHit(lot.id, item, height + (kind === 'frost' ? 14 : 0));
   }
 
   function playerTower(state, lot, selected) {
@@ -275,25 +382,61 @@ export function createMap(canvas) {
     }
     const height = 6 + property.floors.length * 12;
     block(b.x + .13, b.y + .13, b.w - .26, b.d - .26, height, height + 3, ['#b7c4a1', '#607772', '#749386']);
-    const bottom = corners(b.x, b.y, b.w, b.d, 1);
-    const roof = corners(b.x, b.y, b.w, b.d, height + 3);
-    hits.push({ id: lot.id, points: roof });
-    const visible = [[1, 2], [2, 3], [3, 0], [0, 1]][camera.quarter];
-    for (const side of visible) {
-      const next = (side + 1) % 4;
-      hits.push({ id: lot.id, points: [roof[side], roof[next], bottom[next], bottom[side]] });
-    }
+    buildingHit(lot.id, b, height + 3);
   }
 
   function surfaceStation(state, lot) {
     const station = state.stations[lot.id];
     if (!station) return;
-    const x = lot.x + .69;
-    const y = lot.y + .74;
-    block(x, y, .24, .19, 1, 7, ['#d0e1ac', '#5c8274', '#72998a'], '#b4d39c');
-    const at = project(x + .12, y + .16, 9);
-    if (scale() >= .35) label('M', at, Math.max(8, 11 * scale()), '#d3f4b3', true);
-    if (station.parking) slab(lot.x + .09, lot.y + .7, .3, .19, 2, '#375969', '#aacac8');
+    const x = lot.x + .72;
+    const y = lot.y + .59;
+    block(x - .05, y - .04, .30, .38, 1.7, 3.4, ['#bbb99f', '#728275', '#92a38e'], '#d7d6ba');
+    const count = 6;
+    for (let step = 0; step < count; step++) {
+      const stepY = y + step * .045;
+      slab(x + .01, stepY, .18, .046, 2.4 + step * .51, step % 2 ? '#b8c2aa' : '#8caa9a');
+    }
+    for (const rail of [x, x + .205]) {
+      line([project(rail, y, 5.4), project(rail, y + .28, 8)], '#e0c88c', 1.25);
+      for (const support of [0, .13, .26]) line([project(rail, y + support, 3), project(rail, y + support, 5.4 + support * 8)], '#c0c8a3', .7);
+    }
+    if (station.canopy) {
+      for (const px of [x - .015, x + .226]) {
+        for (const py of [y - .015, y + .28]) block(px, py, .024, .024, 3, 12, ['#a5c4b3', '#4b7478', '#739b97']);
+      }
+      block(x - .05, y - .05, .32, .40, 12, 14, ['#8dd2bb', '#4e837e', '#6db49e'], '#c3e6ca');
+      slab(x + .015, y, .19, .26, 14.1, '#639c96', '#d0e5be80');
+    }
+    if (station.elevator) {
+      block(x - .24, y + .08, .18, .22, 2, 15, ['#c9d5ad', '#517b89', '#82aeaa'], '#d4e2c798');
+      block(x - .25, y + .06, .21, .26, 15, 17, ['#c6daba', '#72948a', '#91ac94']);
+      line([project(x - .17, y + .31, 4), project(x - .17, y + .31, 13)], '#b6e1d7', 1.5);
+    }
+    const pegX = x + .24;
+    line([project(pegX, y + .34, 3), project(pegX, y + .34, 13)], '#728f87', 1.5);
+    if (scale() >= .34) label('M', project(pegX, y + .34, 14), Math.max(8, 11 * scale()), '#d3f4b3', true);
+    if (station.parking) {
+      const { bays, along } = parkingBays(lot);
+      for (const bay of bays) {
+        const w = along === 'x' ? .246 : .13;
+        const d = along === 'x' ? .13 : .246;
+        slab(bay.x - w / 2, bay.y - d / 2, w, d, 1.9, '#3a5056', '#d3caa7', .7);
+      }
+    }
+  }
+
+  function drawCar(car) {
+    const alongX = car.axis === 'x';
+    const w = alongX ? .22 : .112;
+    const d = alongX ? .112 : .22;
+    const x = car.x - w / 2;
+    const y = car.y - d / 2;
+    const palette = VEHICLE_PALETTES[car.index % VEHICLE_PALETTES.length];
+    block(x, y, w, d, 1.45, 4.55, palette, '#14252c92');
+    const insetX = alongX ? .05 : .018;
+    const insetY = alongX ? .018 : .05;
+    block(x + insetX, y + insetY, w - 2 * insetX, d - 2 * insetY, 4.55, 6.2,
+      [palette[0], '#35545b', '#506d73'], '#cbd2be50');
   }
 
   function bridgeArt(bridge) {
@@ -322,27 +465,61 @@ export function createMap(canvas) {
 
   function drawSurface(state, settings) {
     terrain();
-    for (const lot of PARCELS) parcelStatus(state, lot, settings);
-    const objects = [
-      ...buildings.map(item => ({ ...item, paint: () => backgroundBuilding(item) })),
-      ...LANDMARKS.map(item => ({ ...item, paint: () => backgroundBuilding(item) })),
-      ...PARCELS.map(lot => ({ ...lot, paint: () => { playerTower(state, lot, settings.selected === lot.id); surfaceStation(state, lot); } })),
-    ];
-    objects.sort((a, b) => project(a.x, a.y).y - project(b.x, b.y).y);
-    objects.forEach(item => item.paint());
-    for (const bridge of state.bridges) bridgeArt(bridge);
+    const objects = [];
+    for (const lot of PARCELS) {
+      if (!inFrame(lot.x + .5, lot.y + .5, 146)) continue;
+      parcelStatus(state, lot, settings);
+      if (lot.existing && siteNeedsClearing(state, lot.id)) {
+        objects.push({ x: lot.x + .5, y: lot.y + .5, paint: () => existingBuilding(lot) });
+      } else if (state.holdings[lot.id]) {
+        objects.push({ x: lot.x + .55, y: lot.y + .55, paint: () => {
+          playerTower(state, lot, settings.selected === lot.id);
+          surfaceStation(state, lot);
+        } });
+      }
+    }
+    objects.push({ x: 12, y: 8.5, paint: capitol }, { x: campusTower.x, y: campusTower.y, paint: () => backgroundBuilding(campusTower) });
+    for (const bridge of state.bridges) {
+      const a = LOT[bridge.from];
+      const b = LOT[bridge.to];
+      objects.push({ x: (a.x + b.x) / 2 + .52, y: (a.y + b.y) / 2 + .52, paint: () => bridgeArt(bridge) });
+    }
+    const garageTrips = Object.entries(state.stations).filter(([, station]) => station.parking)
+      .flatMap(([id]) => garageDrives(LOT[id]));
+    for (const drive of [...CURB_DRIVES, ...garageTrips]) {
+      const car = carPose(drive, state.age);
+      if (car && inFrame(car.x, car.y, 8)) objects.push({ ...car, paint: () => drawCar(car) });
+    }
     for (const person of state.people) {
       const pose = personPose(person);
-      if (!pose || pose.depth > .2) continue;
+      if (!pose || pose.depth > .2 || !inFrame(pose.x, pose.y, 140)) continue;
       const edge = person.path[person.edge];
       const bridge = pose.raised && state.bridges.find(item => [item.from, item.to].includes(edge.from) && [item.from, item.to].includes(edge.to));
-      drawPerson(pose, bridge ? 6 + (bridge.floor - 1) * 12 + 10 : 3);
+      objects.push({ ...pose, paint: () => drawPerson(pose, bridge ? 6 + (bridge.floor - 1) * 12 + 10 : 3) });
     }
+    objects.forEach(item => { item.order = project(item.x, item.y).y; });
+    objects.sort((a, b) => a.order - b.order);
+    objects.forEach(item => item.paint());
+
+    const zoneLabelSize = frame.width < 650 ? 10 : 13;
     for (const zone of NEIGHBORHOODS) {
       const point = project(...zone.label, 7);
-      if (camera.zoom < 2.05) label(zone.name, point, frame.width < 650 ? 10 : 13, zone.color, true);
+      if (camera.zoom < 2.05) label(zone.name, point, zoneLabelSize, zone.color, true);
     }
+    if (camera.zoom >= 2.05) label('TEXAS CAPITOL', project(12, 9.58, 2), zoneLabelSize, '#ecd4a7', true);
     label('LADY BIRD LAKE', project(10, 20.45, 0), frame.width < 650 ? 8 : 11, '#a7cdd1');
+    for (const lot of PARCELS) {
+      if (state.holdings[lot.id] || !inFrame(lot.x + .5, lot.y + .5, 80)) continue;
+      const active = settings.hover === lot.id || settings.selected === lot.id;
+      const purchasable = lot.featured || (settings.land && !lot.existing && scale() > .52);
+      if (!purchasable && !active) continue;
+      const at = project(lot.x + .5, lot.y + .5, lot.existing ? lot.existing.height + 3 : 2);
+      label(active ? `$${lot.cost}k` : '+', at, active ? 13 : 10, active ? '#f6dd9a' : '#bcccaf', true);
+      if (lot.featured) hits.push({ id: lot.id, points: [
+        { x: at.x - 6, y: at.y - 6 }, { x: at.x + 6, y: at.y - 6 },
+        { x: at.x + 6, y: at.y + 6 }, { x: at.x - 6, y: at.y + 6 },
+      ] });
+    }
   }
 
   function trackArt(points, z, color, dry = false) {
@@ -378,20 +555,48 @@ export function createMap(canvas) {
     const { x, y } = coord(lot);
     const platform = level.platform;
     const tint = platform?.line != null ? COLORS[platform.line] : '#b9d2cf';
-    slab(x - .40, y - .4, .8, .8, z + 1, '#3b5260', '#90acaf');
-    const shaftX = x + .24;
-    const shaftY = y - .33;
-    block(shaftX, shaftY, .15, .16, z + 1, z + 15, ['#a6bab0', '#527672', '#6d9388'], '#a3c8b078');
-    line([project(shaftX + .09, shaftY + .15, z + 3), project(shaftX + .09, shaftY + .15, z + 13)], '#e4d296', .9);
+    slab(x - .43, y - .43, .86, .86, z + 1, '#536b70', '#adc0ad');
+    for (const offset of [-.25, -.10, .05, .20]) {
+      line([project(x - .43, y + offset, z + 1.2), project(x + .43, y + offset, z + 1.2)], '#9eb9b085', .75);
+      line([project(x + offset, y - .43, z + 1.2), project(x + offset, y + .43, z + 1.2)], '#9eb9b085', .75);
+    }
+    const shaftX = x + .23;
+    const shaftY = y - .34;
+    if (station.elevator) {
+      block(shaftX, shaftY, .18, .19, z + 1, z + 16, ['#a9d2c5', '#4d7887', '#70a49f'], '#d3e5c9');
+      line([project(shaftX + .10, shaftY + .19, z + 2), project(shaftX + .10, shaftY + .19, z + 14)], '#bce8db', 1.45);
+    }
+    const stairX = x - .37;
+    const stairY = y - .31;
+    const stairWidth = level.escalator ? .31 : .16;
+    for (let step = 0; step < 7; step++) {
+      const py = stairY + step * .042;
+      slab(stairX, py, stairWidth, .043, z + 2 + step * 1.25, step % 2 ? '#afc0af' : '#6e8d8b');
+    }
+    if (level.escalator) {
+      for (const offset of [0, .155, .31]) {
+        line([project(stairX + offset, stairY, z + 5), project(stairX + offset, stairY + .28, z + 14)], '#f3d897', 1.7);
+      }
+    }
     if (platform) {
       const alongX = platform.axis === 'x';
-      const w = alongX ? 1.06 : .35;
-      const d = alongX ? .35 : 1.06;
-      block(x - w / 2, y - d / 2, w, d, z + 1, z + 4, ['#43555f', '#293d4b', '#344957'], tint);
-      const span = (offset) => alongX ? [project(x - .52, y + offset, z + 4), project(x + .52, y + offset, z + 4)] :
-        [project(x + offset, y - .52, z + 4), project(x + offset, y + .52, z + 4)];
-      line(span(.16), tint, 1.8);
-      line(span(-.16), tint, 1.8);
+      const length = level.extension ? 1.63 : 1.04;
+      const width = level.extension ? .46 : .37;
+      const w = alongX ? length : width;
+      const d = alongX ? width : length;
+      const at = (lengthwise, across, rise) => alongX ?
+        project(x + lengthwise, y + across, z + rise) : project(x + across, y + lengthwise, z + rise);
+      block(x - w / 2, y - d / 2, w, d, z + 1, z + 4, ['#435b65', '#293d4b', '#344957'], '#a8bdb0');
+      for (const offset of [-width * .42, width * .42]) {
+        line([at(-length / 2, offset, 4), at(length / 2, offset, 4)], tint, 1.9);
+      }
+      if (level.extension) {
+        for (const end of [-.65, .65]) {
+          line([at(end - .11, 0, 7.3), at(end + .11, 0, 7.3)], '#a9c2b8', 2.9);
+          line([at(end - .09, 0, 4), at(end - .09, 0, 7.3)], '#98b3ac', 1.2);
+          line([at(end + .09, 0, 4), at(end + .09, 0, 7.3)], '#98b3ac', 1.2);
+        }
+      }
     }
     const at = project(x + .29, y + .28, z + 5);
     label(Object.values(station.levels).filter(item => item.platform?.line != null).length > 1 ? '⇆' : 'M',
@@ -401,15 +606,15 @@ export function createMap(canvas) {
   function underground(state, settings) {
     ctx.globalAlpha = .31;
     terrain();
-    for (const item of LANDMARKS) backgroundBuilding(item);
+    capitol();
+    backgroundBuilding(campusTower);
     ctx.globalAlpha = 1;
     const z = -DEPTH * settings.depth;
     block(0, 0, WIDTH, HEIGHT, z - 24, z - 14, ['#203440', '#192a33', '#223741'], '#354650');
     block(0, 0, WIDTH, HEIGHT, z - 14, z - 8, ['#474947', '#334047', '#3b4b4d'], '#84908a4c');
     block(0, 0, WIDTH, HEIGHT, z - 8, z, ['#23343c', '#35454c', '#2b3e4a'], '#7a938d89');
     ctx.globalAlpha = .17;
-    for (const road of ROAD_X) slab(road - .17, 0, .34, LAKE, z + .10, '#769795');
-    for (const road of ROAD_Y) slab(0, road - .17, WIDTH, .34, z + .10, '#769795');
+    for (const street of ROAD_SEGMENTS) streetSlab(street, .17, z + .10, '#769795');
     ctx.globalAlpha = 1;
     for (let x = 1; x < WIDTH; x++) line([project(x, 0, z), project(x, HEIGHT, z)], '#a5bcb51f');
     for (let y = 1; y < HEIGHT; y++) line([project(0, y, z), project(WIDTH, y, z)], '#a5bcb51f');
@@ -492,7 +697,7 @@ export function createMap(canvas) {
     const point = inverse(x, y, -DEPTH * depth);
     const cell = { x: Math.floor(point.x), y: Math.floor(point.y) };
     const id = hits.findLast(hit => inside(hit.points, x, y))?.id;
-    return { cell, id: id ?? PARCELS.find(lot => lot.x === cell.x && lot.y === cell.y)?.id };
+    return { cell, id: id ?? (depth || !onStreet(point) ? parcelAt(cell.x, cell.y)?.id : undefined) };
   }
 
   function zoom(factor, x = frame.width / 2, y = centerY()) {

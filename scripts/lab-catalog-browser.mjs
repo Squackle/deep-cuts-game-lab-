@@ -94,7 +94,7 @@ for (const [name, width, height, mobile] of [
       await page.getByRole("link", { name: "Playtest Austin Below", exact: true }).click();
       await page.waitForURL(origin + "/austin-below/");
       assert.equal(await page.title(), "Austin Below · Game Lab");
-      await page.getByText("ALPHA 0.2", { exact: true }).waitFor();
+      await page.getByText("ALPHA 0.2.1", { exact: true }).waitFor();
       assert.equal(await page.locator("#debt").textContent(), "$5.20M");
       const button = name => page.getByRole("button", { name, exact: true });
       await button("Fit map").click();
@@ -121,12 +121,20 @@ for (const [name, width, height, mobile] of [
       await button("Zoom out").click();
       await button("Fit map").click();
 
+      await pick(3, 15);
+      const occupiedParcel = page.getByRole("button", { name: /^Buy / });
+      await occupiedParcel.click();
+      await button("Demolish existing building").click();
+      await button("Compact tower · up to 5 floors").waitFor();
+
       await pick(4, 16);
       await button("Buy Seaholm").click();
       await button("Compact tower · up to 5 floors").click();
       await button("Add apartments").click();
       await button("Stations").click();
       await button("Build street entrance").click();
+      await button("Build covered entrance").click();
+      await button("Build station parking").click();
       for (const [x, y, name] of [[12, 16, "South Congress"], [12, 12, "Frost Plaza"]]) {
         await pick(x, y);
         await button("Buy " + name).click();
@@ -146,6 +154,8 @@ for (const [name, width, height, mobile] of [
       await button("Mint Line, basement 1, 2 stations").waitFor();
 
       await button("Stations").click();
+      await button("Build escalators").click();
+      await button("Extend platform").click();
       await button("Basement 2").click();
       for (const [x, y] of [[12, 16], [12, 12]]) {
         await pick(x, y, 2);

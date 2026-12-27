@@ -18,7 +18,7 @@
     <header class="hud">
       <div class="brand">
         <a class="symbol" href="/" data-icon="back" aria-label="Game Lab" title="Game Lab"></a>
-        <div><h1>Austin <em>Below</em></h1><span>ALPHA 0.2</span></div>
+        <div><h1>Austin <em>Below</em></h1><span>ALPHA 0.2.1</span></div>
       </div>
       <div class="metrics" aria-label="Company">
         <button class="metric" id="finance" type="button" title="Company finances"><span data-icon="cash"></span><strong id="cash">$5.20M</strong><small>Cash</small></button>
@@ -61,7 +61,7 @@
 
       <div class="build-area">
         <section id="selection" class="selection" aria-label="Selected parcel" hidden></section>
-        <div id="message" class="message" role="status">Tap an outlined parcel to start.</div>
+        <div id="message" class="message" role="status">Tap a lot or building to start.</div>
         <nav class="dock" aria-label="Construction tools">
           <button class="symbol" type="button" data-tool="select" data-icon="select" title="Inspect (1)" aria-label="Inspect" aria-pressed="true"></button>
           <button class="symbol" type="button" data-tool="parcel" data-icon="parcel" title="Land (2)" aria-label="Land" aria-pressed="false"></button>
@@ -86,8 +86,8 @@
     <form method="dialog">
       <header><h2>Build Austin Below</h2><button class="symbol" data-icon="close" aria-label="Close help"></button></header>
       <div class="how-to">
-        <p><span data-icon="parcel"></span><span>Buy an outlined parcel with your <strong>$5.20M starting loan</strong>. Choose a tower footprint and add the floors you want to lease.</span></p>
-        <p><span data-icon="station"></span><span>Place a street entrance, then a concourse and a directional platform on a basement level. Build deeper concourses in order.</span></p>
+        <p><span data-icon="parcel"></span><span>Buy a lot with your <strong>$5.20M starting loan</strong>. Clear occupied sites before building. Civic grounds and the lake are reserved.</span></p>
+        <p><span data-icon="station"></span><span>Build an entrance, concourse, and directional platform. Add covered entrances, elevators, parking, escalators, and longer platforms from the station tool.</span></p>
         <p><span data-icon="rail"></span><span>Start at a platform, tap blocks to add bends, and finish at another platform at the same depth. Extend a terminal to add stops. A second line can transfer through a deeper platform.</span></p>
         <p><span data-icon="bridge"></span><span>Connect facing towers with a serviced upper floor and an office on at least one side. Watch people take the skybridge or change trains underground.</span></p>
         <p><span data-icon="rotateRight"></span><span>Drag to pan. Scroll or pinch to zoom. Use the camera buttons or Q and E to rotate.</span></p>
@@ -98,7 +98,7 @@
   <dialog id="restart-dialog">
     <form method="dialog">
       <header><h2>Start a new sandbox?</h2></header>
-      <p>This replaces your Alpha 0.2 save in this browser.</p>
+      <p>This replaces your current sandbox save in this browser.</p>
       <footer><button value="cancel" autofocus>Keep playing</button><button value="reset">Start over</button></footer>
     </form>
   </dialog>

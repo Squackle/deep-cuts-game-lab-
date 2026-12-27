@@ -1,6 +1,6 @@
-import { COLORS, FLOORS, FOOTPRINTS, HEIGHT, LOT, NEIGHBORHOODS, PARCELS, WIDTH, coord } from './districts.mjs';
+import { COLORS, FLOORS, FOOTPRINTS, HEIGHT, LOT, NEIGHBORHOODS, WIDTH, coord, parcelAt } from './districts.mjs';
 import { buildBridge, buildOnLot, connectTrack, ledger, loadSandbox, newSandbox, orthogonal, parsePlatform,
-  platformFor, platformKey, quoteBridge, quoteBuild, quoteTrack, railPath, tickSandbox, towerUse } from './sandbox.mjs';
+  platformFor, platformKey, quoteBridge, quoteBuild, quoteTrack, railPath, siteNeedsClearing, tickSandbox, towerUse } from './sandbox.mjs';
 import { createMap } from './city-map.mjs';
 import { icon } from './icons.mjs';
 
@@ -12,8 +12,8 @@ const SAVE_KEY = 'game-lab:austin-below:sandbox-v2';
 const TOOLS = ['select', 'parcel', 'tower', 'station', 'track', 'bridge'];
 
 const HELP = {
-  select: 'Tap an outlined parcel to inspect it.',
-  parcel: 'Tap an outlined parcel to see its purchase price.',
+  select: 'Tap any lot or building to inspect it.',
+  parcel: 'Tap an empty lot or an existing building to see its price.',
   tower: 'Pick an owned parcel to build a tower.',
   station: 'Pick a parcel for a station. Use B1–B3 to build underground.',
   track: 'Pick a platform. Tap to add bends or finish at another platform.',
@@ -37,7 +37,7 @@ let xray = false;
 let lastTime = performance.now();
 let lastHud = -Infinity;
 let lastSaved = lastTime;
-let currentMessage = 'Tap an outlined parcel to start.';
+let currentMessage = 'Tap a lot or building to start.';
 let currentWarning = false;
 let selectionSignature = '';
 let networkSignature = '';
@@ -121,6 +121,11 @@ function finishBuild(id, what, option) {
     concourse: `B${option?.depth} concourse added`,
     platform: `B${option?.depth} platform ready for track`,
     parking: 'Station parking opened',
+    demolish: 'Old building removed · Site ready for construction',
+    canopy: 'Covered entrance opened · Faster station access',
+    elevator: 'Station elevator opened · Faster transfers',
+    escalator: 'Escalators opened on this level',
+    extension: 'Platform extended · More room for boarding',
   };
   if (what === 'parcel' && tool !== 'station') setTool('tower');
   if (what === 'platform') {
@@ -212,7 +217,9 @@ function choose(pick) {
   }
   selected = id;
   if (tool === 'bridge') bridgePick(id);
-  else if (!state.holdings[id]) announce('Use the parcel symbol to purchase this lot.');
+  else if (!state.holdings[id]) announce(siteNeedsClearing(state, id) ?
+    'Occupied parcel · Clear the old building after you buy it.' : 'Use the parcel symbol to purchase this lot.');
+  else if (siteNeedsClearing(state, id)) announce('Remove the old building to open the site for construction.');
   else announce(HELP[tool]);
   update();
 }
@@ -253,6 +260,7 @@ function actionsFor(id) {
   const property = state.holdings[id];
   const station = state.stations[id];
   if (!property) return [buildControl(id, 'parcel', `Buy ${LOT[id].name}`, 'parcel')];
+  if (siteNeedsClearing(state, id)) return [buildControl(id, 'demolish', 'Demolish existing building', 'demolish')];
   if (tool === 'track') {
     const platform = platformFor(state, platformKey(id, depth));
     if (draft) return [control(draft.points.length > 1 ? 'Undo last bend' : 'Cancel tunnel draft', 'back', () => {
@@ -270,16 +278,24 @@ function actionsFor(id) {
     if (!depth) return [
       control('Open basement 1', 'concourse', () => setDepth(1)),
       buildControl(id, 'parking', 'Build station parking', 'parking'),
+      buildControl(id, 'canopy', 'Build covered entrance', 'canopy'),
+      buildControl(id, 'elevator', 'Build station elevator', 'lift'),
     ];
     const level = station.levels[depth];
     if (!level) return [buildControl(id, 'concourse', `Build B${depth} concourse`, 'concourse', { depth })];
-    if (level.platform) return [control('Draw tunnel from this platform', 'rail', () => {
-      setTool('track');
-      trackPick({ id, cell: LOT[id] });
-    })];
+    const escalator = buildControl(id, 'escalator', 'Build escalators', 'escalator', { depth });
+    if (level.platform) return [
+      control('Draw tunnel from this platform', 'rail', () => {
+        setTool('track');
+        trackPick({ id, cell: LOT[id] });
+      }),
+      escalator,
+      buildControl(id, 'extension', 'Extend platform', 'extension', { depth }),
+    ];
     return [
       buildControl(id, 'platform', 'Build east–west platform', 'platformX', { depth, axis: 'x' }),
       buildControl(id, 'platform', 'Build north–south platform', 'platformY', { depth, axis: 'y' }),
+      escalator,
     ];
   }
   if (tool === 'tower') {
@@ -309,6 +325,9 @@ function renderSelection() {
     ['home', stats.homes, 'Residents'], ['briefcase', stats.jobs, 'Jobs'],
     ['shop', stats.retail, 'Open shops'], ['power', property.power, 'Powered floors'],
     ['water', property.water, 'Watered floors'], ['lift', property.lift * 3, 'Floors served by lifts'],
+  ] : siteNeedsClearing(state, selected) ? [
+    ['people', lot.existing.occupants, 'Existing occupants'],
+    ['demolish', money(lot.existing.removal), 'Demolition cost'],
   ] : property ? [] : [
     ['home', Math.round(lot.demand[0] * 100) + '%', 'Apartment demand'],
     ['briefcase', Math.round(lot.demand[1] * 100) + '%', 'Office demand'],
@@ -493,7 +512,7 @@ document.addEventListener('keydown', event => {
       keyboard.x = Math.max(0, Math.min(WIDTH - 1, keyboard.x + shift[0]));
       keyboard.y = Math.max(0, Math.min(HEIGHT - 1, keyboard.y + shift[1]));
     }
-    const site = PARCELS.find(lot => lot.x === keyboard.x && lot.y === keyboard.y)?.id;
+    const site = parcelAt(keyboard.x, keyboard.y)?.id;
     if (shift) preview({ id: site, cell: keyboard });
     else choose({ id: site, cell: keyboard });
   }
@@ -512,7 +531,7 @@ function frame(now) {
       accumulator -= .10;
     }
   }
-  map.draw(state, { selected: bridgeOrigin ?? selected, depth, hover, keyboard, xray, railOrigin: draft?.origin,
+  map.draw(state, { selected: bridgeOrigin ?? selected, depth, hover, keyboard, xray, land: tool === 'parcel', railOrigin: draft?.origin,
     rail: pointerPreview?.points ?? draft?.points, railValid: pointerPreview?.valid ?? true });
   if (now - lastHud > 200) {
     lastHud = now;
