@@ -1,0 +1,537 @@
+import { COLORS, FLOORS, FOOTPRINTS, HEIGHT, LINE_NAMES, LOT, MONTH_SECONDS, PARCELS, POINTS, ROAD_X, ROAD_Y, WIDTH, coord, distance } from './districts.mjs';
+
+export const SAVE_VERSION = 2;
+export const COST = { power: 85, water: 70, lift: 95, entrance: 145, concourse: 130, platform: 225, parking: 145, bridge: 165 };
+const LOAN = 5200;
+const PRINCIPAL_PAYMENT = 145;
+const PRINCIPAL_RATE = .008;
+const SPEED = 2.3;
+const DWELL = 1.6;
+const WEIGHT = 3;
+const types = Object.keys(FLOORS);
+
+export function newSandbox() {
+  return {
+    version: SAVE_VERSION, cash: LOAN, debt: LOAN, month: 1, age: 0, holdings: {},
+    stations: {}, lines: [], bridges: [], people: [], serial: 0, spawnClock: 0,
+    trips: 0, transfers: 0, bridgeTrips: 0, sales: 0, receipt: null,
+  };
+}
+
+export function loadSandbox(raw) {
+  try {
+    const state = JSON.parse(raw);
+    if (state?.version === SAVE_VERSION && Number.isFinite(state.cash) &&
+        state.holdings && state.stations && Array.isArray(state.lines) &&
+        Array.isArray(state.bridges) && Array.isArray(state.people)) return state;
+  } catch {
+    // Invalid local data can be replaced by a fresh sandbox.
+  }
+  return newSandbox();
+}
+
+export function platformKey(id, depth) { return `${id}:${depth}`; }
+export function parsePlatform(key) {
+  const [id, depth] = key.split(':');
+  return { id, depth: Number(depth) };
+}
+export function platformFor(state, key) {
+  const { id, depth } = parsePlatform(key);
+  return state.stations[id]?.levels[depth]?.platform;
+}
+
+export function towerUse(state, id) {
+  const property = state.holdings[id];
+  const result = { homes: 0, jobs: 0, shops: 0, retail: 0, open: 0, rent: 0 };
+  if (!property?.footprint) return result;
+  const base = FOOTPRINTS[property.footprint];
+  const service = Math.min(property.power, property.water, property.lift * 3);
+  const station = state.stations[id];
+  const access = station?.lines.length ? .15 : 0;
+  const bridge = state.bridges.some(item => item.from === id || item.to === id) ? .06 : 0;
+  for (const floor of property.floors.slice(0, service)) {
+    const demand = Math.min(1, LOT[id].demand[types.indexOf(floor)] + access + bridge);
+    const occupied = Math.round(base.capacity * demand);
+    if (floor === 'apartments') result.homes += occupied;
+    if (floor === 'offices') result.jobs += occupied;
+    if (floor === 'retail') {
+      result.shops += occupied;
+      result.retail++;
+    }
+    result.rent += Math.round(FLOORS[floor].rent * occupied);
+    result.open++;
+  }
+  return result;
+}
+
+export function ledger(state) {
+  const rent = Object.keys(state.holdings).reduce((total, id) => total + towerUse(state, id).rent, 0);
+  const operating = state.lines.reduce((total, line) => total + 40 + Math.ceil(line.length * 3), 0);
+  const stations = Object.values(state.stations).reduce((total, station) => total + 8 + Object.values(station.levels).filter(level => level.platform).length * 8, 0);
+  const upkeep = Object.values(state.holdings).reduce((total, property) => total + (property.footprint ? 8 + property.floors.length * 4 : 2), 0);
+  const principal = Math.min(PRINCIPAL_PAYMENT, state.debt);
+  const interest = Math.ceil(state.debt * PRINCIPAL_RATE);
+  return { rent, operating: operating + stations + upkeep, principal, interest, net: rent - operating - stations - upkeep - principal - interest };
+}
+
+const reject = (reason, price = 0) => ({ reason, price });
+function affordable(state, price) {
+  return reject(state.cash < price ? 'Insufficient cash' : '', price);
+}
+
+export function quoteBuild(state, id, what, option = null) {
+  const lot = LOT[id];
+  if (!lot) return reject('Choose an outlined parcel');
+  const property = state.holdings[id];
+  const station = state.stations[id];
+  if (what === 'parcel') return property ? reject('Parcel already owned') : affordable(state, lot.cost);
+  if (!property) return reject('Buy the parcel first');
+  if (what === 'tower') {
+    if (!Object.hasOwn(FOOTPRINTS, option)) return reject('Choose a tower footprint');
+    return property.footprint ? reject('Tower foundation already built') : affordable(state, FOOTPRINTS[option].price);
+  }
+  if (what === 'entrance') return station ? reject('Street entrance already built') : affordable(state, COST.entrance);
+  if (what === 'parking') {
+    if (!station) return reject('Build a street entrance first');
+    return station.parking ? reject('Parking already built') : affordable(state, COST.parking);
+  }
+  if (what === 'concourse' || what === 'platform') {
+    const { depth } = option ?? {};
+    const level = station?.levels[depth];
+    if (!Number.isInteger(depth) || depth < 1 || depth > 3) return reject('Select B1, B2, or B3');
+    if (!station) return reject('Build a street entrance first');
+    if (what === 'concourse') {
+      if (level) return reject('Concourse already built');
+      if (depth > 1 && !station.levels[depth - 1]) return reject(`Build the B${depth - 1} concourse first`);
+      return affordable(state, COST.concourse + (depth - 1) * 45);
+    }
+    if (!level) return reject(`Build the B${depth} concourse first`);
+    if (level.platform) return reject('Platform already built on this level');
+    if (option.axis !== 'x' && option.axis !== 'y') return reject('Choose a platform direction');
+    return affordable(state, COST.platform + (depth - 1) * 55);
+  }
+  if (!property.footprint) return reject('Build a tower foundation first');
+  if (what === 'floor') {
+    if (!Object.hasOwn(FLOORS, option)) return reject('Choose a floor type');
+    if (property.floors.length >= FOOTPRINTS[property.footprint].floors) return reject('This footprint is at its height limit');
+    return affordable(state, FLOORS[option].price);
+  }
+  if (what === 'power' || what === 'water' || what === 'lift') {
+    const capacity = what === 'lift' ? property.lift * 3 : property[what];
+    return capacity >= FOOTPRINTS[property.footprint].floors ? reject('Full tower coverage') : affordable(state, COST[what]);
+  }
+  return reject('Choose a construction tool');
+}
+
+export function buildOnLot(state, id, what, option = null) {
+  const quote = quoteBuild(state, id, what, option);
+  if (quote.reason) return { ok: false, ...quote };
+  state.cash -= quote.price;
+  const property = state.holdings[id];
+  switch (what) {
+    case 'parcel':
+      state.holdings[id] = { footprint: null, floors: [], power: 3, water: 3, lift: 1 };
+      break;
+    case 'tower':
+      property.footprint = option;
+      break;
+    case 'floor':
+      property.floors.push(option);
+      break;
+    case 'entrance':
+      state.stations[id] = { levels: {}, parking: false, lines: [] };
+      break;
+    case 'parking':
+      state.stations[id].parking = true;
+      break;
+    case 'concourse':
+      state.stations[id].levels[option.depth] = { platform: null };
+      break;
+    case 'platform':
+      state.stations[id].levels[option.depth].platform = { axis: option.axis, line: null };
+      break;
+    case 'lift':
+      property.lift++;
+      break;
+    case 'power':
+    case 'water':
+      property[what] += 3;
+      break;
+  }
+  return { ok: true, price: quote.price };
+}
+
+function bridgeFloor(state, from, to) {
+  for (let i = 1; i < Math.min(towerUse(state, from).open, towerUse(state, to).open); i++) {
+    if (state.holdings[from].floors[i] === 'offices' || state.holdings[to].floors[i] === 'offices') return i + 1;
+  }
+  return 0;
+}
+
+export function quoteBridge(state, from, to) {
+  if (!LOT[from] || !LOT[to] || from === to) return reject('Pick two different towers');
+  const a = LOT[from];
+  const b = LOT[to];
+  if (distance(a, b) > 3 || (a.x !== b.x && a.y !== b.y)) return reject('Use towers facing each other within three blocks');
+  if (state.bridges.some(item => [item.from, item.to].includes(from) && [item.from, item.to].includes(to))) return reject('Skybridge already connects these towers');
+  const floor = bridgeFloor(state, from, to);
+  if (!floor) return reject('Both towers need a serviced upper floor, with offices on at least one side');
+  const blocked = PARCELS.some(lot => lot.id !== from && lot.id !== to &&
+    distance(a, lot) + distance(lot, b) === distance(a, b) && towerUse(state, lot.id).open >= floor);
+  return blocked ? reject('An existing tower blocks the skybridge') : { ...affordable(state, COST.bridge), floor };
+}
+
+export function buildBridge(state, from, to) {
+  const quote = quoteBridge(state, from, to);
+  if (quote.reason) return { ok: false, ...quote };
+  state.cash -= quote.price;
+  state.bridges.push({ from, to, floor: quote.floor });
+  return { ok: true, ...quote };
+}
+
+function axis(a, b) { return a.x === b.x ? 'y' : 'x'; }
+const samePoint = (a, b) => a.x === b.x && a.y === b.y;
+
+export function orthogonal(points, target, firstAxis = 'x') {
+  const last = points.at(-1);
+  if (!last || samePoint(last, target)) return [...points];
+  if (last.x === target.x || last.y === target.y) return [...points, target];
+  const elbow = firstAxis === 'x' ? { x: target.x, y: last.y } : { x: last.x, y: target.y };
+  return [...points, elbow, target];
+}
+
+function trace(points) {
+  const cells = [];
+  for (let i = 1; i < points.length; i++) {
+    const start = points[i - 1];
+    const end = points[i];
+    if (start.x !== end.x && start.y !== end.y) return [];
+    const count = distance(start, end);
+    for (let j = 0; j < count; j++) {
+      cells.push({ x: start.x + Math.sign(end.x - start.x) * j, y: start.y + Math.sign(end.y - start.y) * j });
+    }
+  }
+  return [...cells, points.at(-1)];
+}
+
+export function railPath(points, target, fromAxis, toAxis) {
+  const last = points.at(-1);
+  if (!last) return [target];
+  const elbowAxis = points.length === 1 ? fromAxis : (toAxis === 'x' ? 'y' : 'x');
+  if (last.x === target.x || last.y === target.y || elbowAxis !== toAxis) return orthogonal(points, target, elbowAxis);
+  // Parallel platforms need a middle bend so the tunnel approaches both in their platform direction.
+  const middle = Math.floor((last[elbowAxis] + target[elbowAxis]) / 2) + .5;
+  if (middle === last[elbowAxis] || middle === target[elbowAxis]) return orthogonal(points, target, elbowAxis);
+  return [...points, { ...last, [elbowAxis]: middle }, { ...target, [elbowAxis]: middle }, target];
+}
+
+export function quoteTrack(state, from, to, points) {
+  const a = parsePlatform(from);
+  const b = parsePlatform(to);
+  const first = platformFor(state, from);
+  const last = platformFor(state, to);
+  if (!first || !last || a.depth !== b.depth || a.id === b.id) return reject('Choose two platforms on the same depth');
+  if (points.length < 2 || !samePoint(points[0], coord(LOT[a.id])) || !samePoint(points.at(-1), coord(LOT[b.id]))) return reject('End the track at the platform');
+  if (axis(points[0], points[1]) !== first.axis || axis(points.at(-2), points.at(-1)) !== last.axis) return reject('Approach in the platform direction');
+  const tracks = trace(points);
+  if (!tracks.length || tracks.some(point => point.x < .5 || point.y < .5 || point.x >= WIDTH || point.y >= HEIGHT ||
+      point.x % 1 !== .5 || point.y % 1 !== .5)) return reject('Keep the route aligned to the map grid');
+  const cells = new Set(tracks.map(point => `${point.x}:${point.y}`));
+  if (cells.size !== tracks.length) return reject('This tunnel doubles back over its own track');
+  if (first.line !== null && last.line !== null) return reject('Connect a new platform to a line end');
+  const lineId = first.line ?? last.line;
+  const line = lineId === null ? null : state.lines[lineId];
+  if (!line && state.lines.length >= COLORS.length) return reject('All six metro lines are in use');
+  const existing = first.line === null ? to : from;
+  if (line && line.stops[0] !== existing && line.stops.at(-1) !== existing) return reject('Extend this line from either terminal');
+  const intersectsPlatform = Object.keys(state.stations).some(id => {
+    const spot = coord(LOT[id]);
+    return id !== a.id && id !== b.id && state.stations[id].levels[a.depth]?.platform && cells.has(`${spot.x}:${spot.y}`);
+  });
+  if (intersectsPlatform) return reject('An existing platform blocks this tunnel');
+  const intersectsTrack = state.lines.some(item => item.depth === a.depth && item.segments.some(segment =>
+    trace(segment).some(point => cells.has(`${point.x}:${point.y}`) &&
+      !samePoint(point, points[0]) && !samePoint(point, points.at(-1)))));
+  if (intersectsTrack) return reject('Another tunnel is in the way. Try a different depth');
+  return { ...affordable(state, 65 + (tracks.length - 1) * (30 + a.depth * 6)), length: tracks.length - 1 };
+}
+
+export function connectTrack(state, from, to, points) {
+  const quote = quoteTrack(state, from, to, points);
+  if (quote.reason) return { ok: false, ...quote };
+  state.cash -= quote.price;
+  const first = platformFor(state, from);
+  const last = platformFor(state, to);
+  const lineId = first.line ?? last.line ?? state.lines.length;
+  let line = state.lines[lineId];
+  if (line) {
+    let existing = from;
+    let addition = to;
+    let segment = points;
+    if (first.line === null) {
+      [existing, addition] = [to, from];
+      segment = [...points].reverse();
+    }
+    if (line.stops[0] === existing) {
+      line.stops.unshift(addition);
+      line.segments.unshift([...segment].reverse());
+      line.stop++;
+      if (line.next !== null) line.next++;
+    } else {
+      line.stops.push(addition);
+      line.segments.push(segment);
+    }
+    line.length += quote.length;
+  } else {
+    line = { id: lineId, name: LINE_NAMES[lineId], depth: parsePlatform(from).depth, stops: [from, to], segments: [points],
+      length: quote.length, stop: 0, next: null, direction: 1, time: 0 };
+    state.lines.push(line);
+  }
+  first.line = lineId;
+  last.line = lineId;
+  for (const key of [from, to]) {
+    const station = state.stations[parsePlatform(key).id];
+    if (!station.lines.includes(lineId)) station.lines.push(lineId);
+  }
+  return { ok: true, price: quote.price, line };
+}
+
+function pointAlong(segment, progress) {
+  let remaining = segment.reduce((length, point, index) => index ? length + distance(segment[index - 1], point) : length, 0) * progress;
+  for (let i = 1; i < segment.length; i++) {
+    const a = segment[i - 1];
+    const b = segment[i];
+    const length = distance(a, b);
+    if (remaining <= length) {
+      const fraction = remaining / length;
+      return { x: a.x + (b.x - a.x) * fraction, y: a.y + (b.y - a.y) * fraction, axis: axis(a, b) };
+    }
+    remaining -= length;
+  }
+  const a = segment.at(-2);
+  const b = segment.at(-1);
+  return { ...b, axis: axis(a, b) };
+}
+
+function legLength(segment) {
+  return segment.reduce((sum, point, i) => sum + (i ? distance(segment[i - 1], point) : 0), 0);
+}
+
+export function trainPose(line) {
+  if (line.next === null) {
+    const { id } = parsePlatform(line.stops[line.stop]);
+    const segment = line.segments[Math.min(line.stop, line.segments.length - 1)];
+    const first = line.stop < line.segments.length;
+    return { ...coord(LOT[id]), axis: first ? axis(segment[0], segment[1]) : axis(segment.at(-2), segment.at(-1)) };
+  }
+  const segment = line.segments[Math.min(line.stop, line.next)];
+  const progress = Math.min(1, line.time * SPEED / legLength(segment));
+  return pointAlong(segment, line.next > line.stop ? progress : 1 - progress);
+}
+
+function place(id) {
+  if (LOT[id]) return coord(LOT[id]);
+  const index = id.indexOf(':');
+  if (index !== -1) return coord(LOT[id.slice(0, index)]);
+  return POINTS.find(point => point.id === id);
+}
+
+function network(state) {
+  const edges = new Map();
+  const hubs = [...POINTS.map(point => point.id), ...Object.keys(state.holdings)];
+  const link = (a, b, cost, mode, line = null) => {
+    if (!edges.has(a)) edges.set(a, []);
+    edges.get(a).push({ to: b, cost, mode, line });
+  };
+  const pair = (a, b, cost, mode, line) => {
+    link(a, b, cost, mode, line);
+    link(b, a, cost, mode, line);
+  };
+  for (let i = 0; i < hubs.length; i++) {
+    for (const destination of hubs.slice(i + 1)) {
+      pair(hubs[i], destination, distance(place(hubs[i]), place(destination)) * 2.0 + .35, 'walk');
+    }
+  }
+  for (const bridge of state.bridges) pair(bridge.from, bridge.to, distance(LOT[bridge.from], LOT[bridge.to]) * .55 + .35, 'bridge');
+  for (const [id, station] of Object.entries(state.stations)) {
+    const open = Object.entries(station.levels).filter(([, level]) => level.platform?.line != null);
+    for (const [depth] of open) pair(id, platformKey(id, depth), 1.4 + Number(depth) * .35, 'stairs');
+    for (const [depthA] of open) {
+      for (const [depthB] of open) {
+        if (+depthA < +depthB) pair(platformKey(id, depthA), platformKey(id, depthB), 1.1 + (+depthB - +depthA) * .5, 'transfer');
+      }
+    }
+  }
+  for (const line of state.lines) {
+    for (let i = 1; i < line.stops.length; i++) pair(line.stops[i - 1], line.stops[i], legLength(line.segments[i - 1]) / SPEED + DWELL + 1.4, 'train', line.id);
+  }
+  return edges;
+}
+
+export function routeBetween(state, from, destination) {
+  const edges = network(state);
+  const distances = new Map([[from, 0]]);
+  const previous = new Map();
+  const frontier = new Set([from]);
+  while (frontier.size) {
+    const active = [...frontier].reduce((best, node) => distances.get(node) < distances.get(best) ? node : best);
+    if (active === destination) break;
+    frontier.delete(active);
+    for (const edge of edges.get(active) ?? []) {
+      const adjacent = distances.get(active) + edge.cost;
+      if (adjacent < (distances.get(edge.to) ?? Infinity)) {
+        distances.set(edge.to, adjacent);
+        previous.set(edge.to, { ...edge, from: active });
+        frontier.add(edge.to);
+      }
+    }
+  }
+  const path = [];
+  for (let item = destination; previous.has(item);) {
+    const edge = previous.get(item);
+    path.unshift(edge);
+    item = edge.from;
+  }
+  return path;
+}
+
+function dice(serial, salt = 0) {
+  const value = Math.sin((serial + 1) * 17.783 + salt * 83.257) * 47211.174;
+  return value - Math.floor(value);
+}
+
+function weighted(places, key, roll) {
+  const total = places.reduce((sum, item) => sum + item[key], 0);
+  if (!total) return null;
+  let target = roll * total;
+  for (const item of places) {
+    target -= item[key];
+    if (target < 0) return item;
+  }
+  return places.at(-1);
+}
+
+function spawn(state) {
+  if (state.people.length >= 160) return;
+  const id = state.serial++;
+  const places = [...POINTS, ...Object.keys(state.holdings).map(lot => {
+    const stats = towerUse(state, lot);
+    return { id: lot, ...stats, homes: stats.homes + (state.stations[lot]?.parking ? 26 : 0) };
+  })];
+  const shopping = id % 4 === 0;
+  const evening = state.age % MONTH_SECONDS > MONTH_SECONDS * .55;
+  const from = weighted(places, evening ? 'jobs' : 'homes', dice(id));
+  const to = weighted(places.filter(place => place.id !== from?.id), shopping ? 'shops' : evening ? 'homes' : 'jobs', dice(id, 1));
+  if (!from || !to) return;
+  const path = routeBetween(state, from.id, to.id);
+  if (path.length) state.people.push({ id, path, edge: 0, time: 0, aboard: false, usedTrain: false, shopping });
+}
+
+function sidewalkPath(from, to) {
+  const nearest = (roads, value) => roads.reduce((best, road) => Math.abs(road - value) < Math.abs(best - value) ? road : best);
+  const roadA = nearest(ROAD_Y, from.y);
+  const roadB = nearest(ROAD_Y, to.y);
+  const joining = nearest(ROAD_X, (from.x + to.x) / 2);
+  const points = roadA === roadB ? [from, { x: from.x, y: roadA }, { x: to.x, y: roadB }, to] :
+    [from, { x: from.x, y: roadA }, { x: joining, y: roadA }, { x: joining, y: roadB }, { x: to.x, y: roadB }, to];
+  return points.filter((point, i) => !i || !samePoint(point, points[i - 1]));
+}
+
+export function personPose(person) {
+  const edge = person.path[person.edge];
+  if (!edge || person.aboard) return null;
+  const from = place(edge.from);
+  const to = place(edge.to);
+  const depthOf = id => id.includes(':') ? parsePlatform(id).depth : 0;
+  const phase = edge.mode === 'train' ? 0 : Math.min(1, person.time / edge.cost);
+  const fromDepth = depthOf(edge.from);
+  const toDepth = depthOf(edge.to);
+  const position = edge.mode === 'walk' ? pointAlong(sidewalkPath(from, to), phase) :
+    { x: from.x + (to.x - from.x) * phase, y: from.y + (to.y - from.y) * phase };
+  return {
+    x: position.x + (dice(person.id, 2) - .5) * .26,
+    y: position.y + (dice(person.id, 3) - .5) * .22,
+    depth: fromDepth + (toDepth - fromDepth) * phase,
+    raised: edge.mode === 'bridge',
+    id: person.id,
+  };
+}
+
+function advanceTrain(state, line, seconds) {
+  line.time += seconds;
+  if (line.next === null) {
+    if (line.time < DWELL) return;
+    if (line.stop + line.direction < 0 || line.stop + line.direction >= line.stops.length) line.direction *= -1;
+    line.next = line.stop + line.direction;
+    line.time -= DWELL;
+    const current = line.stops[line.stop];
+    const next = line.stops[line.next];
+    let onboard = state.people.filter(person => person.aboard && person.path[person.edge]?.line === line.id).length;
+    for (const person of state.people) {
+      const edge = person.path[person.edge];
+      if (!person.aboard && edge?.mode === 'train' && edge.line === line.id && edge.from === current && edge.to === next && onboard < 16) {
+        person.aboard = true;
+        person.usedTrain = true;
+        onboard++;
+      }
+    }
+    return;
+  }
+  const runTime = legLength(line.segments[Math.min(line.stop, line.next)]) / SPEED;
+  if (line.time < runTime) return;
+  line.time -= runTime;
+  line.stop = line.next;
+  line.next = null;
+  const now = line.stops[line.stop];
+  for (const person of state.people) {
+    const edge = person.path[person.edge];
+    if (!person.aboard || edge?.line !== line.id || edge.to !== now) continue;
+    person.edge++;
+    person.time = 0;
+    const onward = person.path[person.edge];
+    // Stay aboard when the next stop is on this train's continuing route.
+    person.aboard = onward?.mode === 'train' && onward.line === line.id &&
+      onward.to === line.stops[line.stop + line.direction];
+  }
+}
+
+export function tickSandbox(state, seconds) {
+  state.age += seconds;
+  state.spawnClock += seconds;
+  while (state.spawnClock >= .28) {
+    state.spawnClock -= .28;
+    spawn(state);
+  }
+  for (const line of state.lines) advanceTrain(state, line, seconds);
+  for (const person of state.people) {
+    const edge = person.path[person.edge];
+    if (!edge || edge.mode === 'train') continue;
+    person.time += seconds;
+    if (person.time < edge.cost) continue;
+    if (edge.mode === 'transfer') state.transfers += WEIGHT;
+    if (edge.mode === 'bridge') state.bridgeTrips += WEIGHT;
+    person.edge++;
+    person.time = 0;
+  }
+  state.people = state.people.filter(person => {
+    if (person.edge !== person.path.length) return true;
+    const destination = person.path.at(-1).to;
+    if (person.usedTrain) {
+      state.trips += WEIGHT;
+      state.cash += WEIGHT;
+    }
+    if (person.shopping && LOT[destination] && towerUse(state, destination).retail) {
+      state.sales += WEIGHT;
+      state.cash += WEIGHT * 2;
+    }
+    return false;
+  });
+  const month = 1 + Math.floor(state.age / MONTH_SECONDS);
+  if (month > state.month) {
+    const statement = ledger(state);
+    state.cash += statement.net;
+    state.debt -= statement.principal;
+    state.receipt = statement;
+    state.month = month;
+  }
+}

@@ -1,0 +1,531 @@
+import { COLORS, FLOORS, FOOTPRINTS, HEIGHT, LOT, NEIGHBORHOODS, PARCELS, WIDTH, coord } from './districts.mjs';
+import { buildBridge, buildOnLot, connectTrack, ledger, loadSandbox, newSandbox, orthogonal, parsePlatform,
+  platformFor, platformKey, quoteBridge, quoteBuild, quoteTrack, railPath, tickSandbox, towerUse } from './sandbox.mjs';
+import { createMap } from './city-map.mjs';
+import { icon } from './icons.mjs';
+
+const $ = id => document.getElementById(id);
+const all = selector => [...document.querySelectorAll(selector)];
+const canvas = $('city');
+const map = createMap(canvas);
+const SAVE_KEY = 'game-lab:austin-below:sandbox-v2';
+const TOOLS = ['select', 'parcel', 'tower', 'station', 'track', 'bridge'];
+
+const HELP = {
+  select: 'Tap an outlined parcel to inspect it.',
+  parcel: 'Tap an outlined parcel to see its purchase price.',
+  tower: 'Pick an owned parcel to build a tower.',
+  station: 'Pick a parcel for a station. Use B1–B3 to build underground.',
+  track: 'Pick a platform. Tap to add bends or finish at another platform.',
+  bridge: 'Pick a tower, then a facing tower to bridge.',
+};
+const UTILITY_ACTIONS = [
+  ['power', 'Power', 'power'], ['water', 'Water', 'water'], ['lift', 'Elevator', 'lift'],
+];
+
+let state = newSandbox();
+try { state = loadSandbox(localStorage.getItem(SAVE_KEY)); } catch { /* Storage may be disabled. */ }
+let selected = null;
+let tool = 'select';
+let depth = 0;
+let speed = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 1;
+let hover = null;
+let keyboard = null;
+let draft = null;
+let bridgeOrigin = null;
+let xray = false;
+let lastTime = performance.now();
+let lastHud = -Infinity;
+let lastSaved = lastTime;
+let currentMessage = 'Tap an outlined parcel to start.';
+let currentWarning = false;
+let selectionSignature = '';
+let networkSignature = '';
+let pointerPreview = null;
+const pointers = new Map();
+let gesture = null;
+let accumulator = 0;
+let nextAction = [];
+
+for (const element of all('[data-icon]')) element.innerHTML = icon(element.dataset.icon);
+const money = value => `${value < 0 ? '−' : ''}$${Math.abs(value) >= 1000 ? (Math.abs(value) / 1000).toFixed(2) + 'M' : Math.abs(value) + 'k'}`;
+
+function save() {
+  try { localStorage.setItem(SAVE_KEY, JSON.stringify(state)); } catch { /* Continue without local storage. */ }
+}
+
+function announce(message, warning = false) {
+  currentMessage = message;
+  currentWarning = warning;
+  showMessage();
+}
+
+function showMessage() {
+  const message = pointerPreview?.hint ?? currentMessage;
+  if ($('message').textContent !== message) $('message').textContent = message;
+  $('message').classList.toggle('warn', pointerPreview ? !pointerPreview.valid : currentWarning);
+}
+
+function press(group, value) {
+  for (const button of all(`[data-${group}]`)) button.setAttribute('aria-pressed', String(button.dataset[group] === String(value)));
+}
+
+function clearDraft() {
+  draft = null;
+  bridgeOrigin = null;
+  pointerPreview = null;
+}
+
+function setDepth(value, { quiet = false } = {}) {
+  const changed = depth !== value;
+  depth = value;
+  if (changed) clearDraft();
+  press('depth', depth);
+  if (!quiet && changed) announce(depth ? `Basement ${depth} · Pick a parcel or build track.` : 'Surface · Pick a parcel to build.');
+  update();
+}
+
+function setTool(next) {
+  tool = next;
+  clearDraft();
+  if (tool === 'track' && !depth) setDepth(1, { quiet: true });
+  if (['parcel', 'tower', 'bridge'].includes(tool) && depth) setDepth(0, { quiet: true });
+  press('tool', tool);
+  canvas.classList.toggle('targeting', tool === 'track' || tool === 'bridge');
+  announce(HELP[tool]);
+  update();
+}
+
+function closeSelection() {
+  selected = null;
+  clearDraft();
+  announce(HELP[tool]);
+  update();
+}
+
+function finishBuild(id, what, option) {
+  const purchased = buildOnLot(state, id, what, option);
+  if (!purchased.ok) {
+    announce(purchased.reason, true);
+    return;
+  }
+  const lot = LOT[id];
+  const messages = {
+    parcel: `${lot.name} purchased · ${money(purchased.price)}`,
+    tower: `${FOOTPRINTS[option]?.name || 'Tower'} foundation placed`,
+    floor: `${FLOORS[option]?.name || 'Floor'} added`,
+    power: 'Power capacity expanded',
+    water: 'Water capacity expanded',
+    lift: 'Elevator capacity expanded',
+    entrance: 'Street entrance open · Build its B1 concourse next',
+    concourse: `B${option?.depth} concourse added`,
+    platform: `B${option?.depth} platform ready for track`,
+    parking: 'Station parking opened',
+  };
+  if (what === 'parcel' && tool !== 'station') setTool('tower');
+  if (what === 'platform') {
+    setTool('station');
+    setDepth(option.depth, { quiet: true });
+  }
+  announce(messages[what]);
+  save();
+  update();
+}
+
+function pathTo(key) {
+  return railPath(draft.points, coord(LOT[parsePlatform(key).id]),
+    platformFor(state, draft.origin).axis, platformFor(state, key).axis);
+}
+
+function trackPick(pick) {
+  const id = pick.id;
+  const key = id ? platformKey(id, depth) : null;
+  const platform = key ? platformFor(state, key) : null;
+  pointerPreview = null;
+  if (!draft) {
+    if (!platform) {
+      if (id) selected = id;
+      announce(`Choose a platform on B${depth}. Use the station tool to build one.`, true);
+    } else {
+      selected = id;
+      draft = { origin: key, points: [coord(LOT[id])], checkpoints: [] };
+      announce(`${LOT[id].name} · Tap bends or another platform.`);
+    }
+    update();
+    return;
+  }
+  if (key === draft.origin && draft.points.length === 1) {
+    clearDraft();
+    announce('Tunnel draft cleared.');
+    update();
+    return;
+  }
+  if (platform && key !== draft.origin) {
+    const result = connectTrack(state, draft.origin, key, pathTo(key));
+    if (result.ok) {
+      selected = id;
+      clearDraft();
+      announce(`${result.line.name} Line · ${result.line.stops.length} stops · ${money(result.price)}`);
+      save();
+    } else announce(result.reason, true);
+  } else if (pick.cell.x >= 0 && pick.cell.x < WIDTH && pick.cell.y >= 0 && pick.cell.y < HEIGHT) {
+    const point = { x: pick.cell.x + .5, y: pick.cell.y + .5 };
+    const points = orthogonal(draft.points, point, draft.points.length === 1 ? platformFor(state, draft.origin).axis : 'x');
+    if (points.length > draft.points.length) draft.checkpoints.push(draft.points.length);
+    draft.points = points;
+    announce('Bend pinned · Finish at a platform on this level.');
+  }
+  update();
+}
+
+function bridgePick(id) {
+  if (!bridgeOrigin) {
+    if (!state.holdings[id]?.footprint) {
+      announce('Choose an existing tower for the skybridge.', true);
+      return;
+    }
+    bridgeOrigin = id;
+    announce(`${LOT[id].name} · Choose the other tower.`);
+  } else if (bridgeOrigin === id) {
+    bridgeOrigin = null;
+    announce(HELP.bridge);
+  } else {
+    const result = buildBridge(state, bridgeOrigin, id);
+    if (result.ok) {
+      bridgeOrigin = null;
+      announce(`Level ${result.floor} skybridge opened · ${money(result.price)}`);
+      save();
+    } else announce(result.reason, true);
+  }
+  update();
+}
+
+function choose(pick) {
+  if (tool === 'track') {
+    trackPick(pick);
+    return;
+  }
+  const id = pick.id;
+  if (!id) {
+    closeSelection();
+    return;
+  }
+  selected = id;
+  if (tool === 'bridge') bridgePick(id);
+  else if (!state.holdings[id]) announce('Use the parcel symbol to purchase this lot.');
+  else announce(HELP[tool]);
+  update();
+}
+
+function preview(pick) {
+  pointerPreview = null;
+  hover = pick.id ?? null;
+  if (tool === 'track' && draft) {
+    const key = pick.id ? platformKey(pick.id, depth) : null;
+    if (key && key !== draft.origin && platformFor(state, key)) {
+      const points = pathTo(key);
+      const quote = quoteTrack(state, draft.origin, key, points);
+      pointerPreview = { points, valid: !quote.reason, hint: quote.reason || `${LOT[pick.id].name} · ${quote.length} blocks · ${money(quote.price)}` };
+    } else {
+      const target = { x: pick.cell.x + .5, y: pick.cell.y + .5 };
+      if (target.x >= 0 && target.x < WIDTH && target.y >= 0 && target.y < HEIGHT) {
+        pointerPreview = { points: orthogonal(draft.points, target, platformFor(state, draft.origin).axis), valid: true,
+          hint: 'Tap to pin a bend or choose a platform.' };
+      }
+    }
+  } else if (tool === 'bridge' && bridgeOrigin && pick.id && pick.id !== bridgeOrigin) {
+    const quote = quoteBridge(state, bridgeOrigin, pick.id);
+    pointerPreview = { valid: !quote.reason, hint: quote.reason || `Level ${quote.floor} skybridge · ${money(quote.price)}` };
+  }
+  showMessage();
+}
+
+function control(name, glyph, fn, price = 0, unavailable = '') {
+  return { name, glyph, fn, price, unavailable };
+}
+
+function buildControl(id, type, name, glyph, option = null) {
+  const quote = quoteBuild(state, id, type, option);
+  return control(name, glyph, () => finishBuild(id, type, option), quote.price, quote.reason);
+}
+
+function actionsFor(id) {
+  const property = state.holdings[id];
+  const station = state.stations[id];
+  if (!property) return [buildControl(id, 'parcel', `Buy ${LOT[id].name}`, 'parcel')];
+  if (tool === 'track') {
+    const platform = platformFor(state, platformKey(id, depth));
+    if (draft) return [control(draft.points.length > 1 ? 'Undo last bend' : 'Cancel tunnel draft', 'back', () => {
+      if (draft.points.length > 1) draft.points.splice(draft.checkpoints.pop());
+      else clearDraft();
+      pointerPreview = null;
+      announce(draft ? 'Choose a bend or another platform.' : HELP.track);
+      update();
+    })];
+    return platform ? [] : [control('Build a platform', 'station', () => setTool('station'))];
+  }
+  if (tool === 'bridge') return [];
+  if (tool === 'station' || depth) {
+    if (!station) return [buildControl(id, 'entrance', 'Build street entrance', 'entrance')];
+    if (!depth) return [
+      control('Open basement 1', 'concourse', () => setDepth(1)),
+      buildControl(id, 'parking', 'Build station parking', 'parking'),
+    ];
+    const level = station.levels[depth];
+    if (!level) return [buildControl(id, 'concourse', `Build B${depth} concourse`, 'concourse', { depth })];
+    if (level.platform) return [control('Draw tunnel from this platform', 'rail', () => {
+      setTool('track');
+      trackPick({ id, cell: LOT[id] });
+    })];
+    return [
+      buildControl(id, 'platform', 'Build east–west platform', 'platformX', { depth, axis: 'x' }),
+      buildControl(id, 'platform', 'Build north–south platform', 'platformY', { depth, axis: 'y' }),
+    ];
+  }
+  if (tool === 'tower') {
+    if (!property.footprint) return Object.entries(FOOTPRINTS).map(([code, info]) =>
+      buildControl(id, 'tower', `${info.name} · up to ${info.floors} floors`, info.icon, code));
+    return [
+      ...Object.entries(FLOORS).map(([type, item]) => buildControl(id, 'floor', `Add ${item.name.toLowerCase()}`, item.icon, type)),
+      ...UTILITY_ACTIONS.map(([type, name, glyph]) => buildControl(id, type, `Add ${name.toLowerCase()}`, glyph)),
+    ];
+  }
+  return [
+    control('Build tower', 'tower', () => setTool('tower')),
+    control('Build station', 'station', () => setTool('station')),
+  ];
+}
+
+function renderSelection() {
+  const element = $('selection');
+  element.hidden = !selected;
+  if (!selected) return;
+  const lot = LOT[selected];
+  const property = state.holdings[selected];
+  const stats = towerUse(state, selected);
+  const district = NEIGHBORHOODS.find(zone => zone.id === lot.zone);
+  nextAction = actionsFor(selected);
+  const stat = property?.footprint ? [
+    ['home', stats.homes, 'Residents'], ['briefcase', stats.jobs, 'Jobs'],
+    ['shop', stats.retail, 'Open shops'], ['power', property.power, 'Powered floors'],
+    ['water', property.water, 'Watered floors'], ['lift', property.lift * 3, 'Floors served by lifts'],
+  ] : property ? [] : [
+    ['home', Math.round(lot.demand[0] * 100) + '%', 'Apartment demand'],
+    ['briefcase', Math.round(lot.demand[1] * 100) + '%', 'Office demand'],
+    ['shop', Math.round(lot.demand[2] * 100) + '%', 'Retail demand'],
+  ];
+  const meta = [district.name, depth ? `B${depth}` : '', property?.footprint ? `${stats.open}/${property.floors.length} fl` : ''].filter(Boolean).join(' · ');
+  const signature = JSON.stringify([selected, meta, stat, nextAction.map(action => [action.name, action.price, action.unavailable])]);
+  if (selectionSignature === signature) return;
+  selectionSignature = signature;
+  element.innerHTML = `<header><h2>${lot.name}</h2><small>${meta}</small><button type="button" class="symbol close" aria-label="Close selected parcel">${icon('close')}</button></header>` +
+    (stat.length ? `<div class="parcel-metrics">${stat.map(([glyph, value, name]) => `<span title="${name}" aria-label="${name} ${value}">${icon(glyph)}${value}</span>`).join('')}</div>` : '') +
+    (nextAction.length ? `<div class="actions">${nextAction.map((action, index) =>
+      `<button class="action${action.unavailable ? ' unavailable' : ''}" type="button" data-action="${index}" aria-label="${action.name}" title="${action.name}${action.unavailable ? ' · ' + action.unavailable : ''}">${icon(action.glyph)}${action.price ? `<span>${money(action.price)}</span>` : ''}</button>`
+    ).join('')}</div>` : '');
+}
+
+function renderNetwork() {
+  const signature = state.lines.map(line => line.stops.length).join(',');
+  if (networkSignature === signature) return;
+  networkSignature = signature;
+  $('network').innerHTML = state.lines.map(line => `<button type="button" data-line="${line.id}" aria-label="${line.name} Line, basement ${line.depth}, ${line.stops.length} stations" title="${line.name} Line · B${line.depth} · ${line.stops.length} stations"><i style="background:${COLORS[line.id]}"></i>${line.name} <span>${line.stops.length}</span></button>`).join('');
+}
+
+function update() {
+  $('cash').textContent = money(state.cash);
+  $('debt').textContent = money(state.debt);
+  $('trips').textContent = state.trips.toLocaleString();
+  $('month').textContent = String(state.month).padStart(2, '0');
+  const hud = `${state.trips} metro trips · ${state.transfers} transfers · ${state.bridgeTrips} skybridge trips`;
+  $('trips').parentElement.title = hud;
+  $('compass-north').style.transform = `rotate(${-45 + 90 * map.camera.quarter}deg)`;
+  renderSelection();
+  renderNetwork();
+  showMessage();
+}
+
+function showFinance() {
+  const forecast = ledger(state);
+  const data = [
+    ['Cash on hand', money(state.cash)], ['Loan balance', money(state.debt)],
+    ['Monthly rent forecast', money(forecast.rent)], ['Operating costs', money(-forecast.operating)],
+    ['Loan payment', money(-forecast.principal - forecast.interest)], ['Monthly balance forecast', money(forecast.net)],
+    ['Last monthly settlement', state.receipt ? money(state.receipt.net) : 'Pending'],
+    ['Metro transfers', state.transfers], ['Skybridge trips', state.bridgeTrips], ['Vendor sales', state.sales],
+  ];
+  $('statement').innerHTML = data.map(([name, value]) => `<dt>${name}</dt><dd>${value}</dd>`).join('');
+  $('finance-dialog').showModal();
+}
+
+function cameraMove(command) {
+  if (command === 'left' || command === 'right') map.rotate(command === 'left' ? -1 : 1);
+  if (command === 'in' || command === 'out') map.zoom(command === 'in' ? 1.27 : 1 / 1.27);
+  if (command === 'reset') map.reset();
+  update();
+}
+
+$('selection').addEventListener('click', event => {
+  if (event.target.closest('.close')) closeSelection();
+  const action = event.target.closest('[data-action]');
+  if (action) nextAction[Number(action.dataset.action)]?.fn();
+});
+$('network').addEventListener('click', event => {
+  const button = event.target.closest('[data-line]');
+  if (!button) return;
+  const line = state.lines[Number(button.dataset.line)];
+  setDepth(line.depth);
+  announce(`${line.name} Line · B${line.depth} · ${line.stops.length} stations`);
+});
+for (const button of all('[data-tool]')) button.addEventListener('click', () => setTool(button.dataset.tool));
+for (const button of all('[data-depth]')) button.addEventListener('click', () => setDepth(Number(button.dataset.depth)));
+for (const button of all('[data-camera]')) button.addEventListener('click', () => cameraMove(button.dataset.camera));
+for (const button of all('[data-speed]')) button.addEventListener('click', () => {
+  speed = Number(button.dataset.speed);
+  press('speed', speed);
+});
+for (const id of ['finance', 'loan']) $(id).addEventListener('click', showFinance);
+$('xray').addEventListener('click', () => {
+  xray = !xray;
+  if (xray && !depth) setDepth(1, { quiet: true });
+  $('xray').setAttribute('aria-pressed', String(xray));
+  announce(xray ? 'Other track levels are visible as dashed lines.' : 'Only the selected track level is visible.');
+});
+$('help').addEventListener('click', () => $('help-dialog').showModal());
+$('restart').addEventListener('click', () => {
+  $('help-dialog').close();
+  $('restart-dialog').returnValue = 'cancel';
+  $('restart-dialog').showModal();
+});
+$('restart-dialog').addEventListener('close', () => {
+  if ($('restart-dialog').returnValue !== 'reset') return;
+  state = newSandbox();
+  selected = null;
+  keyboard = null;
+  hover = null;
+  setTool('select');
+  setDepth(0, { quiet: true });
+  map.reset();
+  save();
+  update();
+});
+
+const at = event => {
+  const rect = canvas.getBoundingClientRect();
+  return { x: event.clientX - rect.left, y: event.clientY - rect.top };
+};
+const midpoint = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+const span = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+
+canvas.addEventListener('pointerdown', event => {
+  if (event.button !== 0 && event.pointerType === 'mouse') return;
+  const point = at(event);
+  keyboard = null;
+  pointers.set(event.pointerId, point);
+  canvas.setPointerCapture(event.pointerId);
+  if (pointers.size === 1) gesture = { start: point, moved: false };
+  else if (pointers.size === 2 && gesture) gesture.moved = true;
+});
+
+canvas.addEventListener('pointermove', event => {
+  const point = at(event);
+  if (!pointers.has(event.pointerId)) {
+    if (!pointers.size) preview(map.pick(point.x, point.y, depth));
+    return;
+  }
+  const previous = pointers.get(event.pointerId);
+  if (pointers.size === 2) {
+    const other = [...pointers].find(([id]) => id !== event.pointerId)[1];
+    const before = midpoint(previous, other);
+    const after = midpoint(point, other);
+    map.pan(after.x - before.x, after.y - before.y);
+    map.zoom(span(point, other) / Math.max(1, span(previous, other)), after.x, after.y);
+  } else if (pointers.size === 1 && gesture) {
+    if (span(point, gesture.start) > 7) gesture.moved = true;
+    if (gesture.moved) {
+      map.pan(point.x - previous.x, point.y - previous.y);
+      canvas.classList.add('grabbing');
+      pointerPreview = null;
+    }
+  }
+  pointers.set(event.pointerId, point);
+});
+
+function endPointer(event, cancelled) {
+  const tracked = pointers.delete(event.pointerId);
+  if (!tracked || pointers.size) return;
+  canvas.classList.remove('grabbing');
+  if (!cancelled && gesture && !gesture.moved) {
+    const point = at(event);
+    choose(map.pick(point.x, point.y, depth));
+  }
+  gesture = null;
+}
+canvas.addEventListener('pointerup', event => endPointer(event, false));
+canvas.addEventListener('pointercancel', event => endPointer(event, true));
+canvas.addEventListener('pointerleave', () => {
+  if (!pointers.size) {
+    hover = null;
+    pointerPreview = null;
+    showMessage();
+  }
+});
+canvas.addEventListener('wheel', event => {
+  event.preventDefault();
+  const point = at(event);
+  map.zoom(Math.exp(-Math.max(-70, Math.min(70, event.deltaY)) * .006), point.x, point.y);
+}, { passive: false });
+
+document.addEventListener('keydown', event => {
+  if (event.repeat || document.querySelector('dialog[open]') || event.altKey || event.metaKey || event.ctrlKey) return;
+  const key = event.key.toLowerCase();
+  const shortcut = TOOLS[Number(key) - 1];
+  if (shortcut) setTool(shortcut);
+  if (key === 'q' || key === 'e') cameraMove(key === 'q' ? 'left' : 'right');
+  if (key === '=' || key === '+' || key === '-') cameraMove(key === '-' ? 'out' : 'in');
+  if (key === 'escape') closeSelection();
+  if (event.target !== canvas) return;
+  const shift = { arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, -1], arrowdown: [0, 1] }[key];
+  if (shift || key === 'enter' || key === ' ') {
+    event.preventDefault();
+    keyboard ??= { x: 8, y: 11 };
+    if (shift) {
+      keyboard.x = Math.max(0, Math.min(WIDTH - 1, keyboard.x + shift[0]));
+      keyboard.y = Math.max(0, Math.min(HEIGHT - 1, keyboard.y + shift[1]));
+    }
+    const site = PARCELS.find(lot => lot.x === keyboard.x && lot.y === keyboard.y)?.id;
+    if (shift) preview({ id: site, cell: keyboard });
+    else choose({ id: site, cell: keyboard });
+  }
+});
+
+window.addEventListener('pagehide', save);
+document.addEventListener('visibilitychange', () => { if (document.hidden) save(); });
+
+function frame(now) {
+  const delta = Math.min(.10, (now - lastTime) / 1000);
+  lastTime = now;
+  if (speed && !document.querySelector('dialog[open]')) {
+    accumulator += delta * speed;
+    while (accumulator >= .10) {
+      tickSandbox(state, .10);
+      accumulator -= .10;
+    }
+  }
+  map.draw(state, { selected: bridgeOrigin ?? selected, depth, hover, keyboard, xray, railOrigin: draft?.origin,
+    rail: pointerPreview?.points ?? draft?.points, railValid: pointerPreview?.valid ?? true });
+  if (now - lastHud > 200) {
+    lastHud = now;
+    update();
+  }
+  if (now - lastSaved > 2500) {
+    lastSaved = now;
+    save();
+  }
+  requestAnimationFrame(frame);
+}
+
+press('speed', speed);
+if (matchMedia('(max-width: 600px)').matches) map.camera.zoom = 1.55;
+update();
+requestAnimationFrame(frame);
