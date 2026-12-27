@@ -1,14 +1,17 @@
 import { COLORS, FLOORS, FOOTPRINTS, HEIGHT, LOT, NEIGHBORHOODS, WIDTH, coord, parcelAt } from './districts.mjs';
 import { buildBridge, buildOnLot, connectTrack, ledger, loadSandbox, newSandbox, orthogonal, parsePlatform,
-  platformFor, platformKey, quoteBridge, quoteBuild, quoteTrack, railPath, siteNeedsClearing, tickSandbox, towerUse } from './sandbox.mjs';
+  platformFor, platformKey, quoteBridge, quoteBuild, quoteTrack, railPath, siteNeedsClearing, tickSandbox, towerProgress, towerUse, updateProgress } from './sandbox.mjs';
 import { createMap } from './city-map.mjs';
 import { icon } from './icons.mjs';
+import { operateTower } from './tower-ops.mjs';
+import { createTowerInterface } from './tower-ui.mjs';
 
 const $ = id => document.getElementById(id);
 const all = selector => [...document.querySelectorAll(selector)];
 const canvas = $('city');
 const map = createMap(canvas);
-const SAVE_KEY = 'game-lab:austin-below:sandbox-v2';
+const SAVE_KEY = 'game-lab:austin-below:sandbox-v3';
+const PRIOR_SAVE_KEY = 'game-lab:austin-below:sandbox-v2';
 const TOOLS = ['select', 'parcel', 'tower', 'station', 'track', 'bridge'];
 
 const HELP = {
@@ -19,12 +22,8 @@ const HELP = {
   track: 'Pick a platform. Tap to add bends or finish at another platform.',
   bridge: 'Pick a tower, then a facing tower to bridge.',
 };
-const UTILITY_ACTIONS = [
-  ['power', 'Power', 'power'], ['water', 'Water', 'water'], ['lift', 'Elevator', 'lift'],
-];
-
 let state = newSandbox();
-try { state = loadSandbox(localStorage.getItem(SAVE_KEY)); } catch { /* Storage may be disabled. */ }
+try { state = loadSandbox(localStorage.getItem(SAVE_KEY) ?? localStorage.getItem(PRIOR_SAVE_KEY)); } catch { /* Storage may be disabled. */ }
 let selected = null;
 let tool = 'select';
 let depth = 0;
@@ -37,7 +36,7 @@ let xray = false;
 let lastTime = performance.now();
 let lastHud = -Infinity;
 let lastSaved = lastTime;
-let currentMessage = 'Tap a lot or building to start.';
+let currentMessage = state.progress.lead ? 'Double-tap a tower to manage it.' : 'Choose a parcel for your first tower.';
 let currentWarning = false;
 let selectionSignature = '';
 let networkSignature = '';
@@ -46,9 +45,62 @@ const pointers = new Map();
 let gesture = null;
 let accumulator = 0;
 let nextAction = [];
+let lastMapTap = null;
+let announcedProgress = { ...state.progress };
 
 for (const element of all('[data-icon]')) element.innerHTML = icon(element.dataset.icon);
 const money = value => `${value < 0 ? '−' : ''}$${Math.abs(value) >= 1000 ? (Math.abs(value) / 1000).toFixed(2) + 'M' : Math.abs(value) + 'k'}`;
+const tower = createTowerInterface({
+  city: returnCity, getState: () => state, build: finishBuild, operate, openStation: stationFromTower, money,
+});
+
+function openTower(id) {
+  if (!state.holdings[id]?.footprint) return;
+  lastMapTap = null;
+  clearDraft();
+  selected = id;
+  tower.open(id);
+}
+
+function returnCity() {
+  tower.close();
+  lastMapTap = null;
+  setTool('select');
+  setDepth(0, { quiet: true });
+  announce('Double-tap a tower to manage it.');
+  canvas.focus({ preventScroll: true });
+}
+
+function stationFromTower(id) {
+  returnCity();
+  selected = id;
+  setTool('station');
+}
+
+function permitHint() {
+  const status = towerProgress(state);
+  return `Metro permit · ${status.floors}/${status.target} floors · ${status.leased}/${status.requiredLeases} active leases · ${status.manager ? 'Manager hired' : 'Hire a manager'}`;
+}
+
+function operate(id, what, option) {
+  const result = operateTower(state, id, what, option);
+  if (!result.ok) {
+    tower.message(result.reason, true);
+    return;
+  }
+  const messages = {
+    lease: `Floor ${option + 1} leased. Tenants are moving in.`,
+    hire: 'Manager hired. They will lease serviced floors and arrange repairs.',
+    fire: 'Manager dismissed.',
+    policy: option ? `Maintenance budget set to ${money(option)} per month.` : 'Manual repairs selected.',
+    repair: 'Maintenance crew finished repairs.',
+  };
+  tower.message(messages[what]);
+  updateProgress(state);
+  save();
+  update();
+}
+
 
 function save() {
   try { localStorage.setItem(SAVE_KEY, JSON.stringify(state)); } catch { /* Continue without local storage. */ }
@@ -86,6 +138,11 @@ function setDepth(value, { quiet = false } = {}) {
 }
 
 function setTool(next) {
+  lastMapTap = null;
+  if (['station', 'track'].includes(next) && !state.progress.metro) {
+    announce(permitHint(), true);
+    return;
+  }
   tool = next;
   clearDraft();
   if (tool === 'track' && !depth) setDepth(1, { quiet: true });
@@ -106,7 +163,8 @@ function closeSelection() {
 function finishBuild(id, what, option) {
   const purchased = buildOnLot(state, id, what, option);
   if (!purchased.ok) {
-    announce(purchased.reason, true);
+    if (tower.active()) tower.message(purchased.reason, true);
+    else announce(purchased.reason, true);
     return;
   }
   const lot = LOT[id];
@@ -132,7 +190,13 @@ function finishBuild(id, what, option) {
     setTool('station');
     setDepth(option.depth, { quiet: true });
   }
-  announce(messages[what]);
+  if (what === 'tower') {
+    openTower(id);
+    tower.openPanel('build');
+  }
+  if (tower.active()) tower.message(messages[what]);
+  else announce(messages[what]);
+  updateProgress(state);
   save();
   update();
 }
@@ -220,6 +284,7 @@ function choose(pick) {
   else if (!state.holdings[id]) announce(siteNeedsClearing(state, id) ?
     'Occupied parcel · Clear the old building after you buy it.' : 'Use the parcel symbol to purchase this lot.');
   else if (siteNeedsClearing(state, id)) announce('Remove the old building to open the site for construction.');
+  else if (state.holdings[id].footprint && !depth && (tool === 'select' || tool === 'tower')) announce('Double-tap or use the cutaway icon to enter this tower.');
   else announce(HELP[tool]);
   update();
 }
@@ -298,17 +363,15 @@ function actionsFor(id) {
       escalator,
     ];
   }
-  if (tool === 'tower') {
-    if (!property.footprint) return Object.entries(FOOTPRINTS).map(([code, info]) =>
-      buildControl(id, 'tower', `${info.name} · up to ${info.floors} floors`, info.icon, code));
-    return [
-      ...Object.entries(FLOORS).map(([type, item]) => buildControl(id, 'floor', `Add ${item.name.toLowerCase()}`, item.icon, type)),
-      ...UTILITY_ACTIONS.map(([type, name, glyph]) => buildControl(id, type, `Add ${name.toLowerCase()}`, glyph)),
-    ];
-  }
+  if (property.footprint) return [
+    control(`Open ${LOT[id].name} tower`, 'cutaway', () => openTower(id)),
+    ...(state.progress.metro ? [control('Build station', 'station', () => setTool('station'))] : []),
+  ];
+  if (tool === 'tower') return Object.entries(FOOTPRINTS).map(([code, info]) =>
+    buildControl(id, 'tower', `${info.name} · up to ${info.floors} floors`, info.icon, code));
   return [
     control('Build tower', 'tower', () => setTool('tower')),
-    control('Build station', 'station', () => setTool('station')),
+    ...(state.progress.metro ? [control('Build station', 'station', () => setTool('station'))] : []),
   ];
 }
 
@@ -359,7 +422,21 @@ function update() {
   const hud = `${state.trips} metro trips · ${state.transfers} transfers · ${state.bridgeTrips} skybridge trips`;
   $('trips').parentElement.title = hud;
   $('compass-north').style.transform = `rotate(${-45 + 90 * map.camera.quarter}deg)`;
-  renderSelection();
+  for (const button of all('[data-tool="station"], [data-tool="track"]')) {
+    button.classList.toggle('locked', !state.progress.metro);
+  }
+  const earnedMetro = !announcedProgress.metro && state.progress.metro;
+  const earnedPortfolio = !announcedProgress.portfolio && state.progress.portfolio;
+  if (earnedMetro || earnedPortfolio) {
+    const notice = earnedMetro ? 'Metro permit earned. Build a station from the city map.' :
+      'Portfolio unlocked. You can now start another tower.';
+    if (tower.active()) tower.message(notice);
+    else announce(notice);
+    announcedProgress = { ...state.progress };
+    save();
+  }
+  if (tower.active()) tower.update();
+  else renderSelection();
   renderNetwork();
   showMessage();
 }
@@ -419,6 +496,8 @@ $('restart').addEventListener('click', () => {
 $('restart-dialog').addEventListener('close', () => {
   if ($('restart-dialog').returnValue !== 'reset') return;
   state = newSandbox();
+  announcedProgress = { ...state.progress };
+  tower.close();
   selected = null;
   keyboard = null;
   hover = null;
@@ -476,8 +555,16 @@ function endPointer(event, cancelled) {
   canvas.classList.remove('grabbing');
   if (!cancelled && gesture && !gesture.moved) {
     const point = at(event);
-    choose(map.pick(point.x, point.y, depth));
-  }
+    const picked = map.pick(point.x, point.y, depth);
+    const now = performance.now();
+    const canOpen = !depth && ['select', 'tower'].includes(tool) && state.holdings[picked.id]?.footprint;
+    if (canOpen && lastMapTap?.id === picked.id && now - lastMapTap.time < 420 && span(point, lastMapTap.point) < 36) {
+      openTower(picked.id);
+    } else {
+      lastMapTap = canOpen ? { id: picked.id, time: now, point } : null;
+      choose(picked);
+    }
+  } else lastMapTap = null;
   gesture = null;
 }
 canvas.addEventListener('pointerup', event => endPointer(event, false));
@@ -498,6 +585,10 @@ canvas.addEventListener('wheel', event => {
 document.addEventListener('keydown', event => {
   if (event.repeat || document.querySelector('dialog[open]') || event.altKey || event.metaKey || event.ctrlKey) return;
   const key = event.key.toLowerCase();
+  if (tower.active()) {
+    if (key === 'escape') returnCity();
+    return;
+  }
   const shortcut = TOOLS[Number(key) - 1];
   if (shortcut) setTool(shortcut);
   if (key === 'q' || key === 'e') cameraMove(key === 'q' ? 'left' : 'right');
@@ -531,7 +622,8 @@ function frame(now) {
       accumulator -= .10;
     }
   }
-  map.draw(state, { selected: bridgeOrigin ?? selected, depth, hover, keyboard, xray, land: tool === 'parcel', railOrigin: draft?.origin,
+  if (tower.active()) tower.draw();
+  else map.draw(state, { selected: bridgeOrigin ?? selected, depth, hover, keyboard, xray, land: tool === 'parcel', railOrigin: draft?.origin,
     rail: pointerPreview?.points ?? draft?.points, railValid: pointerPreview?.valid ?? true });
   if (now - lastHud > 200) {
     lastHud = now;
@@ -545,6 +637,7 @@ function frame(now) {
 }
 
 press('speed', speed);
+updateProgress(state);
 if (matchMedia('(max-width: 600px)').matches) map.camera.zoom = 1.55;
 update();
 requestAnimationFrame(frame);

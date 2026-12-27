@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="robots" content="noindex, nofollow">
   <meta name="theme-color" content="#14252d">
-  <meta name="description" content="Buy a block, build a tower, and draw your own underground metro from downtown Austin to UT.">
+  <meta name="description" content="Build and manage an Austin tower, hire a manager, and earn the right to build a metro.">
   <title>Austin Below · Game Lab</title>
   <link rel="icon" href="/lab/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="./game.css">
@@ -18,7 +18,7 @@
     <header class="hud">
       <div class="brand">
         <a class="symbol" href="/" data-icon="back" aria-label="Game Lab" title="Game Lab"></a>
-        <div><h1>Austin <em>Below</em></h1><span>ALPHA 0.2.1</span></div>
+        <div><h1>Austin <em>Below</em></h1><span>ALPHA 0.3</span></div>
       </div>
       <div class="metrics" aria-label="Company">
         <button class="metric" id="finance" type="button" title="Company finances"><span data-icon="cash"></span><strong id="cash">$5.20M</strong><small>Cash</small></button>
@@ -36,6 +36,27 @@
       </div>
     </header>
 
+    <section id="tower-view" class="tower-view" aria-label="Tower management" hidden>
+      <div class="tower-top">
+        <button type="button" id="return-city" class="symbol" data-icon="back" title="Back to city map" aria-label="Back to city map"></button>
+        <div><p id="tower-area"></p><h2 id="tower-name"></h2></div>
+      </div>
+      <div class="tower-readout" aria-label="Tower operations" id="tower-readout"></div>
+      <div id="tower-stage" class="tower-stage">
+        <canvas id="tower-canvas" aria-label="Cutaway of the tower, lobby, and elevator shafts"></canvas>
+        <div class="tower-targets" id="tower-targets" aria-label="Tower floors"></div>
+      </div>
+      <div class="tower-bottom">
+        <div class="tower-panel" id="tower-panel" aria-label="Tower controls"></div>
+        <p class="message" id="tower-message" role="status"></p>
+        <nav class="dock tower-dock" aria-label="Tower tools">
+          <button type="button" class="symbol" data-tower-tool="build" data-icon="plus" aria-label="Build floor" title="Build floor"></button>
+          <button type="button" class="symbol" data-tower-tool="services" data-icon="power" aria-label="Tower utilities" title="Tower utilities"></button>
+          <button type="button" class="symbol" data-tower-tool="manager" data-icon="manager" aria-label="Building manager" title="Building manager"></button>
+          <button type="button" class="symbol" data-tower-tool="metro" data-icon="station" aria-label="Tower metro access" title="Tower metro access"></button>
+        </nav>
+      </div>
+    </section>
     <div class="map-label" aria-hidden="true"><span>Central Austin, TX</span><strong>Downtown <em>&amp;</em> UT</strong></div>
     <div class="camera" aria-label="Camera controls">
       <div class="compass" title="North"><span id="compass-north">N</span></div>
@@ -61,7 +82,7 @@
 
       <div class="build-area">
         <section id="selection" class="selection" aria-label="Selected parcel" hidden></section>
-        <div id="message" class="message" role="status">Tap a lot or building to start.</div>
+        <div id="message" class="message" role="status">Choose a parcel for your first tower.</div>
         <nav class="dock" aria-label="Construction tools">
           <button class="symbol" type="button" data-tool="select" data-icon="select" title="Inspect (1)" aria-label="Inspect" aria-pressed="true"></button>
           <button class="symbol" type="button" data-tool="parcel" data-icon="parcel" title="Land (2)" aria-label="Land" aria-pressed="false"></button>
@@ -86,8 +107,10 @@
     <form method="dialog">
       <header><h2>Build Austin Below</h2><button class="symbol" data-icon="close" aria-label="Close help"></button></header>
       <div class="how-to">
-        <p><span data-icon="parcel"></span><span>Buy a lot with your <strong>$5.20M starting loan</strong>. Clear occupied sites before building. Civic grounds and the lake are reserved.</span></p>
-        <p><span data-icon="station"></span><span>Build an entrance, concourse, and directional platform. Add covered entrances, elevators, parking, escalators, and longer platforms from the station tool.</span></p>
+        <p><span data-icon="parcel"></span><span>Buy a plot with your <strong>$5.20M loan</strong>. Choose a footprint, then double-tap the tower or use its cutaway icon to enter.</span></p>
+        <p><span data-icon="cutaway"></span><span>Tap the roof to build. Tap a vacant floor to lease it. Expand utilities and elevators as the tower grows.</span></p>
+        <p><span data-icon="manager"></span><span>Hire a manager to fill vacancies and arrange repairs within your budget. Three active leases and a profitable managed tower unlock additional towers.</span></p>
+        <p><span data-icon="station"></span><span>Grow your first tower to six floors, or five with a compact footprint, and keep at least 75% leased to earn metro access. Build entrances, concourses and directional platforms from the city map.</span></p>
         <p><span data-icon="rail"></span><span>Start at a platform, tap blocks to add bends, and finish at another platform at the same depth. Extend a terminal to add stops. A second line can transfer through a deeper platform.</span></p>
         <p><span data-icon="bridge"></span><span>Connect facing towers with a serviced upper floor and an office on at least one side. Watch people take the skybridge or change trains underground.</span></p>
         <p><span data-icon="rotateRight"></span><span>Drag to pan. Scroll or pinch to zoom. Use the camera buttons or Q and E to rotate.</span></p>

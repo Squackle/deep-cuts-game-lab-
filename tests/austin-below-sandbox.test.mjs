@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { LOT, MONTH_SECONDS, coord } from '../austin-below/districts.mjs';
+import { operateTower } from '../austin-below/tower-ops.mjs';
 import { buildBridge, buildOnLot, connectTrack, ledger, loadSandbox, newSandbox, platformFor,
   platformKey, quoteTrack, railPath, routeBetween, tickSandbox, towerUse } from '../austin-below/sandbox.mjs';
 
@@ -39,6 +40,7 @@ test('the loan finances independent parcel choices and settles with operating co
   assert.equal(buildOnLot(state, 'ut-west', 'parcel').ok, false);
   build(state, 'ut-west', 'tower', 'compact');
   build(state, 'ut-west', 'floor', 'apartments');
+  assert.equal(operateTower(state, 'ut-west', 'lease', 0).ok, true);
   assert.ok(towerUse(state, 'ut-west').homes > 0);
   const snapshot = ledger(state);
   const cash = state.cash;
@@ -51,6 +53,7 @@ test('the loan finances independent parcel choices and settles with operating co
 
 test('stacked platforms support two crossing services and a real transfer route', () => {
   const state = newSandbox();
+  state.progress.metro = true;
   for (const id of ['seaholm', 'congress', 'plaza']) buyEntrance(state, id);
   assert.match(buildOnLot(state, 'plaza', 'platform', { depth: 2, axis: 'y' }).reason, /concourse/);
   assert.match(buildOnLot(state, 'plaza', 'concourse', { depth: 2 }).reason, /B1/);
@@ -72,6 +75,7 @@ test('stacked platforms support two crossing services and a real transfer route'
 
 test('player-pinned track is retained and existing lines extend from a terminal', () => {
   const state = newSandbox();
+  state.progress.metro = true;
   for (const id of ['seaholm', 'library', 'plaza']) buyEntrance(state, id);
   level(state, 'seaholm', 1, 'x');
   level(state, 'library', 1, 'x');
@@ -88,11 +92,14 @@ test('player-pinned track is retained and existing lines extend from a terminal'
 
 test('skybridges carry actual trips and utilities open constructed upper floors', () => {
   const state = newSandbox();
+  state.progress.portfolio = true;
   for (const id of ['seaholm', 'library']) {
     build(state, id, 'parcel');
     build(state, id, 'tower', 'standard');
     build(state, id, 'floor', id === 'seaholm' ? 'apartments' : 'offices');
     build(state, id, 'floor', 'offices');
+    assert.equal(operateTower(state, id, 'lease', 0).ok, true);
+    assert.equal(operateTower(state, id, 'lease', 1).ok, true);
   }
   assert.equal(buildBridge(state, 'seaholm', 'library').ok, true);
   assert.equal(routeBetween(state, 'seaholm', 'library')[0].mode, 'bridge');

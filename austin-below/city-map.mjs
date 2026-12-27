@@ -378,7 +378,7 @@ export function createMap(canvas) {
       const bottom = 6 + i * 12;
       const tint = FLOORS[type].color;
       block(b.x, b.y, b.w, b.d, bottom, bottom + 12, [tint, tint + '98', tint + 'b9'], rim);
-      windows(b, bottom + 3, bottom + 9, i < use.open ? (type === 'offices' ? '#c0e9ef' : '#ffe1a3') : '#243b43', 5);
+      windows(b, bottom + 3, bottom + 9, use.floors[i]?.occupied ? (type === 'offices' ? '#c0e9ef' : '#ffe1a3') : '#243b43', 5);
     }
     const height = 6 + property.floors.length * 12;
     block(b.x + .13, b.y + .13, b.w - .26, b.d - .26, height, height + 3, ['#b7c4a1', '#607772', '#749386']);
