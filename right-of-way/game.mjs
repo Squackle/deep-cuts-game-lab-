@@ -181,7 +181,7 @@ import { createSaves, disk } from "./saves-ui.mjs";
 import { backup, download as downloadSave, fit as fitStore, readLive, writeLive } from "./saves.mjs";
 import { repairSave } from "./repair.mjs";
 import { networkLeg, reroute, shares, sharing, path as trackPath } from "./reroute.mjs";
-import { choose, downtown, fundOf, hubs, ideas, people, reserve, shortlist, watchKey, watchMine, watchOn } from "./watch.mjs";
+import { choose, downtown, fundOf, hubs, ideas, loss, people, reserve, shortlist, watchKey, watchMine, watchOn } from "./watch.mjs";
 import { relief, setTerrain } from "./terrain.mjs";
 let reliefMade = false;
 import { aims as goalBars, cities as goalCities, short as unmet } from "./aims.mjs";
@@ -1422,7 +1422,7 @@ function month() {
         lot.old = true;
         notify("Buildings at the end of their life · rebuild in Develop → Portfolio");
       }
-    } else if (c < 0.8 && s.manager && s.cash > refitCost(lot, s.month) * 2) {
+    } else if (c < 0.8 && s.manager && s.cash > refitCost(lot, s.month) * (watching ? 1 : 2)) {
       refitSpend += refitCost(lot, s.month);
       spend(refitCost(lot, s.month));
       lot.refit = s.month;
@@ -1807,7 +1807,12 @@ function autoplayNow() {
       bot.say = "Out of cash and credit · paying down " + money(s.debt || 0) + " before new lines";
       bot.land = "";
     }
-    if (building < (s.cash > 1500 ? 3 : 2) && s.month >= bot.next && s.cash + room() > reserve) (planLine(), spike("plan", t2));
+    // A network that loses money for good builds blocks first: they are what
+    // pays for its lines (Logan, Dec 25 2026).
+    const losing = lasting(seen()) < 0 && s.month % 3 !== 0,
+      // Worn buildings are refitted before new lines: rent is what pays.
+      worn = s.sites.some((v) => v.phase === "open" && !v.spaces && condition(v, s.month) < 0.8);
+    if (!losing && !worn && building < (s.cash > 1500 ? 3 : 2) && s.month >= bot.next && s.cash + room() > reserve) (planLine(), spike("plan", t2));
     else (develop(), spike("develop", t2));
   }
   think();
@@ -1832,7 +1837,10 @@ const signed = (v) => (v < 0 ? "−" : "+") + money(Math.abs(v || 0));
 // new station area (homes + jobs it would take) times what a typical block
 // costs per person, earning what the computer's own buildings earn now above
 // the 5% loan rate, counted at half since blocks come over the years.
-function devGain(areas, points, before) {
+// Only the blocks it can pay for count (Dec 25 2026: a $1.28B light rail was
+// picked on $13M a month of blocks it never had the money to build): what is
+// left of its cash after the line.
+function devGain(areas, points, before, cost = 0) {
   const q = project(4900, botPlans[5]),
     perPerson = (1.3 * q.cost) / Math.max(1, q.residents + q.jobs),
     margin = portfolioYield() - 12 * rules.loanRate;
@@ -1843,16 +1851,19 @@ function devGain(areas, points, before) {
     if ((before || []).some((b) => distance(b.p, a.p) < 100)) continue;
     spare += Math.max(0, roomWith(a) - a.built - a.pipeline);
   }
-  return (0.5 * spare * perPerson * margin) / 12;
+  const purse = Math.max(0, s.cash - reserve - cost);
+  return (0.5 * Math.min(spare * perPerson, purse) * margin) / 12;
 }
+// What the network earns a month for good: less the build grants, which end.
+const lasting = (r) => (r?.net || 0) - (r?.build || 0);
 // What the computer's open buildings earn a year on what they cost (rent less
-// tax and upkeep), 4.5–12%; 6% before it has any.
+// tax and upkeep), up to 12%; 6% before it has any.
 function portfolioYield() {
   const r = seen(),
     open = s.sites.filter((v) => v.phase === "open" && v.spent),
     spent = open.reduce((a, v) => a + v.spent + (v.cost || 0) + (v.clear || 0), 0);
   if (!r || spent < 50) return 0.06;
-  return Math.min(0.12, Math.max(0.045, (12 * ((r.rent || 0) - (r.tax || 0) - (r.upkeep || 0))) / spent));
+  return Math.min(0.12, (12 * ((r.rent || 0) - (r.tax || 0) - (r.upkeep || 0))) / spent);
 }
 // What the computer could borrow now, and whether a project earning profit a
 // month on cost beats the loan rate with a margin.
@@ -2283,13 +2294,14 @@ function planLine() {
     tries = [],
     // Tracks are searched one idea and service at a time in the worker, so
     // the map keeps moving while the computer thinks.
-    jobs = shortlist(
-      ideas(s, data, { skip: bot.skip, H: bot.H, P: bot.P, D: bot.D, C: (bot.C ||= goalCities()), need: bot.need || [], closed: s.closed }),
-    ).flatMap((c) =>
+    all = ideas(s, data, { skip: bot.skip, H: bot.H, P: bot.P, D: bot.D, C: (bot.C ||= goalCities()), need: bot.need || [], closed: s.closed }),
+    jobs = shortlist(all).flatMap((c) =>
       c.modes.map((mode) => ({ c, mode })),
     ),
     none = new Map();
-  let ms = 0;
+  let ms = 0,
+    aim = 0;
+
   bot.busy = true;
   spike("ideas", t00);
   const gather = () => {
@@ -2307,6 +2319,8 @@ function planLine() {
       ms += performance.now() - t0;
       bot.slow = Math.max(bot.slow || 0, Math.round(performance.now() - t0));
       if (plan && plan.cost <= budget) tries.push({ c: job.c, mode: job.mode, ...plan });
+      // The cheapest line it couldn't afford: what blocks help it save for.
+      else if (plan && (!aim || plan.cost < aim)) aim = plan.cost;
       // High-speed rail it can't pay for yet becomes what it saves for
       // (Logan, Dec 24 2026: "I want the ai to save up for high speed rail
       // and develop the city to pay for it"): the cheapest phase priced.
@@ -2323,6 +2337,7 @@ function planLine() {
   };
   const weigh = () => {
   bot.busy = false;
+  bot.aim = aim ? { cost: aim, month: s.month } : null;
   bot.ms = Math.round(ms);
   bot.log = ["no plan within budget", Math.round(budget)];
   if (!tries.length) {
@@ -2360,7 +2375,7 @@ function planLine() {
           });
           // Rail plus property: what its new stations let the computer build.
           v.fares = v.o.profit;
-          v.blocks = devGain(r.areas, v.line.points, base.areas);
+          v.blocks = devGain(r.areas, v.line.points, base.areas, v.cost);
           v.o = { ...v.o, profit: v.o.profit + v.blocks };
         }
         step();
@@ -2378,12 +2393,19 @@ function planLine() {
   const decideNow = () => {
     bot.busy = false;
     // Coverage gets its share (30%) of what lines cost while goals are unmet.
-    const fund = fundOf(s.cash),
+    // What the network earns for good: build grants repay part of what new
+    // lines cost and end, so lasting losses aren't taken on against them.
+    const earn = lasting(base),
+      fund = fundOf(s.cash),
       // Goals come first while the network pays its way and has money to
       // spare; a network in the red builds them only in their share.
       cover =
         (bot.need || []).length > 0 &&
-        ((fund > 0 && (base.net || 0) >= 0) || (s.spentCover || 0) < (1 - goalBars.ridership) * ((s.spentLines || 0) + 1));
+        // Development pays for them (Logan, Dec 25 2026), so only while the
+        // network earns: lines that lose money no longer come before the
+        // blocks that would pay for them.
+        earn >= 0 &&
+        (fund > 0 || earn > 2 * loss || (s.spentCover || 0) < (1 - goalBars.ridership) * ((s.spentLines || 0) + 1));
     // Saving for high-speed rail: high-speed rail itself once it fits, else
     // only lines that pay their own way, and buses for the goals that cost
     // under 2% of the target, so the savings grow.
@@ -2392,7 +2414,7 @@ function planLine() {
     const pool = bot.save
       ? tries.filter((v) => v.c.kind === "hsr" || v.c.hsr || (v.o && v.o.profit >= 0) || (v.c.floor && v.cost <= 0.02 * bot.save.cost))
       : tries;
-    const pick = choose(pool, base.net || 0, { cover, fund, rank:s.strategy && s.strategy!=="balanced" ? v=>preference(v,s.strategy) : null });
+    const pick = choose(pool, earn, { cover, fund, rank:s.strategy && s.strategy!=="balanced" ? v=>preference(v,s.strategy) : null });
     // What it weighed, for the browser check.
     bot.log = tries.map((v) => [v.c.kind, v.mode, Math.round(v.cost), v.o ? +v.o.profit.toFixed(2) : null, v.o?.payback ?? null]);
     // The ideas it weighed, best first, for the thinking panel.
@@ -2408,7 +2430,7 @@ function planLine() {
       (pick.cost <= s.cash - reserve ||
         // A goal long unmet is worth a loan while the network as a whole
         // earns; other lines borrow only when they beat the loan rate.
-        ((pick.c.floor ? (base.net || 0) > 0 : pick.o.profit - pick.cost * rules.loanRate > 0) && borrowFor(pick.cost)));
+        ((pick.c.floor ? earn > 0 : pick.o.profit - pick.cost * rules.loanRate > 0) && borrowFor(pick.cost)));
     if (!fits) {
       const top = tries.filter((v) => v.o).sort((a, b) => b.o.profit - a.o.profit)[0];
       logDecision(s, {
@@ -2518,15 +2540,15 @@ function develop(budget = null) {
   if (!seen() || bot.busy) return;
   const auto = budget != null,
     many = auto ? 3 : s.cash > 2000 ? 3 : s.cash > 600 ? 2 : 1;
-  if (!auto && many === 1 && s.month % 2) return;
-  // A transit agency first: the computer puts no more into blocks than it has
-  // put into lines (Logan, Dec 23 2026: most of its income came from blocks).
-  // While it saves for high-speed rail, blocks by its stations are how it
-  // pays for it (value capture), so these limits are lifted then.
-  if (!auto && watching && !bot.save && (s.spentBlocks || 0) > (s.spentLines || 0)) return;
-  // While transit goals are unmet, blocks get at most a quarter of what lines
-  // got (Logan, Dec 24 2026: hotels and data centres before the goals).
-  if (!auto && watching && !bot.save && (bot.need || []).length && (s.spentBlocks || 0) > 0.25 * (s.spentLines || 0)) return;
+  if (!auto && !watching && many === 1 && s.month % 2) return;
+  // Development is the money engine that pays for transit, which rarely pays
+  // for itself (Logan, Dec 25 2026: "use the development to make money to
+  // build transit"), as Hong Kong's MTR builds above its stations. A block
+  // goes up while it brings the next line closer: one that pays itself back
+  // sooner than the treasury could save up for that line. Saving is only
+  // faster for a block that would take longer to pay back than the saving
+  // has left to go; with no line waiting, every block that pays is built.
+  bot.payback = watching && !auto ? paybackLimit() : Infinity;
   bot.left = auto ? Math.min(budget, s.cash) : null;
   // Lots are weighed a few at a time, about 6 ms a frame, so the map keeps
   // moving; the forecast after the new blocks runs once, in the worker.
@@ -2563,6 +2585,17 @@ function develop(budget = null) {
     slice();
   };
   round();
+}
+// Months a block may take to pay for itself: the months the treasury still
+// needs to save for the line it waits on (the high-speed rail it saves for,
+// else the cheapest line it priced and couldn't afford in the last two
+// years). A network losing money never saves it, so any block that pays is
+// worth more than waiting.
+function paybackLimit() {
+  const aim = bot.save?.cost ?? (bot.aim && s.month - bot.aim.month <= 24 ? bot.aim.cost : null),
+    net = lasting(seen());
+  if (aim == null || net <= 0) return Infinity;
+  return Math.max(0, aim - (s.cash - reserve)) / net;
 }
 // Lots to weigh around the busiest stations with room: two distances, two
 // lot sizes, eight directions each.
@@ -2604,12 +2637,13 @@ function weighLot({ a, d, side, k }, best, added, purse) {
         s.month,
       ).net,
       yearly = (rent * 12) / total,
+      quick = rent > 0 && total / rent <= (bot.payback ?? Infinity),
       // Yield first; more homes and jobs by a station (more riders) break
       // near ties (fill.mjs score, shared with Fill in Develop).
       score = fills.score(yearly, q),
       own = bot.left != null ? total <= bot.left : total < s.cash - reserve;
     if (bot.left != null && !own) continue;
-    if ((own ? yearly >= 0.045 : yearly >= 0.065 && total < purse) && (!best || score > best.score))
+    if (quick && (own ? yearly >= 0.045 : yearly >= (watching ? 0.08 : 0.065) && total < purse) && (!best || score > best.score))
       best = { a, ring, c, q, v, plan, land: o.land, total, yearly, score, draw: pull };
   }
   return best;
@@ -8288,7 +8322,7 @@ function setup() {
         panel();
       }
     });
-    window.__rightOfWayWatch = () => ({ closed: s.closed || [], built: s.builtLog || [], fares: s.fareChanges || 0, cash: s.cash, debt: s.debt || 0, net: seen()?.net ?? null, rides: seen()?.rides ?? null, fleet: (seen()?.stats || []).reduce((a, v) => a + (v.fleet || 0), 0), count: s.lines.length, say: bot.say, save: bot.save, need: (bot.need || []).length, cities: ui.cityGoals || [], hsr: (bot.aims?.hsr || []).map((h) => h.ok), wet: s.lines.filter((l) => (l.legs || []).some((leg, i) => waterBlock([curve(leg, l.mode)], l.mode, kindAt(l, i), wetAt))).length, wetStops: s.lines.reduce((a, l) => a + l.points.filter((p) => wetAt(p)).length, 0), decisions: (s.log?.decisions || []).slice(-80), years: (s.log?.years || []).slice(-12), spikes, log: bot.log, ms: bot.ms, slow: bot.slow, next: bot.next, busy: bot.busy, month: s.month, kinds: s.lines.concat(s.works || []).map((l) => [l.mode, ...(l.kinds || [])].join()) });
+    window.__rightOfWayWatch = () => ({ map: bot.aims?.map ?? null, access: bot.aims?.access ?? null, sites: (s.sites || []).length, spentBlocks: s.spentBlocks || 0, spentLines: s.spentLines || 0, closed: s.closed || [], built: s.builtLog || [], fares: s.fareChanges || 0, cash: s.cash, debt: s.debt || 0, net: seen()?.net ?? null, rides: seen()?.rides ?? null, fleet: (seen()?.stats || []).reduce((a, v) => a + (v.fleet || 0), 0), count: s.lines.length, say: bot.say, save: bot.save, need: (bot.need || []).length, cities: ui.cityGoals || [], hsr: (bot.aims?.hsr || []).map((h) => h.ok), wet: s.lines.filter((l) => (l.legs || []).some((leg, i) => waterBlock([curve(leg, l.mode)], l.mode, kindAt(l, i), wetAt))).length, wetStops: s.lines.reduce((a, l) => a + l.points.filter((p) => wetAt(p)).length, 0), decisions: (s.log?.decisions || []).slice(-80), years: (s.log?.years || []).slice(-12), spikes, log: bot.log, ms: bot.ms, slow: bot.slow, next: bot.next, busy: bot.busy, month: s.month, kinds: s.lines.concat(s.works || []).map((l) => [l.mode, ...(l.kinds || [])].join()) });
     // After the first forecast, which runs once setup is done.
     setTimeout(autoplay, 500);
     play(2);

@@ -11,8 +11,9 @@ const distance = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 const length = (leg) => leg.slice(1).reduce((s, v, j) => s + distance(leg[j], v), 0);
 
 // Bus and BRT on real streets: each stop snapped to a street within 300 m and
-// routed stop to stop. Null when it can't be, or when the route runs over
-// 1.5 times the straight line (it would zigzag). 1.3 was too tight where
+// routed stop to stop, else stops spaced along the best route end to end.
+// Null when it can't be, or when the route runs over 1.5 times the straight
+// line. 1.3 was too tight where
 // streets go round water and hills: Seattle's coverage buses never fit.
 export function streetLine(roads, points) {
   const at = points.map((p) => roads.snap(p, 300)).filter((v, i, a) => v >= 0 && v !== a[i - 1]);
@@ -25,7 +26,43 @@ export function streetLine(roads, points) {
   }
   const stops = at.map((i) => roads.point(i)),
     km = legs.reduce((a, g) => a + length(g), 0);
-  return km > 1.5 * distance(stops[0], stops.at(-1)) ? null : { points: stops, legs };
+  if (km <= 1.5 * distance(stops[0], stops.at(-1))) return { points: stops, legs };
+  return along(roads, at, stops);
+}
+// Stops dropped on a straight line and routed one to the next zigzag over
+// side streets (Dec 25 2026: 4 in 5 coverage buses on the Louisiana map ran
+// over 1.5 times the straight line, so it never covered it). A real bus
+// follows the one best road between its ends and stops along it: the
+// shortest street route end to end, with stops as far apart as planned.
+function along(roads, at, stops) {
+  const r = roads.route(at[0], at.at(-1), null);
+  if (!(r?.length > 1)) return null;
+  const km = length(r);
+  if (km > 1.5 * distance(stops[0], stops.at(-1))) return null;
+  const n = Math.max(1, stops.length - 1),
+    gap = km / n,
+    points = [r[0]],
+    legs = [];
+  let leg = [r[0]],
+    run = 0;
+  for (let i = 1; i < r.length; i++) {
+    let a = r[i - 1];
+    const b = r[i];
+    let d = distance(a, b);
+    while (legs.length < n - 1 && run + d >= gap) {
+      const f = (gap - run) / d,
+        p = [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f];
+      leg.push(p);
+      legs.push(leg);
+      points.push(p);
+      (leg = [p]), (a = p), (d = distance(a, b)), (run = 0);
+    }
+    run += d;
+    leg.push(b);
+  }
+  legs.push(leg);
+  points.push(r.at(-1));
+  return { points, legs };
 }
 
 // Prices as if these old corridors were bought too. mine: the ids owned now.

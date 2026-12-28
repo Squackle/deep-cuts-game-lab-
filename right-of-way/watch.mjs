@@ -308,7 +308,8 @@ export function ideas(s, data, { skip = new Set(), H, P, D, C = [], need = [], c
       for (const town of g.towns || []) {
         const from = stopsNear(town.p),
           d = near(from, town.p);
-        if (d >= 3000 && d <= 40000) add("cover", from, town.p, [0], straight(from, town.p), 1, 0);
+        // Out to 80 km: a town far from the network gets a coach to it.
+        if (d >= 3000 && d <= 80000) add("cover", from, town.p, [0], straight(from, town.p), 1, 0);
       }
   }
   for (const v of out) if (v.kind === "hsr" || v.kind === "cover" || v.hsr) v.floor = true;
@@ -332,8 +333,10 @@ export function shortlist(list, n = { radial: 3, cross: 2, regional: 1, cover: 4
 // cover: goals are still unmet and coverage has had less than its share of
 // what was spent, so the goal line losing least goes first, as long as the
 // network as a whole still breaks even after it (money is a limit, not the aim).
-// A network already in profit can carry a line that loses up to a quarter of
-// that profit, as real agencies cross-subsidise links that tie it together.
+// A network already in profit can carry a line that loses up to half of
+// that profit: the blocks by its stations pay for transit that
+// doesn't pay for itself (Logan, Dec 25 2026: "use the development to make
+// money to build transit"), as Hong Kong's MTR does.
 export const loss = 0.1;
 // fund: a monthly loss its treasury can carry for 30 years past a $2B
 // cushion. A rich network spends on its goals instead of saving (Logan,
@@ -342,7 +345,7 @@ export const loss = 0.1;
 // still saved up): past a $300M cushion, 20 years of losses.
 export const fundOf = (cash) => Math.max(0, cash - reserve - 300) / 240;
 export function choose(tried, net = 0, { cover = false, fund = 0, rank = null } = {}) {
-  const room = Math.max(loss, 0.25 * net, fund / 2),
+  const room = Math.max(loss, 0.5 * net, fund / 2),
     better = (v, best) =>
       !best || (rank && rank(v) !== rank(best) ? rank(v) > rank(best) :
       v.o.profit > best.o.profit + 0.05 * Math.abs(best.o.profit) ||
@@ -352,7 +355,9 @@ export function choose(tried, net = 0, { cover = false, fund = 0, rank = null } 
     // it, then the goal line that reaches the most people for its cost, the
     // cities nobody serves yet counting double (Logan, Dec 24 2026: Kent and
     // Burien sat at 0% near a stop for 160 years).
-    const carry = -loss - fund - 0.25 * Math.max(0, net),
+    // The network keeps half of what it earns after the line (buildings
+    // wear and grants end): the rest of its blocks' profit can carry goals.
+    const carry = 0.5 * Math.max(0, net) - loss - fund,
       ok = tried.filter((v) => v.o && v.c.floor && net + v.o.profit >= carry);
     const hsr = ok.filter((v) => v.c.kind === "hsr" || v.c.hsr);
     if (hsr.length) return hsr.reduce((a, v) => (v.o.profit > a.o.profit ? v : a));
