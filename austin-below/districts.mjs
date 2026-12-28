@@ -84,15 +84,20 @@ export const POINTS = [
   { id: 'trail', x: 17.5, y: 18.5, homes: 33, jobs: 7, shops: 24 },
 ];
 export const FOOTPRINTS = {
-  compact: { name: 'Compact tower', price: 195, size: .48, floors: 5, capacity: 20, icon: 'smallTower' },
-  standard: { name: 'Standard tower', price: 295, size: .66, floors: 8, capacity: 29, icon: 'tower' },
-  wide: { name: 'Wide tower', price: 405, size: .82, floors: 11, capacity: 39, icon: 'wideTower' },
+  compact: { name: 'Compact tower', price: 600, size: .48, floors: 5, capacity: 20, scale: .75, icon: 'smallTower' },
+  standard: { name: 'Standard tower', price: 950, size: .66, floors: 8, capacity: 29, scale: 1, icon: 'tower' },
+  wide: { name: 'Wide tower', price: 1350, size: .82, floors: 11, capacity: 39, scale: 1.35, icon: 'wideTower' },
+  tall: { name: 'Tall tower', price: 1900, size: .7, floors: 16, capacity: 31, scale: 1.1, stars: 3, icon: 'tallTower' },
+  supertall: { name: 'Supertall tower', price: 2900, size: .74, floors: 24, capacity: 33, scale: 1.2, stars: 4, icon: 'supertall' },
 };
+// Monthly rent is per floor in $k for a standard footprint with a content
+// tenant; price is the build cost of one standard floor.
 export const FLOORS = {
-  apartments: { name: 'Apartments', price: 110, rent: 4.0, color: '#a5c6a0', icon: 'home' },
-  offices: { name: 'Offices', price: 130, rent: 4.5, color: '#9bbad1', icon: 'briefcase' },
-  retail: { name: 'Retail', price: 95, rent: 2.6, color: '#e3b384', icon: 'shop' },
+  apartments: { name: 'Apartments', price: 520, rent: 48, color: '#a5c6a0', icon: 'home' },
+  offices: { name: 'Offices', price: 600, rent: 56, color: '#9bbad1', icon: 'briefcase' },
+  retail: { name: 'Retail', price: 420, rent: 36, color: '#e3b384', icon: 'shop' },
 };
+export const floorPrice = (footprint, type) => Math.round(FLOORS[type].price * FOOTPRINTS[footprint].scale / 10) * 10;
 export const COLORS = ['#bcef9d', '#ecaa7d', '#8ccdf5', '#eab1d9', '#e8ce76', '#b6a4f2'];
 export const LINE_NAMES = ['Mint', 'Cedar', 'Lake', 'Orchid', 'Gold', 'Violet'];
 export const distance = (a, b) => Math.abs(a.x - b.x) + Math.abs(a.y - b.y);

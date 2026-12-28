@@ -1,12 +1,11 @@
-import { COLORS, FLOORS, FOOTPRINTS, HEIGHT, LINE_NAMES, LOT, MONTH_SECONDS, PARCELS, POINTS, WIDTH, coord, distance } from './districts.mjs';
+import { COLORS, FLOORS, FOOTPRINTS, HEIGHT, LINE_NAMES, LOT, MONTH_SECONDS, PARCELS, POINTS, WIDTH, coord, distance, floorPrice } from './districts.mjs';
+import { LOAN, loanPayment, newFinance, settleFinance } from './finance.mjs';
+import { bestStars, moodFor, needScores, newTenant, tenantsFor } from './tenants.mjs';
 import { walkPath } from './streets.mjs';
-import { newOperations, newProgress, progressStatus, refreshProgress, servicedFloors, tickTowerOperations, towerCosts } from './tower-ops.mjs';
+import { floorRent, newOperations, newProgress, progressStatus, refreshProgress, servicedFloors, settleTowerMonth, tickTowerOperations, towerCosts } from './tower-ops.mjs';
 
-export const SAVE_VERSION = 3;
-export const COST = { power: 85, water: 70, lift: 95, entrance: 145, concourse: 130, platform: 225, parking: 145, bridge: 165, canopy: 95, elevator: 190, escalator: 105, extension: 165 };
-const LOAN = 5200;
-const PRINCIPAL_PAYMENT = 145;
-const PRINCIPAL_RATE = .008;
+export const SAVE_VERSION = 4;
+export const COST = { power: 180, water: 150, lift: 240, entrance: 145, concourse: 130, platform: 225, parking: 145, bridge: 165, canopy: 95, elevator: 190, escalator: 105, extension: 165 };
 const SPEED = 2.3;
 const DWELL = 1.6;
 const WEIGHT = 3;
@@ -21,17 +20,18 @@ export function newSandbox() {
     version: SAVE_VERSION, cash: LOAN, debt: LOAN, month: 1, age: 0, holdings: {}, progress: newProgress(),
     stations: {}, lines: [], bridges: [], people: [], serial: 0, spawnClock: 0,
     trips: 0, transfers: 0, bridgeTrips: 0, sales: 0, receipt: null,
+    finance: newFinance(), news: [], over: null,
   };
 }
 
 export function loadSandbox(raw) {
   try {
     const state = JSON.parse(raw);
-    if (![2, SAVE_VERSION].includes(state?.version) || !Number.isFinite(state.cash) ||
+    if (![2, 3, SAVE_VERSION].includes(state?.version) || !Number.isFinite(state.cash) ||
         !state.holdings || !state.stations || !Array.isArray(state.lines) ||
         !Array.isArray(state.bridges) || !Array.isArray(state.people)) return newSandbox();
     if (state.version === 2) {
-      state.version = SAVE_VERSION;
+      state.version = 3;
       const towers = Object.entries(state.holdings).filter(([, property]) => property.footprint);
       state.progress = {
         lead: towers[0]?.[0] ?? null, portfolio: towers.length > 1,
@@ -41,11 +41,32 @@ export function loadSandbox(raw) {
         property.operations = newOperations(property.floors.map(() => true));
       }
     }
+    if (state.version === 3) migrateTenants(state);
     return state;
   } catch {
     // Invalid local data can be replaced by a fresh sandbox.
   }
   return newSandbox();
+}
+
+// Alpha 0.3 leases were plain flags. Each becomes the tenant who suits its floor best.
+function migrateTenants(state) {
+  state.version = SAVE_VERSION;
+  state.finance = newFinance();
+  state.news = [];
+  state.over = null;
+  for (const [id, property] of Object.entries(state.holdings)) {
+    if (!property.footprint) continue;
+    const ops = property.operations;
+    Object.assign(ops, { wait: ops.queue ?? 0, stars: 0, fails: 0 }, ops);
+    ops.leases = property.floors.map((floor, i) => {
+      if (!ops.leases[i]) return null;
+      const scores = needScores(state, id, i);
+      const type = tenantsFor(floor, 1).reduce((best, item) =>
+        moodFor(item, scores, ops.condition) > moodFor(best, scores, ops.condition) ? item : best);
+      return newTenant(type, moodFor(type, scores, ops.condition));
+    });
+  }
 }
 
 export function platformKey(id, depth) { return `${id}:${depth}`; }
@@ -75,7 +96,7 @@ export function towerUse(state, id) {
     const leased = Boolean(property.operations.leases[i]);
     const capacity = Math.round(base.capacity * demand);
     const occupied = ready && leased ? Math.round(capacity * reliability) : 0;
-    const rent = Math.round(FLOORS[floor].rent * occupied);
+    const rent = ready ? floorRent(state, id, i) : 0;
     result.floors.push({ ready, leased, occupied, capacity, rent });
     if (ready) result.open++;
     if (floor === 'apartments') result.homes += occupied;
@@ -93,8 +114,8 @@ export function towerProgress(state) {
   return progressStatus(state, towerUse(state, state.progress.lead).rent);
 }
 
-export function updateProgress(state) {
-  return refreshProgress(state, towerUse(state, state.progress.lead).rent);
+export function updateProgress(state, settling = false) {
+  return refreshProgress(state, towerUse(state, state.progress.lead).rent, settling);
 }
 
 export function ledger(state) {
@@ -102,8 +123,7 @@ export function ledger(state) {
   const operating = state.lines.reduce((total, line) => total + 40 + Math.ceil(line.length * 3), 0);
   const stations = Object.values(state.stations).reduce((total, station) => total + 8 + Object.values(station.levels).filter(level => level.platform).length * 8, 0);
   const upkeep = Object.values(state.holdings).reduce((total, property) => total + towerCosts(property), 0);
-  const principal = Math.min(PRINCIPAL_PAYMENT, state.debt);
-  const interest = Math.ceil(state.debt * PRINCIPAL_RATE);
+  const { principal, interest } = loanPayment(state);
   return { rent, operating: operating + stations + upkeep, principal, interest, net: rent - operating - stations - upkeep - principal - interest };
 }
 
@@ -125,12 +145,13 @@ export function quoteBuild(state, id, what, option = null) {
     if (!Object.hasOwn(FOOTPRINTS, option)) return reject('Choose a tower footprint');
     if (property.footprint) return reject('Tower foundation already built');
     if (state.progress.lead && !state.progress.portfolio) return reject('Lease three floors and hire a manager in your first tower');
+    const needed = FOOTPRINTS[option].stars;
+    if (needed && bestStars(state) < needed) return reject(`Needs a ${needed}★ tower`);
     return affordable(state, FOOTPRINTS[option].price);
   }
   if (what === 'entrance') {
     if (!state.progress.metro) {
-      const status = towerProgress(state);
-      return reject(`Metro permit needs ${status.target} floors, ${status.requiredLeases} active leases and a manager in your first tower`);
+      return reject('Metro permit needs a 2★ first tower with a manager that earns more than it costs');
     }
     return station ? reject('Street entrance already built') : affordable(state, COST.entrance);
   }
@@ -169,11 +190,12 @@ export function quoteBuild(state, id, what, option = null) {
   if (what === 'floor') {
     if (!Object.hasOwn(FLOORS, option)) return reject('Choose a floor type');
     if (property.floors.length >= FOOTPRINTS[property.footprint].floors) return reject('This footprint is at its height limit');
-    return affordable(state, FLOORS[option].price);
+    return affordable(state, floorPrice(property.footprint, option));
   }
   if (what === 'power' || what === 'water' || what === 'lift') {
     const capacity = what === 'lift' ? property.lift * 3 : property[what];
-    return capacity >= FOOTPRINTS[property.footprint].floors ? reject('Full tower coverage') : affordable(state, COST[what]);
+    return capacity >= FOOTPRINTS[property.footprint].floors ? reject('Full tower coverage') :
+      affordable(state, Math.round(COST[what] * FOOTPRINTS[property.footprint].scale / 5) * 5);
   }
   return reject('Choose a construction tool');
 }
@@ -197,7 +219,7 @@ export function buildOnLot(state, id, what, option = null) {
       break;
     case 'floor':
       property.floors.push(option);
-      property.operations.leases.push(false);
+      property.operations.leases.push(null);
       break;
     case 'entrance':
       state.stations[id] = { levels: {}, parking: false, lines: [] };
@@ -563,6 +585,7 @@ function advanceTrain(state, line, seconds) {
 }
 
 export function tickSandbox(state, seconds) {
+  if (state.over) return;
   state.age += seconds;
   for (const id of Object.keys(state.holdings)) tickTowerOperations(state, id, seconds, towerUse(state, id));
   updateProgress(state);
@@ -600,10 +623,13 @@ export function tickSandbox(state, seconds) {
     const statement = ledger(state);
     state.cash += statement.net;
     state.debt -= statement.principal;
-    state.receipt = statement;
-    state.month = month;
-    for (const property of Object.values(state.holdings)) {
-      if (property.operations?.manager) property.operations.manager.spent = 0;
+    state.receipt = { ...statement, month: state.month };
+    updateProgress(state, true);
+    for (const id of Object.keys(state.holdings)) settleTowerMonth(state, id, state.month, state.news);
+    settleFinance(state, statement, state.news);
+    if (!state.over && Object.values(state.holdings).some(property => (property.operations?.fails ?? 0) >= 3)) {
+      state.over = { month: state.month, reason: 'inspections' };
     }
+    state.month = month;
   }
 }
