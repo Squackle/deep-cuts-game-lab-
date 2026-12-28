@@ -6,6 +6,7 @@ import { icon } from './icons.mjs';
 import { operateTower } from './tower-ops.mjs';
 import { borrow, creditLimit, interestRate, quoteBorrow, quoteRepay, repay } from './finance.mjs';
 import { TENANTS } from './tenants.mjs';
+import { existingOf, inViewCorridor, market, marketTrend } from './city.mjs';
 import { createTowerInterface } from './tower-ui.mjs';
 
 const $ = id => document.getElementById(id);
@@ -395,12 +396,13 @@ function renderSelection() {
     ['shop', stats.retail, 'Open shops'], ['power', property.power, 'Powered floors'],
     ['water', property.water, 'Watered floors'], ['lift', property.lift * 3, 'Floors served by lifts'],
   ] : siteNeedsClearing(state, selected) ? [
-    ['people', lot.existing.occupants, 'Existing occupants'],
-    ['demolish', money(lot.existing.removal), 'Demolition cost'],
+    ['people', existingOf(state, selected).occupants, existingOf(state, selected).rival ? 'Rival tower occupants' : 'Existing occupants'],
+    ['demolish', money(existingOf(state, selected).removal), 'Demolition cost'],
   ] : property ? [] : [
     ['home', Math.round(lot.demand[0] * 100) + '%', 'Apartment demand'],
     ['briefcase', Math.round(lot.demand[1] * 100) + '%', 'Office demand'],
     ['shop', Math.round(lot.demand[2] * 100) + '%', 'Retail demand'],
+    ...(inViewCorridor(selected) ? [['view', '8 fl', 'Capitol view corridor · 8 floors max']] : []),
   ];
   const meta = [district.name, depth ? `B${depth}` : '', property?.footprint ? `${stats.open}/${property.floors.length} fl` : ''].filter(Boolean).join(' · ');
   const signature = JSON.stringify([selected, meta, stat, nextAction.map(action => [action.name, action.price, action.unavailable])]);
@@ -475,6 +477,8 @@ function renderFinance() {
   const repayQuote = quoteRepay(state);
   $('statement').innerHTML = `<div class="credit" title="Credit score">${icon('bank')}<strong>${finance.credit}</strong><small>credit · ${(interestRate(state) * 1200).toFixed(1)}%/yr · limit ${money(creditLimit(state, forecast.rent))}</small></div>` +
     sparkline(finance.history) +
+    `<div class="market">${[['home', 'apartments', 0, 'Homes'], ['briefcase', 'offices', 1, 'Offices'], ['shop', 'retail', 2, 'Shops']].map(([glyph, floor, column, name]) =>
+      `<span title="${name} market" aria-label="${name} market ${Math.round(market(state, floor) * 100)}%, ${marketTrend(state, column) > 0 ? 'rising' : 'falling'}">${icon(glyph)}${Math.round(market(state, floor) * 100)}%${icon(marketTrend(state, column) > 0 ? 'up' : 'down')}</span>`).join('')}</div>` +
     `<dl>${rows.map(([glyph, name, value]) => `<dt>${icon(glyph)}${name}</dt><dd>${value}</dd>`).join('')}</dl>` +
     (finance.missed ? `<p class="warn">${icon('frown')} ${finance.missed}/3 missed payments</p>` : '') +
     `<div class="actions"><button type="button" class="action${borrowQuote.reason ? ' unavailable' : ''}" id="borrow" aria-label="Borrow $500k" title="Borrow $500k${borrowQuote.reason ? ' · ' + borrowQuote.reason : ''}">${icon('plus')}<span>$500k</span></button>` +

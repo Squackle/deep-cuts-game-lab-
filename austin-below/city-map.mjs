@@ -1,5 +1,6 @@
 import { COLORS, FLOORS, FOOTPRINTS, HEIGHT, LAKE, LOT, NEIGHBORHOODS, PARCELS, WIDTH,
   cityNoise, coord, parcelAt } from './districts.mjs';
+import { existingOf, landPrice } from './city.mjs';
 import { personPose, platformKey, siteNeedsClearing, towerUse, trainPose } from './sandbox.mjs';
 import { CAMPUS_GREEN, CAPITOL_GROUNDS, CURB_DRIVES, INTERSECTIONS, ROAD_SEGMENTS, ROAD_WIDTH, SIDEWALK,
   carPose, garageDrives, onStreet, parkingBays } from './streets.mjs';
@@ -339,7 +340,7 @@ export function createMap(canvas) {
     const owned = Boolean(state.holdings[lot.id]);
     const selected = settings.selected === lot.id;
     const hovered = settings.hover === lot.id;
-    const available = settings.land && !settings.depth && !lot.existing;
+    const available = settings.land && !settings.depth && !existingOf(state, lot.id);
     if (!owned && !selected && !hovered && !available && (!lot.featured || settings.depth)) return;
     const tint = selected || hovered ? '#f6dd9a' : owned ? '#c6e8a8' : available ? '#d6d6a992' : '#c1d2bca0';
     const z = settings.depth ? -DEPTH * settings.depth + .35 : 1.5;
@@ -358,8 +359,8 @@ export function createMap(canvas) {
     }
   }
 
-  function existingBuilding(lot) {
-    const { kind, height } = lot.existing;
+  function existingBuilding(lot, existing) {
+    const { kind, height } = existing;
     const item = { x: lot.x + .24, y: lot.y + .225, w: kind === 'plant' ? .61 : .53,
       d: kind === 'plant' ? .44 : .53, h: height, kind };
     backgroundBuilding(item);
@@ -469,8 +470,9 @@ export function createMap(canvas) {
     for (const lot of PARCELS) {
       if (!inFrame(lot.x + .5, lot.y + .5, 146)) continue;
       parcelStatus(state, lot, settings);
-      if (lot.existing && siteNeedsClearing(state, lot.id)) {
-        objects.push({ x: lot.x + .5, y: lot.y + .5, paint: () => existingBuilding(lot) });
+      const existing = existingOf(state, lot.id);
+      if (existing && siteNeedsClearing(state, lot.id)) {
+        objects.push({ x: lot.x + .5, y: lot.y + .5, paint: () => existingBuilding(lot, existing) });
       } else if (state.holdings[lot.id]) {
         objects.push({ x: lot.x + .55, y: lot.y + .55, paint: () => {
           playerTower(state, lot, settings.selected === lot.id);
@@ -511,10 +513,11 @@ export function createMap(canvas) {
     for (const lot of PARCELS) {
       if (state.holdings[lot.id] || !inFrame(lot.x + .5, lot.y + .5, 80)) continue;
       const active = settings.hover === lot.id || settings.selected === lot.id;
-      const purchasable = lot.featured || (settings.land && !lot.existing && scale() > .52);
+      const existing = existingOf(state, lot.id);
+      const purchasable = lot.featured || (settings.land && !existing && scale() > .52);
       if (!purchasable && !active) continue;
-      const at = project(lot.x + .5, lot.y + .5, lot.existing ? lot.existing.height + 3 : 2);
-      label(active ? `$${lot.cost}k` : '+', at, active ? 13 : 10, active ? '#f6dd9a' : '#bcccaf', true);
+      const at = project(lot.x + .5, lot.y + .5, existing ? existing.height + 3 : 2);
+      label(active ? `$${landPrice(state, lot.id)}k` : '+', at, active ? 13 : 10, active ? '#f6dd9a' : '#bcccaf', true);
       if (lot.featured) hits.push({ id: lot.id, points: [
         { x: at.x - 6, y: at.y - 6 }, { x: at.x + 6, y: at.y - 6 },
         { x: at.x + 6, y: at.y + 6 }, { x: at.x - 6, y: at.y + 6 },

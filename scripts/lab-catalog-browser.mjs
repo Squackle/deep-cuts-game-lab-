@@ -94,7 +94,7 @@ for (const [name, width, height, mobile] of [
       await page.getByRole("link", { name: "Playtest Austin Below", exact: true }).click();
       await page.waitForURL(origin + "/austin-below/");
       assert.equal(await page.title(), "Austin Below · Game Lab");
-      await page.getByText("ALPHA 0.4", { exact: true }).waitFor();
+      await page.getByText("ALPHA 0.5", { exact: true }).waitFor();
       assert.equal(await page.locator("#debt").textContent(), "$6.00M");
       const button = name => page.getByRole("button", { name, exact: true });
       await button("Fit map").click();

@@ -5,6 +5,10 @@ const ROOMS = {
   apartments: { wall: '#789184', dark: '#475e5a', floor: '#8e8269', glow: '#f5d4a0' },
   offices: { wall: '#6a8695', dark: '#405965', floor: '#788b89', glow: '#d4ebed' },
   retail: { wall: '#a77b63', dark: '#754f44', floor: '#a18c75', glow: '#fad0a2' },
+  hotel: { wall: '#8a7896', dark: '#5a4b66', floor: '#8f7f86', glow: '#f2d6f0' },
+  condos: { wall: '#7f9a86', dark: '#4b6258', floor: '#9a8c6e', glow: '#fbe3b0' },
+  affordable: { wall: '#9a9670', dark: '#666245', floor: '#8e8269', glow: '#f5dca0' },
+  parking: { wall: '#5f6c70', dark: '#3e4a4e', floor: '#6f7b7c', glow: '#9fb0b4' },
 };
 const noise = seed => {
   const value = Math.sin(seed * 78.231) * 8702.933;
@@ -130,7 +134,20 @@ export function createTowerScene(canvas) {
       const u = x + i * cell;
       const seat = top + h * .79;
       window(u + cell * .24, top + h * .19, cell * .46, h * .37, occupied ? tint.glow : '#6b8390');
-      if (type === 'apartments') {
+      if (type === 'parking') {
+        const car = ['#c98f6a', '#7ea4b8', '#d8cfa9', '#9a8fb3'][(i + index) % 4];
+        if (data.ready && (i + index) % 3) {
+          rect(u + cell * .16, seat - h * .2, cell * .68, h * .16, car);
+          rect(u + cell * .28, seat - h * .31, cell * .42, h * .12, car);
+          rect(u + cell * .32, seat - h * .29, cell * .34, h * .07, '#2e4248');
+        }
+        rect(u + cell * .05, seat, cell * .9, 1.5, '#d7d0a2');
+      } else if (type === 'hotel') {
+        rect(u + cell * .14, seat - h * .14, cell * .6, h * .15, '#e6dfe8');
+        rect(u + cell * .14, seat - h * .22, cell * .14, h * .23, '#7a5f74');
+        rect(u + cell * .32, seat - h * .18, cell * .4, h * .06, '#b996b4');
+        rect(u + cell * .78, seat - h * .2, cell * .1, h * .2, '#d8b890');
+      } else if (['apartments', 'condos', 'affordable'].includes(type)) {
         rect(u + cell * .13, seat - h * .16, cell * .44, h * .17, '#d3aa85');
         rect(u + cell * .10, seat - h * .23, cell * .17, h * .24, '#a36e56');
         rect(u + cell * .23, seat - h * .15, cell * .17, h * .09, '#e1c8a4');

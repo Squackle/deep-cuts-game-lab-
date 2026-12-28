@@ -1,18 +1,18 @@
 import { COLORS, FLOORS, FOOTPRINTS, HEIGHT, LINE_NAMES, LOT, MONTH_SECONDS, PARCELS, POINTS, WIDTH, coord, distance, floorPrice } from './districts.mjs';
+import { CORRIDOR_FLOORS, demandAt, existingOf, heightLimit, inViewCorridor, landPrice, rivalMonth } from './city.mjs';
 import { LOAN, loanPayment, newFinance, settleFinance } from './finance.mjs';
 import { bestStars, moodFor, needScores, newTenant, tenantsFor } from './tenants.mjs';
 import { walkPath } from './streets.mjs';
 import { floorRent, newOperations, newProgress, progressStatus, refreshProgress, servicedFloors, settleTowerMonth, tickTowerOperations, towerCosts } from './tower-ops.mjs';
 
-export const SAVE_VERSION = 4;
+export const SAVE_VERSION = 5;
 export const COST = { power: 180, water: 150, lift: 240, entrance: 145, concourse: 130, platform: 225, parking: 145, bridge: 165, canopy: 95, elevator: 190, escalator: 105, extension: 165 };
 const SPEED = 2.3;
 const DWELL = 1.6;
 const WEIGHT = 3;
-const types = Object.keys(FLOORS);
 
 export function siteNeedsClearing(state, id) {
-  return Boolean(LOT[id]?.existing && !state.holdings[id]?.cleared);
+  return Boolean(existingOf(state, id) && !state.holdings[id]?.cleared);
 }
 
 export function newSandbox() {
@@ -20,14 +20,14 @@ export function newSandbox() {
     version: SAVE_VERSION, cash: LOAN, debt: LOAN, month: 1, age: 0, holdings: {}, progress: newProgress(),
     stations: {}, lines: [], bridges: [], people: [], serial: 0, spawnClock: 0,
     trips: 0, transfers: 0, bridgeTrips: 0, sales: 0, receipt: null,
-    finance: newFinance(), news: [], over: null,
+    finance: newFinance(), news: [], over: null, rivals: {},
   };
 }
 
 export function loadSandbox(raw) {
   try {
     const state = JSON.parse(raw);
-    if (![2, 3, SAVE_VERSION].includes(state?.version) || !Number.isFinite(state.cash) ||
+    if (![2, 3, 4, SAVE_VERSION].includes(state?.version) || !Number.isFinite(state.cash) ||
         !state.holdings || !state.stations || !Array.isArray(state.lines) ||
         !Array.isArray(state.bridges) || !Array.isArray(state.people)) return newSandbox();
     if (state.version === 2) {
@@ -42,6 +42,8 @@ export function loadSandbox(raw) {
       }
     }
     if (state.version === 3) migrateTenants(state);
+    state.rivals ??= {};
+    state.version = SAVE_VERSION;
     return state;
   } catch {
     // Invalid local data can be replaced by a fresh sandbox.
@@ -91,7 +93,8 @@ export function towerUse(state, id) {
   const condition = property.operations.condition;
   const reliability = condition < 35 ? .60 : condition < 55 ? .83 : 1;
   for (const [i, floor] of property.floors.entries()) {
-    const demand = Math.min(1, LOT[id].demand[types.indexOf(floor)] + access + bridge);
+    const column = FLOORS[floor].demand;
+    const demand = column === null ? 0 : Math.min(1, demandAt(state, id, column) + access + bridge);
     const ready = i < service;
     const leased = Boolean(property.operations.leases[i]);
     const capacity = Math.round(base.capacity * demand);
@@ -99,8 +102,9 @@ export function towerUse(state, id) {
     const rent = ready ? floorRent(state, id, i) : 0;
     result.floors.push({ ready, leased, occupied, capacity, rent });
     if (ready) result.open++;
-    if (floor === 'apartments') result.homes += occupied;
+    if (['apartments', 'condos', 'affordable'].includes(floor)) result.homes += occupied;
     if (floor === 'offices') result.jobs += occupied;
+    if (floor === 'hotel') result.shops += occupied;
     if (floor === 'retail' && occupied) {
       result.shops += occupied;
       result.retail++;
@@ -137,9 +141,9 @@ export function quoteBuild(state, id, what, option = null) {
   if (!lot) return reject('Choose an outlined parcel');
   const property = state.holdings[id];
   const station = state.stations[id];
-  if (what === 'parcel') return property ? reject('Parcel already owned') : affordable(state, lot.cost);
+  if (what === 'parcel') return property ? reject('Parcel already owned') : affordable(state, landPrice(state, id));
   if (!property) return reject('Buy the parcel first');
-  if (what === 'demolish') return siteNeedsClearing(state, id) ? affordable(state, lot.existing.removal) : reject('The site is already clear');
+  if (what === 'demolish') return siteNeedsClearing(state, id) ? affordable(state, existingOf(state, id).removal) : reject('The site is already clear');
   if (siteNeedsClearing(state, id)) return reject('Remove the existing building first');
   if (what === 'tower') {
     if (!Object.hasOwn(FOOTPRINTS, option)) return reject('Choose a tower footprint');
@@ -147,13 +151,15 @@ export function quoteBuild(state, id, what, option = null) {
     if (state.progress.lead && !state.progress.portfolio) return reject('Lease three floors and hire a manager in your first tower');
     const needed = FOOTPRINTS[option].stars;
     if (needed && bestStars(state) < needed) return reject(`Needs a ${needed}★ tower`);
+    if (inViewCorridor(id) && FOOTPRINTS[option].floors > CORRIDOR_FLOORS) return reject(`Capitol view corridor · ${CORRIDOR_FLOORS} floors max`);
     return affordable(state, FOOTPRINTS[option].price);
   }
   if (what === 'entrance') {
     if (!state.progress.metro) {
       return reject('Metro permit needs a 2★ first tower with a manager that earns more than it costs');
     }
-    return station ? reject('Street entrance already built') : affordable(state, COST.entrance);
+    // A station built into your own tower is a joint development and costs less.
+    return station ? reject('Street entrance already built') : affordable(state, Math.round(COST.entrance * (property.footprint ? .7 : 1)));
   }
   if (what === 'canopy' || what === 'elevator') {
     if (!station) return reject('Build a street entrance first');
@@ -189,12 +195,13 @@ export function quoteBuild(state, id, what, option = null) {
   if (!property.footprint) return reject('Build a tower foundation first');
   if (what === 'floor') {
     if (!Object.hasOwn(FLOORS, option)) return reject('Choose a floor type');
-    if (property.floors.length >= FOOTPRINTS[property.footprint].floors) return reject('This footprint is at its height limit');
+    if (property.floors.length >= heightLimit(state, id)) return reject(inViewCorridor(id) && heightLimit(state, id) === CORRIDOR_FLOORS
+      ? `Capitol view corridor · ${CORRIDOR_FLOORS} floors max` : 'This footprint is at its height limit');
     return affordable(state, floorPrice(property.footprint, option));
   }
   if (what === 'power' || what === 'water' || what === 'lift') {
     const capacity = what === 'lift' ? property.lift * 3 : property[what];
-    return capacity >= FOOTPRINTS[property.footprint].floors ? reject('Full tower coverage') :
+    return capacity >= heightLimit(state, id) ? reject('Full tower coverage') :
       affordable(state, Math.round(COST[what] * FOOTPRINTS[property.footprint].scale / 5) * 5);
   }
   return reject('Choose a construction tool');
@@ -211,6 +218,7 @@ export function buildOnLot(state, id, what, option = null) {
       break;
     case 'demolish':
       property.cleared = true;
+      delete state.rivals?.[id];
       break;
     case 'tower':
       property.footprint = option;
@@ -627,6 +635,7 @@ export function tickSandbox(state, seconds) {
     updateProgress(state, true);
     for (const id of Object.keys(state.holdings)) settleTowerMonth(state, id, state.month, state.news);
     settleFinance(state, statement, state.news);
+    rivalMonth(state, state.news);
     if (!state.over && Object.values(state.holdings).some(property => (property.operations?.fails ?? 0) >= 3)) {
       state.over = { month: state.month, reason: 'inspections' };
     }

@@ -1,4 +1,5 @@
 // Loans, credit and the way a company goes under.
+import { rateCycle } from './city.mjs';
 export const LOAN = 6000;
 export const STEP = 500;
 export const STRIKES = 3;
@@ -9,7 +10,7 @@ export function newFinance() {
 
 // Monthly interest: 0.4% with perfect credit, 1% with none.
 export function interestRate(state) {
-  return .004 + (100 - state.finance.credit) * .00006;
+  return Math.max(.002, .004 + (100 - state.finance.credit) * .00006 + rateCycle(state));
 }
 
 export function creditLimit(state, rent) {

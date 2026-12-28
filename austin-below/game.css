@@ -160,6 +160,9 @@ dialog footer button { padding: 7px 11px; background: #31493f; border: 1px solid
 .credit strong { font: 750 1.3rem ui-monospace, monospace; }
 .credit small { color: var(--muted); font: 650 .72rem ui-monospace, monospace; }
 .spark { width: 100%; height: 56px; }
+.market { display: flex; gap: 14px; justify-content: center; font: 700 .8rem ui-monospace, monospace; }
+.market span { display: flex; gap: 3px; align-items: center; }
+.market svg { width: 15px; height: 15px; color: var(--mint); }
 .spark polyline { fill: none; stroke: var(--mint); stroke-width: 2; stroke-linejoin: round; }
 .spark .zero { stroke: #ffd2ad80; stroke-dasharray: 4 4; }
 .month-toast {
