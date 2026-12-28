@@ -1627,8 +1627,28 @@ function blocked(legs, mode, method) {
   return airBlocked(legs, mode, method) || waterBlock(legs, mode, method, wetAt);
 }
 const why = (r, mode) => (r[0] === "water" ? waterWhy(r) : airWhy(r, mode));
+// A bus stop spaced along a road can fall on a bridge: it is dropped and the
+// two stretches beside it run on as one.
+function dryStops(t) {
+  if (!t?.legs || t.points.length < 3) return t;
+  const points = [t.points[0]],
+    legs = [t.legs[0]],
+    kinds = [t.kinds?.[0]];
+  for (let i = 1; i < t.points.length - 1; i++) {
+    if (wetAt(t.points[i])) {
+      legs[legs.length - 1] = legs.at(-1).concat(t.legs[i].slice(1));
+      continue;
+    }
+    points.push(t.points[i]);
+    legs.push(t.legs[i]);
+    kinds.push(t.kinds?.[i]);
+  }
+  points.push(t.points.at(-1));
+  if (points.length === t.points.length) return t;
+  return { ...t, points, legs, ...(t.kinds ? { kinds } : {}) };
+}
 function pickTrack(t, mode, done) {
-  if (!t || !t.options) return done(t);
+  if (!t || !t.options) return done(dryStops(t));
   const legs = [],
     kinds = [],
     hits = new Map(),
