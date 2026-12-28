@@ -4,14 +4,16 @@ import { buildBridge, buildOnLot, connectTrack, ledger, loadSandbox, newSandbox,
 import { createMap } from './city-map.mjs';
 import { icon } from './icons.mjs';
 import { operateTower } from './tower-ops.mjs';
+import { borrow, creditLimit, interestRate, quoteBorrow, quoteRepay, repay } from './finance.mjs';
+import { TENANTS } from './tenants.mjs';
 import { createTowerInterface } from './tower-ui.mjs';
 
 const $ = id => document.getElementById(id);
 const all = selector => [...document.querySelectorAll(selector)];
 const canvas = $('city');
 const map = createMap(canvas);
-const SAVE_KEY = 'game-lab:austin-below:sandbox-v3';
-const PRIOR_SAVE_KEY = 'game-lab:austin-below:sandbox-v2';
+const SAVE_KEY = 'game-lab:austin-below:sandbox-v4';
+const PRIOR_SAVE_KEYS = ['game-lab:austin-below:sandbox-v3', 'game-lab:austin-below:sandbox-v2'];
 const TOOLS = ['select', 'parcel', 'tower', 'station', 'track', 'bridge'];
 
 const HELP = {
@@ -23,7 +25,9 @@ const HELP = {
   bridge: 'Pick a tower, then a facing tower to bridge.',
 };
 let state = newSandbox();
-try { state = loadSandbox(localStorage.getItem(SAVE_KEY) ?? localStorage.getItem(PRIOR_SAVE_KEY)); } catch { /* Storage may be disabled. */ }
+try {
+  state = loadSandbox(localStorage.getItem(SAVE_KEY) ?? PRIOR_SAVE_KEYS.map(key => localStorage.getItem(key)).find(Boolean));
+} catch { /* Storage may be disabled. */ }
 let selected = null;
 let tool = 'select';
 let depth = 0;
@@ -47,6 +51,8 @@ let accumulator = 0;
 let nextAction = [];
 let lastMapTap = null;
 let announcedProgress = { ...state.progress };
+let shownMonth = state.month;
+let toastTimer = null;
 
 for (const element of all('[data-icon]')) element.innerHTML = icon(element.dataset.icon);
 const money = value => `${value < 0 ? '−' : ''}$${Math.abs(value) >= 1000 ? (Math.abs(value) / 1000).toFixed(2) + 'M' : Math.abs(value) + 'k'}`;
@@ -79,7 +85,7 @@ function stationFromTower(id) {
 
 function permitHint() {
   const status = towerProgress(state);
-  return `Metro permit · ${status.floors}/${status.target} floors · ${status.leased}/${status.requiredLeases} active leases · ${status.manager ? 'Manager hired' : 'Hire a manager'}`;
+  return `Metro permit · ${status.stars}/2★ · ${status.manager ? 'manager ✓' : 'manager ✗'} · ${status.margin > 0 ? 'profit ✓' : 'profit ✗'}`;
 }
 
 function operate(id, what, option) {
@@ -89,7 +95,7 @@ function operate(id, what, option) {
     return;
   }
   const messages = {
-    lease: `Floor ${option + 1} leased. Tenants are moving in.`,
+    lease: `${TENANTS[result.tenant]?.name ?? 'Tenant'} signed for floor ${(option?.floor ?? option) + 1}`,
     hire: 'Manager hired. They will lease serviced floors and arrange repairs.',
     fire: 'Manager dismissed.',
     policy: option ? `Maintenance budget set to ${money(option)} per month.` : 'Manual repairs selected.',
@@ -368,7 +374,7 @@ function actionsFor(id) {
     ...(state.progress.metro ? [control('Build station', 'station', () => setTool('station'))] : []),
   ];
   if (tool === 'tower') return Object.entries(FOOTPRINTS).map(([code, info]) =>
-    buildControl(id, 'tower', `${info.name} · up to ${info.floors} floors`, info.icon, code));
+    buildControl(id, 'tower', `${info.name} · up to ${info.floors} floors${info.stars ? ` · needs a ${info.stars}★ tower` : ''}`, info.icon, code));
   return [
     control('Build tower', 'tower', () => setTool('tower')),
     ...(state.progress.metro ? [control('Build station', 'station', () => setTool('station'))] : []),
@@ -425,6 +431,12 @@ function update() {
   for (const button of all('[data-tool="station"], [data-tool="track"]')) {
     button.classList.toggle('locked', !state.progress.metro);
   }
+  if (state.month !== shownMonth) {
+    shownMonth = state.month;
+    if (state.receipt) monthToast(state.receipt);
+  }
+  showNews();
+  showOver();
   const earnedMetro = !announcedProgress.metro && state.progress.metro;
   const earnedPortfolio = !announcedProgress.portfolio && state.progress.portfolio;
   if (earnedMetro || earnedPortfolio) {
@@ -441,17 +453,78 @@ function update() {
   showMessage();
 }
 
-function showFinance() {
+function sparkline(history) {
+  if (history.length < 2) return '';
+  const values = history.map(item => item.cash);
+  const low = Math.min(0, ...values);
+  const high = Math.max(1, ...values);
+  const x = i => 4 + i * 232 / (values.length - 1);
+  const y = value => 52 - (value - low) / (high - low) * 46;
+  const zero = low < 0 ? `<line x1="0" x2="240" y1="${y(0)}" y2="${y(0)}" class="zero"/>` : '';
+  return `<svg class="spark" viewBox="0 0 240 56" role="img" aria-label="Cash at the end of the last ${values.length} months">${zero}<polyline points="${values.map((value, i) => `${x(i)},${y(value)}`).join(' ')}"/></svg>`;
+}
+
+function renderFinance() {
   const forecast = ledger(state);
-  const data = [
-    ['Cash on hand', money(state.cash)], ['Loan balance', money(state.debt)],
-    ['Monthly rent forecast', money(forecast.rent)], ['Operating costs', money(-forecast.operating)],
-    ['Loan payment', money(-forecast.principal - forecast.interest)], ['Monthly balance forecast', money(forecast.net)],
-    ['Last monthly settlement', state.receipt ? money(state.receipt.net) : 'Pending'],
-    ['Metro transfers', state.transfers], ['Skybridge trips', state.bridgeTrips], ['Vendor sales', state.sales],
+  const finance = state.finance;
+  const rows = [
+    ['cash', 'Rent', money(forecast.rent)], ['wrench', 'Upkeep and staff', money(-forecast.operating)],
+    ['debt', 'Loan payment', money(-forecast.principal - forecast.interest)], ['trend', 'Month forecast', money(forecast.net)],
   ];
-  $('statement').innerHTML = data.map(([name, value]) => `<dt>${name}</dt><dd>${value}</dd>`).join('');
+  const borrowQuote = quoteBorrow(state, forecast.rent);
+  const repayQuote = quoteRepay(state);
+  $('statement').innerHTML = `<div class="credit" title="Credit score">${icon('bank')}<strong>${finance.credit}</strong><small>credit · ${(interestRate(state) * 1200).toFixed(1)}%/yr · limit ${money(creditLimit(state, forecast.rent))}</small></div>` +
+    sparkline(finance.history) +
+    `<dl>${rows.map(([glyph, name, value]) => `<dt>${icon(glyph)}${name}</dt><dd>${value}</dd>`).join('')}</dl>` +
+    (finance.missed ? `<p class="warn">${icon('frown')} ${finance.missed}/3 missed payments</p>` : '') +
+    `<div class="actions"><button type="button" class="action${borrowQuote.reason ? ' unavailable' : ''}" id="borrow" aria-label="Borrow $500k" title="Borrow $500k${borrowQuote.reason ? ' · ' + borrowQuote.reason : ''}">${icon('plus')}<span>$500k</span></button>` +
+    `<button type="button" class="action${repayQuote.reason ? ' unavailable' : ''}" id="repay" aria-label="Repay $500k" title="Repay $500k${repayQuote.reason ? ' · ' + repayQuote.reason : ''}">${icon('minus')}<span>$500k</span></button></div>`;
+}
+
+function showFinance() {
+  renderFinance();
   $('finance-dialog').showModal();
+}
+
+$('finance-dialog').addEventListener('click', event => {
+  const button = event.target.closest('#borrow, #repay');
+  if (!button) return;
+  const rent = ledger(state).rent;
+  const result = button.id === 'borrow' ? borrow(state, rent) : repay(state);
+  if (result.ok) save();
+  renderFinance();
+  update();
+});
+
+function monthToast(receipt) {
+  const toast = $('month-toast');
+  toast.innerHTML = `<strong class="${receipt.net < 0 ? 'neg' : ''}">${receipt.net >= 0 ? '+' : ''}${money(receipt.net)}</strong>` +
+    `<span title="Rent">${icon('cash')}${money(receipt.rent)}</span><span title="Upkeep and staff">${icon('wrench')}${money(-receipt.operating)}</span>` +
+    `<span title="Loan payment">${icon('debt')}${money(-receipt.principal - receipt.interest)}</span>`;
+  toast.setAttribute('aria-label', `Month ${receipt.month} closed at ${money(receipt.net)}`);
+  toast.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { toast.hidden = true; }, 5200);
+}
+
+function showNews() {
+  if (!state.news.length) return;
+  const items = state.news.splice(0);
+  const last = items.at(-1);
+  const text = items.length > 1 ? `${last.text} · +${items.length - 1} more` : last.text;
+  if (tower.active()) tower.message(text, last.warn);
+  else announce(text, last.warn);
+}
+
+function showOver() {
+  if (!state.over || $('over-dialog').open) return;
+  const towers = Object.values(state.holdings).filter(property => property.footprint);
+  const best = towers.reduce((top, property) => Math.max(top, property.operations.stars ?? 0), 0);
+  $('over-title').textContent = state.over.reason === 'inspections' ? 'The city closed your tower' : 'The bank foreclosed';
+  $('over-stats').innerHTML = [['calendar', state.over.month, 'Months'], ['tower', towers.length, 'Towers'],
+    ['star', `${best}★`, 'Best rating'], ['people', state.trips, 'Metro trips']]
+    .map(([glyph, value, name]) => `<span title="${name}" aria-label="${name} ${value}">${icon(glyph)}<strong>${value}</strong></span>`).join('');
+  $('over-dialog').showModal();
 }
 
 function cameraMove(command) {
@@ -481,6 +554,10 @@ for (const button of all('[data-speed]')) button.addEventListener('click', () =>
   press('speed', speed);
 });
 for (const id of ['finance', 'loan']) $(id).addEventListener('click', showFinance);
+$('over-dialog').addEventListener('close', () => {
+  $('restart-dialog').returnValue = 'reset';
+  $('restart-dialog').dispatchEvent(new Event('close'));
+});
 $('xray').addEventListener('click', () => {
   xray = !xray;
   if (xray && !depth) setDepth(1, { quiet: true });
@@ -497,6 +574,8 @@ $('restart-dialog').addEventListener('close', () => {
   if ($('restart-dialog').returnValue !== 'reset') return;
   state = newSandbox();
   announcedProgress = { ...state.progress };
+  shownMonth = state.month;
+  $('month-toast').hidden = true;
   tower.close();
   selected = null;
   keyboard = null;

@@ -1,11 +1,15 @@
-import { FLOORS, FOOTPRINTS, LOT, NEIGHBORHOODS } from './districts.mjs';
+import { FLOORS, FOOTPRINTS, LOT, NEIGHBORHOODS, floorPrice } from './districts.mjs';
 import { quoteBuild, towerProgress, towerUse } from './sandbox.mjs';
-import { MANAGER, leaseCount, quoteOperation, towerCosts } from './tower-ops.mjs';
+import { NEEDS, TENANTS, TERM, maxStars, needScores, offers, starChecks, towerFacts } from './tenants.mjs';
+import { MANAGER, hourOf, leaseCount, quoteOperation, towerCosts } from './tower-ops.mjs';
 import { createTowerScene } from './tower-scene.mjs';
 import { icon } from './icons.mjs';
 
 const $ = id => document.getElementById(id);
-const TOOLS = ['build', 'services', 'manager', 'metro'];
+const TOOLS = ['build', 'services', 'manager', 'metro', 'stars'];
+const pct = value => `${Math.round(value * 100)}%`;
+const checkList = checks => `<ul class="checks">${checks.map(check =>
+  `<li class="${check.ok ? 'ok' : ''}" title="${check.name}" aria-label="${check.name} ${check.value}${check.ok ? ', done' : ''}">${icon(check.icon)}<span>${check.value}</span>${icon(check.ok ? 'check' : 'close')}</li>`).join('')}</ul>`;
 
 export function createTowerInterface({ city, getState, build, operate, openStation, money }) {
   const view = $('tower-view');
@@ -21,6 +25,7 @@ export function createTowerInterface({ city, getState, build, operate, openStati
   let lastReadout = '';
   let lastTargets = '';
   let lastLayout = '';
+  let area = '';
 
   function towerAction(name, glyph, type, option, construction = false) {
     const state = getState();
@@ -41,7 +46,8 @@ export function createTowerInterface({ city, getState, build, operate, openStati
     lastLayout = '';
     view.hidden = false;
     view.parentElement.dataset.mode = 'tower';
-    $('tower-area').textContent = NEIGHBORHOODS.find(zone => zone.id === lot.zone).name;
+    area = NEIGHBORHOODS.find(zone => zone.id === lot.zone).name;
+    $('tower-area').textContent = area;
     $('tower-name').textContent = lot.name.endsWith('Tower') ? lot.name : `${lot.name} Tower`;
     message('Tap the roof to add a floor.');
     update();
@@ -81,14 +87,19 @@ export function createTowerInterface({ city, getState, build, operate, openStati
   }
 
   function rebuildTargets(property) {
-    const signature = `${property.floors.join(',')}:${property.operations.leases.join(',')}:${stats.open}`;
+    const moods = property.operations.leases.map(tenant => tenant ? (tenant.mood < .45 ? 'low' : 'ok') : '');
+    const signature = `${property.floors.join(',')}:${moods.join(',')}:${stats.open}`;
     if (lastTargets === signature) return;
     lastTargets = signature;
     lastLayout = '';
     const floorTargets = property.floors.map((type, i) => {
       const plan = stats.floors[i];
-      const status = !plan.ready ? 'needs utilities' : plan.leased ? 'leased' : 'vacant';
-      return target(`Floor ${i + 1}, ${FLOORS[type].name}, ${status}`, `${String(i + 1).padStart(2, '0')} ${FLOORS[type].name}`, 'floor', i);
+      const tenant = property.operations.leases[i];
+      const status = !plan.ready ? 'needs utilities' : tenant ? (moods[i] === 'low' ? 'unhappy' : 'leased') : 'vacant';
+      const button = target(`Floor ${i + 1}, ${FLOORS[type].name}, ${status}`,
+        `${String(i + 1).padStart(2, '0')} ${tenant ? TENANTS[tenant.type].name : FLOORS[type].name}`, 'floor', i);
+      if (moods[i] === 'low') button.insertAdjacentHTML('beforeend', `<i class="mood-flag">${icon('frown')}</i>`);
+      return button;
     });
     stage.replaceChildren(target('Roof, add floor', 'New floor', 'roof'), ...floorTargets,
       target('Lobby, building manager', 'Lobby', 'lobby'));
@@ -98,10 +109,13 @@ export function createTowerInterface({ city, getState, build, operate, openStati
     const operations = property.operations;
     const rented = leaseCount(property);
     const rent = stats.rent - towerCosts(property);
+    const facts = towerFacts(getState(), lotId);
     const metrics = [
+      ['star', `${operations.stars}★`, 'Rating'],
       ['key', `${rented}/${property.floors.length}`, 'Leased'],
       ['cash', money(rent), 'Monthly margin'],
-      ['lift', Math.floor(operations.queue), 'Lift queue'],
+      ['smile', rented ? pct(facts.mood) : '–', 'Happiness'],
+      ['lift', Math.floor(operations.queue), 'Elevator queue'],
       ['wrench', Math.round(operations.condition) + '%', 'Condition'],
     ];
     const signature = JSON.stringify(metrics);
@@ -116,19 +130,38 @@ export function createTowerInterface({ city, getState, build, operate, openStati
     const ops = property.operations;
     if (panel === 'build') {
       return ['Add floor', `${property.floors.length} / ${FOOTPRINTS[property.footprint].floors} floors`,
-        Object.entries(FLOORS).map(([type, item]) => towerAction(`Add ${item.name.toLowerCase()}`, item.icon, 'floor', type, true))];
+        Object.keys(FLOORS).map(type => ({ ...towerAction(`Add ${FLOORS[type].name.toLowerCase()}`, FLOORS[type].icon, 'floor', type, true),
+          price: floorPrice(property.footprint, type) }))];
     }
     if (panel === 'floor') {
       const type = FLOORS[property.floors[floor]];
       const plan = stats.floors[floor];
       if (!type || !plan) return null;
-      const note = !plan.ready ? 'Utilities required' : plan.leased ? `${plan.occupied} occupants · ${money(plan.rent)}/mo` : `Vacant · ${plan.capacity} potential occupants`;
-      return [`Floor ${floor + 1} · ${type.name}`, note,
-        plan.leased ? [] : [towerAction(`Lease floor ${floor + 1}`, 'key', 'lease', floor)]];
+      const tenant = property.operations.leases[floor];
+      if (!plan.ready) return [`Floor ${floor + 1} · ${type.name}`, 'Add power, water or an elevator to open it', []];
+      if (tenant) {
+        const scores = needScores(state, lotId, floor);
+        const needs = `<ul class="checks needs">${NEEDS.map((need, n) => TENANTS[tenant.type].needs[n] ?
+          `<li class="${scores[n] >= .6 ? 'ok' : scores[n] < .35 ? 'bad' : ''}" title="${need.name}" aria-label="${need.name} ${pct(scores[n])}">${icon(need.icon)}<span>${pct(scores[n])}</span></li>` : '').join('')}</ul>`;
+        return [`${TENANTS[tenant.type].name} · floor ${floor + 1}`,
+          `${pct(tenant.mood)} happy · ${money(plan.rent)}/mo · lease ${tenant.months}/${TERM} mo`, [], needs];
+      }
+      return [`Floor ${floor + 1} · ${type.name}`, 'Pick a tenant · rent · happiness', offers(state, lotId, floor).map(offer => ({
+        ...towerAction(`Lease to ${TENANTS[offer.type].name}, ${money(offer.rent)} a month, ${pct(offer.mood)} happy`, TENANTS[offer.type].icon, 'lease', { floor, type: offer.type }),
+        caption: `${money(offer.rent)} · ${pct(offer.mood)}`,
+      }))];
+    }
+    if (panel === 'stars') {
+      const stars = property.operations.stars;
+      const top = maxStars(property.footprint);
+      const facts = towerFacts(state, lotId);
+      if (stars >= top) return [`${stars}★ · top rating`, stars < 5 ? 'Build a taller footprint for more stars' : 'The best address in Austin', [], checkList(starChecks(facts, stars))];
+      return [`${stars}★ → ${stars + 1}★`, `Rent ×${(.9 + .05 * (stars + 1)).toFixed(2)} at ${stars + 1}★`, [], checkList(starChecks(facts, stars + 1))];
     }
     if (panel === 'services') {
       const coverage = Math.min(property.power, property.water, property.lift * 3);
-      return ['Utilities & upkeep', `${coverage} floors served`, [
+      const fails = property.operations.fails ?? 0;
+      return ['Utilities & upkeep', `${coverage} floors served · ${Math.round(property.operations.condition)}% condition${fails ? ` · ${fails}/3 failed inspections` : ''}`, [
         towerAction('Add power', 'power', 'power', null, true),
         towerAction('Add water', 'water', 'water', null, true),
         towerAction('Add elevator', 'lift', 'lift', null, true),
@@ -150,11 +183,9 @@ export function createTowerInterface({ city, getState, build, operate, openStati
     }
     if (panel === 'metro') {
       const status = towerProgress(state);
-      const note = state.progress.metro ? 'Metro permit active' :
-        `${status.floors}/${status.target} floors · ${status.leased}/${status.requiredLeases} leases · ${status.manager ? 'Manager hired' : 'Manager required'}`;
-      return [state.progress.metro ? 'Metro access' : 'Earn the metro permit', note, state.progress.metro ? [
+      return [state.progress.metro ? 'Metro access' : 'Metro permit', state.progress.metro ? 'Permit active' : 'Granted at month end', state.progress.metro ? [
         { name: 'Open station tools at this tower', glyph: 'station', fn: () => openStation(lotId) },
-      ] : []];
+      ] : [], state.progress.metro ? '' : checkList(status.checks)];
     }
     return null;
   }
@@ -169,11 +200,11 @@ export function createTowerInterface({ city, getState, build, operate, openStati
       $('tower-panel').replaceChildren();
       return;
     }
-    const [heading, note] = detail;
+    const [heading, note, , extra = ''] = detail;
     $('tower-panel').innerHTML = `<header><div><h3>${heading}</h3><p class="panel-note">${note}</p></div><button type="button" class="symbol close" aria-label="Close tower panel">${icon('close')}</button></header>` +
       (actions.length ? `<div class="actions">${actions.map((action, i) =>
         `<button type="button" class="action${action.active ? ' active' : ''}${action.blocked ? ' unavailable' : ''}" data-ops="${i}" aria-label="${action.name}" title="${action.name}${action.blocked ? ' · ' + action.blocked : ''}">${icon(action.glyph)}${action.caption || action.price ? `<span>${action.caption ?? money(action.price)}</span>` : ''}</button>`
-      ).join('')}</div>` : '');
+      ).join('')}</div>` : '') + extra;
   }
 
   function update() {
@@ -181,6 +212,9 @@ export function createTowerInterface({ city, getState, build, operate, openStati
     const state = getState();
     const property = state.holdings[lotId];
     stats = towerUse(state, lotId);
+    const hour = hourOf(state);
+    const clock = `${area} · ${String(Math.floor(hour)).padStart(2, '0')}:${String(Math.floor(hour % 1 * 4) * 15).padStart(2, '0')}`;
+    if ($('tower-area').textContent !== clock) $('tower-area').textContent = clock;
     rebuildTargets(property);
     updateReadout(property);
     renderPanel(property);

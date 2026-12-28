@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { LOT, MONTH_SECONDS, coord } from '../austin-below/districts.mjs';
 import { operateTower } from '../austin-below/tower-ops.mjs';
+import { LOAN } from '../austin-below/finance.mjs';
 import { buildBridge, buildOnLot, connectTrack, ledger, loadSandbox, newSandbox, platformFor,
   platformKey, quoteTrack, railPath, routeBetween, tickSandbox, towerUse } from '../austin-below/sandbox.mjs';
 
@@ -32,8 +33,8 @@ function advance(state, seconds) {
 
 test('the loan finances independent parcel choices and settles with operating costs and rent', () => {
   const state = newSandbox();
-  assert.equal(state.cash, 5200);
-  assert.equal(state.debt, 5200);
+  assert.equal(state.cash, LOAN);
+  assert.equal(state.debt, LOAN);
   assert.equal(Object.keys(state.holdings).length, 0);
   assert.equal(buildOnLot(state, 'ut-west', 'tower', 'standard').ok, false);
   build(state, 'ut-west', 'parcel');
@@ -43,11 +44,16 @@ test('the loan finances independent parcel choices and settles with operating co
   assert.equal(operateTower(state, 'ut-west', 'lease', 0).ok, true);
   assert.ok(towerUse(state, 'ut-west').homes > 0);
   const snapshot = ledger(state);
+  advance(state, MONTH_SECONDS - .5);
   const cash = state.cash;
-  advance(state, MONTH_SECONDS + 1);
-  assert.deepEqual(state.receipt, snapshot);
-  assert.equal(state.debt, 5200 - snapshot.principal);
-  assert.equal(state.cash, cash + snapshot.net);
+  advance(state, 1.5);
+  const receipt = state.receipt;
+  assert.equal(receipt.month, 1);
+  assert.equal(receipt.principal, snapshot.principal);
+  assert.ok(Math.abs(receipt.rent - snapshot.rent) <= 3, 'rent moves only with tenant happiness');
+  assert.equal(receipt.net, receipt.rent - receipt.operating - receipt.principal - receipt.interest);
+  assert.equal(state.debt, LOAN - receipt.principal);
+  assert.ok(Math.abs(state.cash - (cash + receipt.net)) <= 3, 'fares in the last second are the only other income');
   assert.equal(state.month, 2);
 });
 
@@ -93,6 +99,7 @@ test('player-pinned track is retained and existing lines extend from a terminal'
 test('skybridges carry actual trips and utilities open constructed upper floors', () => {
   const state = newSandbox();
   state.progress.portfolio = true;
+  state.cash = 20000;
   for (const id of ['seaholm', 'library']) {
     build(state, id, 'parcel');
     build(state, id, 'tower', 'standard');

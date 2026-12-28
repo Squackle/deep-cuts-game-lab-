@@ -94,8 +94,8 @@ for (const [name, width, height, mobile] of [
       await page.getByRole("link", { name: "Playtest Austin Below", exact: true }).click();
       await page.waitForURL(origin + "/austin-below/");
       assert.equal(await page.title(), "Austin Below · Game Lab");
-      await page.getByText("ALPHA 0.3", { exact: true }).waitFor();
-      assert.equal(await page.locator("#debt").textContent(), "$5.20M");
+      await page.getByText("ALPHA 0.4", { exact: true }).waitFor();
+      assert.equal(await page.locator("#debt").textContent(), "$6.00M");
       const button = name => page.getByRole("button", { name, exact: true });
       await button("Fit map").click();
       const city = page.locator("#city");
@@ -122,7 +122,7 @@ for (const [name, width, height, mobile] of [
       await button("Fit map").click();
 
       await button("Stations").click();
-      await page.getByText(/Metro permit · 0\/6 floors/).waitFor();
+      await page.getByText(/Metro permit · 0\/2★/).waitFor();
       await pick(4, 16);
       await button("Buy Seaholm").click();
       await button("Compact tower · up to 5 floors").click();
@@ -131,12 +131,13 @@ for (const [name, width, height, mobile] of [
       await button("Add apartments").click();
       await button("Close tower panel").click();
       await button("Floor 1, Apartments, vacant").click();
-      await button("Lease floor 1").click();
+      await page.getByRole("button", { name: /^Lease to / }).first().click();
+      await page.getByText(/signed for floor 1$/).waitFor();
       await button("Roof, add floor").click();
       await button("Add offices").click();
       await button("Building manager").click();
       await button("Hire building manager").click();
-      await button("Maintenance budget $120k").click();
+      await button("Maintenance budget $160k").click();
 
       await button("Build floor").click();
       await button("Add retail").click();
@@ -146,8 +147,11 @@ for (const [name, width, height, mobile] of [
       await button("Add power").click();
       await button("Add water").click();
       await button("Add elevator").click();
+      await button("Tower rating").click();
+      await page.getByRole("heading", { name: /★/ }).waitFor();
+      await button("Fastest speed").click();
+      await page.getByText("Metro permit earned. Build a station from the city map.", { exact: true }).waitFor({ timeout: 60000 });
       await button("Triple speed").click();
-      await page.getByText("Metro permit earned. Build a station from the city map.", { exact: true }).waitFor();
       await button("Close tower panel").click();
       if (artifactDir) await page.screenshot({ path: join(artifactDir, name + "-austin-tower.png") });
       await button("Back to city map").click();
