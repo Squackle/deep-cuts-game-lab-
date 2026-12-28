@@ -115,6 +115,7 @@ import {
   condition,
   expired,
   fit,
+  pastLife,
   rebuild,
   rebuildCost,
   worthRebuild,
@@ -1411,7 +1412,7 @@ function month() {
       if (s.manager) {
         // The manager rebuilds once wear shows and the rebuild pays back;
         // until then it waits, with nothing for the player to do.
-        if (c < 0.8 && worthRebuild(lot, s.month, s.cash, income(lot))) {
+        if (c < 0.8 && (watching ? rebuildNow(lot) : worthRebuild(lot, s.month, s.cash, income(lot)))) {
           rebuildSpend += rebuildCost(lot);
           spend(rebuildCost(lot));
           rebuild(lot, s.month);
@@ -1833,9 +1834,12 @@ function autoplayNow() {
     // A network that loses money for good builds blocks first: they are what
     // pays for its lines (Logan, Dec 25 2026).
     const losing = lasting(seen()) < 0 && s.month % 3 !== 0,
+      // Buildings near the end of their life: it saves to rebuild them
+      // before it starts another line.
+      aging = rebuildFund() > s.cash - reserve,
       // Worn buildings are refitted before new lines: rent is what pays.
       worn = s.sites.some((v) => v.phase === "open" && !v.spaces && condition(v, s.month) < 0.8);
-    if (!losing && !worn && building < (s.cash > 1500 ? 3 : 2) && s.month >= bot.next && s.cash + room() > reserve) (planLine(), spike("plan", t2));
+    if (!losing && !worn && !aging && building < (s.cash > 1500 ? 3 : 2) && s.month >= bot.next && s.cash + room() > reserve) (planLine(), spike("plan", t2));
     else (develop(), spike("develop", t2));
   }
   think();
@@ -1877,6 +1881,20 @@ function devGain(areas, points, before, cost = 0) {
   const purse = Math.max(0, s.cash - reserve - cost);
   return (0.5 * Math.min(spare * perPerson, purse) * margin) / 12;
 }
+// Watch: a building past its life is rebuilt once it pays back within 20
+// years, from cash or on a loan, since its rent is what pays for transit
+// (Dec 28 2026: rent halved 50 years in, when the first blocks wore out and
+// a rebuild waited for three times its cost in the bank).
+function rebuildNow(lot) {
+  const cost = rebuildCost(lot),
+    c = Math.max(condition(lot, s.month), 0.55);
+  if (!(cost > 0) || (Math.max(0, income(lot)) / c) * 12 * 20 < cost) return false;
+  return cost <= s.cash - reserve || borrowFor(cost);
+}
+// What its buildings within five years of the end of their life will cost
+// to rebuild: saved up before new lines.
+const rebuildFund = () =>
+  s.sites.reduce((a, v) => a + (v.phase === "open" && !v.spaces && pastLife(v, s.month + 60) >= 0 ? rebuildCost(v) : 0), 0);
 // What the network earns a month for good: less the build grants, which end.
 const lasting = (r) => (r?.net || 0) - (r?.build || 0);
 // What the computer's open buildings earn a year on what they cost (rent less
