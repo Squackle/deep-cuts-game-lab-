@@ -1,4 +1,5 @@
 import { FLOORS, FOOTPRINTS, LOT, NEIGHBORHOODS, floorPrice } from './districts.mjs';
+import { heightLimit } from './city.mjs';
 import { quoteBuild, towerProgress, towerUse } from './sandbox.mjs';
 import { NEEDS, TENANTS, TERM, maxStars, needScores, offers, starChecks, towerFacts } from './tenants.mjs';
 import { MANAGER, hourOf, leaseCount, quoteOperation, towerCosts } from './tower-ops.mjs';
@@ -129,7 +130,7 @@ export function createTowerInterface({ city, getState, build, operate, openStati
     const state = getState();
     const ops = property.operations;
     if (panel === 'build') {
-      return ['Add floor', `${property.floors.length} / ${FOOTPRINTS[property.footprint].floors} floors`,
+      return ['Add floor', `${property.floors.length} / ${heightLimit(state, lotId)} floors`,
         Object.keys(FLOORS).map(type => ({ ...towerAction(`Add ${FLOORS[type].name.toLowerCase()}`, FLOORS[type].icon, 'floor', type, true),
           price: floorPrice(property.footprint, type) }))];
     }
@@ -139,6 +140,7 @@ export function createTowerInterface({ city, getState, build, operate, openStati
       if (!type || !plan) return null;
       const tenant = property.operations.leases[floor];
       if (!plan.ready) return [`Floor ${floor + 1} · ${type.name}`, 'Add power, water or an elevator to open it', []];
+      if (property.floors[floor] === 'parking') return [`Floor ${floor + 1} · Parking`, `${Math.round(FLOORS.parking.spaces * FOOTPRINTS[property.footprint].scale)} spaces · tower ${property.operations.drivers ?? 0} drivers / ${property.operations.cars ?? 0} spaces`, []];
       if (tenant) {
         const scores = needScores(state, lotId, floor);
         const needs = `<ul class="checks needs">${NEEDS.map((need, n) => TENANTS[tenant.type].needs[n] ?
@@ -161,7 +163,8 @@ export function createTowerInterface({ city, getState, build, operate, openStati
     if (panel === 'services') {
       const coverage = Math.min(property.power, property.water, property.lift * 3);
       const fails = property.operations.fails ?? 0;
-      return ['Utilities & upkeep', `${coverage} floors served · ${Math.round(property.operations.condition)}% condition${fails ? ` · ${fails}/3 failed inspections` : ''}`, [
+      const ops = property.operations;
+      return ['Utilities & upkeep', `${coverage} floors served · ${Math.round(ops.condition)}% condition · cars ${ops.drivers ?? 0}/${ops.cars ?? 0}${fails ? ` · ${fails}/3 failed inspections` : ''}`, [
         towerAction('Add power', 'power', 'power', null, true),
         towerAction('Add water', 'water', 'water', null, true),
         towerAction('Add elevator', 'lift', 'lift', null, true),

@@ -1,4 +1,5 @@
 import { FLOORS, FOOTPRINTS, LOT, distance } from './districts.mjs';
+import { demandAt, market } from './city.mjs';
 
 export function liftDelay(property) {
   const served = Math.min(property.floors.length, property.power, property.water, property.lift * 3);
@@ -31,7 +32,14 @@ export const TENANTS = {
   gym: { kind: 'retail', name: 'Gym', icon: 'gym', rent: 1.1, stars: 2, needs: [.2, .1, .1, .4, .2] },
   daycare: { kind: 'retail', name: 'Daycare', icon: 'blocks', rent: .95, stars: 2, needs: [.2, .4, 0, .3, .1] },
   restaurant: { kind: 'retail', name: 'Restaurant', icon: 'fork', rent: 1.3, stars: 3, needs: [.1, .1, .3, .3, .2] },
+  // These fill their floor as soon as it opens and stay: owners bought, guests rotate, waitlists are long.
+  owners: { kind: 'condos', name: 'Condo owners', icon: 'condo', rent: 1, stars: 1, stays: true, needs: [.25, .25, .25, .15, .1] },
+  guests: { kind: 'hotel', name: 'Hotel guests', icon: 'bed', rent: 1, stars: 1, stays: true, needs: [.15, .2, .25, .2, .2] },
+  households: { kind: 'affordable', name: 'Income-qualified households', icon: 'affordable', rent: 1, stars: 1, stays: true, needs: [.2, .25, .05, .25, .25] },
 };
+
+export const AUTO = { condos: 'owners', hotel: 'guests', affordable: 'households' };
+const HOMES = ['apartments', 'condos', 'affordable'];
 
 export const TERM = 12;
 
@@ -62,6 +70,22 @@ export function transitScore(state, id) {
   return best;
 }
 
+// Towers you own that riders reach by skybridge or by one of your metro lines.
+export function connectedTowers(state, id) {
+  const linked = new Set();
+  for (const bridge of state.bridges) {
+    if (bridge.from === id) linked.add(bridge.to);
+    if (bridge.to === id) linked.add(bridge.from);
+  }
+  const lines = new Set(state.stations[id]?.lines ?? []);
+  if (lines.size) {
+    for (const [other, station] of Object.entries(state.stations)) {
+      if (other !== id && station.lines?.some(line => lines.has(line))) linked.add(other);
+    }
+  }
+  return [...linked].filter(other => state.holdings[other]?.footprint);
+}
+
 export function needScores(state, id, i, transit = transitScore(state, id)) {
   const property = state.holdings[id];
   const kind = property.floors[i];
@@ -71,15 +95,18 @@ export function needScores(state, id, i, transit = transitScore(state, id)) {
   // Seconds a rider waits: the queue over what the elevators carry per second.
   const carried = 8 * property.lift / liftDelay(property);
   const lift = clamp(1 - ((ops.wait ?? 0) / carried - 1) / 6 - i * .015 / property.lift);
-  const quiet = kind === 'apartments' ? clamp(1 - .3 * adjacent('retail') - .15 * adjacent('offices') - (i < 2 ? .2 : 0))
-    : kind === 'offices' ? clamp(1 - .2 * adjacent('retail') - (i === 0 ? .1 : 0)) : 1;
+  const busy = adjacent('retail') + adjacent('parking');
+  const quiet = HOMES.includes(kind) ? clamp(1 - .3 * busy - .15 * (adjacent('offices') + adjacent('hotel')) - (i < 2 ? .2 : 0))
+    : kind === 'offices' || kind === 'hotel' ? clamp(1 - .2 * busy - (i === 0 ? .1 : 0)) : 1;
   const view = clamp((i + 1) / FOOTPRINTS[property.footprint].floors);
-  const leasedOf = type => property.floors.filter((floor, n) => floor === type && ops.leases[n]).length;
-  const shops = LOT[id].demand[2];
+  const leasedOf = (type, tower = property) => tower.floors.filter((floor, n) => floor === type && tower.operations?.leases[n]).length;
+  const shops = demandAt(state, id, 2);
+  const linked = connectedTowers(state, id).map(other => state.holdings[other]);
+  const people = ['apartments', 'offices', 'condos', 'affordable', 'hotel'].reduce((sum, type) => sum + leasedOf(type), 0);
   const amenities = kind === 'retail'
-    ? clamp(.15 + (leasedOf('apartments') + leasedOf('offices')) * .12 + .35 * shops)
-    : clamp(.2 + leasedOf('retail') * .3 + .3 * shops);
-  return [lift, quiet, view, amenities, transit];
+    ? clamp(.15 + people * .12 + linked.length * .1 + .35 * shops)
+    : clamp(.2 + leasedOf('retail') * .3 + linked.reduce((sum, tower) => sum + leasedOf('retail', tower) * .15, 0) + .3 * shops);
+  return [lift, quiet, view, amenities, ops.access ?? transit];
 }
 
 export function moodFor(type, scores, condition = 100) {
@@ -95,10 +122,11 @@ export function starRent(stars) {
 
 export function rentFor(state, id, i, tenant) {
   const property = state.holdings[id];
-  const base = FLOORS[property.floors[i]].rent * FOOTPRINTS[property.footprint].scale;
-  const demand = LOT[id].demand[Object.keys(FLOORS).indexOf(property.floors[i])];
+  const floor = FLOORS[property.floors[i]];
+  const base = floor.rent * FOOTPRINTS[property.footprint].scale;
+  const demand = demandAt(state, id, floor.demand);
   return Math.round(base * TENANTS[tenant.type].rent * (.55 + .6 * tenant.mood) * (.7 + .4 * demand) *
-    starRent(property.operations.stars ?? 1));
+    starRent(property.operations.stars ?? 1) * market(state, property.floors[i]));
 }
 
 // Up to three tenants want the floor, and the list changes each month.
@@ -125,9 +153,10 @@ export function towerFacts(state, id, transit = transitScore(state, id)) {
   const property = state.holdings[id];
   const ops = property.operations;
   const tenants = ops.leases.filter(Boolean);
+  const leasable = property.floors.filter(floor => floor !== 'parking').length;
   return {
     floors: property.floors.length,
-    occupancy: property.floors.length ? tenants.length / property.floors.length : 0,
+    occupancy: leasable ? tenants.length / leasable : 0,
     mood: tenants.length ? tenants.reduce((sum, tenant) => sum + tenant.mood, 0) / tenants.length : 0,
     retail: property.floors.some((floor, n) => floor === 'retail' && ops.leases[n]),
     manager: Boolean(ops.manager),

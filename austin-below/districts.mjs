@@ -91,11 +91,17 @@ export const FOOTPRINTS = {
   supertall: { name: 'Supertall tower', price: 2900, size: .74, floors: 24, capacity: 33, scale: 1.2, stars: 4, icon: 'supertall' },
 };
 // Monthly rent is per floor in $k for a standard footprint with a content
-// tenant; price is the build cost of one standard floor.
+// tenant; price is the build cost of one standard floor. demand is the
+// lot's demand column the floor draws on. Condos sell once (sale) and then
+// pay a small owners' fee as rent. Parking holds cars instead of tenants.
 export const FLOORS = {
-  apartments: { name: 'Apartments', price: 520, rent: 48, color: '#a5c6a0', icon: 'home' },
-  offices: { name: 'Offices', price: 600, rent: 56, color: '#9bbad1', icon: 'briefcase' },
-  retail: { name: 'Retail', price: 420, rent: 36, color: '#e3b384', icon: 'shop' },
+  apartments: { name: 'Apartments', price: 520, rent: 48, demand: 0, color: '#a5c6a0', icon: 'home' },
+  offices: { name: 'Offices', price: 600, rent: 56, demand: 1, color: '#9bbad1', icon: 'briefcase' },
+  retail: { name: 'Retail', price: 420, rent: 36, demand: 2, color: '#e3b384', icon: 'shop' },
+  hotel: { name: 'Hotel', price: 640, rent: 62, demand: 2, color: '#c9a7d6', icon: 'bed' },
+  condos: { name: 'Condos', price: 680, rent: 8, sale: 1050, demand: 0, color: '#b9d6b0', icon: 'condo' },
+  affordable: { name: 'Affordable homes', price: 500, rent: 30, demand: 0, color: '#d6cf98', icon: 'affordable' },
+  parking: { name: 'Parking', price: 320, rent: 0, demand: null, color: '#8c979b', icon: 'parking', spaces: 70 },
 };
 export const floorPrice = (footprint, type) => Math.round(FLOORS[type].price * FOOTPRINTS[footprint].scale / 10) * 10;
 export const COLORS = ['#bcef9d', '#ecaa7d', '#8ccdf5', '#eab1d9', '#e8ce76', '#b6a4f2'];
