@@ -10,7 +10,9 @@ export function newFinance() {
 
 // Monthly interest: 0.4% with perfect credit, 1% with none.
 export function interestRate(state) {
-  return Math.max(.002, .004 + (100 - state.finance.credit) * .00006 + rateCycle(state));
+  const mode = state.mode ?? {};
+  const shock = mode.rateBump && state.month >= (mode.startMonth ?? 1) + mode.bumpFrom ? mode.rateBump : 0;
+  return Math.max(.002, .004 + (100 - state.finance.credit) * .00006 + rateCycle(state) + shock);
 }
 
 export function creditLimit(state, rent) {
@@ -65,5 +67,5 @@ export function settleFinance(state, statement, news) {
   }
   finance.history.push({ month: state.month, cash: Math.round(state.cash), net: statement.net });
   if (finance.history.length > 24) finance.history.shift();
-  if (finance.missed >= STRIKES) state.over = { month: state.month, reason: 'foreclosure' };
+  if (finance.missed >= STRIKES && !state.mode?.relaxed) state.over = { month: state.month, reason: 'foreclosure' };
 }

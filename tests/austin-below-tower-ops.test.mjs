@@ -182,7 +182,7 @@ test('Alpha 0.2 and 0.3 saves keep their towers, and each old lease becomes a te
   previous.holdings.seaholm = { footprint: 'standard', floors: ['apartments', 'offices'], power: 3, water: 3, lift: 1 };
   previous.stations.seaholm = { levels: { 1: { platform: { axis: 'x', line: null } } }, lines: [], parking: true };
   const state = loadSandbox(JSON.stringify(previous));
-  assert.equal(state.version, 5);
+  assert.equal(state.version, 6);
   assert.equal(state.progress.lead, 'seaholm');
   assert.equal(state.progress.metro, true);
   assert.deepEqual(state.holdings.seaholm.operations.leases.map(tenant => TENANTS[tenant.type].kind), ['apartments', 'offices']);

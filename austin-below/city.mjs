@@ -63,7 +63,11 @@ export function heightLimit(state, id) {
 // Every few months a rival developer takes the most valuable free lot near your towers.
 export function rivalMonth(state, news) {
   state.rivals ??= {};
-  if (state.month % RIVAL_EVERY || Object.keys(state.rivals).length >= MAX_RIVALS) return;
+  const mode = state.mode ?? {};
+  if (mode.rivals === 'off') return;
+  const every = mode.rivalEvery ?? (mode.rivals === 'many' ? 2 : RIVAL_EVERY);
+  const most = mode.maxRivals ?? (mode.rivals === 'many' ? 14 : MAX_RIVALS);
+  if (state.month % every || Object.keys(state.rivals).length >= most) return;
   const mine = Object.keys(state.holdings).filter(id => state.holdings[id].footprint);
   if (!mine.length) return;
   const free = PARCELS.filter(lot => !state.holdings[lot.id] && !lot.existing && !state.rivals[lot.id] &&

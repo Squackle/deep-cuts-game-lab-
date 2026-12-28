@@ -135,6 +135,9 @@ button.metric:hover { background: #607c732e; }
 }
 .network button:hover { border-color: var(--sand); }
 .network i { width: 11px; height: 4px; border-radius: 3px; }
+.network .crowded { border-color: #ffb48f90; }
+.network .crowded span { display: flex; align-items: center; gap: 2px; color: #ffd2ad; }
+.network .crowded svg { width: 12px; height: 12px; }
 dialog {
   width: min(450px, 92vw); max-height: 88dvh; overflow: auto; color: var(--ink);
   padding: 17px; border: 1px solid var(--border); border-radius: 11px; background: var(--panel-solid); box-shadow: var(--shadow);
@@ -177,6 +180,41 @@ dialog footer button { padding: 7px 11px; background: #31493f; border: 1px solid
 .month-toast svg { width: 14px; height: 14px; }
 @keyframes toast-in { from { opacity: 0; transform: translate(-50%, -8px); } }
 @media (prefers-reduced-motion: reduce) { .month-toast { animation: none; } }
+.month-toast.flash { top: 112px; color: var(--sand); }
+.month-toast.flash svg { width: 16px; height: 16px; }
+.goal-bar { display: flex; gap: 6px; flex-wrap: wrap; justify-content: center; pointer-events: none; }
+.goal-bar span { display: flex; gap: 4px; align-items: center; padding: 4px 7px; border-radius: 6px; border: 1px solid var(--border);
+  background: var(--panel); color: var(--muted); font: 700 .7rem ui-monospace, monospace; }
+.goal-bar span.done { color: var(--mint); border-color: #8fbf7a90; }
+.goal-bar svg { width: 15px; height: 15px; }
+.menu { display: grid; gap: 9px; margin-bottom: 10px; }
+.menu h3 { display: flex; gap: 6px; align-items: center; margin: 4px 0 0; font: 700 .95rem Georgia, serif; }
+.menu h3 svg { width: 17px; height: 17px; color: var(--mint); }
+.menu h3 small { margin-left: auto; color: var(--muted); font: 700 .72rem ui-monospace, monospace; }
+.scenarios { display: grid; grid-template-columns: repeat(5, 1fr); gap: 5px; }
+.scenario { display: grid; justify-items: center; gap: 2px; padding: 6px 2px; border-radius: 7px; border: 1px solid var(--border);
+  background: #243b3d; color: var(--mint); font: 700 .62rem ui-monospace, monospace; }
+.scenario span { color: var(--muted); }
+.scenario b { color: var(--sand); letter-spacing: -.05em; }
+.scenario.active { border-color: var(--sand); }
+.settings { display: grid; gap: 5px; }
+.settings > div { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }
+.settings > div > svg { width: 17px; height: 17px; color: var(--muted); }
+.chip { display: flex; gap: 4px; align-items: center; padding: 5px 8px; border-radius: 6px; border: 1px solid var(--border);
+  background: transparent; font: 700 .72rem ui-monospace, monospace; color: var(--muted); }
+.chip svg { width: 14px; height: 14px; }
+.chip.on { color: var(--mint); border-color: var(--mint); }
+.chip.start { color: var(--sand); border-color: var(--sand); }
+.awards { display: flex; flex-wrap: wrap; gap: 6px; }
+.awards span { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; border: 1px solid var(--border); opacity: .35; }
+.awards span.got { opacity: 1; color: var(--sand); border-color: var(--sand); }
+.awards svg { width: 17px; height: 17px; }
+.how-details summary { cursor: pointer; color: var(--mint); font: 700 .85rem ui-monospace, monospace; margin-bottom: 8px; }
+.result-stars { font-size: 2.4rem; color: var(--sand); text-align: center; letter-spacing: .1em; }
+.goal-list { display: grid; gap: 6px; margin-top: 8px; }
+.goal-list span { display: flex; gap: 7px; align-items: center; color: #ffd2ad; }
+.goal-list span.done { color: var(--mint); }
+.goal-list svg { width: 16px; height: 16px; }
 .over-stats { display: flex; gap: 16px; flex-wrap: wrap; }
 .over-stats span { display: flex; gap: 5px; align-items: center; }
 .over-stats strong { font: 750 1.1rem ui-monospace, monospace; }

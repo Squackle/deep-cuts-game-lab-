@@ -1,0 +1,98 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { MONTH_SECONDS } from '../austin-below/districts.mjs';
+import { AWARDS, newAwards } from '../austin-below/awards.mjs';
+import { interestRate } from '../austin-below/finance.mjs';
+import { MEASURES, SCENARIOS, checkScenario, goalMet } from '../austin-below/scenarios.mjs';
+import { buildOnLot, loadSandbox, newSandbox, newScenario, quoteBuild, tickSandbox } from '../austin-below/sandbox.mjs';
+import { transitScore } from '../austin-below/tenants.mjs';
+
+function build(state, id, type, choice) {
+  const result = buildOnLot(state, id, type, choice);
+  assert.equal(result.ok, true, result.reason);
+}
+
+function tick(state, seconds) {
+  for (let i = 0; i < seconds * 10; i++) tickSandbox(state, .1);
+}
+
+test('ten scenarios, each with three goals the game can measure, and a fresh start for each', () => {
+  assert.equal(SCENARIOS.length, 10);
+  assert.equal(new Set(SCENARIOS.map(item => item.id)).size, 10);
+  for (const scenario of SCENARIOS) {
+    assert.equal(scenario.goals.length, 3, scenario.id);
+    for (const item of scenario.goals) assert.equal(typeof MEASURES[item.measure], 'function', `${scenario.id} ${item.measure}`);
+    const state = newScenario(scenario.id);
+    assert.equal(state.mode.kind, 'scenario');
+    for (const lot of scenario.start.own ?? []) assert.ok(state.holdings[lot], `${scenario.id} owns ${lot}`);
+    assert.equal(state.month, scenario.start.month ?? 1);
+    tick(state, 1);
+    assert.equal(state.month, scenario.start.month ?? 1, 'the clock starts at the scenario month');
+    assert.deepEqual(loadSandbox(JSON.stringify(state)).mode, state.mode);
+  }
+});
+
+test('goals stay met once reached; three stars end the run early, and a deadline ends it too', () => {
+  const state = newScenario('congress');
+  build(state, 'congress', 'tower', 'compact');
+  state.holdings.congress.operations.stars = 2;
+  state.cash = 99999;
+  state.debt = 0;
+  checkScenario(state);
+  assert.deepEqual(state.mode.met, [true, true, true]);
+  assert.deepEqual(state.result, { stars: 3, month: 0, id: 'congress' });
+  const month = state.month;
+  tick(state, MONTH_SECONDS);
+  assert.equal(state.month, month, 'a finished run stops');
+
+  const late = newScenario('rainey');
+  late.month = late.mode.startMonth + 48;
+  checkScenario(late);
+  assert.equal(late.result.stars, 0);
+});
+
+test('a scenario rate shock raises interest after its start; tall towers wait a month for their hearing', () => {
+  const rates = newScenario('rates');
+  const before = interestRate(rates);
+  rates.month = 13;
+  assert.ok(interestRate(rates) > before + .005);
+
+  const state = newSandbox();
+  state.cash = 99999;
+  state.progress.portfolio = true;
+  build(state, 'seaholm', 'parcel');
+  build(state, 'seaholm', 'tower', 'compact');
+  state.holdings.seaholm.operations.stars = 3;
+  build(state, 'library', 'parcel');
+  build(state, 'library', 'tower', 'tall');
+  assert.match(quoteBuild(state, 'library', 'floor', 'offices').reason, /Public hearing/);
+  tick(state, MONTH_SECONDS + 1);
+  assert.equal(quoteBuild(state, 'library', 'floor', 'offices').reason, '');
+});
+
+test('sandbox settings: loan size, rivals off, and a relaxed mode with no foreclosure', () => {
+  const state = newSandbox({ loan: 10000, rivals: 'off', relaxed: true });
+  assert.equal(state.cash, 10000);
+  build(state, 'seaholm', 'parcel');
+  build(state, 'seaholm', 'tower', 'compact');
+  state.cash = -5000;
+  tick(state, MONTH_SECONDS * 5);
+  assert.equal(state.over, null);
+  assert.ok(state.finance.missed >= 3);
+  assert.deepEqual(state.rivals, {});
+});
+
+test('a crowded line counts for less, and awards come from what is on the board', () => {
+  const state = newSandbox();
+  state.stations.seaholm = { levels: {}, lines: [0], parking: false };
+  state.lines.push({ id: 0, stops: [], load: .2 });
+  const calm = transitScore(state, 'library');
+  state.lines[0].load = 1.2;
+  assert.ok(transitScore(state, 'library') < calm);
+  assert.deepEqual(newAwards(newSandbox(), []), []);
+  state.trips = 1500;
+  assert.ok(newAwards(state, []).some(award => award.id === 'riders'));
+  assert.equal(newAwards(state, ['riders', 'metro']).length, 0);
+  assert.ok(AWARDS.length >= 10);
+  assert.ok(goalMet(state, { measure: 'trips', target: 1000 }));
+});

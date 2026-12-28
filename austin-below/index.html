@@ -18,7 +18,7 @@
     <header class="hud">
       <div class="brand">
         <a class="symbol" href="/" data-icon="back" aria-label="Game Lab" title="Game Lab"></a>
-        <div><h1>Austin <em>Below</em></h1><span>ALPHA 0.5</span></div>
+        <div><h1>Austin <em>Below</em></h1><span>1.0</span></div>
       </div>
       <div class="metrics" aria-label="Company">
         <button class="metric" id="finance" type="button" title="Company finances"><span data-icon="cash"></span><strong id="cash">$5.20M</strong><small>Cash</small></button>
@@ -33,7 +33,7 @@
           <button class="symbol" type="button" data-speed="3" data-icon="fast" aria-label="Triple speed" title="Triple speed"></button>
           <button class="symbol" type="button" data-speed="8" data-icon="fastest" aria-label="Fastest speed" title="Fastest speed"></button>
         </div>
-        <button class="symbol utility" id="help" type="button" data-icon="help" aria-label="How to play" title="How to play"></button>
+        <button class="symbol utility" id="help" type="button" data-icon="menu" aria-label="Menu" title="Menu"></button>
       </div>
     </header>
 
@@ -84,6 +84,7 @@
 
       <div class="build-area">
         <section id="selection" class="selection" aria-label="Selected parcel" hidden></section>
+        <div id="goal-bar" class="goal-bar" hidden></div>
         <div id="message" class="message" role="status">Choose a parcel for your first tower.</div>
         <nav class="dock" aria-label="Construction tools">
           <button class="symbol" type="button" data-tool="select" data-icon="select" title="Inspect (1)" aria-label="Inspect" aria-pressed="true"></button>
@@ -107,7 +108,9 @@
   </dialog>
   <dialog id="help-dialog">
     <form method="dialog">
-      <header><h2>Build Austin Below</h2><button class="symbol" data-icon="close" aria-label="Close help"></button></header>
+      <header><h2>Austin <em>Below</em></h2><button class="symbol" data-icon="close" aria-label="Close menu"></button></header>
+      <div class="menu" id="menu"></div>
+      <details class="how-details"><summary>How to play</summary>
       <div class="how-to">
         <p><span data-icon="parcel"></span><span>Buy a lot with your <strong>$6.00M loan</strong>, pick a footprint, then double-tap the tower to go inside.</span></p>
         <p><span data-icon="cutaway"></span><span>Tap the roof to build. Tap a vacant floor and pick one of three tenants. Each wants short elevator waits, quiet, a view, shops and transit.</span></p>
@@ -117,16 +120,29 @@
         <p><span data-icon="condo"></span><span>Condos sell for cash at once. Hotels earn from visitors. Affordable homes add a floor of height each, up to 3.</span></p>
         <p><span data-icon="parking"></span><span>Big towers bring more drivers than the street holds. Parking floors or a metro station keep tenants happy.</span></p>
         <p><span data-icon="trend"></span><span>Markets and interest rates rise and fall. Land near your towers and stations gets dearer, and rivals buy lots near you.</span></p>
+        <p><span data-icon="supertall"></span><span>Tall and supertall towers need a public hearing: floors start the month after.</span></p>
+        <p><span data-icon="people"></span><span>A line over 90% full makes its stations count for less. Longer platforms carry more riders.</span></p>
+        <p><span data-icon="star"></span><span>The campaign has 10 Austin scenarios, each with 3 goals and a time limit. Sandbox games and scenarios save separately.</span></p>
         <p><span data-icon="view"></span><span>Congress Avenue south of the Capitol is a view corridor: 8 floors max.</span></p>
         <p><span data-icon="bank"></span><span>Tap cash to borrow or repay. Three months below zero and the bank forecloses.</span></p>
         <p><span data-icon="station"></span><span>A 2★ first tower with a manager that turns a profit earns the metro permit at month end. Build entrances, concourses and platforms from the city map.</span></p>
         <p><span data-icon="rail"></span><span>Start at a platform, tap blocks to add bends, and finish at another platform at the same depth.</span></p>
         <p><span data-icon="rotateRight"></span><span>Drag to pan. Scroll or pinch to zoom. Q and E rotate.</span></p>
       </div>
-      <footer><a href="./classic.html">Play Alpha 0.1</a><button type="button" id="restart">New sandbox</button></footer>
+      </details>
+      <footer><a href="./classic.html">Play Alpha 0.1</a></footer>
     </form>
   </dialog>
   <div id="month-toast" class="month-toast" role="status" hidden></div>
+  <div id="flash-toast" class="month-toast flash" role="status" hidden></div>
+  <dialog id="result-dialog">
+    <form method="dialog">
+      <header><h2 id="result-title">Scenario complete</h2></header>
+      <div class="result-stars" id="result-stars"></div>
+      <div class="goal-list" id="result-goals"></div>
+      <footer><button value="menu">Menu</button><button value="next" id="result-next" autofocus>Next scenario</button></footer>
+    </form>
+  </dialog>
   <dialog id="over-dialog">
     <form method="dialog">
       <header><h2 id="over-title">The bank foreclosed</h2></header>

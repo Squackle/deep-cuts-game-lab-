@@ -64,7 +64,8 @@ export function transitScore(state, id) {
   for (const [stationId, station] of Object.entries(state.stations)) {
     if (!station.lines?.length) continue;
     const d = distance(LOT[stationId], LOT[id]);
-    best = Math.max(best, d === 0 ? 1 : d <= 2 ? .8 : d <= 4 ? .5 : .3);
+    const crowded = station.lines.some(lineId => (state.lines.find(line => line.id === lineId)?.load ?? 0) > .9);
+    best = Math.max(best, (d === 0 ? 1 : d <= 2 ? .8 : d <= 4 ? .5 : .3) * (crowded ? .85 : 1));
   }
   if (state.bridges.some(bridge => bridge.from === id || bridge.to === id)) best = Math.min(1, best + .2);
   return best;
