@@ -1,11 +1,13 @@
 import { COLORS, FLOORS, FOOTPRINTS, HEIGHT, LINE_NAMES, LOT, MONTH_SECONDS, PARCELS, POINTS, WIDTH, coord, distance, floorPrice } from './districts.mjs';
 import { CORRIDOR_FLOORS, demandAt, existingOf, heightLimit, inViewCorridor, landPrice, rivalMonth } from './city.mjs';
 import { LOAN, loanPayment, newFinance, settleFinance } from './finance.mjs';
+import { checkScenario, scenarioById } from './scenarios.mjs';
 import { bestStars, moodFor, needScores, newTenant, tenantsFor } from './tenants.mjs';
 import { walkPath } from './streets.mjs';
 import { floorRent, newOperations, newProgress, progressStatus, refreshProgress, servicedFloors, settleTowerMonth, tickTowerOperations, towerCosts } from './tower-ops.mjs';
 
-export const SAVE_VERSION = 5;
+export const SAVE_VERSION = 6;
+export const SANDBOX = { loan: 6000, rivals: 'normal', relaxed: false };
 export const COST = { power: 180, water: 150, lift: 240, entrance: 145, concourse: 130, platform: 225, parking: 145, bridge: 165, canopy: 95, elevator: 190, escalator: 105, extension: 165 };
 const SPEED = 2.3;
 const DWELL = 1.6;
@@ -15,9 +17,10 @@ export function siteNeedsClearing(state, id) {
   return Boolean(existingOf(state, id) && !state.holdings[id]?.cleared);
 }
 
-export function newSandbox() {
+export function newSandbox(settings = {}) {
+  const mode = { kind: 'sandbox', ...SANDBOX, ...settings, startMonth: 1 };
   return {
-    version: SAVE_VERSION, cash: LOAN, debt: LOAN, month: 1, age: 0, holdings: {}, progress: newProgress(),
+    version: SAVE_VERSION, cash: mode.loan ?? LOAN, debt: mode.loan ?? LOAN, month: 1, age: 0, holdings: {}, progress: newProgress(), mode, boughtOut: 0, result: null,
     stations: {}, lines: [], bridges: [], people: [], serial: 0, spawnClock: 0,
     trips: 0, transfers: 0, bridgeTrips: 0, sales: 0, receipt: null,
     finance: newFinance(), news: [], over: null, rivals: {},
@@ -27,7 +30,7 @@ export function newSandbox() {
 export function loadSandbox(raw) {
   try {
     const state = JSON.parse(raw);
-    if (![2, 3, 4, SAVE_VERSION].includes(state?.version) || !Number.isFinite(state.cash) ||
+    if (![2, 3, 4, 5, SAVE_VERSION].includes(state?.version) || !Number.isFinite(state.cash) ||
         !state.holdings || !state.stations || !Array.isArray(state.lines) ||
         !Array.isArray(state.bridges) || !Array.isArray(state.people)) return newSandbox();
     if (state.version === 2) {
@@ -43,6 +46,9 @@ export function loadSandbox(raw) {
     }
     if (state.version === 3) migrateTenants(state);
     state.rivals ??= {};
+    state.mode ??= { kind: 'sandbox', ...SANDBOX, startMonth: 1 };
+    state.boughtOut ??= 0;
+    state.result ??= null;
     state.version = SAVE_VERSION;
     return state;
   } catch {
@@ -69,6 +75,24 @@ function migrateTenants(state) {
       return newTenant(type, moodFor(type, scores, ops.condition));
     });
   }
+}
+
+// A campaign scenario starts from a fresh company with its own lots, month and pressures.
+export function newScenario(id) {
+  const scenario = scenarioById(id);
+  const start = scenario.start;
+  const state = newSandbox();
+  state.month = start.month ?? 1;
+  state.age = (state.month - 1) * MONTH_SECONDS;
+  if (start.cash) state.cash = start.cash;
+  for (const lot of start.own ?? []) {
+    state.holdings[lot] = { footprint: null, floors: [], power: 3, water: 3, lift: 1, cleared: true };
+  }
+  if (start.portfolio) state.progress.portfolio = true;
+  if (start.metro) state.progress.metro = true;
+  state.mode = { kind: 'scenario', id, startMonth: state.month, met: [false, false, false], relaxed: false,
+    rateBump: start.rateBump ?? 0, bumpFrom: start.bumpFrom ?? 0, rivalEvery: start.rivalEvery ?? null, maxRivals: start.maxRivals ?? null };
+  return state;
 }
 
 export function platformKey(id, depth) { return `${id}:${depth}`; }
@@ -195,6 +219,7 @@ export function quoteBuild(state, id, what, option = null) {
   if (!property.footprint) return reject('Build a tower foundation first');
   if (what === 'floor') {
     if (!Object.hasOwn(FLOORS, option)) return reject('Choose a floor type');
+    if (property.hearing > state.month) return reject(`Public hearing · floors from month ${property.hearing}`);
     if (property.floors.length >= heightLimit(state, id)) return reject(inViewCorridor(id) && heightLimit(state, id) === CORRIDOR_FLOORS
       ? `Capitol view corridor · ${CORRIDOR_FLOORS} floors max` : 'This footprint is at its height limit');
     return affordable(state, floorPrice(property.footprint, option));
@@ -218,11 +243,14 @@ export function buildOnLot(state, id, what, option = null) {
       break;
     case 'demolish':
       property.cleared = true;
+      if (state.rivals?.[id]) state.boughtOut = (state.boughtOut ?? 0) + 1;
       delete state.rivals?.[id];
       break;
     case 'tower':
       property.footprint = option;
       property.operations = newOperations();
+      // Tall towers go before the city first: floors start after next month's hearing.
+      if (FOOTPRINTS[option].stars) property.hearing = state.month + 1;
       state.progress.lead ??= id;
       break;
     case 'floor':
@@ -564,14 +592,21 @@ function advanceTrain(state, line, seconds) {
     const terminal = parsePlatform(current);
     const capacity = state.stations[terminal.id].levels[terminal.depth].extension ? 24 : 16;
     let onboard = state.people.filter(person => person.aboard && person.path[person.edge]?.line === line.id).length;
+    let left = 0;
     for (const person of state.people) {
       const edge = person.path[person.edge];
-      if (!person.aboard && edge?.mode === 'train' && edge.line === line.id && edge.from === current && edge.to === next && onboard < capacity) {
+      if (!person.aboard && edge?.mode === 'train' && edge.line === line.id && edge.from === current && edge.to === next) {
+        if (onboard >= capacity) {
+          left++;
+          continue;
+        }
         person.aboard = true;
         person.usedTrain = true;
         onboard++;
       }
     }
+    // Crowding: how full trains leave, on average. Riders left behind push it past full.
+    line.load = (line.load ?? 0) * .8 + Math.min(1.5, (onboard + left) / capacity) * .2;
     return;
   }
   const runTime = legLength(line.segments[Math.min(line.stop, line.next)]) / SPEED;
@@ -593,7 +628,7 @@ function advanceTrain(state, line, seconds) {
 }
 
 export function tickSandbox(state, seconds) {
-  if (state.over) return;
+  if (state.over || state.result) return;
   state.age += seconds;
   for (const id of Object.keys(state.holdings)) tickTowerOperations(state, id, seconds, towerUse(state, id));
   updateProgress(state);
@@ -636,9 +671,10 @@ export function tickSandbox(state, seconds) {
     for (const id of Object.keys(state.holdings)) settleTowerMonth(state, id, state.month, state.news);
     settleFinance(state, statement, state.news);
     rivalMonth(state, state.news);
-    if (!state.over && Object.values(state.holdings).some(property => (property.operations?.fails ?? 0) >= 3)) {
+    if (!state.over && !state.mode?.relaxed && Object.values(state.holdings).some(property => (property.operations?.fails ?? 0) >= 3)) {
       state.over = { month: state.month, reason: 'inspections' };
     }
     state.month = month;
   }
+  checkScenario(state);
 }

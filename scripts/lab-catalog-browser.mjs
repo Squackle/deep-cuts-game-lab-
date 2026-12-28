@@ -94,7 +94,7 @@ for (const [name, width, height, mobile] of [
       await page.getByRole("link", { name: "Playtest Austin Below", exact: true }).click();
       await page.waitForURL(origin + "/austin-below/");
       assert.equal(await page.title(), "Austin Below · Game Lab");
-      await page.getByText("ALPHA 0.5", { exact: true }).waitFor();
+      await page.getByText("1.0", { exact: true }).waitFor();
       assert.equal(await page.locator("#debt").textContent(), "$6.00M");
       const button = name => page.getByRole("button", { name, exact: true });
       await button("Fit map").click();
@@ -186,7 +186,8 @@ for (const [name, width, height, mobile] of [
       await button("Open Seaholm tower").click();
       await button("Building manager").click();
       await button("Dismiss manager").waitFor();
-      await button("How to play").click();
+      await button("Menu").click();
+      await button("1. First tower on Congress, 0 of 3 stars").waitFor();
       const legacy = page.getByRole("link", { name: "Play Alpha 0.1" });
       await legacy.click();
       await page.getByRole("heading", { name: "Opening day", exact: true }).waitFor();
