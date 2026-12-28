@@ -1613,6 +1613,9 @@ function rampOk(prevLeg, prevKind, leg, kind, mode) {
   const km = [legKm(prevLeg), legKm(leg)];
   return ramps({ mode, points: [0, 0, 0], kinds: [prevKind, kind] }, (i) => km[i]).every((v) => v.ok);
 }
+// Work done a slice at a time: 6 ms a frame, 25 ms at hyperspeed, where the
+// map redraws a few times a second and the months wait on the planner.
+const slab = () => (ui.hyper ? 25 : 6);
 // Picks each stretch's way with its strip priced, about 6 ms a frame.
 // Open water (water.mjs): track crosses it only on a short bridge or in a
 // deep tunnel, and pays for it. The test needs the map's water shapes.
@@ -1697,7 +1700,7 @@ function pickTrack(t, mode, done) {
   };
   const slice = () => {
     const t0 = performance.now();
-    while (performance.now() - t0 < 6) {
+    while (performance.now() - t0 < slab()) {
       if (!work) {
         if (i === t.options.length) break;
         start();
@@ -1963,6 +1966,7 @@ function reviewLine() {
   }
   if (!tries.length) return false;
   bot.busy = true;
+  bot.busyBy = null;
   // The whole network's money a month, rents by its stations included: a
   // line is judged by what it really earns and what closing it really costs
   // the blocks already built, not by blocks that might come (Logan, Dec 23
@@ -2047,6 +2051,7 @@ function tuneFares() {
   }
   if (!tries.length) return false;
   bot.busy = true;
+  bot.busyBy = null;
   // Riders are worth $1 a month per 10 a weekday: only a tie-break.
   const score = (r) => (r ? r.net - (r.build || 0) + (r.rides || 0) * 1e-7 : -Infinity);
   let before = null,
@@ -2323,6 +2328,7 @@ function planLine() {
     aim = 0;
 
   bot.busy = true;
+  bot.busyBy = null;
   spike("ideas", t00);
   const gather = () => {
     const job = jobs.shift();
@@ -2373,6 +2379,7 @@ function planLine() {
     return develop();
   }
   bot.busy = true;
+  bot.busyBy = null;
   const base = seen(),
     net = (t) => (t.revenue || 0) + (t.grant || 0) - (t.expense || 0),
     before = base.stats.reduce((a, t) => a + net(t), 0);
@@ -2560,7 +2567,7 @@ function develop(budget = null) {
   if (!seen() || bot.busy) return;
   const auto = budget != null,
     many = auto ? 3 : s.cash > 2000 ? 3 : s.cash > 600 ? 2 : 1;
-  if (!auto && !watching && many === 1 && s.month % 2) return;
+  if (!auto && many === 1 && s.month % 2) return;
   // Development is the money engine that pays for transit, which rarely pays
   // for itself (Logan, Dec 25 2026: "use the development to make money to
   // build transit"), as Hong Kong's MTR builds above its stations. A block
@@ -2569,10 +2576,15 @@ function develop(budget = null) {
   // faster for a block that would take longer to pay back than the saving
   // has left to go; with no line waiting, every block that pays is built.
   bot.payback = watching && !auto ? paybackLimit() : Infinity;
+  // No block pays back in under 100 months (12% a year at best): saving is
+  // quicker, so no lot is weighed (it held up fast-forward).
+  if (bot.payback < 100) return;
+  if (!auto && bot.idle && s.month - bot.idle.month < 6 && s.cash < bot.idle.cash + 50) return;
   bot.left = auto ? Math.min(budget, s.cash) : null;
   // Lots are weighed a few at a time, about 6 ms a frame, so the map keeps
   // moving; the forecast after the new blocks runs once, in the worker.
   bot.busy = true;
+  bot.busyBy = "dev";
   const added = new Map();
   let built = 0;
   const end = () => {
@@ -2597,10 +2609,15 @@ function develop(budget = null) {
     let best = null;
     const slice = () => {
       const t0 = performance.now();
-      while (c.jobs.length && performance.now() - t0 < 6) best = weighLot(c.jobs.pop(), best, added, c.purse);
+      while (c.jobs.length && performance.now() - t0 < slab()) best = weighLot(c.jobs.pop(), best, added, c.purse);
       if (c.jobs.length) return setTimeout(slice, 0);
       if (best && buildBlock(best, added)) (built++, round());
-      else end();
+      else {
+        // Nothing worth building: the lots aren't weighed again for six
+        // months unless the money has grown (it held up fast-forward).
+        if (!built && !auto) bot.idle = { month: s.month, cash: s.cash };
+        end();
+      }
     };
     slice();
   };
@@ -2618,7 +2635,7 @@ function paybackLimit() {
   return Math.max(0, aim - (s.cash - reserve)) / net;
 }
 // Lots to weigh around the busiest stations with room: two distances, two
-// lot sizes, eight directions each.
+// lot sizes, four of eight directions each month (the other four the next).
 function lotJobs(added, left = null) {
   const r = seen(),
     open = s.lines.flatMap((l) => l.points),
@@ -2630,7 +2647,7 @@ function lotJobs(added, left = null) {
     .sort((a, b) => b.riders - a.riders)
     .slice(0, 6);
   const jobs = [];
-  for (const a of spots) for (const d of [110, 190]) for (const side of [60, 85]) for (let k = 0; k < 8; k++) jobs.push({ a, d, side, k });
+  for (const a of spots) for (const d of [110, 190]) for (const side of [60, 85]) for (let k = s.month % 2; k < 8; k += 2) jobs.push({ a, d, side, k });
   return jobs.length ? { jobs: jobs.reverse(), purse } : null;
 }
 // One lot, every block kind on it; returns the better of it and best.
@@ -4760,7 +4777,8 @@ function hyper() {
     unstick();
     if (bot.busy) bot.waitFrom ??= s.month;
     else bot.waitFrom = null;
-    const thinking = bot.busy && s.month - bot.waitFrom >= 2;
+    // Weighing lots for blocks holds back one month at most.
+    const thinking = bot.busy && s.month - bot.waitFrom >= (bot.busyBy === "dev" ? 1 : 2);
     if (!pending && !thinking) {
       if (bot.until && (s.month >= bot.until || s.cash < 0)) {
         notify(s.cash < 0 ? "Out of money · stopped" : "Jump done · " + readyOn(s.month));
