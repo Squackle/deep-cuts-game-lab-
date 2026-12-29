@@ -15,5 +15,7 @@ test('a careful company survives ten years, refinances, and ends worth more than
   assert.equal(over, null);
   assert.ok(state.refinanced >= 1, 'the first tower moved onto a mortgage');
   assert.ok(rows.at(-1).worth > EQUITY * 1.5, `worth ${rows.at(-1).worth}`);
-  assert.ok(rows.find(row => row.month === 24).towers <= 2, 'growth is slow: no more than two towers in two years');
+  assert.ok(rows.find(row => row.month === 24).towers <= 2, 'growth is earned: no more than two towers in two years');
+  assert.ok(rows.at(-1).towers >= 3, 'a renovation, presales, a partner and refinancing fund a third tower within ten years');
+  assert.ok(Object.values(state.holdings).some(property => property.reno), 'it started small with a renovation');
 });

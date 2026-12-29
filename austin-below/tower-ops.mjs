@@ -42,17 +42,34 @@ export function leaseCount(property) {
 // Monthly running costs: Travis County property tax (about 1.2% of what the floor cost, a year) and upkeep on
 // every finished floor, leased or not, plus the lobby, security and any manager.
 export function towerCosts(property) {
-  if (!property.footprint) return 2;
+  if (!property.footprint) return 2 + (property.reno ? property.reno.floors * RENO.upkeep : 0);
   const scale = FOOTPRINTS[property.footprint].scale;
   const built = property.floors.slice(0, builtFloors(property));
-  const tax = built.reduce((sum, type) => sum + floorPrice(property.footprint, type) * .001, 0);
-  return Math.round(12 * scale + tax + built.length * 4 * scale) + (property.operations?.manager ? MANAGER.wage : 0);
+  return Math.round(12 * scale + towerTax(property) + built.length * 4 * scale) + (property.operations?.manager ? MANAGER.wage : 0);
 }
 
-// Floors of a kind that are open, empty and waiting for a tenant or buyer.
+export function towerTax(property) {
+  if (!property.footprint) return 0;
+  return property.floors.slice(0, builtFloors(property)).reduce((sum, type) => sum + floorPrice(property.footprint, type) * .001, 0);
+}
+
+// Floors of a kind that are open, empty and waiting for a tenant or buyer. Condos still being
+// built count too: buyers sign presale contracts off the plans.
 function vacancies(property, kind) {
   const served = servicedFloors(property);
-  return property.floors.filter((floor, i) => floor === kind && i < served && !property.operations.leases[i]).length;
+  const built = builtFloors(property);
+  const presold = property.operations.presales ?? {};
+  return property.floors.filter((floor, i) => floor === kind && (i < served ? !property.operations.leases[i] :
+    kind === 'condos' && i >= built && !presold[i])).length;
+}
+
+// A buyer puts down 20% when signing off the plans and pays the rest when the floor opens.
+export const PRESALE_DEPOSIT = .2;
+// Renovating an old low-rise: cost and upkeep per floor ($k), months of work, and rent per floor at full demand.
+export const RENO = { price: 1500, months: 2, rent: 26, upkeep: 7 };
+
+function condoPrice(state, scale, mood) {
+  return Math.round(FLOORS.condos.sale * scale * market(state, 'condos') * (.85 + .3 * mood) / 5) * 5;
 }
 
 export const leadsFor = (property, kind) => property.operations?.leads?.[kind] ?? 0;
@@ -189,13 +206,28 @@ export function tickTowerOperations(state, id, seconds, occupants) {
     const demand = demandAt(state, id, FLOORS[kind].demand) * market(state, kind) * (.7 + .3 * transit);
     ops.leads[kind] = Math.min(open, (ops.leads[kind] ?? 0) + pace * demand * seconds / MONTH_SECONDS);
   }
+  ops.presales ??= {};
+  const built = builtFloors(property);
   for (const [i, floor] of property.floors.entries()) {
-    if (i >= served || ops.leases[i] || !AUTO[floor] || ops.leads[floor] < 1) continue;
+    if (floor === 'condos' && i >= built && !ops.presales[i] && ops.leads.condos >= 1) {
+      // Presale: a contract and deposit now, at today's price.
+      const price = condoPrice(state, scale, .7);
+      ops.presales[i] = price;
+      ops.leads.condos -= 1;
+      const deposit = Math.round(price * PRESALE_DEPOSIT);
+      state.cash += deposit;
+      state.news?.push({ text: `Condos on floor ${i + 1} presold · +$${(deposit / 1000).toFixed(2)}M`, id, sale: deposit });
+      continue;
+    }
+    if (i >= served || ops.leases[i] || !AUTO[floor]) continue;
+    const presold = floor === 'condos' ? ops.presales[i] : 0;
+    if (!presold && ops.leads[floor] < 1) continue;
     const mood = moodFor(AUTO[floor], needScores(state, id, i, transit), ops.condition);
     ops.leases[i] = newTenant(AUTO[floor], mood);
-    ops.leads[floor] -= 1;
+    if (!presold) ops.leads[floor] -= 1;
     if (floor === 'condos') {
-      const sale = Math.round(FLOORS.condos.sale * scale * market(state, floor) * (.85 + .3 * mood) / 5) * 5;
+      const sale = presold ? presold - Math.round(presold * PRESALE_DEPOSIT) : condoPrice(state, scale, mood);
+      delete ops.presales[i];
       state.cash += sale;
       state.news?.push({ text: `Condos on floor ${i + 1} sold · +$${(sale / 1000).toFixed(2)}M`, id, sale });
     }

@@ -27,7 +27,7 @@ function compactTower(state, id, floors) {
 }
 
 test('pick a tenant, grow a tower, then earn a portfolio and, at month end, the metro permit', () => {
-  const state = newSandbox();
+  const state = newSandbox({ equity: 999999 });
   state.cash = 200000;
   compactTower(state, 'seaholm', ['apartments', 'offices', 'retail']);
   assert.match(quoteBuild(state, 'seaholm', 'entrance').reason, /Metro permit/);
@@ -68,7 +68,7 @@ test('pick a tenant, grow a tower, then earn a portfolio and, at month end, the 
 });
 
 test('managers bill payroll, lease their own tower, and repair only within their assigned budget', () => {
-  const state = newSandbox();
+  const state = newSandbox({ equity: 999999 });
   compactTower(state, 'library', ['offices', 'retail']);
   const before = ledger(state).operating;
   operateTower(state, 'library', 'hire');
@@ -89,7 +89,7 @@ test('managers bill payroll, lease their own tower, and repair only within their
 });
 
 test('tenants weigh their floor: noisy neighbours, elevator queues and transit move happiness and rent', () => {
-  const state = newSandbox();
+  const state = newSandbox({ equity: 999999 });
   compactTower(state, 'seaholm', ['retail', 'apartments', 'apartments']);
   const [, nextToShop, quietFloor] = [0, 1, 2].map(i => needScores(state, 'seaholm', i));
   assert.ok(nextToShop[1] < quietFloor[1], 'an apartment over a shop is noisier');
@@ -133,7 +133,7 @@ test('stars need occupancy, happiness and, from 4★, a nearby metro; they unloc
   assert.equal(starsFor({ ...facts, transit: true }, 'standard'), 3, 'a standard tower tops out at 3★');
   assert.equal(starsFor({ ...facts, retail: false }, 'wide'), 2);
 
-  const state = newSandbox();
+  const state = newSandbox({ equity: 999999 });
   state.progress.portfolio = true;
   compactTower(state, 'seaholm', ['apartments']);
   build(state, 'library', 'parcel');
@@ -146,7 +146,7 @@ test('stars need occupancy, happiness and, from 4★, a nearby metro; they unloc
 });
 
 test('loans come in sizes the bank underwrites; three months below zero means foreclosure and the game stops', () => {
-  const state = newSandbox();
+  const state = newSandbox({ equity: 999999 });
   assert.equal(state.debt, 0, 'a new company starts on investors\' cash');
   assert.match(borrowLoan(state, 'small').reason, /what you own/, 'nothing to lend against yet');
   compactTower(state, 'seaholm', ['apartments', 'apartments']);
@@ -172,7 +172,7 @@ test('loans come in sizes the bank underwrites; three months below zero means fo
 });
 
 test('every sixth month an inspection fines a run-down tower; three fails close the company', () => {
-  const state = newSandbox();
+  const state = newSandbox({ equity: 999999 });
   compactTower(state, 'seaholm', ['apartments']);
   state.cash = 99999;
   const ops = state.holdings.seaholm.operations;

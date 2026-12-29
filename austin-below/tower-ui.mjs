@@ -134,8 +134,9 @@ export function createTowerInterface({ city, getState, build, operate, openStati
       const rising = property.ready > state.month ? ` · ${icon('crane')} month ${property.ready}` :
         builtFloors(property) < property.floors.length ? ` · ${icon('crane')} ${builtFloors(property)}/${property.floors.length}` : '';
       return ['Add floor', `${property.floors.length} / ${heightLimit(state, lotId)} floors${rising}`,
-        Object.keys(FLOORS).map(type => ({ ...towerAction(`Add ${FLOORS[type].name.toLowerCase()}`, FLOORS[type].icon, 'floor', type, true),
-          price: floorPrice(property.footprint, type) }))];
+        [...Object.keys(FLOORS).map(type => ({ ...towerAction(`Add ${FLOORS[type].name.toLowerCase()}`, FLOORS[type].icon, 'floor', type, true),
+          price: floorPrice(property.footprint, type) })),
+        towerAction('Density bonus: one more floor of height for a fee', 'plus', 'bonus', null, true)]];
     }
     if (panel === 'floor') {
       const type = FLOORS[property.floors[floor]];
