@@ -413,6 +413,7 @@ function renderSelection() {
     ['shop', stats.retail, 'Open shops'], ['power', property.power, 'Powered floors'],
     ['water', property.water, 'Watered floors'], ['lift', property.lift * 3, 'Floors served by lifts'],
   ] : siteNeedsClearing(state, selected) ? [
+    ...(existingOf(state, selected).floors ? [['tower', existingOf(state, selected).floors, 'Floors of the tallest building']] : []),
     ['people', existingOf(state, selected).occupants, existingOf(state, selected).rival ? 'Rival tower occupants' : 'Existing occupants'],
     ['demolish', money(existingOf(state, selected).removal), 'Demolition cost'],
   ] : property ? [] : [
@@ -448,7 +449,8 @@ function update() {
   $('month').textContent = String(state.month).padStart(2, '0');
   const hud = `${state.trips} metro trips · ${state.transfers} transfers · ${state.bridgeTrips} skybridge trips`;
   $('trips').parentElement.title = hud;
-  $('compass-north').style.transform = `rotate(${-45 + 90 * map.camera.quarter}deg)`;
+  // Downtown's street grid is turned 18° from true north.
+  $('compass-north').style.transform = `rotate(${-63 + 90 * map.camera.quarter}deg)`;
   for (const button of all('[data-tool="station"], [data-tool="track"]')) {
     button.classList.toggle('locked', !state.progress.metro);
   }
@@ -869,7 +871,7 @@ document.addEventListener('keydown', event => {
   const shift = { arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, -1], arrowdown: [0, 1] }[key];
   if (shift || key === 'enter' || key === ' ') {
     event.preventDefault();
-    keyboard ??= { x: 8, y: 11 };
+    keyboard ??= { x: LOT.congress.x, y: LOT.congress.y };
     if (shift) {
       keyboard.x = Math.max(0, Math.min(WIDTH - 1, keyboard.x + shift[0]));
       keyboard.y = Math.max(0, Math.min(HEIGHT - 1, keyboard.y + shift[1]));

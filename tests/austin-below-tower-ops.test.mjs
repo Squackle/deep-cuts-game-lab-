@@ -6,9 +6,12 @@ import { buildOnLot, ledger, loadSandbox, newSandbox, quoteBuild, tickSandbox, t
 import { TENANTS, TERM, needScores, offers, starsFor, towerFacts } from '../austin-below/tenants.mjs';
 import { MANAGER, leaseCount, operateTower, settleTowerMonth } from '../austin-below/tower-ops.mjs';
 
+// The map's blocks are real and most have buildings on them. Like a scenario start, a bought
+// block in these tests comes cleared, so the money checks below stay about what they test.
 function build(state, id, type, choice) {
   const result = buildOnLot(state, id, type, choice);
   assert.equal(result.ok, true, result.reason);
+  if (type === 'parcel' && !state.rivals?.[id]) state.holdings[id].cleared = true;
 }
 
 function tick(state, seconds) {
@@ -182,7 +185,7 @@ test('Alpha 0.2 and 0.3 saves keep their towers, and each old lease becomes a te
   previous.holdings.seaholm = { footprint: 'standard', floors: ['apartments', 'offices'], power: 3, water: 3, lift: 1 };
   previous.stations.seaholm = { levels: { 1: { platform: { axis: 'x', line: null } } }, lines: [], parking: true };
   const state = loadSandbox(JSON.stringify(previous));
-  assert.equal(state.version, 6);
+  assert.equal(state.version, 7);
   assert.equal(state.progress.lead, 'seaholm');
   assert.equal(state.progress.metro, true);
   assert.deepEqual(state.holdings.seaholm.operations.leases.map(tenant => TENANTS[tenant.type].kind), ['apartments', 'offices']);

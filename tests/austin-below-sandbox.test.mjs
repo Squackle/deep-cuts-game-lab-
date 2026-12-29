@@ -4,11 +4,14 @@ import { LOT, MONTH_SECONDS, coord } from '../austin-below/districts.mjs';
 import { operateTower } from '../austin-below/tower-ops.mjs';
 import { LOAN } from '../austin-below/finance.mjs';
 import { buildBridge, buildOnLot, connectTrack, ledger, loadSandbox, newSandbox, platformFor,
-  platformKey, quoteTrack, railPath, routeBetween, tickSandbox, towerUse } from '../austin-below/sandbox.mjs';
+  platformKey, quoteTrack, railPath, routeBetween, siteNeedsClearing, tickSandbox, towerUse } from '../austin-below/sandbox.mjs';
 
+// The map's blocks are real and most have buildings on them. Like a scenario start, a bought
+// block in these tests comes cleared, so the money checks below stay about what they test.
 function build(state, id, what, option) {
   const result = buildOnLot(state, id, what, option);
   assert.equal(result.ok, true, result.reason);
+  if (what === 'parcel' && !state.rivals?.[id]) state.holdings[id].cleared = true;
 }
 
 function buyEntrance(state, id) {
@@ -83,17 +86,22 @@ test('player-pinned track is retained and existing lines extend from a terminal'
   const state = newSandbox();
   state.progress.metro = true;
   for (const id of ['seaholm', 'library', 'plaza']) buyEntrance(state, id);
-  level(state, 'seaholm', 1, 'x');
-  level(state, 'library', 1, 'x');
-  level(state, 'plaza', 1, 'y');
-  assert.equal(track(state, 'seaholm', 'library', 1).ok, true);
-  const bend = { x: 12.5, y: 16.5 };
-  const added = track(state, 'library', 'plaza', 1, [coord(LOT.library), bend]);
+  // Seaholm and the library block share a street: platforms along it, then a bend toward Congress
+  // from whichever of the two lies on the plaza's side.
+  const along = LOT.seaholm.y === LOT.library.y ? 'x' : 'y';
+  level(state, 'seaholm', 1, along);
+  level(state, 'library', 1, along);
+  level(state, 'plaza', 1, along === 'x' ? 'y' : 'x');
+  const toPlaza = id => along === 'x' ? Math.abs(LOT[id].x - LOT.plaza.x) : Math.abs(LOT[id].y - LOT.plaza.y);
+  const [first, last] = toPlaza('seaholm') < toPlaza('library') ? ['library', 'seaholm'] : ['seaholm', 'library'];
+  assert.equal(track(state, first, last, 1).ok, true);
+  const bend = along === 'x' ? { x: coord(LOT.plaza).x, y: coord(LOT[last]).y } : { x: coord(LOT[last]).x, y: coord(LOT.plaza).y };
+  const added = track(state, last, 'plaza', 1, [coord(LOT[last]), bend]);
   assert.equal(added.ok, true, added.reason);
   assert.equal(state.lines.length, 1);
-  assert.deepEqual(state.lines[0].segments.at(-1), [coord(LOT.library), bend, coord(LOT.plaza)]);
-  assert.deepEqual(state.lines[0].stops, ['seaholm:1', 'library:1', 'plaza:1']);
-  assert.match(quoteTrack(state, 'seaholm:1', 'plaza:1', []).reason, /End the track/);
+  assert.deepEqual(state.lines[0].segments.at(-1), [coord(LOT[last]), bend, coord(LOT.plaza)]);
+  assert.deepEqual(state.lines[0].stops, [`${first}:1`, `${last}:1`, 'plaza:1']);
+  assert.match(quoteTrack(state, `${first}:1`, 'plaza:1', []).reason, /End the track/);
 });
 
 test('skybridges carry actual trips and utilities open constructed upper floors', () => {
@@ -117,4 +125,43 @@ test('skybridges carry actual trips and utilities open constructed upper floors'
   assert.equal(towerUse(state, 'library').open, 3);
   for (const item of ['water', 'power', 'lift']) build(state, 'library', item);
   assert.equal(towerUse(state, 'library').open, 4);
+});
+
+test('saves from the old made-up map move onto real blocks, metro and all', () => {
+  const donor = newSandbox();
+  donor.cash = 99999;
+  build(donor, 'seaholm', 'parcel');
+  build(donor, 'seaholm', 'tower', 'standard');
+  build(donor, 'seaholm', 'floor', 'offices');
+  const tower = () => JSON.parse(JSON.stringify(donor.holdings.seaholm));
+  const old = newSandbox();
+  old.version = 6;
+  old.holdings = { 'lot-14-15': tower(), 'lot-5-15': tower(), 'lot-14-13': tower(), congress: tower() };
+  old.progress.lead = 'lot-14-15';
+  old.stations = {
+    'lot-5-15': { levels: { 1: { platform: { axis: 'x', line: 0 } } }, lines: [0], parking: false },
+    'lot-14-15': { levels: { 1: { platform: { axis: 'x', line: 0 } } }, lines: [0], parking: false },
+  };
+  old.lines = [{ id: 0, name: 'Mint', depth: 1, stops: ['lot-5-15:1', 'lot-14-15:1'],
+    segments: [[{ x: 5.5, y: 15.5 }, { x: 14.5, y: 15.5 }]], length: 9, stop: 0, next: 1, direction: 1, time: 2 }];
+  old.bridges = [{ from: 'lot-14-15', to: 'lot-14-13', floor: 2 }];
+  old.rivals = { 'lot-3-3': { kind: 1, height: 30, occupants: 70, removal: 180, rival: true } };
+  const state = loadSandbox(JSON.stringify(old));
+  assert.equal(state.version, 7);
+  const ids = [...Object.keys(state.holdings), ...Object.keys(state.stations), ...Object.keys(state.rivals)];
+  for (const id of ids) assert.ok(LOT[id], `${id} is a real block`);
+  assert.equal(new Set(Object.keys(state.holdings)).size, 4);
+  assert.ok(state.holdings.congress, 'named lots keep their names');
+  assert.ok(state.holdings[state.progress.lead]);
+  for (const id of Object.keys(state.holdings)) assert.equal(siteNeedsClearing(state, id), false, 'towers stand on cleared ground');
+  const [line] = state.lines;
+  assert.ok(line.stops.every(key => state.stations[key.split(':')[0]]));
+  line.segments.forEach((segment, i) => {
+    assert.deepEqual(segment[0], coord(LOT[line.stops[i].split(':')[0]]));
+    assert.deepEqual(segment.at(-1), coord(LOT[line.stops[i + 1].split(':')[0]]));
+    for (let j = 1; j < segment.length; j++) assert.ok(segment[j].x === segment[j - 1].x || segment[j].y === segment[j - 1].y);
+    for (const point of segment) assert.ok(point.x % 1 === .5 && point.y % 1 === .5, 'tunnels follow the grid');
+  });
+  assert.deepEqual(loadSandbox(JSON.stringify(state)), state);
+  advance(state, 20);
 });

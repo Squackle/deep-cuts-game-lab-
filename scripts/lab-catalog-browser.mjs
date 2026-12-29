@@ -99,21 +99,32 @@ for (const [name, width, height, mobile] of [
       const button = name => page.getByRole("button", { name, exact: true });
       await button("Fit map").click();
       const city = page.locator("#city");
-      const box = await city.boundingBox();
-      const scale = Math.min(box.width / 1710, box.height / 941);
-      const mapCenter = box.height * (box.width <= 600 && box.height <= 650 ? .40 : .51);
-      const pick = async (x, y, depth = 0, quarter = 0) => {
-        const dx = x + .5 - 10;
-        const dy = y + .5 - 11;
-        const [u, v] = quarter === 1 ? [dy, -dx] : [dx, dy];
-        const px = box.x + box.width / 2 + (u - v) * 40 * scale;
-        const py = box.y + mapCenter + ((u + v) * 19 + depth * 20) * scale;
-        if (mobile) await page.touchscreen.tap(px, py);
-        else await page.mouse.click(px, py);
+      // The map is real downtown Austin, so lots are found by name and reached with the keyboard cursor.
+      const places = await page.evaluate(async () => {
+        const { LOT, PARCELS } = await import("/austin-below/districts.mjs");
+        const seaholm = LOT.seaholm;
+        const east = PARCELS.filter(lot => lot.y === seaholm.y && lot.x >= seaholm.x + 4 && lot.x <= seaholm.x + 6 && !lot.featured)
+          .sort((a, b) => a.cost + (a.existing?.removal ?? 0) - b.cost - (b.existing?.removal ?? 0))[0];
+        const at = lot => ({ x: lot.x, y: lot.y, name: lot.name, standing: Boolean(lot.existing) });
+        return { seaholm: at(seaholm), west: at(LOT["ut-west"]), congress: at(LOT.congress), east: at(east) };
+      });
+      let cursor = { x: places.congress.x, y: places.congress.y };
+      const pick = async ({ x, y }) => {
+        await city.focus();
+        while (cursor.x !== x) {
+          await page.keyboard.press(cursor.x < x ? "ArrowRight" : "ArrowLeft");
+          cursor.x += Math.sign(x - cursor.x);
+        }
+        while (cursor.y !== y) {
+          await page.keyboard.press(cursor.y < y ? "ArrowDown" : "ArrowUp");
+          cursor.y += Math.sign(y - cursor.y);
+        }
+        await page.keyboard.press("Enter");
       };
+      const between = { x: Math.round((places.seaholm.x + places.east.x) / 2), y: places.seaholm.y };
 
       await button("Rotate right").click();
-      await pick(5, 3, 0, 1);
+      await pick(places.west);
       await button("Buy West Campus").waitFor();
       await button("Close selected parcel").click();
       await button("Fit map").click();
@@ -123,7 +134,7 @@ for (const [name, width, height, mobile] of [
 
       await button("Stations").click();
       await page.getByText(/Metro permit · 0\/2★/).waitFor();
-      await pick(4, 16);
+      await pick(places.seaholm);
       await button("Buy Seaholm").click();
       await button("Compact tower · up to 5 floors").click();
       await page.getByRole("heading", { name: "Seaholm Tower", exact: true }).waitFor();
@@ -156,25 +167,26 @@ for (const [name, width, height, mobile] of [
       if (artifactDir) await page.screenshot({ path: join(artifactDir, name + "-austin-tower.png") });
       await button("Back to city map").click();
 
-      await pick(4, 16);
-      await pick(4, 16);
+      await pick(places.seaholm);
+      await button("Open Seaholm tower").click();
       await page.getByRole("heading", { name: "Seaholm Tower", exact: true }).waitFor();
       await button("Tower metro access").click();
       await button("Open station tools at this tower").click();
       await button("Build street entrance").click();
-      await pick(12, 16);
-      await button("Buy South Congress").click();
+      await pick(places.east);
+      await button(`Buy ${places.east.name}`).click();
+      if (places.east.standing) await button("Demolish existing building").click();
       await button("Build street entrance").click();
       await button("Basement 1").click();
-      for (const [x, y] of [[4, 16], [12, 16]]) {
-        await pick(x, y, 1);
+      for (const place of [places.seaholm, places.east]) {
+        await pick(place);
         await button("Build B1 concourse").click();
         await button("Build east–west platform").click();
       }
       await button("Draw tunnels").click();
-      await pick(4, 16, 1);
-      await pick(8, 16, 1);
-      await pick(12, 16, 1);
+      await pick(places.seaholm);
+      await pick(between);
+      await pick(places.east);
       await button("Mint Line, basement 1, 2 stations").waitFor();
       await page.waitForFunction(() => Number(document.querySelector("#trips").textContent) > 0, {}, { timeout: 22000 });
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
@@ -182,7 +194,8 @@ for (const [name, width, height, mobile] of [
       await page.reload();
       await button("Mint Line, basement 1, 2 stations").waitFor();
       await button("Fit map").click();
-      await pick(4, 16);
+      cursor = { x: places.congress.x, y: places.congress.y };
+      await pick(places.seaholm);
       await button("Open Seaholm tower").click();
       await button("Building manager").click();
       await button("Dismiss manager").waitFor();
