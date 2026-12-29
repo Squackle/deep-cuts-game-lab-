@@ -4055,3 +4055,64 @@ dialog.guide h3 {
 #d-screen.ready #d-go {
   display: none;
 }
+
+/* Simple or Realistic for a new city (modes.mjs). */
+.mkind {
+  display: flex;
+  gap: 8px;
+}
+.mkind button {
+  flex: 1;
+  gap: 8px;
+  padding: 9px 12px;
+  color: #d8e6e7;
+  background: #ffffff0d;
+  border-color: #ffffff1f;
+  border-radius: 12px;
+  font-weight: 650;
+}
+.mkind button:hover {
+  background: #ffffff1c;
+}
+.mkind button[aria-checked="true"] {
+  color: white;
+  background: #ffffff26;
+  border-color: #ff693d;
+}
+.mplay small svg {
+  vertical-align: -1px;
+}
+/* Simple mode: the build card keeps length and price, not the engineering. */
+body.simple #surveyDetail,
+body.simple #surveyCurve,
+body.simple #profileSwitch,
+body.simple #surveyProfile {
+  display: none !important;
+}
+#tabs button[hidden] {
+  display: none;
+}
+#gm-plan[hidden] {
+  display: none;
+}
+/* Timetable stepper on each line (Realistic). */
+.row.tt b {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.row.tt button {
+  min-width: 30px;
+  padding: 3px 8px;
+}
+.row.tt em {
+  font-style: normal;
+  min-width: 52px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.row.tt button.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: white;
+}

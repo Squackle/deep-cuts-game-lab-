@@ -130,7 +130,7 @@ import { fareOf, kindOf } from "./fares.mjs";
 import { dials, valueOf } from "./fareopt.mjs";
 import { createMoney } from "./money.mjs";
 import { createStations, keyOf, nameAll, placeName } from "./stations.mjs";
-import { adjust, standardFleet } from "./fleet.mjs";
+import { adjust, choices, every, holdAt, standardFleet, step } from "./fleet.mjs";
 import { clockText, day as serviceDay, hourOf, rush as rushHours, update as rushHour } from "./rush.mjs";
 import {
   advanceWorks,
@@ -145,7 +145,9 @@ import {
   workAt,
   workOn,
 } from "./works.mjs";
+import { has, modeFor, readMode, setMode } from "./modes.mjs";
 import {
+  allDistricts,
   careerKey,
   pin as pinCash,
   prepare,
@@ -435,6 +437,19 @@ if (key === careerKey && !takeover)
     if (fresh && start?.name && Array.isArray(start.p)) s.home = { name: String(start.name), p: start.p.slice(0, 2).map(Number) };
     localStorage.removeItem(startKey);
   } catch {}
+// Simple or Realistic (modes.mjs). Your own city keeps the mode it was started
+// in; a new one takes the menu's pick. The sandbox, real networks, the daily
+// map, the computer's own city and shared links play the full game.
+const ownCity = !sandbox && !real && !dailyMode && !viewing && !(watching && !takeover);
+if (ownCity) s.mode = modeFor(s, { fresh, pick: readMode() });
+setMode(ownCity ? s.mode : "real");
+const simple = ownCity && !has("districts");
+// Simple: every district is open from the start.
+if (simple) {
+  const open = new Set(s.owned || []);
+  for (const k of allDistricts()) open.add(k);
+  s.owned = [...open];
+}
 // Routes out of step with themselves are mended before anything draws them.
 const mended = repairSave(s);
 migrate(s);
@@ -1460,14 +1475,24 @@ function month() {
       }
     }
   const finished = advanceWorks(s);
-  for (const w of finished)
-    notify(
-      "Built · " +
-        (w.line != null ? "add it to its line" : "put it on a line") +
-        " in Lines",
-    );
+  // Simple: finished work opens as a line, or joins the line it extends.
+  if (has("autoOpen"))
+    for (const w of finished) {
+      const target = targets(s, w)[0],
+        l = assign(s, w, target);
+      if (!l) continue;
+      change = true;
+      notify(lineName(l) + (target == null ? " opens · " : " · ") + num(l.points.length) + " stops");
+    }
+  else
+    for (const w of finished)
+      notify(
+        "Built · " +
+          (w.line != null ? "add it to its line" : "put it on a line") +
+          " in Lines",
+      );
   if (finished.length) {
-    sound.play("ready");
+    sound.play(has("autoOpen") ? "open" : "ready");
     worksBadge();
   }
   for (const lot of s.sites)
@@ -4275,13 +4300,13 @@ function build() {
           )
           .join("") +
         "</div>") +
-    (d.mode < 2 ?
+    (d.mode < 2 && has("detail") ?
       '<div class="busRoute"><label for="busPolicy">Road routing</label><select id="busPolicy">'+
       ["fastest","local","express","manual"].map(k=>'<option value="'+k+'" '+((d.policy||"fastest")===k?'selected':'')+'>'+k[0].toUpperCase()+k.slice(1)+'</option>').join("")+
       '</select></div><small>'+(d.policy==="manual"?"Tap roads to set waypoints between stops.":"Highways and ramps allowed · stops on streets")+'</small>'+
       (ready?row("Highway travel",q.highway.toFixed(1)+" km · "+Math.round(q.times.at(-1))+" min total"):"")
       :"")+
-    (d.mode >= 2
+    (d.mode >= 2 && has("detail")
       ? '<small>Stretch</small><div class="pair methods">' +
         button("autoWay", "Auto <small>cheapest</small>", d.auto !== false ? "active" : "") +
         Object.entries(methods)
@@ -4306,9 +4331,9 @@ function build() {
         ) +
         "</div>"
       : "") +
-    row("Guideway / km", money(q.rate)) +
-    row("Platform / stop", money(q.station)) +
-    (q.levels.length
+    (has("detail") ? row("Guideway / km", money(q.rate)) +
+    row("Platform / stop", money(q.station)) : "") +
+    (q.levels.length && has("detail")
       ? row(
           '<span title="Tunnel portals and ramps where the track changes level">Portals · ' +
             q.levels.length +
@@ -4325,7 +4350,7 @@ function build() {
       : "") +
     fare(d, "ticket") +
     row("Connected · " + q.km.toFixed(2) + " km", d.points.length) +
-    (q.curves >= 0.05
+    (!has("detail") ? "" : (q.curves >= 0.05
       ? row("Curves", "+" + q.curves.toFixed(1) + " min")
       : "") +
     // What the hills add: earthworks, and viaduct or tunnel where the
@@ -4365,7 +4390,7 @@ function build() {
             " km</span>",
           "+" + money(q.freight * freight.fee) + "/mo",
         )
-      : "") +
+      : "")) +
     (ready
       ? // Riders once built up, network gain, profit a month, payback.
         '<div class="facts outlook"><span title="Weekday riders once they build up">' +
@@ -4376,8 +4401,8 @@ function build() {
         '<b id="profit">…</b></span><span title="Years to pay back, from when you confirm">' +
         icon(clock) +
         '<b id="payback">…</b></span></div>' +
-        '<div id="split" class="split">…</div>' +
-        (share.borrowed >= 0.05
+        (has("detail") ? '<div id="split" class="split">…</div>' : "") +
+        (!has("detail") ? "" : (share.borrowed >= 0.05
           ? row("On other lines' track", share.borrowed.toFixed(1) + " km · already built")
           : "") +
         (line
@@ -4393,7 +4418,7 @@ function build() {
           : "") +
         (review
           ? "<hr><small>20 m right of way</small>" + impactRows(review)
-          : "")
+          : ""))
       : "") +
     (d.points.length
       ? '<div class="row">' +
@@ -4440,14 +4465,14 @@ function build() {
             "primary",
           )
         : "") +
-    '<p class="note">' +
+    (has("detail") ? '<p class="note">' +
     (line
       ? "New track and stops are paid when you confirm, built over months or years, then added to the line in Lines. Removed track is not refunded."
       : "Plan stations and track for free. Confirm to pay and start building; once it is built, put it on a line in Lines. Changing service resets the route but keeps stations.") +
     (d.mode >= 2
       ? " Construction can change at any station; going into a tunnel needs a portal."
       : "") +
-    "</p>";
+    "</p>" : "");
   if ($("busPolicy")) $("busPolicy").onchange=e=>{
     d.policy=e.target.value; ui.confirm=""; save(); update();
   };
@@ -4466,17 +4491,17 @@ function build() {
     };
     $("elevation").onchange=()=>{save();update();};
   }
-  if(ready){
+  if(ready && has("detail")){
     appendPanel('<button id="exportTrack">Export alignment · GeoJSON</button>');
     on("exportTrack",exportAlignment);
   }
-  if(ready && !line && !viewing) appendPanel('<button id="saveStudy" disabled>Save comparison</button> <button id="compareStudy">Projects · '+(s.alternatives?.length||0)+'/3</button>');
+  if(ready && !line && !viewing && has("detail")) appendPanel('<button id="saveStudy" disabled>Save comparison</button> <button id="compareStudy">Projects · '+(s.alternatives?.length||0)+'/3</button>');
   if($("compareStudy"))on("compareStudy",()=>office("Projects"));
   if (credit) appendPanel('<p>Reserved land already owned · '+money(credit)+' not charged</p>');
-  if (ready && !line && d.mode>=2 && review?.land>0 && !reserved && !viewing && !sandbox)
+  if (ready && !line && d.mode>=2 && review?.land>0 && !reserved && !viewing && !sandbox && has("detail"))
     appendPanel('<button id="preserve">Reserve corridor · '+money(review.land*1.1)+'</button><p class="note">Buy the strip at today\'s price. Land near new stations gains value, so the price is locked. Buildings stay until construction. Exact route only. Releasing it sells the land at market value, less 5%.</p>');
   if ($("preserve")) $("preserve").disabled=true;
-  if (ready && !instant && adds && runs.length && s.sites.some(v=>v.phase==="open" && !v.spaces))
+  if (ready && !instant && adds && runs.length && has("detail") && s.sites.some(v=>v.phase==="open" && !v.spaces))
     appendPanel('<p>Properties within 100 m of surface, elevated or cut-and-cover works lose 10% of rent during construction.</p>');
   const estimate = (r, plan) => {
     shift(r);
@@ -4514,7 +4539,7 @@ function build() {
       $("profit").textContent = profitText(o);
       $("profit").parentNode.classList.toggle("neg", o.profit < 0);
       $("payback").textContent = paybackText(o, sum);
-      $("split").textContent =
+      if ($("split")) $("split").textContent =
         "Opens " +
         num(o.riders * ramp(0)) +
         " · fares " +
@@ -4742,7 +4767,7 @@ function build() {
           }
         }
         resetRoute();
-        ui.tab = instant ? 0 : 1;
+        ui.tab = instant || has("autoOpen") ? 0 : 1;
         pop($("cash").parentNode);
       });
     });
@@ -5078,6 +5103,19 @@ function network() {
               money(t.expense) +
               "/mo</span>",
           ) +
+          // Realistic: a timetable per line, or Auto to follow demand.
+          (has("timetables") && !viewing
+            ? '<div class="row tt"><span>' +
+              icon(clock) +
+              "</span><b>" +
+              button("ttFast" + i, "−", "", every(l) <= choices(l)[0]) +
+              "<em>" +
+              +every(l).toFixed(1) +
+              " min</em>" +
+              button("ttSlow" + i, "+", "", every(l) >= choices(l).at(-1)) +
+              button("ttAuto" + i, "Auto", l.kept ? "" : "active") +
+              "</b></div>"
+            : "") +
           rushRows(t) +
           freightRow(l, t, i) +
           row(
@@ -5141,6 +5179,15 @@ function network() {
     };
     on("show" + i, () => map.focus(l.points));
     on("edit" + i, () => editLine(l));
+    if ($("ttFast" + i)) {
+      const set = (m) => {
+        holdAt(l, m);
+        refresh();
+      };
+      on("ttFast" + i, () => set(step(l, -1)));
+      on("ttSlow" + i, () => set(step(l, 1)));
+      on("ttAuto" + i, () => set(l.kept ? null : every(l)));
+    }
     if (r.stats[i].condition < 1)
       on("renew" + i, () => {
         const cost = renewCost(l, r.stats[i], s.month);
@@ -6949,6 +6996,8 @@ function dropBridges(site) {
   });
 }
 function panel() {
+  // Simple hides Expand and Stations; anything that points there opens Build.
+  if ((ui.tab === 2 && !has("districts")) || (ui.tab === 5 && !has("detail"))) ui.tab = 0;
   clearSurvey();
   ui.review = null;
   ui.cursor = null;
@@ -7866,6 +7915,8 @@ function gameMenu() {
   addEventListener("pointerdown", (e) => !box.hidden && !box.contains(e.target) && e.target.closest("#help") == null && close());
   document.body.insertAdjacentHTML("beforeend",'<div id="planning" role="region" aria-label="Regional planning" hidden></div>');
   on("gm-plan",()=>{close(); office();});
+  // Simple keeps to building and watching: no Regional planning office.
+  $("gm-plan").hidden = !has("detail");
   addEventListener("keydown",e=>{if(e.key==="Escape")closeOffice();});
   on("gm-guide", () => {
     close();
@@ -7952,6 +8003,9 @@ function setup() {
       button("tab" + i, icon(shapes[i]) + "<span>" + tabNames[i] + "</span>"),
     )
     .join("");
+  // Simple: no districts to unlock and no station design (modes.mjs).
+  if (!has("districts")) $("tab2").hidden = true;
+  if (!has("detail")) $("tab5").hidden = true;
   worksBadge();
   // The monthly net in the header opens the Money tab.
   const net = $("net").parentNode;
@@ -8164,6 +8218,7 @@ function setup() {
   });
   // Sandbox in and out: the header button and the guide's button.
   document.body.classList.toggle("sandbox", sandbox);
+  document.body.classList.toggle("simple", simple);
   document.body.classList.toggle("viewing", viewing);
   const swap = () => {
     save();

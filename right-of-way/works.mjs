@@ -3,6 +3,7 @@
 // Pure state logic, so node tests can run it without a map or a page.
 import { distance } from "./engine.mjs";
 import { tune } from "./settings.mjs";
+import { months as inMode } from "./modes.mjs";
 import { create } from "./lines.mjs";
 import { kindsOf, tidy } from "./depth.mjs";
 import { oldAlong, reuse } from "./corridors.mjs";
@@ -31,8 +32,9 @@ export function buildMonths(mode, method, km, streetStops = 0) {
       : typeof method === "number"
         ? method
         : (slower[method] ?? 1);
-  // Settings may speed construction up or slow it down (settings.mjs).
-  return Math.max(1, Math.round(Math.min(longest, m * k) * tune.time));
+  // Settings may speed construction up or slow it down (settings.mjs), and
+  // Simple mode builds in a short moment (modes.mjs).
+  return inMode(Math.max(1, Math.round(Math.min(longest, m * k) * tune.time)));
 }
 
 // How much slower than ground-level track a route's new legs build, weighted

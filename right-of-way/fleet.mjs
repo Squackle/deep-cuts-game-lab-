@@ -57,6 +57,29 @@ export const cycleOf = (times) => 2 * (times.at(-1) || 0) + 10;
 export const vehicles = (cycle, minutes) => Math.ceil(cycle / minutes);
 // Vehicles a line would run at its mode's standard service.
 export const standardFleet = (mode, cycle) => vehicles(cycle, standard[mode] ?? 15);
+// Timetables: the minutes between departures a player can hold a line at,
+// inside its range. A held line keeps them (l.kept, as Service in Regional
+// planning sets) until the player hands it back to the scaler.
+export const ladder = [2, 3, 4, 5, 6, 7.5, 8, 10, 12, 15, 20, 22.5, 30, 45, 60, 90];
+export const choices = (l) => {
+  const [lo, hi] = rangeOf(l);
+  return [...new Set([lo, ...ladder.filter((m) => m > lo && m < hi), hi])];
+};
+// The next choice more often (dir −1) or less often (dir +1) than now.
+export function step(l, dir) {
+  const list = choices(l),
+    now = every(l);
+  if (dir < 0) return list.filter((m) => m < now - 1e-9).at(-1) ?? now;
+  return list.find((m) => m > now + 1e-9) ?? now;
+}
+// Holds a line at `minutes` between departures; null follows demand again.
+export function holdAt(l, minutes) {
+  delete l.trial;
+  delete l.hold;
+  if (minutes == null) delete l.kept;
+  else (l.kept = true), (l.every = minutes);
+  return l;
+}
 export const capacity = (mode, minutes) =>
   Math.round(((seats[mode] * 16 * 120) / minutes) * 0.55);
 

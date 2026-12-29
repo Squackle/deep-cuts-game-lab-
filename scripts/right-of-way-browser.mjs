@@ -146,6 +146,83 @@ test("the plain address opens the menu: town, settings, then a new city there", 
   await page.close();
 });
 
+test("menu: Simple is picked for a first city and hides Expand; Realistic keeps it", async () => {
+  for (const mode of ["simple", "real"]) {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+    const errors = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    page.on("dialog", (d) => d.accept());
+    await page.goto(url);
+    await page.waitForSelector("#m-new");
+    assert.equal(await page.getAttribute('.mkind [data-mode="simple"]', "aria-checked"), "true");
+    await page.click('.mkind [data-mode="' + mode + '"]');
+    await Promise.all([page.waitForURL(/\?play$/), page.click("#m-new")]);
+    await ready(page);
+    const simple = mode === "simple";
+    assert.equal(await page.evaluate(() => document.body.classList.contains("simple")), simple);
+    assert.equal(await page.locator("#tab2").isVisible(), !simple, "Expand");
+    assert.equal(await page.locator("#tab5").isVisible(), !simple, "Stations");
+    assert.equal(await page.locator("#tab4").isVisible(), true, "Money stays");
+    // Settings stay in both modes.
+    await page.goto(url);
+    await page.waitForSelector("#m-continue");
+    await page.click("#m-gear");
+    assert.equal(await page.locator('[data-preset="hard"]').isEnabled(), true);
+    assert.deepEqual(errors, []);
+    await page.close();
+  }
+});
+
+test("Realistic: a line's timetable steps and Auto hands it back; Simple has none", async () => {
+  const line = { id: 1, color: 0, ...bus([south, downtown]) };
+  const { page, errors } = await open(save([line], { coached: true }));
+  await page.click("#tab1");
+  const before = await page.textContent(".row.tt em");
+  await page.click("#ttFast0");
+  await page.waitForFunction((key) => JSON.parse(localStorage.getItem(key)).lines[0].kept === true, KEY);
+  assert.notEqual(await page.textContent(".row.tt em"), before);
+  await page.click("#ttAuto0");
+  await page.waitForFunction((key) => !JSON.parse(localStorage.getItem(key)).lines[0].kept, KEY);
+  assert.equal(await page.getAttribute("#gm-plan", "hidden"), null, "Regional planning stays");
+  assert.deepEqual(errors, []);
+  await page.close();
+  const simple = await open(save([line], { coached: true, mode: "simple" }));
+  await simple.page.click("#tab1");
+  assert.equal(await simple.page.locator(".row.tt").count(), 0);
+  assert.notEqual(await simple.page.getAttribute("#gm-plan", "hidden"), null, "no Regional planning");
+  assert.deepEqual(simple.errors, []);
+  await simple.page.close();
+});
+
+test("Simple: finished construction opens as a line by itself", async () => {
+  const work = {
+    id: 1,
+    line: null,
+    ...bus([south, downtown]),
+    cost: 1,
+    km: 3,
+    start: 0,
+    months: 1,
+    done: 1,
+  };
+  const { page, errors } = await open(save([], { month: 0, mode: "simple", coached: true, works: [work], nextWork: 2 }));
+  assert.equal(await page.locator("#tab2").isVisible(), false);
+  await page.click("#sp2");
+  await page.waitForFunction(
+    (key) => JSON.parse(localStorage.getItem(key) || "{}").lines?.length === 1,
+    KEY,
+    { timeout: 30000 },
+  );
+  await page.click("#sp0");
+  const s = await saved(page);
+  assert.equal(s.works.length, 0);
+  assert.equal(s.lines[0].points.length, 2);
+  assert.equal(s.mode, "simple");
+  assert.ok(s.owned.length > 100, "every district is open");
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
 test("menu: the x deletes a drawn map and its saves; Reset clears everything after a yes", async () => {
   const page = await browser.newPage({ viewport: { width: 390, height: 800 } });
   const errors = [];
