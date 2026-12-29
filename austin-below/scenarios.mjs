@@ -1,5 +1,5 @@
 import { LOT, NEIGHBORHOODS } from './districts.mjs';
-import { inViewCorridor } from './city.mjs';
+import { bookValue, inViewCorridor } from './city.mjs';
 import { HOMES, eachUnit, floorsOf } from './units.mjs';
 import { worth } from './sandbox.mjs';
 
@@ -14,7 +14,9 @@ const starTowers = (stars, where = () => true) => state => towers(state).filter(
 export const MEASURES = {
   towers: state => towers(state).length,
   stars: state => towers(state).reduce((best, [, property]) => Math.max(best, property.operations.stars), 0),
-  net: state => Math.round(state.cash - state.debt),
+  // Equity gained at book value: cash less loans, plus land and towers at what they cost, less what
+  // you started with (a lot a scenario hands you counts nothing).
+  net: state => Math.round(state.cash - state.debt + bookValue(state) - (state.mode?.equity ?? 0)),
   // Net worth gained since the scenario began: cash plus what the towers are worth, less loans.
   gain: state => worth(state) - (state.mode?.startWorth ?? 0),
   refinanced: state => state.refinanced ?? 0,
@@ -41,27 +43,29 @@ export const MEASURES = {
 
 const goal = (measure, target, icon, name, below = false) => ({ measure, target, icon, name, below });
 
-// Each scenario: what you start with, how long you have, and three goals, one star each.
+// Each scenario: what you start with (start.cash: investors' equity in $k, EQUITY unless given; loans
+// come from the bank as you build), how long you have, and three goals, one star each. Money goals
+// count net worth gained: cash plus what your land and towers are worth, less loans.
 export const SCENARIOS = [
   { id: 'congress', name: 'First tower on Congress', icon: 'tower', months: 60, start: { own: ['congress'] },
-    goals: [goal('stars', 2, 'star', '2★ tower'), goal('refinanced', 1, 'debt', 'Refinance with a mortgage'), goal('gain', 5000, 'cash', '$5.00M richer')] },
+    goals: [goal('stars', 2, 'star', '2★ tower'), goal('refinanced', 1, 'debt', 'Refinance with a mortgage'), goal('gain', 50000, 'cash', '$50M richer')] },
   { id: 'seaholm', name: 'Seaholm mixed use', icon: 'condo', months: 48, start: { own: ['seaholm'] },
-    goals: [goal('kinds', 4, 'cutaway', '4 kinds of unit in one tower'), goal('stars', 3, 'star', '3★ tower'), goal('leased', 10, 'key', '10 floors filled')] },
+    goals: [goal('kinds', 4, 'cutaway', '4 kinds of unit in one tower'), goal('stars', 3, 'star', '3★ tower'), goal('leased', 25, 'key', '25 floors filled')] },
   { id: 'rainey', name: 'Rainey Street nights', icon: 'bed', months: 48, start: { own: ['rainey'] },
-    goals: [goal('hotel', 3, 'bed', '3 hotel floors'), goal('retail', 2, 'shop', '2 shop floors'), goal('gain', 5000, 'cash', '$5.00M richer')] },
-  { id: 'corridor', name: 'Capitol view corridor', icon: 'view', months: 60, start: { own: ['congress', 'plaza'], portfolio: true },
-    goals: [goal('corridorTowers', 3, 'view', '3 towers on Congress'), goal('corridorStars3', 2, 'star', '2 of them at 3★'), goal('leased', 14, 'key', '14 floors filled')] },
+    goals: [goal('hotel', 8, 'bed', '8 hotel floors'), goal('retail', 2, 'shop', '2 shop floors'), goal('gain', 50000, 'cash', '$50M richer')] },
+  { id: 'corridor', name: 'Capitol view corridor', icon: 'view', months: 60, start: { own: ['congress', 'plaza'], portfolio: true, cash: 500000 },
+    goals: [goal('corridorTowers', 3, 'view', '3 towers on Congress'), goal('corridorStars3', 2, 'star', '2 of them at 3★'), goal('leased', 35, 'key', '35 floors filled')] },
   { id: 'housing', name: 'Housing crunch', icon: 'home', months: 48, start: { month: 24 },
-    goals: [goal('residents', 10, 'home', '10 floors of homes'), goal('affordable', 3, 'affordable', '3 affordable floors'), goal('stars', 3, 'star', '3★ tower')] },
-  { id: 'rates', name: 'Rate shock', icon: 'trend', months: 48, start: { rateBump: .006, bumpFrom: 12 },
-    goals: [goal('months', 47, 'calendar', 'Stay open 4 years'), goal('towers', 2, 'tower', '2 towers'), goal('gain', 1000, 'cash', '$1.00M richer')] },
-  { id: 'rivals', name: 'Rival developers', icon: 'demolish', months: 72, start: { rivalEvery: 2, maxRivals: 14 },
+    goals: [goal('residents', 25, 'home', '25 floors of homes'), goal('affordable', 8, 'affordable', '8 affordable floors'), goal('stars', 3, 'star', '3★ tower')] },
+  { id: 'rates', name: 'Rate shock', icon: 'trend', months: 48, start: { rateBump: .003, bumpFrom: 12 },
+    goals: [goal('months', 47, 'calendar', 'Stay open 4 years'), goal('towers', 2, 'tower', '2 towers'), goal('gain', 20000, 'cash', '$20M richer')] },
+  { id: 'rivals', name: 'Rival developers', icon: 'demolish', months: 72, start: { rivalEvery: 2, maxRivals: 14, cash: 1000000 },
     goals: [goal('towers', 3, 'tower', '3 towers'), goal('boughtOut', 2, 'demolish', 'Buy out 2 rivals'), goal('stars', 4, 'star', '4★ tower')] },
-  { id: 'campus', name: 'Campus edge', icon: 'students', months: 60, start: { own: ['drag'] },
-    goals: [goal('students', 6, 'students', '6 student floors'), goal('campusTowers', 2, 'tower', '2 towers by campus'), goal('trips', 300, 'people', '300 metro trips')] },
-  { id: 'station', name: 'Station deal', icon: 'station', months: 48, start: { own: ['republic'], metro: true },
+  { id: 'campus', name: 'Campus edge', icon: 'students', months: 60, start: { own: ['drag'], cash: 400000 },
+    goals: [goal('students', 15, 'students', '15 student floors'), goal('campusTowers', 2, 'tower', '2 towers by campus'), goal('trips', 300, 'people', '300 metro trips')] },
+  { id: 'station', name: 'Station deal', icon: 'station', months: 48, start: { own: ['republic'], metro: true, cash: 400000 },
     goals: [goal('stationTowers', 1, 'station', 'Station inside a tower'), goal('longestLine', 3, 'rail', 'A line with 3 stops'), goal('trips', 500, 'people', '500 metro trips')] },
-  { id: 'network', name: 'Downtown network', icon: 'rail', months: 120, start: { cash: 60000 },
+  { id: 'network', name: 'Downtown network', icon: 'rail', months: 120, start: { cash: 1000000 },
     goals: [goal('towers', 5, 'tower', '5 towers'), goal('lines', 3, 'rail', '3 metro lines'), goal('stars4', 3, 'star', '3 towers at 4★')] },
 ];
 
@@ -73,7 +77,8 @@ export function zoneName(id) {
 
 export function goalMet(state, item) {
   const value = MEASURES[item.measure](state);
-  return item.below ? value <= item.target : value >= item.target;
+  // A goal to stay under a number counts once you have a tower, not by paying back an unspent loan.
+  return item.below ? value <= item.target && MEASURES.towers(state) > 0 : value >= item.target;
 }
 
 // Goals stay met once reached. The run ends when all three are met or time runs out.

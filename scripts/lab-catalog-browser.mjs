@@ -97,13 +97,16 @@ for (const [name, width, height, mobile] of [
       await page.getByText("1.0", { exact: true }).waitFor();
       assert.equal(await page.locator("#debt").textContent(), "$0k", "a new company starts on investors' cash");
       const button = name => page.getByRole("button", { name, exact: true });
+      // A block is several parcels; this buys every one still for sale.
+      const buyBlock = () => page.getByRole("button", { name: /^Buy (all \d+ parcels|the block)$/ });
       await button("Fit map").click();
       const city = page.locator("#city");
       // The map is real downtown Austin, so lots are found by name and reached with the keyboard cursor.
       const places = await page.evaluate(async () => {
         const { LOT, PARCELS } = await import("/austin-below/districts.mjs");
         const seaholm = LOT.seaholm;
-        const east = PARCELS.filter(lot => lot.y === seaholm.y && lot.x >= seaholm.x + 4 && lot.x <= seaholm.x + 6 && !lot.featured)
+        // Far enough east that riding beats walking (a metro hop of 3 blocks never does).
+        const east = PARCELS.filter(lot => lot.y === seaholm.y && lot.x >= seaholm.x + 5 && lot.x <= seaholm.x + 7 && !lot.featured)
           .sort((a, b) => a.cost + (a.existing?.removal ?? 0) - b.cost - (b.existing?.removal ?? 0))[0];
         const at = lot => ({ x: lot.x, y: lot.y, name: lot.name, standing: Boolean(lot.existing) });
         return { seaholm: at(seaholm), west: at(LOT["ut-west"]), congress: at(LOT.congress), east: at(east) };
@@ -123,9 +126,11 @@ for (const [name, width, height, mobile] of [
       };
       const between = { x: Math.round((places.seaholm.x + places.east.x) / 2), y: places.seaholm.y };
 
+      // Arrow keys follow the turned view, so turn back before steering the cursor by map direction.
       await button("Rotate right").click();
+      await button("Rotate left").click();
       await pick(places.west);
-      await button("Buy West Campus").waitFor();
+      await buyBlock().waitFor();
       await button("Close selected parcel").click();
       await button("Fit map").click();
       await button("Zoom in").click();
@@ -135,8 +140,8 @@ for (const [name, width, height, mobile] of [
       await button("Stations").click();
       await page.getByText(/Metro permit · 0\/2★/).waitFor();
       await pick(places.seaholm);
-      await button("Buy Seaholm").click();
-      await button("Compact tower · up to 5 floors").click();
+      await buyBlock().click();
+      await button("Compact tower · up to 12 floors").click();
       await page.getByRole("heading", { name: "Seaholm Tower", exact: true }).waitFor();
 
       await button("Add a floor of apartments").click();
@@ -154,7 +159,7 @@ for (const [name, width, height, mobile] of [
           const tower = save.holdings.seaholm;
           Object.assign(tower, { ready: 0, built: tower.floors.length, work: 0, permitted: true });
           tower.operations.leads = { apartments: 9, offices: 9, retail: 9, hotel: 9, condos: 9, affordable: 9 };
-          save.cash = Math.max(save.cash, 200000);
+          save.cash = Math.max(save.cash, 2000000);
           localStorage.setItem(key, JSON.stringify(save));
         });
         await page.goto(origin + "/austin-below/");
@@ -172,12 +177,14 @@ for (const [name, width, height, mobile] of [
       await button("Add a floor of offices").click();
       await button("Building manager").click();
       await button("Hire building manager").click();
-      await button("Maintenance budget $160k").click();
+      await button("Maintenance budget $800k").click();
 
       await button("Build floor").click();
       await button("Add a floor of retail").click();
-      await button("Add a floor of offices").click();
-      await button("Add a floor of apartments").click();
+      // A 2★ tower has ten floors: the roof orders five at a tap, then what is left up to its 12.
+      await button("Floors per tap: 1").click();
+      await button("Add 5 floors of offices").click();
+      await button("Add 4 floors of apartments").click();
       await button("Tower utilities").click();
       await button("Add power").click();
       await button("Add water").click();
@@ -205,7 +212,7 @@ for (const [name, width, height, mobile] of [
       await button("Open station tools at this tower").click();
       await button("Build street entrance").click();
       await pick(places.east);
-      await button(`Buy ${places.east.name}`).click();
+      await buyBlock().click();
       if (places.east.standing) await button("Demolish existing building").click();
       await button("Build street entrance").click();
       await button("Basement 1").click();

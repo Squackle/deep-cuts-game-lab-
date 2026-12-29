@@ -106,7 +106,9 @@ export function share(property, item) {
 
 // Floors' worth of units that pass a test: two half-floor shops count as one shop floor.
 export function floorsOf(property, test) {
-  return eachUnit(property).reduce((sum, { item }) => sum + (test(item) ? share(property, item) : 0), 0);
+  let sum = 0;
+  for (const shell of property?.floors ?? []) for (const item of unitsOn(shell)) sum += test(item) ? share(property, item) : 0;
+  return sum;
 }
 
 export function kindsOn(floor) {
@@ -125,8 +127,9 @@ export const sameRef = (a, b) => a && b && a.floor === b.floor && a.unit === b.u
 // A bare floor (slab, skin, core and risers) costs the same whatever goes in it; each unit pays its
 // share of the rest of a floor's price as fit-out. A floor filled with one kind costs what a
 // one-use floor of that kind did.
-export const SHELL = 2000;
-export const shellPrice = footprint => Math.round(SHELL * FOOTPRINTS[footprint].scale / 10) * 10;
+// SHELL is per PLATE m², like FLOORS' prices: about a third of a finished floor.
+export const SHELL = 5500;
+export const shellPrice = footprint => Math.round(SHELL * FOOTPRINTS[footprint].scale / 50) * 50;
 export const unitPrice = (footprint, type, w) =>
   Math.max(5, Math.round((FLOORS[type].price - SHELL) * FOOTPRINTS[footprint].scale * w / slotsOf(footprint) / 5) * 5);
 export const floorCost = (footprint, floor) =>

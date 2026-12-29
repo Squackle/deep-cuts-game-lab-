@@ -56,7 +56,8 @@ test('drivers use many road routes and spend time parked at matching station bay
 
 test('every dry block is buyable except civic grounds, with demolition required where real buildings stand', () => {
   for (const cell of MAP.cells) assert.equal(Boolean(parcelAt(cell.x, cell.y)), !cell.civic);
-  assert.equal(parcelAt(0, MAP.height - 1), undefined, 'the lake is not for sale');
+  const lakeRow = MAP.rows.indexOf('Cesar Chavez') + 1;
+  assert.equal(parcelAt(Math.floor(MAP.width / 2), lakeRow), undefined, 'the lake is not for sale');
   const state = newSandbox();
   const vacant = PARCELS.find(lot => !lot.existing);
   const occupied = PARCELS.find(lot => lot.existing && lot.existing.floors <= 3 && !lot.featured);
@@ -69,7 +70,7 @@ test('every dry block is buyable except civic grounds, with demolition required 
   assert.match(quoteBuild(state, occupied.id, 'tower', 'compact').reason, /Remove/);
   const initial = state.cash;
   const removal = demolitionPrice(state, occupied.id);
-  assert.ok(removal >= occupied.existing.removal * 3.9, 'clearing a real block costs real money');
+  assert.ok(removal === occupied.existing.removal && removal >= 500, 'clearing a real block costs real money, by its floor space');
   assert.equal(buildOnLot(state, occupied.id, 'demolish').ok, true);
   assert.equal(state.cash, initial - removal);
   assert.equal(buildOnLot(state, occupied.id, 'demolish').ok, false);

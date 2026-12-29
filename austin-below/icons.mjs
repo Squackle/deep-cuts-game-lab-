@@ -18,6 +18,7 @@ const art = {
   water: '<path d="M12 3c3 5 7 8 7 12a7 7 0 0 1-14 0c0-4 4-7 7-12Zm-3 12c0 2 1 3 3 3"/>',
   lift: '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M12 3v18m-5-8 2-2m6 2 2 2"/>',
   station: '<rect x="5" y="3" width="14" height="15" rx="4"/><path d="M5 12h14M8 21l2-3m6 3-2-3M9 15h.01m6 0h.01M12 4v7"/>',
+  addStop: '<rect x="3" y="6" width="12" height="12" rx="3"/><path d="M3 12h12M6 21l2-3m4 3-2-3M19 3v6m-3-3h6"/>',
   entrance: '<path d="M3 20h18M5 20V6h14v14M9 17l2-3h2l2-3h3"/>',
   concourse: '<path d="m3 9 9-5 9 5-9 5-9-5Zm0 5 9 5 9-5"/>',
   platformX: '<path d="M3 8h18M3 16h18M6 6v12m6-12v12m6-12v12"/>',

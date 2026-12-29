@@ -1,13 +1,14 @@
-import { COLORS, FLOORS, FOOTPRINTS, HEIGHT, LOT, NEIGHBORHOODS, WIDTH, coord, parcelAt } from './districts.mjs';
-import { borrowLoan, buildBridge, buildOnLot, connectTrack, ledger, partnerDeal, portfolio, quotePartnerDeal, quoteSell, refiQuote, refinance, sellLot, worth, loadSandbox, newSandbox, newScenario, orthogonal, parsePlatform,
-  platformFor, platformKey, quoteBridge, quoteBuild, quoteTrack, railPath, siteNeedsClearing, tickSandbox, towerProgress, towerUse, updateProgress } from './sandbox.mjs';
+import { COLORS, FLOORS, FOOTPRINTS, HEIGHT, LOT, NEIGHBORHOODS, WIDTH, coord, liftFloors, parcelAt } from './districts.mjs';
+import { addStop, borrowLoan, buildBridge, buildOnLot, connectTrack, ledger, partnerDeal, portfolio, quotePartnerDeal, quoteSell, refiQuote, refinance, sellLot, worth,
+  loadSandbox, newSandbox, newScenario, orthogonal, parsePlatform, platformFor, platformKey, quoteAddStop, quoteBridge, quoteBuild, quoteRemoveStop, quoteTrack, railPath,
+  removeStop, siteNeedsClearing, stopOptions, tickSandbox, towerProgress, towerUse, updateProgress } from './sandbox.mjs';
 import { createMap } from './city-map.mjs';
 import { icon } from './icons.mjs';
 import { operateTower } from './tower-ops.mjs';
 import { floorOpens } from './construction.mjs';
 import { LOANS, PARTNER, buyout, interestRate, loansOf, partnersOf, quoteBuyout, quoteLoan, quoteRepay, repay } from './finance.mjs';
 import { TENANTS } from './tenants.mjs';
-import { existingOf, inViewCorridor, market, marketTrend } from './city.mjs';
+import { BONUS_FEE_FLOORS, CORRIDOR_FLOORS, existingOf, inViewCorridor, market, marketTrend, ownedParcels, parcelsOf, removalCost } from './city.mjs';
 import { MEASURES, SCENARIOS, scenarioById } from './scenarios.mjs';
 import { AWARDS, newAwards } from './awards.mjs';
 import { play, setSound, soundOn } from './sounds.mjs';
@@ -29,14 +30,14 @@ let wiped = false;
 const writeJSON = (key, value) => { if (wiped) return; try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* Storage may be disabled. */ } };
 let campaign = readJSON(CAMPAIGN_KEY, {});
 let earned = readJSON(AWARDS_KEY, []);
-let sandboxSettings = { equity: 25000, rivals: 'normal', relaxed: false };
+let sandboxSettings = { equity: 250000, rivals: 'normal', relaxed: false };
 let lastStars = {};
 let shownResult = false;
 const TOOLS = ['select', 'parcel', 'tower', 'station', 'track', 'bridge'];
 
 const HELP = {
   select: 'Tap any lot or building to inspect it.',
-  parcel: 'Tap an empty lot or an existing building to see its price.',
+  parcel: 'Tap a block to see its parcels and prices.',
   tower: 'Pick an owned parcel to build a tower.',
   station: 'Pick a parcel for a station. Use B1–B3 to build underground.',
   track: 'Pick a platform. Tap to add bends or finish at another platform.',
@@ -63,6 +64,14 @@ let currentWarning = false;
 let selectionSignature = '';
 let networkSignature = '';
 let pointerPreview = null;
+// A new station near a line offers to join it: { id, lines }. Lines the player waved off stay quiet.
+let offer = null;
+let offerRail = null;
+const declined = new Set();
+// The line panel, picking a station to add to it, and a stop tapped once to take it off.
+let lineView = null;
+let stopPick = null;
+let armedStop = null;
 const pointers = new Map();
 let gesture = null;
 let accumulator = 0;
@@ -73,7 +82,13 @@ let shownMonth = state.month;
 let toastTimer = null;
 
 for (const element of all('[data-icon]')) element.innerHTML = icon(element.dataset.icon);
-const money = value => `${value < 0 ? '−' : ''}$${Math.abs(value) >= 1000 ? (Math.abs(value) / 1000).toFixed(2) + 'M' : Math.abs(value) + 'k'}`;
+// Money is kept in $k: $850k, $12.5M, $340M, $1.25B.
+const money = value => {
+  const size = Math.abs(Math.round(value));
+  const digits = n => n >= 100 ? 0 : n >= 10 ? 1 : 2;
+  const text = size >= 1e6 ? (size / 1e6).toFixed(2) + 'B' : size >= 1000 ? (size / 1000).toFixed(digits(size / 1000)) + 'M' : size + 'k';
+  return `${value < 0 ? '−' : ''}$${text}`;
+};
 const tower = createTowerInterface({
   city: returnCity, getState: () => state, build: finishBuild, operate, openStation: stationFromTower, money,
 });
@@ -171,6 +186,8 @@ function setTool(next) {
   }
   tool = next;
   clearDraft();
+  stopPick = null;
+  armedStop = null;
   if (tool === 'track' && !depth) setDepth(1, { quiet: true });
   if (['parcel', 'tower', 'bridge'].includes(tool) && depth) setDepth(0, { quiet: true });
   press('tool', tool);
@@ -181,21 +198,32 @@ function setTool(next) {
 
 function closeSelection() {
   selected = null;
+  offer = null;
+  lineView = null;
+  stopPick = null;
+  armedStop = null;
   clearDraft();
   announce(HELP[tool]);
   update();
 }
 
 function finishBuild(id, what, option) {
+  // What stood on the site, for the demolition's animation.
+  const standing = what === 'demolish' ? existingOf(state, id) : null;
   const purchased = buildOnLot(state, id, what, option);
   if (!purchased.ok) {
     if (tower.active()) tower.message(purchased.reason, true);
     else announce(purchased.reason, true);
     return;
   }
+  if (what === 'demolish') {
+    map.demolish(id, standing);
+    play('demolish');
+  }
   const lot = LOT[id];
   const messages = {
-    parcel: `${lot.name} purchased · ${money(purchased.price)}`,
+    parcel: state.holdings[id] ? `${lot.name} assembled · ${money(purchased.price)}` :
+      `Parcel bought · ${money(purchased.price)} · ${ownedParcels(state, id).length}/${parcelsOf(state, id).length}`,
     tower: `${FOOTPRINTS[option]?.name || 'Tower'} · permits and foundation until month ${state.holdings[id]?.ready}`,
     floor: `${option ? `Floor of ${FLOORS[option]?.name.toLowerCase()}` : 'Floor'} ordered · opens month ${floorOpens(state, state.holdings[id], state.holdings[id]?.floors.length - 1) ?? state.month}`,
     unit: `${UNITS[option?.type]?.names[UNITS[option?.type]?.sizes.indexOf(option?.w)] ?? 'Unit'} placed`,
@@ -210,12 +238,14 @@ function finishBuild(id, what, option) {
     platform: `B${option?.depth} platform ready for track`,
     parking: 'Station parking opened',
     demolish: 'Old building removed · Site ready for construction',
+    renovate: `Renovating · rents from month ${state.holdings[id]?.reno?.ready}`,
+    bonus: `Density bonus · +${BONUS_FEE_FLOORS} floors`,
     canopy: 'Covered entrance opened · Faster station access',
     elevator: 'Station elevator opened · Faster transfers',
     escalator: 'Escalators opened on this level',
     extension: 'Platform extended · More room for boarding',
   };
-  if (what === 'parcel' && tool !== 'station') setTool('tower');
+  if (what === 'parcel' && state.holdings[id] && tool !== 'station') setTool('tower');
   if (what === 'platform') {
     setTool('station');
     setDepth(option.depth, { quiet: true });
@@ -226,8 +256,66 @@ function finishBuild(id, what, option) {
   }
   if (tower.active()) tower.message(messages[what]);
   else announce(messages[what]);
+  if (['entrance', 'concourse', 'platform'].includes(what)) offerStops(id);
   updateProgress(state);
   save();
+  update();
+}
+
+const cost = value => value ? money(value) : '$0';
+
+// After station work, any line running past offers to stop there.
+function offerStops(id) {
+  const lines = stopOptions(state, id).map(item => item.line.id).filter(line => !declined.has(`${id}:${line}`));
+  offer = lines.length ? { id, lines } : null;
+  if (offer && !tower.active()) selected = id;
+}
+
+function joinLine(lineId, id) {
+  const result = addStop(state, lineId, id);
+  if (!result.ok) {
+    announce(result.reason, true);
+    update();
+    return;
+  }
+  if (offer?.id === id) offer.lines = offer.lines.filter(line => line !== lineId);
+  if (!offer?.lines.length) offer = null;
+  selected = id;
+  lineView = null;
+  pointerPreview = null;
+  play('lease');
+  setDepth(result.line.depth, { quiet: true });
+  announce(`${result.line.name} · ${result.line.stops.length} stops · ${cost(result.price)}`);
+  save();
+  update();
+}
+
+function dropStop(lineId, key) {
+  const result = removeStop(state, lineId, key);
+  armedStop = null;
+  if (!result.ok) announce(result.reason, true);
+  else {
+    announce(`${result.line.name} · ${result.line.stops.length} stops`);
+    save();
+  }
+  update();
+}
+
+function pickStop(pick) {
+  const line = state.lines[stopPick];
+  if (!pick.id || !state.stations[pick.id]) {
+    announce(`${line.name} · Pick a station`, true);
+    update();
+    return;
+  }
+  stopPick = null;
+  lineView = null;
+  pointerPreview = null;
+  selected = pick.id;
+  declined.delete(`${pick.id}:${line.id}`);
+  offer = { id: pick.id, lines: [line.id] };
+  const quote = quoteAddStop(state, line.id, pick.id);
+  announce(quote.reason || `${line.name} · ${LOT[pick.id].name}`, Boolean(quote.reason));
   update();
 }
 
@@ -300,6 +388,13 @@ function bridgePick(id) {
 }
 
 function choose(pick) {
+  if (stopPick !== null) {
+    pickStop(pick);
+    return;
+  }
+  lineView = null;
+  armedStop = null;
+  if (offer && offer.id !== pick.id) offer = null;
   if (tool === 'track') {
     trackPick(pick);
     return;
@@ -312,7 +407,7 @@ function choose(pick) {
   selected = id;
   if (tool === 'bridge') bridgePick(id);
   else if (!state.holdings[id]) announce(siteNeedsClearing(state, id) ?
-    'Occupied parcel · Clear the old building after you buy it.' : 'Use the parcel symbol to purchase this lot.');
+    'Buy every parcel, then clear the old buildings.' : 'Buy every parcel to build here.');
   else if (siteNeedsClearing(state, id)) announce('Remove the old building to open the site for construction.');
   else if (state.holdings[id].footprint && !depth && (tool === 'select' || tool === 'tower')) announce('Double-tap or use the cutaway icon to enter this tower.');
   else announce(HELP[tool]);
@@ -322,7 +417,12 @@ function choose(pick) {
 function preview(pick) {
   pointerPreview = null;
   hover = pick.id ?? null;
-  if (tool === 'track' && draft) {
+  if (stopPick !== null) {
+    if (pick.id && state.stations[pick.id]) {
+      const quote = quoteAddStop(state, stopPick, pick.id);
+      pointerPreview = { points: quote.route, valid: !quote.reason, hint: quote.reason || `${LOT[pick.id].name} · ${cost(quote.price)}` };
+    }
+  } else if (tool === 'track' && draft) {
     const key = pick.id ? platformKey(pick.id, depth) : null;
     if (key && key !== draft.origin && platformFor(state, key)) {
       const points = pathTo(key);
@@ -342,8 +442,14 @@ function preview(pick) {
   showMessage();
 }
 
-function control(name, glyph, fn, price = 0, unavailable = '') {
-  return { name, glyph, fn, price, unavailable };
+function control(name, glyph, fn, price = 0, unavailable = '', color = '') {
+  return { name, glyph, fn, price, unavailable, color };
+}
+
+// Lines this station could join at the level shown, unless the offer above already lists them.
+function joinControls(id) {
+  return stopOptions(state, id).filter(({ line }) => line.depth === depth && !(offer?.id === id && offer.lines.includes(line.id)))
+    .map(({ line, quote }) => control(`Add to ${line.name} Line`, 'addStop', () => joinLine(line.id, id), quote.price, quote.reason, COLORS[line.id]));
 }
 
 function buildControl(id, type, name, glyph, option = null) {
@@ -351,10 +457,24 @@ function buildControl(id, type, name, glyph, option = null) {
   return control(name, glyph, () => finishBuild(id, type, option), quote.price, quote.reason);
 }
 
+// A block's parcels: buy them all at once, or one at a time (the holdouts ask more as you go).
+const parcelGlyph = parcel => parcel.rival ? 'demolish' : parcel.floors >= 20 ? 'tower' : parcel.floors ? 'smallTower' : 'parking';
+function parcelControls(id) {
+  const parcels = parcelsOf(state, id);
+  const own = new Set(ownedParcels(state, id));
+  const left = parcels.length - own.size;
+  const all = buildControl(id, 'parcel', left > 1 ? `Buy all ${left} parcels` : 'Buy the block', 'parcel');
+  if (parcels.length < 2) return [all];
+  return [all, ...parcels.map((parcel, i) => {
+    const name = [parcel.name, `${Math.round(parcel.a).toLocaleString()} m²`, parcel.floors ? `${parcel.floors} fl` : ''].filter(Boolean).join(' · ');
+    return own.has(i) ? { ...control(`${name} · owned`, 'check', () => {}), active: true } : buildControl(id, 'parcel', name, parcelGlyph(parcel), i);
+  })];
+}
+
 function actionsFor(id) {
   const property = state.holdings[id];
   const station = state.stations[id];
-  if (!property) return [buildControl(id, 'parcel', `Buy ${LOT[id].name}`, 'parcel')];
+  if (!property) return parcelControls(id);
   if (siteNeedsClearing(state, id)) return [
     ...(property.reno ? [] : [buildControl(id, 'renovate', 'Renovate and rent it out', 'wrench')]),
     buildControl(id, 'demolish', 'Demolish existing building', 'demolish'),
@@ -380,9 +500,10 @@ function actionsFor(id) {
       buildControl(id, 'elevator', 'Build station elevator', 'lift'),
     ];
     const level = station.levels[depth];
-    if (!level) return [buildControl(id, 'concourse', `Build B${depth} concourse`, 'concourse', { depth })];
+    if (!level) return [buildControl(id, 'concourse', `Build B${depth} concourse`, 'concourse', { depth }), ...joinControls(id)];
     const escalator = buildControl(id, 'escalator', 'Build escalators', 'escalator', { depth });
     if (level.platform) return [
+      ...joinControls(id),
       control('Draw tunnel from this platform', 'rail', () => {
         setTool('track');
         trackPick({ id, cell: LOT[id] });
@@ -391,6 +512,7 @@ function actionsFor(id) {
       buildControl(id, 'extension', 'Extend platform', 'extension', { depth }),
     ];
     return [
+      ...joinControls(id),
       buildControl(id, 'platform', 'Build east–west platform', 'platformX', { depth, axis: 'x' }),
       buildControl(id, 'platform', 'Build north–south platform', 'platformY', { depth, axis: 'y' }),
       escalator,
@@ -408,10 +530,60 @@ function actionsFor(id) {
   ];
 }
 
+// The offer to join nearby lines: line, stops after, new tunnel blocks, price, Add and Not now.
+function offerRows(id) {
+  offerRail = null;
+  if (offer?.id !== id) return '';
+  return offer.lines.map(lineId => {
+    const line = state.lines[lineId];
+    const quote = quoteAddStop(state, lineId, id);
+    if (quote.reason === 'Already on this line') return '';
+    if (quote.reason && quote.reason !== 'Insufficient cash') {
+      return `<div class="stop-offer"><i style="background:${COLORS[lineId]}"></i><b>${line.name}</b><small>${quote.reason}</small>` +
+        `<button type="button" class="symbol" data-offer-skip="${lineId}" aria-label="Not now" title="Not now">${icon('close')}</button></div>`;
+    }
+    if (!offerRail && line.depth === depth) offerRail = { points: quote.route, valid: !quote.reason };
+    const name = `Add ${LOT[id].name} to ${line.name} Line · ${cost(quote.price)}${quote.reason ? ' · ' + quote.reason : ''}`;
+    return `<div class="stop-offer"><i style="background:${COLORS[lineId]}"></i><b>${line.name}</b>` +
+      `<span title="Stops">${icon('station')}${line.stops.length + 1}</span>` +
+      (quote.blocks ? `<span title="New tunnel blocks">${icon('rail')}+${quote.blocks}</span>` : '') +
+      `<button type="button" class="action${quote.reason ? ' unavailable' : ''}" data-offer-add="${lineId}" aria-label="${name}" title="${name}">${icon('addStop')}<span>${cost(quote.price)}</span></button>` +
+      `<button type="button" class="symbol" data-offer-skip="${lineId}" aria-label="Not now" title="Not now">${icon('close')}</button></div>`;
+  }).join('');
+}
+
+// The line panel: its stops (tap twice to take one off) and a button to add a station.
+function renderLine(element) {
+  const line = state.lines[lineView];
+  const full = Math.round(Math.min(1.5, line.load ?? 0) * 100);
+  const stops = line.stops.map(key => {
+    const { id } = parsePlatform(key);
+    const quote = quoteRemoveStop(state, line.id, key);
+    const armed = armedStop === key;
+    const name = `${LOT[id].name}${quote.reason ? ' · ' + quote.reason : armed ? ' · tap again to remove' : ' · remove stop'}`;
+    return `<button type="button" class="stop-chip${armed ? ' armed' : ''}${quote.reason ? ' unavailable' : ''}" data-stop="${key}" aria-label="${name}" title="${name}">${LOT[id].name}${armed ? icon('minus') : ''}</button>`;
+  }).join('');
+  const signature = JSON.stringify(['line', line.id, line.stops, full, armedStop, stopPick]);
+  if (selectionSignature === signature) return;
+  selectionSignature = signature;
+  element.innerHTML = `<header><i class="line-dot" style="background:${COLORS[line.id]}"></i><h2>${line.name}</h2>` +
+    `<small>B${line.depth} · ${line.length} bl · ${full}%</small><button type="button" class="symbol close" aria-label="Close line">${icon('close')}</button></header>` +
+    `<div class="stop-list">${stops}<button type="button" class="action${stopPick === line.id ? ' active' : ''}" data-line-add aria-label="Add a stop" title="Add a stop">${icon('addStop')}</button></div>`;
+}
+
 function renderSelection() {
   const element = $('selection');
-  element.hidden = !selected;
-  if (!selected) return;
+  if (lineView !== null && !state.lines[lineView]) lineView = null;
+  element.hidden = !selected && lineView === null;
+  if (lineView !== null) {
+    offerRail = null;
+    renderLine(element);
+    return;
+  }
+  if (!selected) {
+    offerRail = null;
+    return;
+  }
   const lot = LOT[selected];
   const property = state.holdings[selected];
   const stats = towerUse(state, selected);
@@ -420,25 +592,28 @@ function renderSelection() {
   const stat = property?.footprint ? [
     ['home', stats.homes, 'Residents'], ['briefcase', stats.jobs, 'Jobs'],
     ['shop', stats.retail, 'Open shops'], ['power', property.power, 'Powered floors'],
-    ['water', property.water, 'Watered floors'], ['lift', property.lift * 3, 'Floors served by lifts'],
+    ['water', property.water, 'Watered floors'], ['lift', liftFloors(property), 'Floors served by lifts'],
   ] : siteNeedsClearing(state, selected) ? [
     ...(existingOf(state, selected).floors ? [['tower', existingOf(state, selected).floors, 'Floors of the tallest building']] : []),
     ['people', existingOf(state, selected).occupants, existingOf(state, selected).rival ? 'Rival tower occupants' : 'Existing occupants'],
-    ['demolish', money(existingOf(state, selected).removal), 'Demolition cost'],
+    ['demolish', money(removalCost(state, selected)), 'Demolition cost'],
   ] : property ? [] : [
+    ['parcel', `${ownedParcels(state, selected).length}/${parcelsOf(state, selected).length}`, 'Parcels owned'],
     ['home', Math.round(lot.demand[0] * 100) + '%', 'Apartment demand'],
     ['briefcase', Math.round(lot.demand[1] * 100) + '%', 'Office demand'],
     ['shop', Math.round(lot.demand[2] * 100) + '%', 'Retail demand'],
-    ...(inViewCorridor(selected) ? [['view', '8 fl', 'Capitol view corridor · 8 floors max']] : []),
+    ...(inViewCorridor(selected) ? [['view', `${CORRIDOR_FLOORS} fl`, `Capitol view corridor · ${CORRIDOR_FLOORS} floors max`]] : []),
   ];
   const meta = [district.name, depth ? `B${depth}` : '', property?.footprint ? `${stats.open}/${property.floors.length} fl` : ''].filter(Boolean).join(' · ');
-  const signature = JSON.stringify([selected, meta, stat, nextAction.map(action => [action.name, action.price, action.unavailable])]);
+  const offered = offerRows(selected);
+  const signature = JSON.stringify([selected, meta, stat, offered, nextAction.map(action => [action.name, action.price, action.unavailable])]);
   if (selectionSignature === signature) return;
   selectionSignature = signature;
   element.innerHTML = `<header><h2>${lot.name}</h2><small>${meta}</small><button type="button" class="symbol close" aria-label="Close selected parcel">${icon('close')}</button></header>` +
     (stat.length ? `<div class="parcel-metrics">${stat.map(([glyph, value, name]) => `<span title="${name}" aria-label="${name} ${value}">${icon(glyph)}${value}</span>`).join('')}</div>` : '') +
+    offered +
     (nextAction.length ? `<div class="actions">${nextAction.map((action, index) =>
-      `<button class="action${action.unavailable ? ' unavailable' : ''}" type="button" data-action="${index}" aria-label="${action.name}" title="${action.name}${action.unavailable ? ' · ' + action.unavailable : ''}">${icon(action.glyph)}${action.price ? `<span>${money(action.price)}</span>` : ''}</button>`
+      `<button class="action${action.unavailable ? ' unavailable' : ''}${action.active ? ' active' : ''}" type="button" data-action="${index}" aria-label="${action.name}" title="${action.name}${action.unavailable ? ' · ' + action.unavailable : ''}"${action.color ? ` style="color:${action.color}"` : ''}>${icon(action.glyph)}${action.price ? `<span>${money(action.price)}</span>` : ''}</button>`
     ).join('')}</div>` : '');
 }
 
@@ -459,7 +634,7 @@ function update() {
   const hud = `${state.trips} metro trips · ${state.transfers} transfers · ${state.bridgeTrips} skybridge trips`;
   $('trips').parentElement.title = hud;
   // Downtown's street grid is turned 18° from true north.
-  $('compass-north').style.transform = `rotate(${-63 + 90 * map.camera.quarter}deg)`;
+  $('compass-north').style.transform = `rotate(${map.north().toFixed(1)}deg)`;
   for (const button of all('[data-tool="station"], [data-tool="track"]')) {
     button.classList.toggle('locked', !state.progress.metro);
   }
@@ -647,7 +822,7 @@ function renderMenu() {
   $('menu').innerHTML =
     `<h3>${icon('star')} Campaign <small>${Object.values(campaign).reduce((sum, stars) => sum + stars, 0)}/30</small></h3><div class="scenarios">${scenarios}</div>` +
     `<h3>${icon('cutaway')} Sandbox</h3><div class="settings">` +
-      `<div>${icon('cash')}${choice('equity', 15000, '$15M')}${choice('equity', 25000, '$25M')}${choice('equity', 40000, '$40M')}</div>` +
+      `<div>${icon('cash')}${choice('equity', 150000, '$150M')}${choice('equity', 250000, '$250M')}${choice('equity', 400000, '$400M')}</div>` +
       `<div>${icon('demolish')}${choice('rivals', 'off', 'No rivals')}${choice('rivals', 'normal', 'Rivals')}${choice('rivals', 'many', 'Many')}</div>` +
       `<div>${icon('smile')}${choice('relaxed', false, 'Bank can foreclose')}${choice('relaxed', true, 'Relaxed')}</div>` +
       `<div><button type="button" class="chip start" id="restart">${icon('plus')}New sandbox</button>${resume}</div></div>` +
@@ -740,23 +915,71 @@ function showOver() {
 }
 
 function cameraMove(command) {
-  if (command === 'left' || command === 'right') map.rotate(command === 'left' ? -1 : 1);
+  if (command === 'left' || command === 'right') {
+    map.rotate(command === 'left' ? -1 : 1);
+    rotated();
+  }
   if (command === 'in' || command === 'out') map.zoom(command === 'in' ? 1.27 : 1 / 1.27);
   if (command === 'reset') map.reset();
   update();
 }
 
+// The rotate buttons glow until the player has turned the map once.
+function rotated() {
+  document.querySelector('.camera')?.classList.remove('hint');
+  try {
+    localStorage.setItem('austin-below:rotated', '1');
+  } catch {}
+}
+try {
+  if (!localStorage.getItem('austin-below:rotated')) document.querySelector('.camera')?.classList.add('hint');
+} catch {}
+
 $('selection').addEventListener('click', event => {
   if (event.target.closest('.close')) closeSelection();
   const action = event.target.closest('[data-action]');
   if (action) nextAction[Number(action.dataset.action)]?.fn();
+  const add = event.target.closest('[data-offer-add]');
+  if (add && offer) joinLine(Number(add.dataset.offerAdd), offer.id);
+  const skip = event.target.closest('[data-offer-skip]');
+  if (skip && offer) {
+    declined.add(`${offer.id}:${skip.dataset.offerSkip}`);
+    offer.lines = offer.lines.filter(line => line !== Number(skip.dataset.offerSkip));
+    if (!offer.lines.length) offer = null;
+    update();
+  }
+  const stop = event.target.closest('[data-stop]');
+  if (stop && lineView !== null) {
+    if (armedStop === stop.dataset.stop) dropStop(lineView, stop.dataset.stop);
+    else {
+      armedStop = stop.dataset.stop;
+      const reason = quoteRemoveStop(state, lineView, armedStop).reason;
+      if (reason) armedStop = null;
+      announce(reason || `${LOT[parsePlatform(stop.dataset.stop).id].name} · Tap again to remove`, Boolean(reason));
+      update();
+    }
+  }
+  if (event.target.closest('[data-line-add]') && lineView !== null) {
+    stopPick = stopPick === lineView ? null : lineView;
+    armedStop = null;
+    if (stopPick !== null) setDepth(state.lines[stopPick].depth, { quiet: true });
+    announce(stopPick !== null ? `${state.lines[stopPick].name} · Pick a station` : HELP[tool]);
+    update();
+  }
 });
 $('network').addEventListener('click', event => {
   const button = event.target.closest('[data-line]');
   if (!button) return;
   const line = state.lines[Number(button.dataset.line)];
+  const reopen = lineView === line.id;
+  selected = null;
+  offer = null;
+  armedStop = null;
+  stopPick = null;
+  lineView = reopen ? null : line.id;
   setDepth(line.depth);
   announce(`${line.name} Line · B${line.depth} · ${line.stops.length} stations`);
+  update();
 });
 for (const button of all('[data-tool]')) button.addEventListener('click', () => setTool(button.dataset.tool));
 for (const button of all('[data-depth]')) button.addEventListener('click', () => setDepth(Number(button.dataset.depth)));
@@ -850,7 +1073,10 @@ canvas.addEventListener('pointerdown', event => {
   pointers.set(event.pointerId, point);
   canvas.setPointerCapture(event.pointerId);
   if (pointers.size === 1) gesture = { start: point, moved: false };
-  else if (pointers.size === 2 && gesture) gesture.moved = true;
+  else if (pointers.size === 2 && gesture) {
+    gesture.moved = true;
+    gesture.twist = 0;
+  }
 });
 
 canvas.addEventListener('pointermove', event => {
@@ -866,6 +1092,19 @@ canvas.addEventListener('pointermove', event => {
     const after = midpoint(point, other);
     map.pan(after.x - before.x, after.y - before.y);
     map.zoom(span(point, other) / Math.max(1, span(previous, other)), after.x, after.y);
+    // A two-finger twist turns the map a quarter at a time.
+    if (gesture) {
+      let turn = Math.atan2(point.y - other.y, point.x - other.x) - Math.atan2(previous.y - other.y, previous.x - other.x);
+      if (turn > Math.PI) turn -= 2 * Math.PI;
+      if (turn < -Math.PI) turn += 2 * Math.PI;
+      gesture.twist = (gesture.twist ?? 0) + turn;
+      if (Math.abs(gesture.twist) > .75) {
+        map.rotate(gesture.twist > 0 ? 1 : -1);
+        rotated();
+        gesture.twist = 0;
+        update();
+      }
+    }
   } else if (pointers.size === 1 && gesture) {
     if (span(point, gesture.start) > 7) gesture.moved = true;
     if (gesture.moved) {
@@ -883,7 +1122,8 @@ function endPointer(event, cancelled) {
   canvas.classList.remove('grabbing');
   if (!cancelled && gesture && !gesture.moved) {
     const point = at(event);
-    const picked = map.pick(point.x, point.y, depth);
+    // A second tap on the same spot reaches the lot behind the tower in front.
+    const picked = map.pick(point.x, point.y, depth, { cycle: tool !== 'track' });
     const now = performance.now();
     const canOpen = !depth && ['select', 'tower'].includes(tool) && state.holdings[picked.id]?.footprint;
     if (canOpen && lastMapTap?.id === picked.id && now - lastMapTap.time < 420 && span(point, lastMapTap.point) < 36) {
@@ -928,8 +1168,10 @@ document.addEventListener('keydown', event => {
     event.preventDefault();
     keyboard ??= { x: LOT.congress.x, y: LOT.congress.y };
     if (shift) {
-      keyboard.x = Math.max(0, Math.min(WIDTH - 1, keyboard.x + shift[0]));
-      keyboard.y = Math.max(0, Math.min(HEIGHT - 1, keyboard.y + shift[1]));
+      // Arrows move the same way on screen whichever way the map is turned.
+      const [dx, dy] = [shift, [-shift[1], shift[0]], [-shift[0], -shift[1]], [shift[1], -shift[0]]][map.camera.quarter];
+      keyboard.x = Math.max(0, Math.min(WIDTH - 1, keyboard.x + dx));
+      keyboard.y = Math.max(0, Math.min(HEIGHT - 1, keyboard.y + dy));
     }
     const site = parcelAt(keyboard.x, keyboard.y)?.id;
     if (shift) preview({ id: site, cell: keyboard });
@@ -952,7 +1194,7 @@ function frame(now) {
   }
   if (tower.active()) tower.draw();
   else map.draw(state, { selected: bridgeOrigin ?? selected, depth, hover, keyboard, xray, land: tool === 'parcel', railOrigin: draft?.origin,
-    rail: pointerPreview?.points ?? draft?.points, railValid: pointerPreview?.valid ?? true });
+    rail: pointerPreview?.points ?? draft?.points ?? offerRail?.points, railValid: pointerPreview?.valid ?? offerRail?.valid ?? true });
   if (now - lastHud > 200) {
     lastHud = now;
     update();
@@ -966,7 +1208,8 @@ function frame(now) {
 
 press('speed', speed);
 updateProgress(state);
-if (matchMedia('(max-width: 600px)').matches) map.camera.zoom = 1.55;
+// Phones start closer in, by as much as the map has grown past its first 17 x 28 blocks.
+if (matchMedia('(max-width: 600px)').matches) map.camera.zoom = 1.55 * (WIDTH + HEIGHT) / 45;
 update();
 // ?tower=<lot> opens one of your towers straight away, for links and tests.
 const askedTower = new URLSearchParams(location.search).get('tower');

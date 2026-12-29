@@ -69,6 +69,9 @@ function skyColors(h) {
   });
 }
 
+// Floor bitmaps kept between frames before those far off screen are let go.
+const CACHE_FLOORS = 40;
+
 export function createTowerScene(canvas, options = {}) {
   const ctx = canvas.getContext('2d', { alpha: false });
   const now = options.now ?? (() => performance.now());
@@ -323,7 +326,9 @@ export function createTowerScene(canvas, options = {}) {
     const fp = FOOTPRINTS[property.footprint] ?? FOOTPRINTS.standard;
     const slots = fp.slots ?? 10;
     const half = wings(property.footprint)[0][1];
-    const lifts = Math.max(1, Math.min(6, property.lift | 0 || 1));
+    // A real-height tower has a lift bank for every 8 floors; the cutaway shows a few shafts of it,
+    // so the floors keep most of the width on a phone.
+    const lifts = Math.max(1, Math.min(width < 550 ? 3 : 4, property.lift | 0 || 1));
     const garage = clamp(property.garage | 0, 0, 3);
     const levels = station ? [1, 2, 3].filter(d => station.levels?.[d]) : [];
     const sd = levels.length ? levels[levels.length - 1] : 0;
@@ -1298,7 +1303,9 @@ export function createTowerScene(canvas, options = {}) {
     const span = sceneBottom - sceneTop;
     const reset = Math.round(span <= height ? -sceneTop + (height - span) / 2 :
       clamp(-sceneTop + 4, height * .62, height * .85));
-    bounds = { lo: Math.min(reset, height - sceneBottom), hi: Math.max(reset, -sceneTop), reset };
+    // Let the basements scroll up past the panel and tool bar that sit over the bottom of the view.
+    const below = Math.min(260, height * .4);
+    bounds = { lo: Math.min(reset, height - sceneBottom - below), hi: Math.max(reset, -sceneTop), reset };
     if (id !== lastTower) {
       lastTower = id;
       originY = reset;
@@ -1381,6 +1388,14 @@ export function createTowerScene(canvas, options = {}) {
         }
       }
       text(String(i + 1), g.bx0 - 4, y + fH * .55, '#c8d2bd99', Math.max(8, Math.round(fH * .18)), 'right', 700);
+    }
+    // A 70-storey tower would keep 70 floor bitmaps: keep only those near the view.
+    if (floorCache.size > CACHE_FLOORS) {
+      const near = i => {
+        const y = g.levelY(i + 1) - fH;
+        return y < viewBottom + fH * 8 && y + fH > viewTop - fH * 8;
+      };
+      for (const i of floorCache.keys()) if (!near(i)) floorCache.delete(i);
     }
     rect(g.bx0, roofY, 5, -roofY - lobbyH, '#9cae9b');
     rect(g.x1, roofY, 5, -roofY - lobbyH, '#96a898');

@@ -1,5 +1,5 @@
-import { FLOORS, LOT, NEIGHBORHOODS } from './districts.mjs';
-import { heightLimit } from './city.mjs';
+import { FLOORS, LOT, NEIGHBORHOODS, liftFloors } from './districts.mjs';
+import { BONUS_FEE_FLOORS, heightLimit } from './city.mjs';
 import { quoteBuild, towerProgress, towerUse } from './sandbox.mjs';
 import { AUTO, NEEDS, TENANTS, TERM, maxStars, needScores, offers, starChecks, towerFacts } from './tenants.mjs';
 import { MANAGER, MAX_GARAGE, garageSpaces, hourOf, leadsFor, leaseCount, quoteOperation, towerCosts } from './tower-ops.mjs';
@@ -34,6 +34,9 @@ export function createTowerInterface({ city, getState, build, operate, openStati
   let lastTargets = '';
   let lastLayout = '';
   let area = '';
+  // Floors added per tap: real towers go up by the dozen, so the roof builds 1, 5 or 10 at once.
+  const BATCHES = [1, 5, 10];
+  let batch = 1;
 
   function towerAction(name, glyph, type, option, construction = false) {
     const state = getState();
@@ -171,11 +174,28 @@ export function createTowerInterface({ city, getState, build, operate, openStati
     if (panel === 'build') {
       const rising = property.ready > state.month ? ` · ${icon('crane')} month ${property.ready}` :
         builtFloors(property) < property.floors.length ? ` · ${icon('crane')} ${builtFloors(property)}/${property.floors.length}` : '';
-      const empty = { ...towerAction('Add an empty floor', 'cutaway', 'floor', null, true), caption: null };
+      // Real towers go up by the dozen: each tap orders 1, 5 or 10 floors.
+      const room = Math.max(1, Math.min(batch, heightLimit(state, lotId) - property.floors.length));
+      const floors = (name, glyph, type) => {
+        const action = towerAction(name, glyph, 'floor', type, true);
+        return { ...action, price: action.price * room, fn: () => {
+          for (let i = 0; i < room; i++) {
+            const before = getState().holdings[lotId].floors.length;
+            build(lotId, 'floor', type);
+            if (getState().holdings[lotId].floors.length === before) break;
+          }
+        } };
+      };
+      const many = room > 1 ? `${room} floors` : 'a floor';
+      const empty = floors(`Add ${room > 1 ? `${room} empty floors` : 'an empty floor'}`, 'cutaway', null);
       empty.caption = money(empty.price);
       return ['Add floor', `${property.floors.length} / ${heightLimit(state, lotId)} floors · P${property.garage ?? 0}/${MAX_GARAGE}${rising}`, [
+        { name: `Floors per tap: ${batch}`, glyph: 'plus', caption: `×${batch}`, active: batch > 1, fn: () => {
+          batch = BATCHES[(BATCHES.indexOf(batch) + 1) % BATCHES.length];
+          update();
+        } },
         empty,
-        ...KINDS.map(type => towerAction(`Add a floor of ${FLOORS[type].name.toLowerCase()}`, FLOORS[type].icon, 'floor', type, true)),
+        ...KINDS.map(type => floors(`Add ${many} of ${FLOORS[type].name.toLowerCase()}`, FLOORS[type].icon, type)),
         towerAction('Dig a garage level', 'parking', 'garage', null, true),
       ]];
     }
@@ -237,14 +257,14 @@ export function createTowerInterface({ city, getState, build, operate, openStati
       return [`${stars}★ → ${stars + 1}★`, `Rent ×${(.9 + .05 * (stars + 1)).toFixed(2)} at ${stars + 1}★`, [], checkList(starChecks(facts, stars + 1))];
     }
     if (panel === 'services') {
-      const coverage = Math.min(property.power, property.water, property.lift * 3);
+      const coverage = Math.min(property.power, property.water, liftFloors(property));
       const fails = property.operations.fails ?? 0;
       const ops = property.operations;
       return ['Utilities & upkeep', `${coverage} floors served · ${Math.round(ops.condition)}% condition · cars ${ops.drivers ?? 0}/${ops.cars ?? 0}${fails ? ` · ${fails}/3 failed inspections` : ''}`, [
         towerAction('Add power', 'power', 'power', null, true),
         towerAction('Add water', 'water', 'water', null, true),
         towerAction('Add elevator', 'lift', 'lift', null, true),
-        towerAction('Density bonus: one more floor of height for a fee', 'plus', 'bonus', null, true),
+        towerAction(`Density bonus: ${BONUS_FEE_FLOORS} more floors of height for a fee`, 'plus', 'bonus', null, true),
         towerAction('Repair building', 'wrench', 'repair'),
       ]];
     }

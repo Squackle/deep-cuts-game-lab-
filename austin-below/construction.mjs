@@ -1,9 +1,10 @@
 import { FOOTPRINTS, MONTH_SECONDS } from './districts.mjs';
 import { floorCost } from './units.mjs';
 
-// Towers go up the way Austin's do: months of permits, digging and foundation, then about a
-// floor a month (structure, skin and fit-out together). Floors open only once they're built.
-export const FLOOR_MONTHS = 1;
+// Towers go up the way Austin's do: months of permits, digging and foundation, then about two
+// floors a month (structure, skin and fit-out together: a 25-storey tower tops out and opens in
+// about a year, a 72-storey one in three). Floors open only once they're built.
+export const FLOOR_MONTHS = .5;
 
 export function builtFloors(property) {
   if (!property?.footprint) return 0;
@@ -71,5 +72,5 @@ export function tickConstruction(state, seconds) {
 export function floorOpens(state, property, index) {
   const next = nextFloorMonth(state, property);
   if (next === null || index < builtFloors(property)) return null;
-  return next + (index - builtFloors(property)) * FLOOR_MONTHS;
+  return Math.ceil(next + (index - builtFloors(property)) * FLOOR_MONTHS - 1e-9);
 }

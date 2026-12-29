@@ -5,7 +5,7 @@ import { heightLimit, rateCycle } from './city.mjs';
 import { floorsOf } from './units.mjs';
 export const STRIKES = 3;
 // Investors put in this much cash at the start. It is equity, not a loan.
-export const EQUITY = 25000;
+export const EQUITY = 250000;
 // Kept for older callers: a new company owes nothing.
 export const LOAN = 0;
 // What a stabilized tower sells for: a year of its net rent over the cap rate.
@@ -13,17 +13,17 @@ export const CAP_RATE = .0575;
 // Buyers pay less when rates are high: the cap rate moves with half the interest cycle.
 export const capRate = state => CAP_RATE + 6 * rateCycle(state);
 // An equity partner puts in cash for a share of net rent, and can be bought out at 1.5×.
-export const PARTNER = { amount: 10000, share: .1, most: 3, buyout: 1.5, credit: 40 };
+export const PARTNER = { amount: 100000, share: .1, most: 3, buyout: 1.5, credit: 40 };
 // A refinance is sized on one tower: up to 65% of its value, with its own rent covering payments 1.2×.
 
-// Five loans, each taken and repaid whole. rate is yearly; months is when the balance falls due;
+// Five loans, each taken and repaid whole, sized for downtown projects of $100M to $1B. rate is yearly; months is when the balance falls due;
 // amort is the months a payment schedule runs (0 = interest only). needs: what the bank wants to see.
 export const LOANS = {
-  small: { name: 'Bank loan', icon: 'cash', amount: 3000, rate: .085, months: 36, amort: 36, credit: 30, ltv: .65 },
-  build: { name: 'Construction loan', icon: 'crane', amount: 15000, rate: .075, months: 48, amort: 0, credit: 45, ltv: .65, needs: 'building' },
-  mortgage: { name: 'Mortgage', icon: 'home', amount: 20000, rate: .0625, months: 120, amort: 300, credit: 55, ltv: .65, dscr: 1.2, needs: 'stable', fixed: true },
-  tower: { name: 'Tower mortgage', icon: 'tower', amount: 50000, rate: .06, months: 120, amort: 360, credit: 65, ltv: .65, dscr: 1.2, needs: 'stable2', fixed: true },
-  bond: { name: 'Bond', icon: 'bank', amount: 150000, rate: .0575, months: 120, amort: 0, credit: 80, ltv: .6, dscr: 1.35, needs: 'stable3', fixed: true },
+  small: { name: 'Bank loan', icon: 'cash', amount: 30000, rate: .085, months: 36, amort: 36, credit: 30, ltv: .65 },
+  build: { name: 'Construction loan', icon: 'crane', amount: 150000, rate: .075, months: 48, amort: 0, credit: 45, ltv: .65, needs: 'building' },
+  mortgage: { name: 'Mortgage', icon: 'home', amount: 200000, rate: .0625, months: 120, amort: 300, credit: 55, ltv: .65, dscr: 1.2, needs: 'stable', fixed: true },
+  tower: { name: 'Tower mortgage', icon: 'tower', amount: 500000, rate: .06, months: 120, amort: 360, credit: 65, ltv: .65, dscr: 1.2, needs: 'stable2', fixed: true },
+  bond: { name: 'Bond', icon: 'bank', amount: 1500000, rate: .0575, months: 120, amort: 0, credit: 80, ltv: .6, dscr: 1.35, needs: 'stable3', fixed: true },
 };
 // Sized per tower from the towers list, not offered as a fixed amount.
 export const REFI = { name: 'Refinance', icon: 'swap', rate: .0625, months: 120, amort: 300, credit: 50, ltv: .65, dscr: 1.2, fixed: true };
@@ -113,7 +113,7 @@ export function quoteLoan(state, kind, book, sizing = null) {
   if (!product) return { reason: 'Choose a loan', amount: 0 };
   if (state.over) return { reason: 'The bank has closed your account', amount: 0 };
   const amount = sizing?.amount ?? product.amount;
-  if (kind === 'refi' && amount < 1000) return { reason: 'Too little value to borrow against', amount };
+  if (kind === 'refi' && amount < 10000) return { reason: 'Too little value to borrow against', amount };
   if (kind === 'refi' && loansOf(state).some(loan => loan.tower === sizing.tower)) return { reason: 'Already refinanced', amount };
   const towers = Object.values(state.holdings).filter(property => property.footprint);
   const ids = Object.keys(state.holdings).filter(id => state.holdings[id].footprint);
@@ -182,11 +182,13 @@ export function payLoans(state) {
   state.debt = totalDebt(state);
 }
 
-// Old saves had one loan on a five-year schedule; it becomes a bank loan with the same balance.
-export function migrateLoans(state) {
+// Old saves had one loan on a schedule (five years in 1.0, thirty on the real-money line of credit);
+// it becomes a bank loan with the same balance and schedule, due when the schedule ends or in ten years.
+export function migrateLoans(state, amort = 60) {
   if (Array.isArray(state.loans)) return;
   const debt = Math.max(0, Math.round(state.debt ?? 0));
-  state.loans = debt ? [{ id: 'loan-old', kind: 'small', balance: debt, taken: state.month ?? 1, due: (state.month ?? 1) + 60, amort: 60 }] : [];
+  const month = state.month ?? 1;
+  state.loans = debt ? [{ id: 'loan-old', kind: 'small', balance: debt, taken: month, due: month + Math.min(amort, 120), amort }] : [];
   state.debt = debt;
 }
 
@@ -236,7 +238,7 @@ export function refiSize(state, tower) {
   const rate = (REFI.rate + spread(state)) / 12 + rateCycle(state) + shockOf(state);
   const constant = rate / (1 - (1 + rate) ** -REFI.amort);
   const byRent = tower.noi / REFI.dscr / constant;
-  return Math.floor(Math.min(REFI.ltv * tower.value, byRent) / 500) * 500;
+  return Math.floor(Math.min(REFI.ltv * tower.value, byRent) / 5000) * 5000;
 }
 
 // Equity partners: cash now for a share of net rent, no payments when rent is thin.

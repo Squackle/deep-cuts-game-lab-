@@ -1,15 +1,20 @@
-import { FLOORS, FOOTPRINTS, MONTH_SECONDS } from './districts.mjs';
+import { FLOORS, FOOTPRINTS, MONTH_SECONDS, liftFloors } from './districts.mjs';
 import { demandAt, market } from './city.mjs';
 import { builtFloors } from './construction.mjs';
 import { AUTO, TENANTS, TERM, bestOffer, liftDelay, moodFor, needScores, newTenant, offers, rentFor, starsFor, towerFacts, transitScore } from './tenants.mjs';
-import { eachUnit, floorCost, share, unitAt } from './units.mjs';
+import { eachUnit, share, unitAt, unitPrice } from './units.mjs';
 
-export const MANAGER = { hire: 250, wage: 25, budgets: [0, 80, 160], leaseDelay: 8 };
-export const REPAIR = 40;
+// Money in $k: a management firm's setup fee and monthly fee, and a month's repair budgets.
+export const MANAGER = { hire: 500, wage: 90, budgets: [0, 400, 800], leaseDelay: 3 };
+// Units a first tower needs leased (with a manager turning a profit) before a second may go up.
+export const PORTFOLIO_LEASES = 8;
+export const REPAIR = 180;
+// Property tax: about 1% of the book value a year (Texas has no income tax and leans on this one).
+export const TAX = .0008;
 // Floors of each kind a downtown tower signs in a month at full demand. Apartments lease up
-// about a floor a month; offices take years to fill; condos sell over months; affordable homes
-// have waitlists.
-export const LEASE_UP = { apartments: 1, offices: .4, retail: .35, hotel: .6, condos: .5, affordable: 2 };
+// about two floors (25 to 30 homes) a month, so a 25-storey tower fills in a year or so; offices
+// take years to fill; condos sell over months; affordable homes have waitlists.
+export const LEASE_UP = { apartments: 2, offices: .8, retail: .7, hotel: 1.2, condos: 1, affordable: 4 };
 export const DAY = MONTH_SECONDS / 2;
 
 export function newOperations() {
@@ -33,7 +38,7 @@ export function rushOf(hour) {
 }
 
 export function servicedFloors(property) {
-  return Math.min(builtFloors(property), property.power, property.water, property.lift * 3);
+  return Math.min(builtFloors(property), property.power, property.water, liftFloors(property));
 }
 
 // Signed units on floors that have power, water and an elevator.
@@ -48,18 +53,19 @@ export function garageSpaces(property) {
   return Math.round((property.garage ?? 0) * FLOORS.parking.spaces * FOOTPRINTS[property.footprint].scale);
 }
 
-// Monthly running costs: Travis County property tax (about 1.2% of what the floor cost, a year) and upkeep on
-// every finished floor, leased or not, plus the lobby, security and any manager.
+// A month's running costs: building services for the lobby and each finished floor's area,
+// property tax on the book value (land and building) and the manager's fee.
 export function towerCosts(property) {
-  if (!property.footprint) return 2 + (property.reno ? property.reno.floors * RENO.upkeep : 0);
-  const scale = FOOTPRINTS[property.footprint].scale;
-  const built = property.floors.slice(0, builtFloors(property));
-  return Math.round(12 * scale + towerTax(property) + built.length * 4 * scale) + (property.operations?.manager ? MANAGER.wage : 0);
+  const type = FOOTPRINTS[property.footprint];
+  // A renovated low-rise has its own upkeep, by floor area.
+  const reno = property.reno ? Math.round(property.reno.area * RENO.upkeep) : 0;
+  return (type ? Math.round(60 * type.heft + builtFloors(property) * 20 * type.scale) : 10 + reno) +
+    towerTax(property) + (property.operations?.manager ? MANAGER.wage : 0);
 }
 
+// A month's property tax on the book value, land and building.
 export function towerTax(property) {
-  if (!property.footprint) return 0;
-  return property.floors.slice(0, builtFloors(property)).reduce((sum, floor) => sum + floorCost(property.footprint, floor) * .001, 0);
+  return Math.round((property.basis ?? 0) * TAX);
 }
 
 // Floors' worth of a kind of unit that are open, empty and waiting for a tenant or buyer. Condos still
@@ -73,8 +79,10 @@ function vacancies(property, kind) {
 
 // A buyer puts down 20% when signing off the plans and pays the rest when the unit opens.
 export const PRESALE_DEPOSIT = .2;
-// Renovating an old low-rise: cost and upkeep per floor ($k), months of work, and rent per floor at full demand.
-export const RENO = { price: 1500, months: 2, rent: 26, upkeep: 7 };
+// Renovating an old low-rise, per m² of its floor space in $k: the work (about $110 a square foot),
+// a month's upkeep, and a month's rent at full demand (older space, about half a new tower's);
+// and the months the work takes.
+export const RENO = { price: 1.2, months: 2, rent: .045, upkeep: .008 };
 
 function condoPrice(state, property, item, mood) {
   return Math.round(FLOORS.condos.sale * FOOTPRINTS[property.footprint].scale * share(property, item) * market(state, 'condos') * (.85 + .3 * mood) / 5) * 5;
@@ -103,7 +111,7 @@ export function permitChecks(stars, manager, margin) {
 export function refreshProgress(state, operatingRent, settling = false) {
   const status = progressStatus(state, operatingRent);
   const professional = status.manager && status.margin > 0;
-  if (professional && status.leased >= 3) state.progress.portfolio = true;
+  if (professional && status.leased >= PORTFOLIO_LEASES) state.progress.portfolio = true;
   if (settling && status.checks.every(check => check.ok)) state.progress.metro = true;
   return status;
 }
@@ -134,7 +142,7 @@ export function quoteOperation(state, id, what, floor) {
     if (!ops.manager) reason = 'Hire a manager first';
     else if (!MANAGER.budgets.includes(floor)) reason = 'Choose a maintenance budget';
   } else if (what === 'repair') {
-    price = Math.round((REPAIR + 12 * builtFloors(property)) * FOOTPRINTS[property.footprint].scale);
+    price = Math.round(REPAIR * FOOTPRINTS[property.footprint].heft);
     if (ops.condition >= 98) reason = 'The building is already in good condition';
   } else reason = 'Choose a tower action';
   return { reason: reason || (price > 0 && state.cash < price ? 'Insufficient cash' : ''), price };
@@ -155,7 +163,7 @@ export function operateTower(state, id, what, floor) {
       return { ok: true, price: 0, tenant: offer.type };
     }
     case 'hire':
-      ops.manager = { budget: 80, spent: 0, leaseClock: 0 };
+      ops.manager = { budget: MANAGER.budgets[1], spent: 0, leaseClock: 0 };
       break;
     case 'fire':
       ops.manager = null;
@@ -195,12 +203,13 @@ export function tickTowerOperations(state, id, seconds, occupants) {
   const volume = occupants.homes + occupants.jobs + occupants.shops;
   ops.queue = Math.min(84, ops.queue + volume * .025 * (leases > 0 ? rush : 0) * seconds);
   ops.wait = (ops.wait ?? 0) + (ops.queue - (ops.wait ?? 0)) * Math.min(1, seconds * .1);
-  ops.condition = Math.max(18, ops.condition - (volume * .0019 + leases * .022) * seconds);
+  const { heft, scale } = FOOTPRINTS[property.footprint];
+  // Wear comes from the people inside and the leased floor area.
+  ops.condition = Math.max(18, ops.condition - (volume * .0019 + leases * .015 * scale) * seconds);
 
   const transit = transitScore(state, id);
   // Drivers need street space or parking; the metro takes the rest. Big towers without it feel cut off.
-  const scale = FOOTPRINTS[property.footprint].scale;
-  ops.cars = Math.round(30 * scale) + garageSpaces(property);
+  ops.cars = Math.round(30 * heft) + garageSpaces(property);
   ops.drivers = Math.round((occupants.homes + occupants.jobs) * (1 - .7 * transit));
   const fit = ops.drivers ? Math.min(1, ops.cars / ops.drivers) : 1;
   ops.access = transit + (1 - transit) * .6 * fit;
@@ -225,7 +234,7 @@ export function tickTowerOperations(state, id, seconds, occupants) {
       ops.leads.condos -= share(property, item);
       const deposit = Math.round(item.presold * PRESALE_DEPOSIT);
       state.cash += deposit;
-      state.news?.push({ text: `Condo on floor ${floor + 1} presold · +$${(deposit / 1000).toFixed(2)}M`, id, sale: deposit });
+      state.news?.push({ text: `Condo on floor ${floor + 1} presold · +$${(deposit / 1000).toFixed(1)}M`, id, sale: deposit });
       continue;
     }
     if (floor >= served || item.tenant || !AUTO[item.type]) continue;
@@ -238,7 +247,9 @@ export function tickTowerOperations(state, id, seconds, occupants) {
       const sale = presold ? presold - Math.round(presold * PRESALE_DEPOSIT) : condoPrice(state, property, item, mood);
       item.presold = 0;
       state.cash += sale;
-      state.news?.push({ text: `Condo on floor ${floor + 1} sold · +$${(sale / 1000).toFixed(2)}M`, id, sale });
+      // A sold condo's fit-out leaves the books.
+      property.basis = Math.max(0, (property.basis ?? 0) - unitPrice(property.footprint, item.type, item.w));
+      state.news?.push({ text: `Condo on floor ${floor + 1} sold · +$${(sale / 1000).toFixed(1)}M`, id, sale });
     }
   }
   const ease = Math.min(1, seconds * .08);
@@ -292,7 +303,7 @@ export function settleTowerMonth(state, id, month, news) {
   if (ops.manager) ops.manager.spent = 0;
   if (month % 6 === 0) {
     if (ops.condition < 50) {
-      const fine = Math.round(60 * FOOTPRINTS[property.footprint].scale);
+      const fine = Math.round(500 * FOOTPRINTS[property.footprint].heft);
       state.cash -= fine;
       ops.fails = (ops.fails ?? 0) + 1;
       news.push({ text: `Inspection failed · ${ops.fails}/3 · fined`, warn: true, id, fine });

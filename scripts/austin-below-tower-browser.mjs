@@ -31,8 +31,7 @@ function build(state, id, what, option = null) {
 // station whose B2 platform is on a line, so trains, riders and cars all show.
 function busyTower() {
   const state = newSandbox();
-  // Land and towers cost real Austin money now.
-  state.cash = 999999;
+  state.cash = 1e7;
   state.progress.metro = true;
   state.progress.portfolio = true;
   for (const id of ["seaholm", "congress"]) {
@@ -67,6 +66,7 @@ function busyTower() {
 function oneUseSave() {
   const state = newSandbox();
   state.version = 7;
+  delete state.loans;
   state.progress.lead = "seaholm";
   state.holdings.seaholm = { footprint: "compact", floors: ["parking", "offices", "apartments"], power: 3, water: 3, lift: 1, cleared: true,
     operations: { leases: [null, { type: "startup", mood: .7, months: 2, low: 0 }, null], manager: null, condition: 90,

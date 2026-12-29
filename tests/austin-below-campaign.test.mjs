@@ -40,7 +40,8 @@ test('goals stay met once reached; three stars end the run early, and a deadline
   build(state, 'congress', 'tower', 'compact');
   state.holdings.congress.operations.stars = 2;
   state.refinanced = 1;
-  state.cash = 99999;
+  state.cash = 1e7;
+  state.debt = 0;
   checkScenario(state);
   assert.deepEqual(state.mode.met, [true, true, true]);
   assert.deepEqual(state.result, { stars: 3, month: 0, id: 'congress' });
@@ -54,14 +55,14 @@ test('goals stay met once reached; three stars end the run early, and a deadline
   assert.equal(late.result.stars, 0);
 });
 
-test('a scenario rate shock raises interest after its start; towers wait for permits and rise a floor a month', () => {
+test('a scenario rate shock raises interest after its start; towers wait for permits and rise two floors a month', () => {
   const rates = newScenario('rates');
   const before = interestRate(rates);
   rates.month = 13;
-  assert.ok(interestRate(rates) > before + .005);
+  assert.ok(interestRate(rates) > before + .0025);
 
   const state = newSandbox();
-  state.cash = 99999;
+  state.cash = 1e7;
   state.progress.portfolio = true;
   build(state, 'seaholm', 'parcel');
   build(state, 'seaholm', 'tower', 'compact');
@@ -76,20 +77,20 @@ test('a scenario rate shock raises interest after its start; towers wait for per
   assert.equal(towerUse(state, 'library').open, 0, 'a floor that is ordered is not open');
   tick(state, MONTH_SECONDS * FOOTPRINTS.tall.months);
   assert.equal(tower.built, 0, 'nothing rises before the foundation is done');
-  tick(state, MONTH_SECONDS + 1);
-  assert.equal(tower.built, 1, 'about a floor a month');
-  tick(state, MONTH_SECONDS);
+  tick(state, MONTH_SECONDS / 2 + 1);
+  assert.equal(tower.built, 1, 'about two floors a month');
+  tick(state, MONTH_SECONDS / 2);
   assert.equal(tower.built, 2);
   assert.equal(towerUse(state, 'library').open, 2);
 });
 
 test('sandbox settings: starting money, rivals off, and a relaxed mode with no foreclosure', () => {
-  const state = newSandbox({ equity: 40000, rivals: 'off', relaxed: true });
-  assert.equal(state.cash, 40000);
+  const state = newSandbox({ equity: 1000000, rivals: 'off', relaxed: true });
+  assert.equal(state.cash, 1000000);
   assert.equal(state.debt, 0);
   build(state, 'seaholm', 'parcel');
   build(state, 'seaholm', 'tower', 'compact');
-  state.cash = -5000;
+  state.cash = -50000;
   tick(state, MONTH_SECONDS * 5);
   assert.equal(state.over, null);
   assert.ok(state.finance.missed >= 3);

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { finish } from './austin-below-helpers.mjs';
-import { LOT, MONTH_SECONDS, PARCELS, distance } from '../austin-below/districts.mjs';
+import { FLOORS, FOOTPRINTS, LOT, MONTH_SECONDS, PARCELS, distance } from '../austin-below/districts.mjs';
 import { RIVAL_EVERY, demandAt, existingOf, heightLimit, inViewCorridor, landPrice, market, rentTrend, rivalMonth } from '../austin-below/city.mjs';
 import { interestRate } from '../austin-below/finance.mjs';
 import { buildOnLot, newSandbox, quoteBuild, siteNeedsClearing, tickSandbox, towerUse } from '../austin-below/sandbox.mjs';
@@ -51,7 +51,7 @@ test('markets and interest rates move on slow cycles', () => {
 
 test('rivals take free lots near your towers, cut nearby demand, and can be bought out', () => {
   const state = newSandbox();
-  state.cash = 99999;
+  state.cash = 1e7;
   build(state, 'seaholm', 'parcel');
   build(state, 'seaholm', 'tower', 'compact');
   const news = [];
@@ -70,27 +70,27 @@ test('rivals take free lots near your towers, cut nearby demand, and can be boug
   assert.equal(siteNeedsClearing(state, taken), false);
 });
 
-test('Congress Avenue keeps the Capitol view: 8 floors there, and affordable homes add height elsewhere', () => {
+test('Congress Avenue keeps the Capitol view: 25 floors there, and affordable homes add height elsewhere', () => {
   const state = newSandbox();
-  state.cash = 99999;
+  state.cash = 1e7;
   state.progress.portfolio = true;
   assert.equal(inViewCorridor('congress'), true);
   assert.equal(inViewCorridor('seaholm'), false);
   build(state, 'congress', 'parcel');
   assert.match(quoteBuild(state, 'congress', 'tower', 'wide').reason, /view corridor/);
   build(state, 'congress', 'tower', 'standard');
-  assert.equal(heightLimit(state, 'congress'), 8);
+  assert.equal(heightLimit(state, 'congress'), 25);
   build(state, 'seaholm', 'parcel');
   build(state, 'seaholm', 'tower', 'compact');
-  assert.equal(heightLimit(state, 'seaholm'), 5);
+  assert.equal(heightLimit(state, 'seaholm'), 12);
   build(state, 'seaholm', 'floor', 'affordable');
   build(state, 'seaholm', 'floor', 'affordable');
-  assert.equal(heightLimit(state, 'seaholm'), 7);
+  assert.equal(heightLimit(state, 'seaholm'), 14);
 });
 
 test('condos sell to buyers, hotels and affordable homes fill themselves, a garage holds cars', () => {
   const state = newSandbox();
-  state.cash = 99999;
+  state.cash = 1e7;
   build(state, 'seaholm', 'parcel');
   build(state, 'seaholm', 'tower', 'compact');
   build(state, 'seaholm', 'garage');
@@ -105,7 +105,7 @@ test('condos sell to buyers, hotels and affordable homes fill themselves, a gara
   assert.ok(condos.every(item => item.tenant.type === 'owners'));
   assert.ok(hotel.every(item => item.tenant.type === 'guests'));
   assert.match(operateTower(state, 'seaholm', 'lease', { floor: 1, unit: 0 }).reason, /already leased/);
-  assert.ok(state.cash > cash + 500, 'the condo sales arrive in cash');
+  assert.ok(state.cash > cash + FLOORS.condos.sale * FOOTPRINTS.compact.scale * .7, 'the condo sales arrive in cash');
   assert.ok(state.news.some(item => /Condo on floor 1 sold/.test(item.text)));
   assert.ok(ops.cars > 30, 'a garage level adds spaces');
   assert.ok(towerUse(state, 'seaholm').homes > 0);
@@ -119,12 +119,11 @@ test('condos sell to buyers, hotels and affordable homes fill themselves, a gara
 
 test('drivers outgrow the street in a big tower; parking or a nearby metro restores access', () => {
   const state = newSandbox();
-  state.cash = 99999;
+  state.cash = 1e7;
   build(state, 'seaholm', 'parcel');
   build(state, 'seaholm', 'tower', 'standard');
-  for (const floor of ['offices', 'offices', 'apartments']) build(state, 'seaholm', 'floor', floor);
-  for (const type of ['power', 'water', 'lift']) build(state, 'seaholm', type);
-  for (const floor of ['offices', 'apartments', 'offices']) build(state, 'seaholm', 'floor', floor);
+  for (let i = 0; i < 2; i++) for (const type of ['power', 'water', 'lift']) build(state, 'seaholm', type);
+  for (let i = 0; i < 18; i++) build(state, 'seaholm', 'floor', i % 3 === 2 ? 'apartments' : 'offices');
   finish(state, 'seaholm');
   for (const { floor, unit } of eachUnit(state.holdings.seaholm)) operateTower(state, 'seaholm', 'lease', { floor, unit });
   tick(state, .2);
@@ -139,7 +138,7 @@ test('drivers outgrow the street in a big tower; parking or a nearby metro resto
 
 test('towers on one metro line or a skybridge share their shops', () => {
   const state = newSandbox();
-  state.cash = 99999;
+  state.cash = 1e7;
   state.progress.portfolio = true;
   for (const id of ['seaholm', 'congress']) {
     build(state, id, 'parcel');

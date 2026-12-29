@@ -6,7 +6,7 @@ Run by .github/workflows/austin-below-map.yml; the game never calls Overpass.
 import gzip, json, os, sys, time, urllib.parse, urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-BBOX = (30.2540, -97.7590, 30.2960, -97.7270)  # south, west, north, east
+BBOX = (30.2420, -97.7600, 30.2960, -97.7200)  # south, west, north, east
 ENDPOINTS = ['https://overpass-api.de/api/interpreter',
              'https://overpass.private.coffee/api/interpreter',
              'https://maps.mail.ru/osm/tools/overpass/api/interpreter']

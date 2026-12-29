@@ -1,11 +1,11 @@
-import { FLOORS, FOOTPRINTS, LOT, distance } from './districts.mjs';
+import { FLOORS, FOOTPRINTS, LOT, distance, liftFloors } from './districts.mjs';
 import { demandAt, market } from './city.mjs';
 import { HOMES, eachUnit, floorsOf, share, slotsOf, unitAt } from './units.mjs';
 import { builtFloors } from './construction.mjs';
 
 export function liftDelay(property) {
-  const served = Math.min(builtFloors(property), property.power, property.water, property.lift * 3);
-  return Math.max(1.4, 2.6 + served * .14 - (property.lift - 1) * .27);
+  const served = Math.min(builtFloors(property), property.power, property.water, liftFloors(property));
+  return Math.max(1.4, 2.6 + served * .05 - (property.lift - 1) * .27);
 }
 
 // What tenants weigh, in this order, each scored 0 to 1 per floor.
@@ -48,10 +48,10 @@ export const TERM = 12;
 export const STARS = [
   null,
   { floors: 1, occupancy: 0, mood: 0 },
-  { floors: 4, occupancy: .7, mood: .5 },
-  { floors: 7, occupancy: .8, mood: .6, retail: true, manager: true },
-  { floors: 11, occupancy: .85, mood: .68, transit: true },
-  { floors: 16, occupancy: .9, mood: .76, transit: true, condition: 80 },
+  { floors: 10, occupancy: .7, mood: .5 },
+  { floors: 20, occupancy: .8, mood: .6, retail: true, manager: true },
+  { floors: 30, occupancy: .85, mood: .68, transit: true },
+  { floors: 45, occupancy: .9, mood: .76, transit: true, condition: 80 },
 ];
 
 const clamp = value => Math.max(0, Math.min(1, value));
@@ -102,7 +102,7 @@ export function needScores(state, id, ref, transit = transitScore(state, id)) {
   const ops = property.operations;
   // Seconds a rider waits: the queue over what the elevators carry per second.
   const carried = 8 * property.lift / liftDelay(property);
-  const lift = clamp(1 - ((ops.wait ?? 0) / carried - 1) / 6 - i * .015 / property.lift);
+  const lift = clamp(1 - ((ops.wait ?? 0) / carried - 1) / 6 - i * .005 / property.lift);
   const same = property.floors[i].units;
   const stacked = [...(property.floors[i - 1]?.units ?? []), ...(property.floors[i + 1]?.units ?? [])].filter(other => overlapping(other, item));
   const beside = type => same.filter(other => other.type === type && touching(other, item)).length;
@@ -111,7 +111,16 @@ export function needScores(state, id, ref, transit = transitScore(state, id)) {
   const quiet = HOMES.includes(kind) ? clamp(1 - .3 * shopsBeside - .15 * shopsStacked - .12 * (beside('offices') + beside('hotel')) - (i < 2 ? .2 : 0))
     : kind === 'offices' || kind === 'hotel' ? clamp(1 - .2 * shopsBeside - .08 * shopsStacked - (i === 0 ? .1 : 0)) : 1;
   const view = clamp((i + 1) / FOOTPRINTS[property.footprint].floors);
-  const leasedOf = (type, tower = property) => floorsOf(tower, unit => unit.type === type && unit.tenant);
+  // Floors' worth of leased units of each kind, counted in one pass per tower.
+  const counted = new Map();
+  const leasedOf = (type, tower = property) => {
+    if (!counted.has(tower)) {
+      const counts = {};
+      for (const shell of tower.floors) for (const unit of shell.units ?? []) if (unit.tenant) counts[unit.type] = (counts[unit.type] ?? 0) + share(tower, unit);
+      counted.set(tower, counts);
+    }
+    return counted.get(tower)[type] ?? 0;
+  };
   const shops = demandAt(state, id, 2);
   const linked = connectedTowers(state, id).map(other => state.holdings[other]);
   const people = ['apartments', 'offices', 'condos', 'affordable', 'hotel'].reduce((sum, type) => sum + leasedOf(type), 0);
