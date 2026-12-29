@@ -19,7 +19,13 @@ const spawn = () => {
     set onerror(f) {
       w.on("error", f);
     },
+    set onmessage(f) {
+      w.on("message", (data) => f({ data }));
+    },
   };
+};
+const until = async (ok, ms = 20000) => {
+  for (const end = Date.now() + ms; !ok() && Date.now() < end; ) await new Promise((r) => setTimeout(r, 20));
 };
 const run = (state, data) => {
   const r = forecast(structuredClone(state), data);
@@ -29,6 +35,10 @@ const run = (state, data) => {
 test("forecasts with helper workers match one thread exactly", async () => {
   const pairs = createPairs(spawn, 3, { least: 0 });
   try {
+    setPairs(pairs);
+    // Still loading: the forecast runs on its own thread meanwhile.
+    assert.deepEqual(run(crash, plain).net, (setPairs(null), run(crash, plain)).net);
+    await until(() => pairs.size === 3);
     for (const detail of [false, true]) {
       const state = { ...crash, detail };
       setPairs(null);
@@ -44,9 +54,11 @@ test("forecasts with helper workers match one thread exactly", async () => {
   }
 });
 
-test("a helper that never answers is replaced by the forecast's own thread", () => {
-  const silent = () => ({ postMessage() {}, terminate() {}, set onerror(f) {} });
+test("a helper that never answers is replaced by the forecast's own thread", async () => {
+  // Says it's ready, then never answers.
+  const silent = () => ({ postMessage() {}, terminate() {}, set onerror(f) {}, set onmessage(f) { setTimeout(() => f({ data: { kind: "ready" } })); } });
   const pairs = createPairs(silent, 2, { least: 0, wait: 50 });
+  await until(() => pairs.size === 2);
   try {
     setPairs(null);
     const alone = run(crash, plain);

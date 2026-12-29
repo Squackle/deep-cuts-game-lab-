@@ -25,7 +25,10 @@ function run(m) {
 self.onmessage = ({ data: m }) => {
   if (m.kind === "init") {
     if (m.area) globalThis.__rowArea = m.area;
-    loaded = import("./engine.mjs").then((e) => (pairTrip = e.pairTrip));
+    loaded = import("./engine.mjs").then((e) => {
+      pairTrip = e.pairTrip;
+      self.postMessage({ kind: "ready" });
+    });
     return;
   }
   if (m.kind === "run") (loaded || Promise.reject(new Error("not ready"))).then(() => run(m), () => {

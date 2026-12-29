@@ -28,12 +28,17 @@ export function createPairs(spawn, size, { area = null, least = 20000, wait = 40
   let helpers = [];
   for (let i = 0; i < size; i++) {
     try {
-      const w = spawn();
-      w.postMessage({ kind: "init", area });
-      helpers.push({ w, sent: {} });
-      w.onerror = () => {
-        helpers = helpers.filter((h) => h.w !== w);
+      const w = spawn(),
+        h = { w, sent: {}, ready: false };
+      // A helper takes work once it has loaded the engine and says so.
+      w.onmessage = ({ data }) => {
+        if (data?.kind === "ready") h.ready = true;
       };
+      w.onerror = () => {
+        helpers = helpers.filter((x) => x !== h);
+      };
+      w.postMessage({ kind: "init", area });
+      helpers.push(h);
     } catch {
       break;
     }
@@ -48,14 +53,16 @@ export function createPairs(spawn, size, { area = null, least = 20000, wait = 40
   }
   return {
     least,
-    ready: () => helpers.length > 0,
+    ready: () => helpers.some((h) => h.ready),
+    // Helpers that are loaded and taking work.
     get size() {
-      return helpers.length;
+      return helpers.filter((h) => h.ready).length;
     },
     // c: engine.mjs pairContext; jobs: [a, b, n, census pass] per trip.
     // Returns { keys, vals } in the order of jobs.
     run(c, jobs, J) {
-      const H = helpers.length,
+      const team = helpers.filter((h) => h.ready),
+        H = team.length,
         parts = H + 1,
         bounds = [];
       for (let p = 0; p <= parts; p++) bounds.push(Math.round((J * p) / parts));
@@ -67,7 +74,6 @@ export function createPairs(spawn, size, { area = null, least = 20000, wait = 40
         keys = shared(Int32Array, J),
         out = shared(Float64Array, 6 * J),
         ctl = shared(Int32Array, 1 + parts);
-      const team = helpers.slice();
       team.forEach((h, i) => {
         const m = { kind: "run", part: i + 1, from: bounds[i + 1], to: bounds[i + 2], N: c.N, time, ride, start, vals, jobs: list, keys, out, ctl, jam: Array.from(c.jam) };
         // The zones and the census only change with a new map: send them once.

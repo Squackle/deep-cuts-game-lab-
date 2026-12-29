@@ -22,6 +22,7 @@ const time = (n) => {
 const isolated = self.crossOriginIsolated;
 const [alone, a] = time(9);
 const pairs = createPairs(() => new Worker(new URL("../right-of-way/pairs-worker.mjs", import.meta.url), { type: "module" }), 2, { least: 0 });
+for (const end = Date.now() + 20000; pairs.size < 2 && Date.now() < end; ) await new Promise((r) => setTimeout(r, 50));
 setPairs(pairs);
 time(2);
 const [shared, b] = time(9);
