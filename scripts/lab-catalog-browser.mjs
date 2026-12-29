@@ -105,7 +105,8 @@ for (const [name, width, height, mobile] of [
       const places = await page.evaluate(async () => {
         const { LOT, PARCELS } = await import("/austin-below/districts.mjs");
         const seaholm = LOT.seaholm;
-        const east = PARCELS.filter(lot => lot.y === seaholm.y && lot.x >= seaholm.x + 2 && lot.x <= seaholm.x + 4 && !lot.featured)
+        // Far enough east that riding beats walking (a metro hop of 3 blocks never does).
+        const east = PARCELS.filter(lot => lot.y === seaholm.y && lot.x >= seaholm.x + 5 && lot.x <= seaholm.x + 7 && !lot.featured)
           .sort((a, b) => a.cost + (a.existing?.removal ?? 0) - b.cost - (b.existing?.removal ?? 0))[0];
         const at = lot => ({ x: lot.x, y: lot.y, name: lot.name, standing: Boolean(lot.existing) });
         return { seaholm: at(seaholm), west: at(LOT["ut-west"]), congress: at(LOT.congress), east: at(east) };
