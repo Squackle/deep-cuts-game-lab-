@@ -125,7 +125,9 @@ for (const [name, width, height, mobile] of [
       };
       const between = { x: Math.round((places.seaholm.x + places.east.x) / 2), y: places.seaholm.y };
 
+      // Arrow keys follow the turned view, so turn back before steering the cursor by map direction.
       await button("Rotate right").click();
+      await button("Rotate left").click();
       await pick(places.west);
       await buyBlock().waitFor();
       await button("Close selected parcel").click();

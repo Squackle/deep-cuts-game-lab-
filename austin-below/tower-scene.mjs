@@ -1303,7 +1303,9 @@ export function createTowerScene(canvas, options = {}) {
     const span = sceneBottom - sceneTop;
     const reset = Math.round(span <= height ? -sceneTop + (height - span) / 2 :
       clamp(-sceneTop + 4, height * .62, height * .85));
-    bounds = { lo: Math.min(reset, height - sceneBottom), hi: Math.max(reset, -sceneTop), reset };
+    // Let the basements scroll up past the panel and tool bar that sit over the bottom of the view.
+    const below = Math.min(260, height * .4);
+    bounds = { lo: Math.min(reset, height - sceneBottom - below), hi: Math.max(reset, -sceneTop), reset };
     if (id !== lastTower) {
       lastTower = id;
       originY = reset;
