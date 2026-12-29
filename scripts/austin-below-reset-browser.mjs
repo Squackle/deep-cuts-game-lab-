@@ -70,6 +70,8 @@ test("phone: main menu, a city that fails to load, and settings reset that clear
     for (const [key, value] of Object.entries(others)) assert.equal(left[key], value, key + " kept");
 
     await button("Play Austin").click();
+    // The page says the game is ready once its modules have loaded (boot.mjs).
+    await page.waitForFunction(() => document.body.dataset.view === "game" && !("loading" in document.body.dataset));
     await page.getByText("Choose a parcel for your first tower.").waitFor();
     assert.equal(new URL(page.url()).search, "?city=austin");
     assert.equal(await page.locator("#debt").textContent(), "$0k");

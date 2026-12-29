@@ -18,8 +18,11 @@ async function play() {
   try {
     const { MAP } = await import(city.map);
     globalThis.austinBelowCity = { ...city, MAP };
+    // The board shows while the game's modules load but takes no taps until they have.
+    document.body.dataset.loading = '';
     document.body.dataset.view = 'game';
     await import('./game.mjs');
+    delete document.body.dataset.loading;
     try { localStorage.setItem(CITY_KEY, city.id); } catch { /* Storage may be disabled. */ }
   } catch (error) {
     console.error(error);
