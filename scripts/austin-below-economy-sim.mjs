@@ -6,6 +6,7 @@ import { FOOTPRINTS, LOT, MONTH_SECONDS, floorPrice } from '../austin-below/dist
 import { LOANS, repay as repayLoan } from '../austin-below/finance.mjs';
 import { offers } from '../austin-below/tenants.mjs';
 import { operateTower, servicedFloors } from '../austin-below/tower-ops.mjs';
+import { eachUnit, floorsOf } from '../austin-below/units.mjs';
 import * as sandbox from '../austin-below/sandbox.mjs';
 
 const { buildOnLot, ledger, newSandbox, quoteBuild, tickSandbox } = sandbox;
@@ -29,10 +30,10 @@ function borrowAll(state) {
 
 function leaseAll(state, id) {
   const property = state.holdings[id];
-  for (let i = 0; i < servicedFloors(property); i++) {
-    if (property.operations.leases[i] || property.floors[i] === 'parking') continue;
-    const best = offers(state, id, i).reduce((a, b) => (!a || b.rent > a.rent ? b : a), null);
-    if (best) operateTower(state, id, 'lease', { floor: i, type: best.type });
+  for (const { floor, unit, item } of eachUnit(property)) {
+    if (floor >= servicedFloors(property) || item.tenant) continue;
+    const best = offers(state, id, { floor, unit }).reduce((a, b) => (!a || b.rent > a.rent ? b : a), null);
+    if (best) operateTower(state, id, 'lease', { floor, unit, type: best.type });
   }
 }
 
@@ -106,7 +107,7 @@ export function careful(state) {
     return;
   }
   // Next tower once every tower is full and there's money for a foundation and a cushion.
-  if (towers.some(id => state.holdings[id].operations.leases.filter(Boolean).length < state.holdings[id].floors.length * .85)) return;
+  if (towers.some(id => floorsOf(state.holdings[id], item => item.tenant) < state.holdings[id].floors.length * .85)) return;
   const next = LOTS.find(id => !state.holdings[id]?.footprint && !state.rivals?.[id]);
   if (!next) return;
   // Only start a tower the company can finish: cash over the cushion plus one construction loan.

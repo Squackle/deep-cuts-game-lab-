@@ -2,6 +2,7 @@
 // Lenders size loans the way real ones do: on what your buildings are worth (loan to value),
 // on what they cost while they're being built, and on whether rent covers the payments (DSCR).
 import { heightLimit, rateCycle } from './city.mjs';
+import { floorsOf } from './units.mjs';
 export const STRIKES = 3;
 // Investors put in this much cash at the start. It is equity, not a loan.
 export const EQUITY = 25000;
@@ -66,14 +67,13 @@ export function appraise(state, id, use, costs) {
   return { basis, value: Math.max(Math.round(basis * .6), Math.round(noi * 12 / CAP_RATE)), noi };
 }
 
-// Finished, nothing left to build, and at least 85% of its rentable floors leased.
+// Finished, nothing left to build, and at least 85% of its floor space leased.
 export function stabilized(property) {
   if (!property?.footprint) return false;
   const built = property.built ?? property.floors.length;
   if (!built || built < property.floors.length) return false;
-  const leasable = property.floors.filter(floor => floor !== 'parking').length;
-  const leased = (property.operations?.leases ?? []).filter(Boolean).length;
-  return leasable > 0 && leased / leasable >= .85;
+  const leased = floorsOf(property, item => item.tenant);
+  return leased / built >= .85 - 1e-9;
 }
 
 // A tower still going up, or one with room for more floors.

@@ -1,7 +1,8 @@
-import { FLOORS, FOOTPRINTS, MONTH_SECONDS, floorPrice } from './districts.mjs';
+import { FLOORS, FOOTPRINTS, MONTH_SECONDS } from './districts.mjs';
 import { demandAt, market } from './city.mjs';
 import { builtFloors } from './construction.mjs';
 import { AUTO, TENANTS, TERM, bestOffer, liftDelay, moodFor, needScores, newTenant, offers, rentFor, starsFor, towerFacts, transitScore } from './tenants.mjs';
+import { eachUnit, floorCost, share, unitAt } from './units.mjs';
 
 export const MANAGER = { hire: 250, wage: 25, budgets: [0, 80, 160], leaseDelay: 8 };
 export const REPAIR = 40;
@@ -11,8 +12,8 @@ export const REPAIR = 40;
 export const LEASE_UP = { apartments: 1, offices: .4, retail: .35, hotel: .6, condos: .5, affordable: 2 };
 export const DAY = MONTH_SECONDS / 2;
 
-export function newOperations(leases = []) {
-  return { leases, manager: null, condition: 100, queue: 0, wait: 0, visitors: 0, elevator: 0, clock: 0, stars: 0, fails: 0 };
+export function newOperations() {
+  return { manager: null, condition: 100, queue: 0, wait: 0, visitors: 0, elevator: 0, clock: 0, stars: 0, fails: 0 };
 }
 
 export function newProgress() {
@@ -35,8 +36,16 @@ export function servicedFloors(property) {
   return Math.min(builtFloors(property), property.power, property.water, property.lift * 3);
 }
 
+// Signed units on floors that have power, water and an elevator.
 export function leaseCount(property) {
-  return (property.operations?.leases ?? []).slice(0, servicedFloors(property)).filter(Boolean).length;
+  const served = servicedFloors(property);
+  return eachUnit(property).filter(({ floor, item }) => floor < served && item.tenant).length;
+}
+
+export const MAX_GARAGE = 3;
+
+export function garageSpaces(property) {
+  return Math.round((property.garage ?? 0) * FLOORS.parking.spaces * FOOTPRINTS[property.footprint].scale);
 }
 
 // Monthly running costs: Travis County property tax (about 1.2% of what the floor cost, a year) and upkeep on
@@ -45,14 +54,15 @@ export function towerCosts(property) {
   if (!property.footprint) return 2;
   const scale = FOOTPRINTS[property.footprint].scale;
   const built = property.floors.slice(0, builtFloors(property));
-  const tax = built.reduce((sum, type) => sum + floorPrice(property.footprint, type) * .001, 0);
+  const tax = built.reduce((sum, floor) => sum + floorCost(property.footprint, floor) * .001, 0);
   return Math.round(12 * scale + tax + built.length * 4 * scale) + (property.operations?.manager ? MANAGER.wage : 0);
 }
 
-// Floors of a kind that are open, empty and waiting for a tenant or buyer.
+// Floors' worth of a kind of unit that are open, empty and waiting for a tenant or buyer.
 function vacancies(property, kind) {
   const served = servicedFloors(property);
-  return property.floors.filter((floor, i) => floor === kind && i < served && !property.operations.leases[i]).length;
+  return eachUnit(property).reduce((sum, { floor, item }) =>
+    sum + (item.type === kind && floor < served && !item.tenant ? share(property, item) : 0), 0);
 }
 
 export const leadsFor = (property, kind) => property.operations?.leads?.[kind] ?? 0;
@@ -90,14 +100,15 @@ export function quoteOperation(state, id, what, floor) {
   let reason = '';
   let price = 0;
   if (what === 'lease') {
-    const index = floor?.floor ?? floor;
-    if (!Number.isInteger(index) || !property.floors[index]) reason = 'Select a completed floor first';
-    else if (ops.leases[index]) reason = 'This floor is already leased';
-    else if (property.floors[index] === 'parking') reason = 'Parking floors hold cars, not tenants';
-    else if (index >= builtFloors(property)) reason = 'Still under construction';
-    else if (index >= servicedFloors(property)) reason = 'Add power, water, and elevator coverage first';
-    else if (leadsFor(property, property.floors[index]) < 1) reason = 'No one is looking yet';
-    else if (floor?.type && !offers(state, id, index).some(offer => offer.type === floor.type)) reason = 'That tenant is no longer looking';
+    const item = unitAt(property, floor);
+    if (!item) reason = 'Select a unit first';
+    else if (item.tenant) reason = 'This unit is already leased';
+    else if (AUTO[item.type]) reason = 'This unit fills by itself';
+    else if (floor.floor >= builtFloors(property)) reason = 'Still under construction';
+    else if (floor.floor >= servicedFloors(property)) reason = 'Add power, water, and elevator coverage first';
+    else if (leadsFor(property, item.type) < share(property, item) - 1e-9) reason = 'No one is looking yet';
+    else if (!offers(state, id, floor).length) reason = 'Nobody wants a unit this narrow yet';
+    else if (floor?.type && !offers(state, id, floor).some(offer => offer.type === floor.type)) reason = 'That tenant is no longer looking';
   } else if (what === 'hire') {
     price = MANAGER.hire;
     if (ops.manager) reason = 'This tower has a manager';
@@ -114,7 +125,7 @@ export function quoteOperation(state, id, what, floor) {
   return { reason: reason || (price > 0 && state.cash < price ? 'Insufficient cash' : ''), price };
 }
 
-// A lease takes a floor index, or { floor, type } to sign one of the offered tenants.
+// A lease takes a unit, { floor, unit }, with type to sign one of the offered tenants.
 export function operateTower(state, id, what, floor) {
   const quote = quoteOperation(state, id, what, floor);
   if (quote.reason) return { ok: false, ...quote };
@@ -122,10 +133,10 @@ export function operateTower(state, id, what, floor) {
   state.cash -= quote.price;
   switch (what) {
     case 'lease': {
-      const index = floor?.floor ?? floor;
-      const offer = floor?.type ? offers(state, id, index).find(item => item.type === floor.type) : bestOffer(state, id, index);
-      ops.leases[index] = newTenant(offer.type, offer.mood);
-      ops.leads[state.holdings[id].floors[index]] -= 1;
+      const offer = floor?.type ? offers(state, id, floor).find(item => item.type === floor.type) : bestOffer(state, id, floor);
+      const item = unitAt(state.holdings[id], floor);
+      item.tenant = newTenant(offer.type, offer.mood);
+      ops.leads[item.type] -= share(state.holdings[id], item);
       return { ok: true, price: 0, tenant: offer.type };
     }
     case 'hire':
@@ -144,9 +155,9 @@ export function operateTower(state, id, what, floor) {
   return { ok: true, price: quote.price };
 }
 
-export function floorRent(state, id, i) {
-  const tenant = state.holdings[id].operations.leases[i];
-  return tenant ? rentFor(state, id, i, tenant) : 0;
+export function unitRent(state, id, ref) {
+  const tenant = unitAt(state.holdings[id], ref)?.tenant;
+  return tenant ? rentFor(state, id, ref, tenant) : 0;
 }
 
 export function tickTowerOperations(state, id, seconds, occupants) {
@@ -154,7 +165,8 @@ export function tickTowerOperations(state, id, seconds, occupants) {
   if (!property.footprint) return;
   const ops = property.operations;
   const served = servicedFloors(property);
-  const leases = leaseCount(property);
+  // Wear follows floors' worth of tenants, so many small units wear a floor no faster than one big one.
+  const leases = eachUnit(property).reduce((sum, { floor, item }) => sum + (floor < served && item.tenant ? share(property, item) : 0), 0);
   ops.clock += seconds;
   const delay = liftDelay(property);
   if (ops.clock >= delay) {
@@ -172,13 +184,13 @@ export function tickTowerOperations(state, id, seconds, occupants) {
 
   const transit = transitScore(state, id);
   // Drivers need street space or parking; the metro takes the rest. Big towers without it feel cut off.
-  const parking = property.floors.filter((floor, i) => floor === 'parking' && i < served).length;
   const scale = FOOTPRINTS[property.footprint].scale;
-  ops.cars = Math.round((30 + parking * FLOORS.parking.spaces) * scale);
+  ops.cars = Math.round(30 * scale) + garageSpaces(property);
   ops.drivers = Math.round((occupants.homes + occupants.jobs) * (1 - .7 * transit));
   const fit = ops.drivers ? Math.min(1, ops.cars / ops.drivers) : 1;
   ops.access = transit + (1 - transit) * .6 * fit;
-  // Prospects arrive with demand and the market, only while there's an empty floor to show them.
+  // Prospects arrive with demand and the market, only while there's an empty unit to show them.
+  // Leads count in floors' worth, so a studio takes a quarter of one and a whole floor takes one.
   ops.leads ??= {};
   for (const [kind, pace] of Object.entries(LEASE_UP)) {
     const open = vacancies(property, kind);
@@ -189,21 +201,23 @@ export function tickTowerOperations(state, id, seconds, occupants) {
     const demand = demandAt(state, id, FLOORS[kind].demand) * market(state, kind) * (.7 + .3 * transit);
     ops.leads[kind] = Math.min(open, (ops.leads[kind] ?? 0) + pace * demand * seconds / MONTH_SECONDS);
   }
-  for (const [i, floor] of property.floors.entries()) {
-    if (i >= served || ops.leases[i] || !AUTO[floor] || ops.leads[floor] < 1) continue;
-    const mood = moodFor(AUTO[floor], needScores(state, id, i, transit), ops.condition);
-    ops.leases[i] = newTenant(AUTO[floor], mood);
-    ops.leads[floor] -= 1;
-    if (floor === 'condos') {
-      const sale = Math.round(FLOORS.condos.sale * scale * market(state, floor) * (.85 + .3 * mood) / 5) * 5;
+  const units = eachUnit(property);
+  for (const { floor, unit, item } of units) {
+    if (floor >= served || item.tenant || !AUTO[item.type] || ops.leads[item.type] < share(property, item) - 1e-9) continue;
+    const mood = moodFor(AUTO[item.type], needScores(state, id, { floor, unit }, transit), ops.condition);
+    item.tenant = newTenant(AUTO[item.type], mood);
+    ops.leads[item.type] -= share(property, item);
+    if (item.type === 'condos') {
+      const sale = Math.round(FLOORS.condos.sale * scale * share(property, item) * market(state, item.type) * (.85 + .3 * mood) / 5) * 5;
       state.cash += sale;
-      state.news?.push({ text: `Condos on floor ${i + 1} sold · +$${(sale / 1000).toFixed(2)}M`, id, sale });
+      state.news?.push({ text: `Condo on floor ${floor + 1} sold · +$${(sale / 1000).toFixed(2)}M`, id, sale });
     }
   }
   const ease = Math.min(1, seconds * .08);
-  for (const [i, tenant] of ops.leases.entries()) {
+  for (const { floor, unit, item } of units) {
+    const tenant = item.tenant;
     if (!tenant || !TENANTS[tenant.type]) continue;
-    const target = i < served ? moodFor(tenant.type, needScores(state, id, i, transit), ops.condition) : .05;
+    const target = floor < served ? moodFor(tenant.type, needScores(state, id, { floor, unit }, transit), ops.condition) : .05;
     tenant.mood += (target - tenant.mood) * ease;
   }
   ops.stars = starsFor(towerFacts(state, id, transit), property.footprint);
@@ -211,8 +225,9 @@ export function tickTowerOperations(state, id, seconds, occupants) {
   if (!ops.manager) return;
   ops.manager.leaseClock += seconds;
   if (ops.manager.leaseClock >= MANAGER.leaseDelay) {
-    const vacancy = property.floors.findIndex((floor, i) => i < served && !ops.leases[i] && floor !== 'parking' && !AUTO[floor] && ops.leads[floor] >= 1);
-    if (vacancy >= 0) operateTower(state, id, 'lease', vacancy);
+    const vacancy = units.find(({ floor, unit, item }) => floor < served && !item.tenant && !AUTO[item.type] &&
+      leadsFor(property, item.type) >= share(property, item) - 1e-9 && offers(state, id, { floor, unit }).length);
+    if (vacancy) operateTower(state, id, 'lease', { floor: vacancy.floor, unit: vacancy.unit });
     ops.manager.leaseClock %= MANAGER.leaseDelay;
   }
   const threshold = ops.manager.budget >= MANAGER.budgets.at(-1) ? 86 : 65;
@@ -228,20 +243,21 @@ export function settleTowerMonth(state, id, month, news) {
   const property = state.holdings[id];
   if (!property.footprint) return;
   const ops = property.operations;
-  for (const [i, tenant] of ops.leases.entries()) {
+  for (const { floor, item } of eachUnit(property)) {
+    const tenant = item.tenant;
     if (!tenant) continue;
     tenant.months++;
     if (TENANTS[tenant.type].stays) continue;
     tenant.low = tenant.mood < .25 ? tenant.low + 1 : 0;
     const name = TENANTS[tenant.type].name;
     if (tenant.low >= 2) {
-      ops.leases[i] = null;
-      news.push({ text: `${name} broke their lease on floor ${i + 1}`, warn: true, id });
+      item.tenant = null;
+      news.push({ text: `${name} broke their lease on floor ${floor + 1}`, warn: true, id });
     } else if (tenant.months >= TERM) {
       if (tenant.mood >= .5) tenant.months = 0;
       else {
-        ops.leases[i] = null;
-        news.push({ text: `${name} moved out of floor ${i + 1}`, warn: true, id });
+        item.tenant = null;
+        news.push({ text: `${name} moved out of floor ${floor + 1}`, warn: true, id });
       }
     }
   }
