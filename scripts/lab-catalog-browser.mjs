@@ -168,7 +168,7 @@ for (const [name, width, height, mobile] of [
       await button("Back to city map").click();
 
       await pick(places.seaholm);
-      await pick(places.seaholm);
+      await button("Open Seaholm tower").click();
       await page.getByRole("heading", { name: "Seaholm Tower", exact: true }).waitFor();
       await button("Tower metro access").click();
       await button("Open station tools at this tower").click();
