@@ -1,5 +1,15 @@
 # Mana Legends changelog
 
+## 2.21.0 · Balance: colors, commanders and 3-stars
+
+Combat rules move to `mana-legends-2.21.0-balance`. Saves from 2.13–2.20 carry over (a fight already played is settled, never refought), fight history from older rules drops off, and recorded rivals come from 2.21 boards only.
+
+- **Colors:** Blue's ability speed is 10/22/34% (was 15/30/45%). Black lifesteals 25/40/45% (was 15/30/30%) and executes from 4 pips (below 10%, below 20% at 6). White shields 38/85/150 (was 36/80/140). Green adds 14/30/50% life (was 12/28/50%).
+- **Commanders:** The Ur-Dragon's fire adds 40% per color (was 30%) and starts at 18 (was 14). Rafiq's Exalted is +15% per open space (was +16%) and Unflinching Courage comes every 44 beats (was 38). Niv-Mizzet's abilities recharge 42% faster (was 35%). Atraxa's keyword bonus is +30% (was +32%). Korvold's Fling starts at 24 (was 18).
+- **3-stars at cost 4 and 5:** pools hold 10 and 9 copies (were 6 and 4, fewer than the 9 a 3-star needs). From round 5, each shop roll has a 50% chance to show a copy of your costliest 2-star creature in the last slot, or a pair for cost 4 and 5.
+- **Balance sim (planner, 400 runs per commander):** commanders now win 28.2–29.7% of expeditions (was 27.5–33.0%). Chasing one color: White 27.1%, Blue 28.8%, Black 27.1%, Red 27.8%, Green 25.0% (was 25.4, 31.0, 26.8, 28.2, 27.1). A player hunting 3-stars makes a cost 4 one in about 3 runs per 1,000 (none before).
+- `tools/balance-sim.mjs` gains `--planner`, `--commanders=`, `--color=` and `--chase`, and prints 3-stars by cost.
+
 ## 2.20.0 · Scouting, mastery and replays
 
 - Tap Round to scout the final formation, boss move, evolutions and counterplay.

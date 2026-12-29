@@ -69,7 +69,7 @@ test('the economy tables are consistent', () => {
   for (let cost = 1; cost <= 5; cost += 1) {
     const cards = UNITS.filter(card => card.cost === cost).length;
     assert.ok(cards >= 1, 'cost ' + cost + ' has creatures');
-    assert.ok(ECONOMY.poolSize[String(cost)] >= 9 || cost >= 4, 'pool for cost ' + cost + ' can make a 3-star');
+    assert.ok(ECONOMY.poolSize[String(cost)] >= 9, 'pool for cost ' + cost + ' can make a 3-star');
   }
   assert.ok(ECONOMY.roundsToWin >= 1);
 });
