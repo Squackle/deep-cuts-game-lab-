@@ -1,0 +1,1 @@
+{"line":{"mode":2,"points":[[0,0],[10,10]],"platforms":{"0,0":{"access":true,"bike":true,"long":true},"10,10":{"pulse":true,"long":true}}},"radius":[1650,1100,3000],"wait":[3,7,7],"long":true,"standby":[[9,550,0.066],[31,2650,1.272]]}

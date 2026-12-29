@@ -1,0 +1,28 @@
+﻿
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 17
+VisualStudioVersion = 17.0.31903.59
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "RightOfWay.Sim", "RightOfWay.Sim\RightOfWay.Sim.csproj", "{268AC749-0972-4E59-8D3D-8E78F1AD49EC}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "RightOfWay.Sim.Tests", "RightOfWay.Sim.Tests\RightOfWay.Sim.Tests.csproj", "{585118D1-A191-4C52-910B-A3FCC0F22547}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|Any CPU = Debug|Any CPU
+		Release|Any CPU = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(SolutionProperties) = preSolution
+		HideSolutionNode = FALSE
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{268AC749-0972-4E59-8D3D-8E78F1AD49EC}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{268AC749-0972-4E59-8D3D-8E78F1AD49EC}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{268AC749-0972-4E59-8D3D-8E78F1AD49EC}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{268AC749-0972-4E59-8D3D-8E78F1AD49EC}.Release|Any CPU.Build.0 = Release|Any CPU
+		{585118D1-A191-4C52-910B-A3FCC0F22547}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{585118D1-A191-4C52-910B-A3FCC0F22547}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{585118D1-A191-4C52-910B-A3FCC0F22547}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{585118D1-A191-4C52-910B-A3FCC0F22547}.Release|Any CPU.Build.0 = Release|Any CPU
+	EndGlobalSection
+EndGlobal

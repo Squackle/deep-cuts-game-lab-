@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The same sources Unity compiles through Runtime/RightOfWay.Sim.asmdef.
+       netstandard2.1 and C# 9 are what Unity 6 supports. -->
+  <PropertyGroup>
+    <TargetFramework>netstandard2.1</TargetFramework>
+    <LangVersion>9.0</LangVersion>
+    <Nullable>disable</Nullable>
+    <RootNamespace>RightOfWay.Sim</RootNamespace>
+    <Deterministic>true</Deterministic>
+    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Remove="**/*" />
+    <Compile Include="Runtime/**/*.cs" />
+  </ItemGroup>
+</Project>

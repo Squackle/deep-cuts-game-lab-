@@ -1,0 +1,8 @@
+<Project>
+  <!-- Build output stays out of RightOfWay.Sim/, which Unity imports as a
+       package: generated .cs files under obj/ would otherwise compile twice. -->
+  <PropertyGroup>
+    <BaseIntermediateOutputPath>$(MSBuildThisFileDirectory)build/obj/$(MSBuildProjectName)/</BaseIntermediateOutputPath>
+    <BaseOutputPath>$(MSBuildThisFileDirectory)build/bin/$(MSBuildProjectName)/</BaseOutputPath>
+  </PropertyGroup>
+</Project>

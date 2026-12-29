@@ -1,0 +1,18 @@
+name: Simulation tests
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Run the C# simulation tests and the web game parity checks
+        run: dotnet test RightOfWay.sln --logger "console;verbosity=detailed"

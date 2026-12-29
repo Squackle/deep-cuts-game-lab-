@@ -1,0 +1,33 @@
+name: Web game drift
+
+# Re-exports the parity fixtures from the web game's main branch and runs the
+# C# checks on them. A failure means the web game changed a rule the port
+# hasn't followed yet. It doesn't block anything.
+on:
+  schedule:
+    - cron: "0 9 * * 1"
+  workflow_dispatch:
+
+jobs:
+  drift:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: Squackle/deep-cuts-game-lab-
+          path: lab
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Export fixtures from the web game
+        run: node tools/export-fixtures.mjs lab fixtures
+      - name: Check the port against them
+        run: dotnet test RightOfWay.sln --logger "console;verbosity=detailed"
+      - name: Show which fixtures changed
+        if: always()
+        run: git status --short fixtures

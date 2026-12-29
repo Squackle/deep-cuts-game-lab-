@@ -1,0 +1,8 @@
+{
+  "name": "com.squackle.rightofway.sim",
+  "displayName": "Right of Way Simulation",
+  "version": "0.1.0",
+  "unity": "6000.3",
+  "description": "The Right of Way simulation in plain C#: no UnityEngine, deterministic, tested against the web game.",
+  "author": { "name": "Squackle" }
+}

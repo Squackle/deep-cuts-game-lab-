@@ -1,0 +1,41 @@
+# .NET build output (Directory.Build.props sends it here)
+/build/
+**/bin/
+**/obj/
+*.user
+TestResults/
+
+# Unity
+/unity/[Ll]ibrary/
+/unity/[Tt]emp/
+/unity/[Oo]bj/
+/unity/[Bb]uild/
+/unity/[Bb]uilds/
+/unity/[Ll]ogs/
+/unity/[Uu]ser[Ss]ettings/
+/unity/[Mm]emoryCaptures/
+/unity/[Rr]ecordings/
+/unity/.vs/
+/unity/.vscode/
+/unity/.idea/
+/unity/*.csproj
+/unity/*.sln
+/unity/*.slnx
+/unity/*.pidb
+/unity/*.booproj
+/unity/*.svd
+/unity/*.pdb
+/unity/*.mdb
+/unity/*.opendb
+/unity/*.VC.db
+/unity/*.apk
+/unity/*.aab
+/unity/*.unitypackage
+/unity/crashlytics-build.properties
+
+# Never commit a Unity licence file
+*.ulf
+*.alf
+
+.DS_Store
+Thumbs.db
