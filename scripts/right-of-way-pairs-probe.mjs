@@ -20,10 +20,11 @@ const time = (n) => {
   return [t[Math.floor(n / 2)], JSON.stringify({ net: r.net, rides: r.rides, stats: r.stats })];
 };
 const isolated = self.crossOriginIsolated;
-const [alone, a] = time(9);
+time(3);
+const [alone, a] = time(15);
 const pairs = createPairs(() => new Worker(new URL("../right-of-way/pairs-worker.mjs", import.meta.url), { type: "module" }), 2, { least: 0 });
 for (const end = Date.now() + 20000; pairs.size < 2 && Date.now() < end; ) await new Promise((r) => setTimeout(r, 50));
 setPairs(pairs);
 time(2);
-const [shared, b] = time(9);
+const [shared, b] = time(15);
 self.postMessage({ isolated, cores: navigator.hardwareConcurrency, count: helperCount(self), helpers: pairs.size, same: a === b, alone, shared });

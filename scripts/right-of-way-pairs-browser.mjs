@@ -21,6 +21,8 @@ test("isolated page, game loads, helper forecasts match one thread", async () =>
     await page.waitForTimeout(4000);
     assert.equal(await page.locator("canvas").count() > 0, true);
     assert.deepEqual(errors.filter((e) => /blocked|Cross-Origin|COEP|CORP/i.test(e)), []);
+    // Time the forecast on a quiet isolated page, away from the running game.
+    await page.goto(root + "scripts/", { waitUntil: "load" });
     const r = await page.evaluate(
       (probe) =>
         new Promise((ok, fail) => {
