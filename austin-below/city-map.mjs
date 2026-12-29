@@ -1,8 +1,8 @@
-import { CIVIC, COLORS, FLOORS, FOOTPRINTS, HEIGHT, LOT, MAP, NEIGHBORHOODS, PARCELS, WIDTH,
+import { CIVIC, COLORS, FLOORS, FLOOR_Z, FOOTPRINTS, HEIGHT, LOT, MAP, NEIGHBORHOODS, PARCELS, WIDTH,
   cityNoise, coord, parcelAt } from './districts.mjs';
 import { existingOf, landPrice } from './city.mjs';
 import { personPose, platformKey, siteNeedsClearing, towerUse, trainPose } from './sandbox.mjs';
-import { CURB, CURB_DRIVES, INTERSECTIONS, ROAD_SEGMENTS, ROAD_WIDTH, SIDEWALK,
+import { CURB, CURB_DRIVES, INTERSECTIONS, ROAD_SEGMENTS, ROAD_WIDTH, SIDEWALK, STATION_BOX,
   carPose, garageDrives, lotWindow, onStreet, parkingBays } from './streets.mjs';
 
 const TILE_X = 40;
@@ -1118,33 +1118,97 @@ export function createMap(canvas) {
     }
   }
 
-  // A rival developer's tower.
+  // A rival developer's tower: a plain tower about 40 m across, drawn like the real buildings.
+  const RIVAL_SIZE = .36;
+  const RIVAL_KINDS = ['tower', 'office', 'home', 'hotel'];
+  function rivalPiece(lot, existing) {
+    const c = { x: lot.x + .5, y: lot.y + .5 };
+    return { id: lot.id, kind: RIVAL_KINDS[existing.kind % 4] ?? 'tower', style: null, crown: 0, low: 0, high: existing.height, top: existing.height,
+      points: square(c.x, c.y, RIVAL_SIZE / 2), cx: c.x, cy: c.y, convex: true };
+  }
   function existingBuilding(lot, existing) {
-    const { kind, height } = existing;
-    const item = { x: lot.x + .22, y: lot.y + .22, w: .56, d: .56, h: height, kind };
-    backgroundBuilding(item);
-    buildingHit(lot.id, item, height);
-    return corners(item.x, item.y, item.w, item.d, 0).concat(corners(item.x, item.y, item.w, item.d, height));
+    const piece = rivalPiece(lot, existing);
+    paintPiece(piece);
+    const item = { x: lot.x + .5 - RIVAL_SIZE / 2, y: lot.y + .5 - RIVAL_SIZE / 2, w: RIVAL_SIZE, d: RIVAL_SIZE };
+    buildingHit(lot.id, item, existing.height);
+    return corners(item.x, item.y, item.w, item.d, 0).concat(corners(item.x, item.y, item.w, item.d, existing.height));
+  }
+
+  // Your tower, on the real buildings' scale: a storey is FLOOR_Z high and the plate the
+  // footprint's real width. Floors of one use, lit or dark alike, are one block with window
+  // strips and a line at each floor, so even a supertall is a few dozen strokes.
+  function towerBox(lot, property) {
+    const { size } = FOOTPRINTS[property.footprint];
+    return { x: lot.x + (1 - size) / 2, y: lot.y + (1 - size) / 2, w: size, d: size };
+  }
+  const towerTop = property => property.floors.length ? property.floors.length * FLOOR_Z + 2 : 9;
+  const lerp = (a, b, t) => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
+  // Each use's colour on the roof and, darker, on the two walls (solid, so nothing shows through).
+  const shade = (hex, k) => '#' + [1, 3, 5].map(i => Math.round(parseInt(hex.slice(i, i + 2), 16) * (1 - k) + 0x1f * k)
+    .toString(16).padStart(2, '0')).join('');
+  const FLOOR_TINTS = Object.fromEntries(Object.entries(FLOORS).map(([type, { color }]) => [type, [color, shade(color, .42), shade(color, .26)]]));
+
+  function facade(b, z0, z1, count, glow) {
+    const s = scale();
+    if (s < .3) return;
+    const roof = corners(b.x, b.y, b.w, b.d, z1);
+    const base = corners(b.x, b.y, b.w, b.d, z0);
+    const sides = [[1, 2], [2, 3], [3, 0], [0, 1]][camera.quarter];
+    const inset = Math.min(.4, .3 * FLOOR_Z / (z1 - z0));
+    const strips = Math.max(3, Math.min(12, Math.round(b.w * 15)));
+    for (const side of sides) {
+      const next = (side + 1) % 4;
+      for (let k = 0; k < strips; k++) {
+        const f = (k + .5) / strips;
+        const top = lerp(roof[side], roof[next], f);
+        const bottom = lerp(base[side], base[next], f);
+        line([lerp(top, bottom, inset), lerp(bottom, top, inset)], k % 5 === 4 ? '#23363c' : glow, Math.max(.8, 1.7 * s));
+      }
+    }
+    // A line at every floor once floors are a few pixels tall.
+    if (FLOOR_Z * s < 2.4 || count < 2) return;
+    ctx.beginPath();
+    for (const side of sides) {
+      const next = (side + 1) % 4;
+      for (let k = 1; k < count; k++) {
+        const a = lerp(base[side], roof[side], k / count);
+        const c = lerp(base[next], roof[next], k / count);
+        ctx.moveTo(a.x, a.y);
+        ctx.lineTo(c.x, c.y);
+      }
+    }
+    ctx.strokeStyle = '#1d2f356b';
+    ctx.lineWidth = Math.max(.6, .45 * s);
+    ctx.stroke();
   }
 
   function playerTower(state, lot, selected) {
     const property = state.holdings[lot.id];
     if (!property?.footprint) return;
-    const { size } = FOOTPRINTS[property.footprint];
-    const b = { x: lot.x + (1 - size) / 2, y: lot.y + (1 - size) / 2, w: size, d: size };
+    const b = towerBox(lot, property);
     const use = towerUse(state, lot.id);
-    const rim = selected ? '#ebd69aa0' : '#cee3c797';
-    block(b.x, b.y, b.w, b.d, 1, 6, ['#829b91', '#456467', '#587f7b'], rim);
-    for (const [i, type] of property.floors.entries()) {
-      const bottom = 6 + i * 12;
-      const tint = FLOORS[type].color;
-      block(b.x, b.y, b.w, b.d, bottom, bottom + 12, [tint, tint + '98', tint + 'b9'], rim);
-      windows(b, bottom + 3, bottom + 9, use.floors[i]?.occupied ? (type === 'offices' ? '#c0e9ef' : '#ffe1a3') : '#243b43', 5);
+    const rim = selected ? '#ebd69aa0' : '#cee3c766';
+    const floors = property.floors;
+    // The plaza round its foot; until the first floor, the dug foundation and the core going up.
+    slab(b.x - .04, b.y - .04, b.w + .08, b.d + .08, 1.56, '#a3a596', selected ? rim : '#cfd3bd60');
+    if (!floors.length) {
+      block(b.x, b.y, b.w, b.d, .6, 1.8, ['#8e9890', '#56625f', '#6b7773'], rim);
+      block(b.x + b.w * .36, b.y + b.d * .36, b.w * .28, b.d * .28, 1.8, 9, ['#c2c0ad', '#7d7c70', '#949385']);
     }
-    const height = 6 + property.floors.length * 12;
-    block(b.x + .13, b.y + .13, b.w - .26, b.d - .26, height, height + 3, ['#b7c4a1', '#607772', '#749386']);
-    buildingHit(lot.id, b, height + 3);
-    return corners(b.x, b.y, b.w, b.d, 0).concat(corners(b.x, b.y, b.w, b.d, height + 3));
+    for (let i = 0; i < floors.length;) {
+      const type = floors[i];
+      const lit = use.floors[i]?.occupied > 0;
+      let j = i + 1;
+      while (j < floors.length && floors[j] === type && (use.floors[j]?.occupied > 0) === lit) j++;
+      block(b.x, b.y, b.w, b.d, i * FLOOR_Z, j * FLOOR_Z, FLOOR_TINTS[type], rim);
+      facade(b, i * FLOOR_Z, j * FLOOR_Z, j - i, lit ? (type === 'offices' ? '#c0e9efd0' : '#ffe1a3d0') : '#38515aa0');
+      i = j;
+    }
+    // The roof's plant room.
+    const top = floors.length * FLOOR_Z;
+    if (floors.length) block(b.x + b.w * .22, b.y + b.d * .22, b.w * .56, b.d * .56, top, top + 2, ['#b7c4a1', '#607772', '#749386']);
+    buildingHit(lot.id, b, towerTop(property));
+    return corners(b.x - .04, b.y - .04, b.w + .08, b.d + .08, 0).concat(corners(b.x, b.y, b.w, b.d, towerTop(property)));
   }
 
   function surfaceStation(state, lot) {
@@ -1201,15 +1265,18 @@ export function createMap(canvas) {
       [palette[0], '#35545b', '#506d73'], '#cbd2be50');
   }
 
+  // A skybridge: a glass walkway about 6 m wide and one storey high, at its floor.
+  const bridgeZ = bridge => (bridge.floor - 1) * FLOOR_Z;
+  const BRIDGE_W = .06;
   function bridgeArt(bridge) {
     const a = coord(LOT[bridge.from]);
     const b = coord(LOT[bridge.to]);
-    const z = 6 + (bridge.floor - 1) * 12 + 3;
+    const z = bridgeZ(bridge) + .15;
     const x = Math.min(a.x, b.x);
     const y = Math.min(a.y, b.y);
-    const w = Math.abs(a.x - b.x) || .17;
-    const d = Math.abs(a.y - b.y) || .17;
-    block(x - (w === .17 ? .085 : 0), y - (d === .17 ? .085 : 0), w, d, z, z + 7,
+    const w = Math.abs(a.x - b.x) || BRIDGE_W;
+    const d = Math.abs(a.y - b.y) || BRIDGE_W;
+    block(x - (w === BRIDGE_W ? BRIDGE_W / 2 : 0), y - (d === BRIDGE_W ? BRIDGE_W / 2 : 0), w, d, z, z + FLOOR_Z * .9,
       ['#a9cbd0', '#4c7385', '#699ba2'], '#aed9ce');
   }
 
@@ -1223,6 +1290,127 @@ export function createMap(canvas) {
     ctx.fillStyle = '#f6d0a9';
     ctx.fillRect(at.x - size * .28, at.y - size * 2.55, size * .56, size * .61);
     ctx.globalAlpha = 1;
+  }
+
+  // A demolition: the building drops a storey at a time into a cloud of dust, with a little
+  // debris, then the rubble settles and the cleared site shows. It is drawn over the cached city,
+  // which is redrawn once, without the building, as the demolition starts.
+  const WRECK_MS = 2200;
+  const DUST = ['#d3c6aa', '#bfb196', '#e0d5bd'];
+  const RUBBLE = ['#a0957f', '#615a4e', '#7b7361'];
+  let wrecks = [];
+  function demolish(id, existing = null) {
+    const lot = LOT[id];
+    if (!lot || globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches) return false;
+    const pieces = existing?.rival ? [rivalPiece(lot, existing)] : LOT_PIECES.get(id) ?? [];
+    if (!pieces.length) return false;
+    const xs = pieces.flatMap(piece => piece.points.map(p => p.x));
+    const ys = pieces.flatMap(piece => piece.points.map(p => p.y));
+    const area = { x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) };
+    wrecks = wrecks.filter(item => item.id !== id);
+    wrecks.push({ id, lot, pieces, area, tallest: Math.max(...pieces.map(piece => piece.top)), start: performance.now() });
+    return true;
+  }
+
+  const smooth = t => t * t * (3 - 2 * t);
+  const storeys = z => Math.floor(z / FLOOR_Z) * FLOOR_Z;
+
+  function wreckSprites(dynamic, now) {
+    wrecks = wrecks.filter(item => now - item.start < WRECK_MS);
+    for (const wreck of wrecks) {
+      const t = Math.max(0, (now - wreck.start) / WRECK_MS);
+      const { area, tallest } = wreck;
+      const cx = (area.x0 + area.x1) / 2;
+      const cy = (area.y0 + area.y1) / 2;
+      if (!inFrame(cx, cy, tallest + 20)) continue;
+      // A shudder, then the fall, quicker as it goes; the rubble settles into the ground.
+      const fall = Math.min(1, Math.max(0, (t - .1) / .6));
+      const left = 1 - fall * fall;
+      const shake = t < .14 ? Math.sin(now * .09) * .006 : 0;
+      const rubble = t < .45 ? 0 : 2.4 * Math.min(1, (t - .45) / .15) * (1 - smooth(Math.max(0, (t - .72) / .28)));
+      for (const piece of wreck.pieces) {
+        const high = storeys(piece.high * left);
+        const low = storeys(piece.low * left);
+        const crown = piece.crown * left * left;
+        const standing = high - low > .4;
+        if (!standing && rubble <= .05) continue;
+        const points = piece.points.map(p => ({ x: p.x + shake, y: p.y }));
+        const shape = { ...piece, points, low, high, crown, top: high + crown };
+        const paint = () => {
+          if (rubble > .05) prism(shrink(piece, .96, points), 0, rubble, RUBBLE, '#4d473e60');
+          if (standing) paintPiece(shape);
+        };
+        dynamic.push(sprite(points, 0, Math.max(rubble, standing ? shape.top : 0) || .1, paint, { convex: false, kind: 'wreck' }));
+      }
+      // Each puff and chunk sorts on its own spot, so the building hides the ones behind it.
+      for (const puff of dust(wreck, t, left, cx, cy)) {
+        const item = pointSprite(puff.gx, puff.gy, .02, .02, puff.z, puff.z + 1, () => {
+          ctx.globalAlpha = puff.alpha;
+          ctx.fillStyle = puff.color;
+          if (puff.chunk) ctx.fillRect(puff.x - puff.r, puff.y - puff.r, puff.r * 2, puff.r * 2);
+          else {
+            ctx.beginPath();
+            ctx.arc(puff.x, puff.y, puff.r, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.globalAlpha = 1;
+        }, 'dust');
+        item.box = [puff.x - puff.r, puff.y - puff.r, puff.x + puff.r, puff.y + puff.r];
+        dynamic.push(item);
+      }
+    }
+  }
+
+  // Dust rolling out from the foot of the building and off its falling top, and a few pieces of debris.
+  function dust(wreck, t, left, cx, cy) {
+    const s = scale();
+    const { area, tallest, lot } = wreck;
+    const rx = (area.x1 - area.x0) / 2 + .04;
+    const ry = (area.y1 - area.y0) / 2 + .04;
+    const reach = Math.max(rx, ry);
+    const big = .7 + Math.min(1, tallest / 60);
+    const grow = smooth(Math.min(1, t / .8));
+    const fade = Math.min(1, t / .08) * (1 - smooth(Math.max(0, (t - .5) / .5)));
+    const out = [];
+    if (fade > .01) {
+      for (let k = 0; k < 12; k++) {
+        const n = cityNoise(lot.x * 13 + k, lot.y * 7);
+        const angle = k / 12 * Math.PI * 2 + n;
+        const d = (.75 + .55 * grow) * (.85 + .3 * n);
+        const gx = cx + Math.cos(angle) * rx * d;
+        const gy = cy + Math.sin(angle) * ry * d;
+        const z = 1 + grow * (2 + 5 * n);
+        const at = project(gx, gy, z);
+        out.push({ gx, gy, z, x: at.x, y: at.y, r: (4 + 8 * grow * (.7 + .5 * n)) * s * big, alpha: .66 * fade, color: DUST[k % 3] });
+      }
+      if (left > .02 && left < .995) {
+        const z = tallest * left;
+        for (let k = 0; k < 4; k++) {
+          const n = cityNoise(lot.x + k * 5, lot.y * 3 + k);
+          const gx = cx + (n - .5) * rx * .6;
+          const gy = cy + (cityNoise(k, lot.x) - .5) * ry * .6;
+          const at = project(gx, gy, z + 2 * n);
+          out.push({ gx, gy, z, x: at.x, y: at.y, r: (5 + 5 * n) * s * big, alpha: .55 * fade, color: DUST[(k + 1) % 3] });
+        }
+      }
+    }
+    // Debris thrown out as the floors give way.
+    for (let k = 0; k < 10; k++) {
+      const n = cityNoise(lot.y * 11 + k, lot.x * 5 + k);
+      const t0 = .12 + .45 * n;
+      const age = t - t0;
+      if (age <= 0) continue;
+      const fall0 = Math.min(1, Math.max(0, (t0 - .1) / .6));
+      const z = tallest * (1 - fall0 * fall0) * .8 + 30 * age - 260 * age * age;
+      if (z <= 0) continue;
+      const angle = k * 2.4 + n * 3;
+      const d = reach * .8 + age * (.35 + .4 * n);
+      const gx = cx + Math.cos(angle) * d;
+      const gy = cy + Math.sin(angle) * d;
+      const at = project(gx, gy, z);
+      out.push({ gx, gy, z, x: at.x, y: at.y, r: Math.max(.8, (.9 + n) * s), alpha: 1, color: '#5b584e', chunk: true });
+    }
+    return out;
   }
 
   // Lots whose real buildings still stand (bought or not), as a key for the cached city.
@@ -1246,34 +1434,41 @@ export function createMap(canvas) {
       if (existing && siteNeedsClearing(state, lot.id)) {
         if (state.rivals?.[lot.id]) {
           const paint = () => existingBuilding(lot, existing);
-          dynamic.push(sprite(box(lot.x + .22, lot.y + .22, lot.x + .78, lot.y + .78), 0, existing.height, paint, { shape: false, box: boxAround(paint) }));
+          const r = RIVAL_SIZE / 2;
+          dynamic.push(sprite(box(lot.x + .5 - r, lot.y + .5 - r, lot.x + .5 + r, lot.y + .5 + r), 0, existing.height, paint, { shape: false, box: boxAround(paint) }));
         } else if (settings.selected === lot.id || settings.hover === lot.id) {
           for (const piece of LOT_PIECES.get(lot.id)) dynamic.push(pieceSprite(piece, () => paintPiece(piece, '#f6dd9a')));
         }
       } else if (state.holdings[lot.id]) {
-        const paint = () => {
-          const drawn = playerTower(state, lot, settings.selected === lot.id);
-          surfaceStation(state, lot);
-          return drawn ?? corners(lot.x + .2, lot.y + .2, .6, .6, 0).concat(corners(lot.x + .2, lot.y + .2, .6, .6, 16));
-        };
+        // The tower and the station entrance beside it sort on their own.
         const property = state.holdings[lot.id];
-        const size = property.footprint ? FOOTPRINTS[property.footprint].size : .6;
-        const edge = (1 - size) / 2;
-        dynamic.push(sprite(box(lot.x + Math.min(edge, .2), lot.y + Math.min(edge, .2), lot.x + 1 - Math.min(edge, .2), lot.y + 1 - Math.min(edge, .2)),
-          0, 6 + (property.floors?.length ?? 1) * 12 + 3, paint, { shape: false, box: boxAround(paint) }));
+        if (property.footprint) {
+          const b = towerBox(lot, property);
+          const paint = () => playerTower(state, lot, settings.selected === lot.id);
+          dynamic.push(sprite(box(b.x - .04, b.y - .04, b.x + b.w + .04, b.y + b.d + .04), 0, towerTop(property), paint, { shape: false, box: boxAround(paint) }));
+        }
+        if (state.stations[lot.id]) {
+          const s = STATION_BOX;
+          const paint = () => {
+            surfaceStation(state, lot);
+            return corners(lot.x + s.x0, lot.y + s.y0, s.x1 - s.x0, s.y1 - s.y0, 0).concat(corners(lot.x + s.x0, lot.y + s.y0, s.x1 - s.x0, s.y1 - s.y0, 18));
+          };
+          dynamic.push(sprite(box(lot.x + s.x0, lot.y + s.y0, lot.x + s.x1, lot.y + s.y1), 0, 18, paint, { shape: false, box: boxAround(paint) }));
+        }
       }
     }
+    if (wrecks.length) wreckSprites(dynamic, performance.now());
     for (const bridge of state.bridges) {
       const a = LOT[bridge.from];
       const b = LOT[bridge.to];
-      const z = 6 + (bridge.floor - 1) * 12;
+      const z = bridgeZ(bridge);
       const paint = () => {
         bridgeArt(bridge);
-        return [project(a.x + .5, a.y + .5, z), project(b.x + .5, b.y + .5, z + 10)];
+        return [project(a.x + .5, a.y + .5, z), project(b.x + .5, b.y + .5, z + FLOOR_Z + 1)];
       };
-      const x0 = Math.min(a.x, b.x) + .41;
-      const y0 = Math.min(a.y, b.y) + .41;
-      dynamic.push(sprite(box(x0, y0, Math.max(a.x, b.x) + .59, Math.max(a.y, b.y) + .59), z + 3, z + 10, paint, { shape: false, box: boxAround(paint) }));
+      const x0 = Math.min(a.x, b.x) + .5 - BRIDGE_W / 2;
+      const y0 = Math.min(a.y, b.y) + .5 - BRIDGE_W / 2;
+      dynamic.push(sprite(box(x0, y0, Math.max(a.x, b.x) + .5 + BRIDGE_W / 2, Math.max(a.y, b.y) + .5 + BRIDGE_W / 2), z, z + FLOOR_Z, paint, { shape: false, box: boxAround(paint) }));
     }
     // Lot outlines sit on the ground, so the buildings in front of them hide them. Named lots
     // are outlined in the cached city; the chosen and owned ones sort with the moving things;
@@ -1300,7 +1495,7 @@ export function createMap(canvas) {
       if (!pose || pose.depth > .2 || !inFrame(pose.x, pose.y, 140)) continue;
       const edge = person.path[person.edge];
       const bridge = pose.raised && state.bridges.find(item => [item.from, item.to].includes(edge.from) && [item.from, item.to].includes(edge.to));
-      const z = bridge ? 6 + (bridge.floor - 1) * 12 + 10 : 3;
+      const z = bridge ? bridgeZ(bridge) + .4 : 3;
       const walker = pointSprite(pose.x, pose.y, .012, .012, z - 2, z + 7, () => drawPerson(pose, z), 'walker');
       const size = Math.max(.9, 2.6 * scale());
       const foot = project(pose.x, pose.y, z);
@@ -1718,5 +1913,5 @@ export function createMap(canvas) {
   // depth rule and the cache's placement.
   const inspect = () => ({ statics: staticObjects, hits: staticHits, layers, compare, shift: cached ? cacheShift() : null });
 
-  return { draw, pick, zoom, rotate, pan, reset, project, inverse, camera, north, inspect };
+  return { draw, pick, zoom, rotate, pan, reset, project, inverse, camera, north, inspect, demolish, demolishing: () => wrecks.length > 0 };
 }

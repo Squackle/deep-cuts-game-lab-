@@ -3,7 +3,7 @@
 // Run: node scripts/austin-below-balance.mjs [scenario ...] [--log]
 // tests/austin-below-balance.test.mjs uses playScenario to prove every scenario can be won.
 import { pathToFileURL } from 'node:url';
-import { LOT, PARCELS, coord, distance } from '../austin-below/districts.mjs';
+import { LOT, PARCELS, coord, distance, liftFloors } from '../austin-below/districts.mjs';
 import { inViewCorridor, landPrice, removalCost } from '../austin-below/city.mjs';
 import { STEP, borrow, repay } from '../austin-below/finance.mjs';
 import { MEASURES, scenarioById } from '../austin-below/scenarios.mjs';
@@ -62,7 +62,7 @@ function tower(state, id, footprint, floors, { students = false } = {}) {
     for (let i = property.floors.length; i < floors.length; i++) {
       if (property.floors.length >= property.power && !act(state, id, 'power')) return false;
       if (property.floors.length >= property.water && !act(state, id, 'water')) return false;
-      if (property.floors.length >= property.lift * 3 && !act(state, id, 'lift')) return false;
+      if (property.floors.length >= liftFloors(property) && !act(state, id, 'lift')) return false;
       if (!act(state, id, 'floor', floors[i])) return false;
     }
     return true;
@@ -126,9 +126,12 @@ const pick = (state, key, find) => {
   if (!id || (state.rivals?.[id] && !state.holdings[id] && !state.stations[id])) state.plan[key] = find();
   return state.plan[key];
 };
+// A plan's floors, top to bottom of the old 8-floor scale, stretched to real storeys: each use
+// keeps its share of the tower.
+const stretch = (list, count) => Array.from({ length: count }, (_, j) => list[Math.floor(j * list.length / count)]);
 const axisTo = (a, b) => Math.abs(LOT[a].x - LOT[b].x) >= Math.abs(LOT[a].y - LOT[b].y) ? 'x' : 'y';
-const OFFICE_TOWER = ['retail', 'offices', 'apartments', 'offices', 'apartments', 'offices', 'apartments', 'offices', 'apartments', 'offices', 'offices'];
-const SMALL = ['retail', 'apartments', 'offices', 'apartments', 'offices'];
+const OFFICE_TOWER = stretch(['retail', 'offices', 'apartments', 'offices', 'apartments', 'offices', 'apartments', 'offices', 'apartments', 'offices', 'offices'], 30);
+const SMALL = stretch(['retail', 'apartments', 'offices', 'apartments', 'offices'], 12);
 const settle = keep => s => { repaySpare(s, Math.max(keep, -ledger(s).net * 6)); return true; };
 const buyout = s => {
   const rival = Object.keys(s.rivals).sort((a, b) => landPrice(s, a) - landPrice(s, b))[0];
@@ -139,31 +142,31 @@ const buyout = s => {
 // Each plan runs at the start of every month: steps in order, stopping at the first one not done.
 const PLANS = {
   congress: () => [
-    s => tower(s, 'congress', 'standard', ['retail', 'offices', 'apartments', 'condos', 'condos', 'condos', 'condos', 'condos']),
+    s => tower(s, 'congress', 'standard', stretch(['retail', 'offices', 'apartments', 'condos', 'condos', 'condos', 'condos', 'condos'], 25)),
     settle(2000),
   ],
   seaholm: () => [
-    s => tower(s, 'seaholm', 'wide', ['retail', 'offices', 'apartments', 'hotel', 'offices', 'apartments', 'affordable', 'offices', 'apartments', 'offices', 'apartments', 'offices']),
+    s => tower(s, 'seaholm', 'wide', stretch(['retail', 'offices', 'apartments', 'hotel', 'offices', 'apartments', 'affordable', 'offices', 'apartments', 'offices', 'apartments', 'offices'], 33)),
     settle(5000),
   ],
   rainey: () => [
-    s => tower(s, 'rainey', 'standard', ['retail', 'hotel', 'retail', 'hotel', 'hotel', 'condos', 'condos', 'condos']),
+    s => tower(s, 'rainey', 'standard', stretch(['retail', 'hotel', 'retail', 'hotel', 'hotel', 'condos', 'condos', 'condos'], 25)),
     settle(5000),
   ],
   corridor: () => [
-    s => tower(s, 'congress', 'standard', ['retail', 'offices', 'offices', 'apartments', 'offices', 'apartments', 'offices', 'offices']),
-    s => tower(s, 'plaza', 'standard', ['retail', 'offices', 'offices', 'apartments', 'offices', 'apartments', 'offices', 'offices']),
+    s => tower(s, 'congress', 'standard', stretch(['retail', 'offices', 'offices', 'apartments', 'offices', 'apartments', 'offices', 'offices'], 25)),
+    s => tower(s, 'plaza', 'standard', stretch(['retail', 'offices', 'offices', 'apartments', 'offices', 'apartments', 'offices', 'offices'], 25)),
     s => tower(s, pick(s, 'third', () => cheapest(s, lot => inViewCorridor(lot.id))[0]), 'compact', SMALL),
     settle(5000),
   ],
   housing: () => [
     s => tower(s, pick(s, 'home', () => cheapest(s, () => true)[0]), 'standard',
-      ['retail', 'apartments', 'apartments', 'affordable', 'apartments', 'affordable', 'apartments', 'affordable', 'apartments', 'apartments', 'apartments']),
+      stretch(['retail', 'apartments', 'apartments', 'affordable', 'apartments', 'affordable', 'apartments', 'affordable', 'apartments', 'apartments', 'apartments'], 33)),
     settle(5000),
   ],
   rates: () => [
-    s => tower(s, pick(s, 'first', () => cheapest(s, () => true)[0]), 'standard', ['retail', 'apartments', 'offices', 'condos', 'condos', 'condos', 'apartments', 'offices']),
-    s => tower(s, pick(s, 'second', () => cheapest(s, lot => near(lot.id, [s.plan.first], 3))[0]), 'compact', ['apartments', 'offices', 'condos', 'condos', 'apartments']),
+    s => tower(s, pick(s, 'first', () => cheapest(s, () => true)[0]), 'standard', stretch(['retail', 'apartments', 'offices', 'condos', 'condos', 'condos', 'apartments', 'offices'], 25)),
+    s => tower(s, pick(s, 'second', () => cheapest(s, lot => near(lot.id, [s.plan.first], 3))[0]), 'compact', stretch(['apartments', 'offices', 'condos', 'condos', 'apartments'], 12)),
     settle(10000),
   ],
   rivals: () => [
@@ -177,7 +180,7 @@ const PLANS = {
     settle(10000),
   ],
   campus: () => [
-    s => tower(s, 'drag', 'standard', ['retail', 'apartments', 'apartments', 'apartments', 'offices', 'apartments', 'apartments', 'apartments'], { students: true }),
+    s => tower(s, 'drag', 'standard', stretch(['retail', 'apartments', 'apartments', 'apartments', 'offices', 'apartments', 'apartments', 'apartments'], 25), { students: true }),
     s => tower(s, pick(s, 'b', () => cheapest(s, lot => lot.zone === 'ut' && near(lot.id, ['drag'], 4))[0]), 'compact', SMALL),
     s => s.progress.metro,
     s => line(s, [['drag', 'y'], [at(6, 8), 'y']], 1),

@@ -1,9 +1,11 @@
-import { FLOORS, FOOTPRINTS, MONTH_SECONDS, floorPrice } from './districts.mjs';
+import { FLOORS, FOOTPRINTS, MONTH_SECONDS, floorPrice, liftFloors } from './districts.mjs';
 import { market } from './city.mjs';
 import { AUTO, TENANTS, TERM, bestOffer, liftDelay, moodFor, needScores, newTenant, offers, rentFor, starsFor, towerFacts, transitScore } from './tenants.mjs';
 
 // Money in $k: a management firm's setup fee and monthly fee, and a month's repair budgets.
-export const MANAGER = { hire: 500, wage: 90, budgets: [0, 400, 800], leaseDelay: 8 };
+export const MANAGER = { hire: 500, wage: 90, budgets: [0, 400, 800], leaseDelay: 3 };
+// Leases a first tower needs (with a manager turning a profit) before a second may go up.
+export const PORTFOLIO_LEASES = 8;
 export const REPAIR = 180;
 // Property tax: about 1% of the book value a year (Texas has no income tax and leans on this one).
 export const TAX = .0008;
@@ -30,17 +32,18 @@ export function rushOf(hour) {
 }
 
 export function servicedFloors(property) {
-  return Math.min(property.floors.length, property.power, property.water, property.lift * 3);
+  return Math.min(property.floors.length, property.power, property.water, liftFloors(property));
 }
 
 export function leaseCount(property) {
   return (property.operations?.leases ?? []).slice(0, servicedFloors(property)).filter(Boolean).length;
 }
 
-// A month's running costs: building services per floor, property tax and the manager's fee.
+// A month's running costs: building services for the tower and each floor's area, property tax
+// and the manager's fee.
 export function towerCosts(property) {
-  const scale = property.footprint ? FOOTPRINTS[property.footprint].scale : 0;
-  return (property.footprint ? Math.round((60 + property.floors.length * 20) * scale) : 10) +
+  const type = FOOTPRINTS[property.footprint];
+  return (type ? Math.round(60 * type.heft + property.floors.length * 20 * type.scale) : 10) +
     Math.round(((property.land ?? 0) + (property.built ?? 0)) * TAX) +
     (property.operations?.manager ? MANAGER.wage : 0);
 }
@@ -66,7 +69,7 @@ export function permitChecks(stars, manager, margin) {
 export function refreshProgress(state, operatingRent, settling = false) {
   const status = progressStatus(state, operatingRent);
   const professional = status.manager && status.margin > 0;
-  if (professional && status.leased >= 3) state.progress.portfolio = true;
+  if (professional && status.leased >= PORTFOLIO_LEASES) state.progress.portfolio = true;
   if (settling && status.checks.every(check => check.ok)) state.progress.metro = true;
   return status;
 }
@@ -94,7 +97,7 @@ export function quoteOperation(state, id, what, floor) {
     if (!ops.manager) reason = 'Hire a manager first';
     else if (!MANAGER.budgets.includes(floor)) reason = 'Choose a maintenance budget';
   } else if (what === 'repair') {
-    price = Math.round(REPAIR * FOOTPRINTS[property.footprint].scale);
+    price = Math.round(REPAIR * FOOTPRINTS[property.footprint].heft);
     if (ops.condition >= 98) reason = 'The building is already in good condition';
   } else reason = 'Choose a tower action';
   return { reason: reason || (price > 0 && state.cash < price ? 'Insufficient cash' : ''), price };
@@ -153,13 +156,14 @@ export function tickTowerOperations(state, id, seconds, occupants) {
   const volume = occupants.homes + occupants.jobs + occupants.shops;
   ops.queue = Math.min(84, ops.queue + volume * .025 * (leases > 0 ? rush : 0) * seconds);
   ops.wait = (ops.wait ?? 0) + (ops.queue - (ops.wait ?? 0)) * Math.min(1, seconds * .1);
-  ops.condition = Math.max(18, ops.condition - (volume * .0019 + leases * .022) * seconds);
+  const { heft, scale } = FOOTPRINTS[property.footprint];
+  // Wear comes from the people inside and the leased floor area.
+  ops.condition = Math.max(18, ops.condition - (volume * .0019 + leases * .015 * scale) * seconds);
 
   const transit = transitScore(state, id);
   // Drivers need street space or parking; the metro takes the rest. Big towers without it feel cut off.
   const parking = property.floors.filter((floor, i) => floor === 'parking' && i < served).length;
-  const scale = FOOTPRINTS[property.footprint].scale;
-  ops.cars = Math.round((30 + parking * FLOORS.parking.spaces) * scale);
+  ops.cars = Math.round(30 * heft + parking * FLOORS.parking.spaces * scale);
   ops.drivers = Math.round((occupants.homes + occupants.jobs) * (1 - .7 * transit));
   const fit = ops.drivers ? Math.min(1, ops.cars / ops.drivers) : 1;
   ops.access = transit + (1 - transit) * .6 * fit;
@@ -223,7 +227,7 @@ export function settleTowerMonth(state, id, month, news) {
   if (ops.manager) ops.manager.spent = 0;
   if (month % 6 === 0) {
     if (ops.condition < 50) {
-      const fine = Math.round(500 * FOOTPRINTS[property.footprint].scale);
+      const fine = Math.round(500 * FOOTPRINTS[property.footprint].heft);
       state.cash -= fine;
       ops.fails = (ops.fails ?? 0) + 1;
       news.push({ text: `Inspection failed · ${ops.fails}/3 · fined`, warn: true, id, fine });

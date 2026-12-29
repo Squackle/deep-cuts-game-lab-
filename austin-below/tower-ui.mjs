@@ -1,4 +1,4 @@
-import { FLOORS, FOOTPRINTS, LOT, NEIGHBORHOODS, floorPrice } from './districts.mjs';
+import { FLOORS, FOOTPRINTS, LOT, NEIGHBORHOODS, floorPrice, liftFloors } from './districts.mjs';
 import { heightLimit } from './city.mjs';
 import { quoteBuild, towerProgress, towerUse } from './sandbox.mjs';
 import { NEEDS, TENANTS, TERM, maxStars, needScores, offers, starChecks, towerFacts } from './tenants.mjs';
@@ -27,6 +27,12 @@ export function createTowerInterface({ city, getState, build, operate, openStati
   let lastTargets = '';
   let lastLayout = '';
   let area = '';
+  // A tall tower scrolls (stage is the scroll box); it opens at the street.
+  let toStreet = true;
+  let contentHeight = 0;
+  // Floors added per tap: real towers go up by the dozen, so the roof builds 1, 5 or 10 at once.
+  const BATCHES = [1, 5, 10];
+  let batch = 1;
 
   function towerAction(name, glyph, type, option, construction = false) {
     const state = getState();
@@ -45,6 +51,7 @@ export function createTowerInterface({ city, getState, build, operate, openStati
     lastPanel = '';
     lastTargets = '';
     lastLayout = '';
+    toStreet = true;
     view.hidden = false;
     view.parentElement.dataset.mode = 'tower';
     area = NEIGHBORHOODS.find(zone => zone.id === lot.zone).name;
@@ -130,9 +137,23 @@ export function createTowerInterface({ city, getState, build, operate, openStati
     const state = getState();
     const ops = property.operations;
     if (panel === 'build') {
-      return ['Add floor', `${property.floors.length} / ${heightLimit(state, lotId)} floors`,
-        Object.keys(FLOORS).map(type => ({ ...towerAction(`Add ${FLOORS[type].name.toLowerCase()}`, FLOORS[type].icon, 'floor', type, true),
-          price: floorPrice(property.footprint, type) }))];
+      const room = Math.max(1, Math.min(batch, heightLimit(state, lotId) - property.floors.length));
+      return ['Add floor', `${property.floors.length} / ${heightLimit(state, lotId)} floors`, [
+        { name: `Floors per tap: ${batch}`, glyph: 'cutaway', caption: `×${batch}`, active: batch > 1, fn: () => {
+          batch = BATCHES[(BATCHES.indexOf(batch) + 1) % BATCHES.length];
+          update();
+        } },
+        ...Object.keys(FLOORS).map(type => {
+          const action = towerAction(`Add ${room > 1 ? `${room} floors of ` : ''}${FLOORS[type].name.toLowerCase()}`, FLOORS[type].icon, 'floor', type, true);
+          const price = floorPrice(property.footprint, type) * room;
+          return { ...action, price, fn: () => {
+            for (let i = 0; i < room; i++) {
+              const before = getState().holdings[lotId].floors.length;
+              build(lotId, 'floor', type);
+              if (getState().holdings[lotId].floors.length === before) break;
+            }
+          } };
+        })]];
     }
     if (panel === 'floor') {
       const type = FLOORS[property.floors[floor]];
@@ -161,7 +182,7 @@ export function createTowerInterface({ city, getState, build, operate, openStati
       return [`${stars}★ → ${stars + 1}★`, `Rent ×${(.9 + .05 * (stars + 1)).toFixed(2)} at ${stars + 1}★`, [], checkList(starChecks(facts, stars + 1))];
     }
     if (panel === 'services') {
-      const coverage = Math.min(property.power, property.water, property.lift * 3);
+      const coverage = Math.min(property.power, property.water, liftFloors(property));
       const fails = property.operations.fails ?? 0;
       const ops = property.operations;
       return ['Utilities & upkeep', `${coverage} floors served · ${Math.round(ops.condition)}% condition · cars ${ops.drivers ?? 0}/${ops.cars ?? 0}${fails ? ` · ${fails}/3 failed inspections` : ''}`, [
@@ -233,7 +254,16 @@ export function createTowerInterface({ city, getState, build, operate, openStati
 
   function draw() {
     if (!lotId) return;
-    const layout = scene.draw(getState(), lotId, stats, panel === 'floor' ? floor : panel === 'build' ? 'roof' : null);
+    const layout = scene.draw(getState(), lotId, stats, panel === 'floor' ? floor : panel === 'build' ? 'roof' : null,
+      toStreet ? null : stage.scrollTop);
+    if (layout.content !== contentHeight) {
+      contentHeight = layout.content;
+      stage.style.setProperty('--content-h', `${contentHeight}px`);
+    }
+    if (toStreet) {
+      stage.scrollTop = layout.extra;
+      toStreet = false;
+    }
     const rectangles = [layout.roof, ...layout.floors, layout.lobby];
     const signature = JSON.stringify(rectangles);
     if (signature === lastLayout) return;

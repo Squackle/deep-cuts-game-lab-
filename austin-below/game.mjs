@@ -1,12 +1,13 @@
-import { COLORS, FLOORS, FOOTPRINTS, HEIGHT, LOT, NEIGHBORHOODS, WIDTH, coord, parcelAt } from './districts.mjs';
-import { buildBridge, buildOnLot, connectTrack, ledger, loadSandbox, newSandbox, newScenario, orthogonal, parsePlatform,
-  platformFor, platformKey, quoteBridge, quoteBuild, quoteTrack, railPath, siteNeedsClearing, tickSandbox, towerProgress, towerUse, updateProgress } from './sandbox.mjs';
+import { COLORS, FLOORS, FOOTPRINTS, HEIGHT, LOT, NEIGHBORHOODS, WIDTH, coord, liftFloors, parcelAt } from './districts.mjs';
+import { addStop, buildBridge, buildOnLot, connectTrack, ledger, loadSandbox, newSandbox, newScenario, orthogonal, parsePlatform,
+  platformFor, platformKey, quoteAddStop, quoteBridge, quoteBuild, quoteRemoveStop, quoteTrack, railPath, removeStop, siteNeedsClearing,
+  stopOptions, tickSandbox, towerProgress, towerUse, updateProgress } from './sandbox.mjs';
 import { createMap } from './city-map.mjs';
 import { icon } from './icons.mjs';
 import { operateTower } from './tower-ops.mjs';
 import { borrow, creditLimit, interestRate, quoteBorrow, quoteRepay, repay } from './finance.mjs';
 import { TENANTS } from './tenants.mjs';
-import { existingOf, inViewCorridor, market, marketTrend, ownedParcels, parcelsOf, removalCost } from './city.mjs';
+import { CORRIDOR_FLOORS, existingOf, inViewCorridor, market, marketTrend, ownedParcels, parcelsOf, removalCost } from './city.mjs';
 import { MEASURES, SCENARIOS, scenarioById } from './scenarios.mjs';
 import { AWARDS, newAwards } from './awards.mjs';
 import { play, setSound, soundOn } from './sounds.mjs';
@@ -61,6 +62,14 @@ let currentWarning = false;
 let selectionSignature = '';
 let networkSignature = '';
 let pointerPreview = null;
+// A new station near a line offers to join it: { id, lines }. Lines the player waved off stay quiet.
+let offer = null;
+let offerRail = null;
+const declined = new Set();
+// The line panel, picking a station to add to it, and a stop tapped once to take it off.
+let lineView = null;
+let stopPick = null;
+let armedStop = null;
 const pointers = new Map();
 let gesture = null;
 let accumulator = 0;
@@ -175,6 +184,8 @@ function setTool(next) {
   }
   tool = next;
   clearDraft();
+  stopPick = null;
+  armedStop = null;
   if (tool === 'track' && !depth) setDepth(1, { quiet: true });
   if (['parcel', 'tower', 'bridge'].includes(tool) && depth) setDepth(0, { quiet: true });
   press('tool', tool);
@@ -185,17 +196,27 @@ function setTool(next) {
 
 function closeSelection() {
   selected = null;
+  offer = null;
+  lineView = null;
+  stopPick = null;
+  armedStop = null;
   clearDraft();
   announce(HELP[tool]);
   update();
 }
 
 function finishBuild(id, what, option) {
+  // What stood on the site, for the demolition's animation.
+  const standing = what === 'demolish' ? existingOf(state, id) : null;
   const purchased = buildOnLot(state, id, what, option);
   if (!purchased.ok) {
     if (tower.active()) tower.message(purchased.reason, true);
     else announce(purchased.reason, true);
     return;
+  }
+  if (what === 'demolish') {
+    map.demolish(id, standing);
+    play('demolish');
   }
   const lot = LOT[id];
   const messages = {
@@ -227,8 +248,66 @@ function finishBuild(id, what, option) {
   }
   if (tower.active()) tower.message(messages[what]);
   else announce(messages[what]);
+  if (['entrance', 'concourse', 'platform'].includes(what)) offerStops(id);
   updateProgress(state);
   save();
+  update();
+}
+
+const cost = value => value ? money(value) : '$0';
+
+// After station work, any line running past offers to stop there.
+function offerStops(id) {
+  const lines = stopOptions(state, id).map(item => item.line.id).filter(line => !declined.has(`${id}:${line}`));
+  offer = lines.length ? { id, lines } : null;
+  if (offer && !tower.active()) selected = id;
+}
+
+function joinLine(lineId, id) {
+  const result = addStop(state, lineId, id);
+  if (!result.ok) {
+    announce(result.reason, true);
+    update();
+    return;
+  }
+  if (offer?.id === id) offer.lines = offer.lines.filter(line => line !== lineId);
+  if (!offer?.lines.length) offer = null;
+  selected = id;
+  lineView = null;
+  pointerPreview = null;
+  play('lease');
+  setDepth(result.line.depth, { quiet: true });
+  announce(`${result.line.name} · ${result.line.stops.length} stops · ${cost(result.price)}`);
+  save();
+  update();
+}
+
+function dropStop(lineId, key) {
+  const result = removeStop(state, lineId, key);
+  armedStop = null;
+  if (!result.ok) announce(result.reason, true);
+  else {
+    announce(`${result.line.name} · ${result.line.stops.length} stops`);
+    save();
+  }
+  update();
+}
+
+function pickStop(pick) {
+  const line = state.lines[stopPick];
+  if (!pick.id || !state.stations[pick.id]) {
+    announce(`${line.name} · Pick a station`, true);
+    update();
+    return;
+  }
+  stopPick = null;
+  lineView = null;
+  pointerPreview = null;
+  selected = pick.id;
+  declined.delete(`${pick.id}:${line.id}`);
+  offer = { id: pick.id, lines: [line.id] };
+  const quote = quoteAddStop(state, line.id, pick.id);
+  announce(quote.reason || `${line.name} · ${LOT[pick.id].name}`, Boolean(quote.reason));
   update();
 }
 
@@ -301,6 +380,13 @@ function bridgePick(id) {
 }
 
 function choose(pick) {
+  if (stopPick !== null) {
+    pickStop(pick);
+    return;
+  }
+  lineView = null;
+  armedStop = null;
+  if (offer && offer.id !== pick.id) offer = null;
   if (tool === 'track') {
     trackPick(pick);
     return;
@@ -323,7 +409,12 @@ function choose(pick) {
 function preview(pick) {
   pointerPreview = null;
   hover = pick.id ?? null;
-  if (tool === 'track' && draft) {
+  if (stopPick !== null) {
+    if (pick.id && state.stations[pick.id]) {
+      const quote = quoteAddStop(state, stopPick, pick.id);
+      pointerPreview = { points: quote.route, valid: !quote.reason, hint: quote.reason || `${LOT[pick.id].name} · ${cost(quote.price)}` };
+    }
+  } else if (tool === 'track' && draft) {
     const key = pick.id ? platformKey(pick.id, depth) : null;
     if (key && key !== draft.origin && platformFor(state, key)) {
       const points = pathTo(key);
@@ -343,8 +434,14 @@ function preview(pick) {
   showMessage();
 }
 
-function control(name, glyph, fn, price = 0, unavailable = '') {
-  return { name, glyph, fn, price, unavailable };
+function control(name, glyph, fn, price = 0, unavailable = '', color = '') {
+  return { name, glyph, fn, price, unavailable, color };
+}
+
+// Lines this station could join at the level shown, unless the offer above already lists them.
+function joinControls(id) {
+  return stopOptions(state, id).filter(({ line }) => line.depth === depth && !(offer?.id === id && offer.lines.includes(line.id)))
+    .map(({ line, quote }) => control(`Add to ${line.name} Line`, 'addStop', () => joinLine(line.id, id), quote.price, quote.reason, COLORS[line.id]));
 }
 
 function buildControl(id, type, name, glyph, option = null) {
@@ -392,9 +489,10 @@ function actionsFor(id) {
       buildControl(id, 'elevator', 'Build station elevator', 'lift'),
     ];
     const level = station.levels[depth];
-    if (!level) return [buildControl(id, 'concourse', `Build B${depth} concourse`, 'concourse', { depth })];
+    if (!level) return [buildControl(id, 'concourse', `Build B${depth} concourse`, 'concourse', { depth }), ...joinControls(id)];
     const escalator = buildControl(id, 'escalator', 'Build escalators', 'escalator', { depth });
     if (level.platform) return [
+      ...joinControls(id),
       control('Draw tunnel from this platform', 'rail', () => {
         setTool('track');
         trackPick({ id, cell: LOT[id] });
@@ -403,6 +501,7 @@ function actionsFor(id) {
       buildControl(id, 'extension', 'Extend platform', 'extension', { depth }),
     ];
     return [
+      ...joinControls(id),
       buildControl(id, 'platform', 'Build east–west platform', 'platformX', { depth, axis: 'x' }),
       buildControl(id, 'platform', 'Build north–south platform', 'platformY', { depth, axis: 'y' }),
       escalator,
@@ -420,10 +519,60 @@ function actionsFor(id) {
   ];
 }
 
+// The offer to join nearby lines: line, stops after, new tunnel blocks, price, Add and Not now.
+function offerRows(id) {
+  offerRail = null;
+  if (offer?.id !== id) return '';
+  return offer.lines.map(lineId => {
+    const line = state.lines[lineId];
+    const quote = quoteAddStop(state, lineId, id);
+    if (quote.reason === 'Already on this line') return '';
+    if (quote.reason && quote.reason !== 'Insufficient cash') {
+      return `<div class="stop-offer"><i style="background:${COLORS[lineId]}"></i><b>${line.name}</b><small>${quote.reason}</small>` +
+        `<button type="button" class="symbol" data-offer-skip="${lineId}" aria-label="Not now" title="Not now">${icon('close')}</button></div>`;
+    }
+    if (!offerRail && line.depth === depth) offerRail = { points: quote.route, valid: !quote.reason };
+    const name = `Add ${LOT[id].name} to ${line.name} Line · ${cost(quote.price)}${quote.reason ? ' · ' + quote.reason : ''}`;
+    return `<div class="stop-offer"><i style="background:${COLORS[lineId]}"></i><b>${line.name}</b>` +
+      `<span title="Stops">${icon('station')}${line.stops.length + 1}</span>` +
+      (quote.blocks ? `<span title="New tunnel blocks">${icon('rail')}+${quote.blocks}</span>` : '') +
+      `<button type="button" class="action${quote.reason ? ' unavailable' : ''}" data-offer-add="${lineId}" aria-label="${name}" title="${name}">${icon('addStop')}<span>${cost(quote.price)}</span></button>` +
+      `<button type="button" class="symbol" data-offer-skip="${lineId}" aria-label="Not now" title="Not now">${icon('close')}</button></div>`;
+  }).join('');
+}
+
+// The line panel: its stops (tap twice to take one off) and a button to add a station.
+function renderLine(element) {
+  const line = state.lines[lineView];
+  const full = Math.round(Math.min(1.5, line.load ?? 0) * 100);
+  const stops = line.stops.map(key => {
+    const { id } = parsePlatform(key);
+    const quote = quoteRemoveStop(state, line.id, key);
+    const armed = armedStop === key;
+    const name = `${LOT[id].name}${quote.reason ? ' · ' + quote.reason : armed ? ' · tap again to remove' : ' · remove stop'}`;
+    return `<button type="button" class="stop-chip${armed ? ' armed' : ''}${quote.reason ? ' unavailable' : ''}" data-stop="${key}" aria-label="${name}" title="${name}">${LOT[id].name}${armed ? icon('minus') : ''}</button>`;
+  }).join('');
+  const signature = JSON.stringify(['line', line.id, line.stops, full, armedStop, stopPick]);
+  if (selectionSignature === signature) return;
+  selectionSignature = signature;
+  element.innerHTML = `<header><i class="line-dot" style="background:${COLORS[line.id]}"></i><h2>${line.name}</h2>` +
+    `<small>B${line.depth} · ${line.length} bl · ${full}%</small><button type="button" class="symbol close" aria-label="Close line">${icon('close')}</button></header>` +
+    `<div class="stop-list">${stops}<button type="button" class="action${stopPick === line.id ? ' active' : ''}" data-line-add aria-label="Add a stop" title="Add a stop">${icon('addStop')}</button></div>`;
+}
+
 function renderSelection() {
   const element = $('selection');
-  element.hidden = !selected;
-  if (!selected) return;
+  if (lineView !== null && !state.lines[lineView]) lineView = null;
+  element.hidden = !selected && lineView === null;
+  if (lineView !== null) {
+    offerRail = null;
+    renderLine(element);
+    return;
+  }
+  if (!selected) {
+    offerRail = null;
+    return;
+  }
   const lot = LOT[selected];
   const property = state.holdings[selected];
   const stats = towerUse(state, selected);
@@ -432,7 +581,7 @@ function renderSelection() {
   const stat = property?.footprint ? [
     ['home', stats.homes, 'Residents'], ['briefcase', stats.jobs, 'Jobs'],
     ['shop', stats.retail, 'Open shops'], ['power', property.power, 'Powered floors'],
-    ['water', property.water, 'Watered floors'], ['lift', property.lift * 3, 'Floors served by lifts'],
+    ['water', property.water, 'Watered floors'], ['lift', liftFloors(property), 'Floors served by lifts'],
   ] : siteNeedsClearing(state, selected) ? [
     ...(existingOf(state, selected).floors ? [['tower', existingOf(state, selected).floors, 'Floors of the tallest building']] : []),
     ['people', existingOf(state, selected).occupants, existingOf(state, selected).rival ? 'Rival tower occupants' : 'Existing occupants'],
@@ -442,16 +591,18 @@ function renderSelection() {
     ['home', Math.round(lot.demand[0] * 100) + '%', 'Apartment demand'],
     ['briefcase', Math.round(lot.demand[1] * 100) + '%', 'Office demand'],
     ['shop', Math.round(lot.demand[2] * 100) + '%', 'Retail demand'],
-    ...(inViewCorridor(selected) ? [['view', '8 fl', 'Capitol view corridor · 8 floors max']] : []),
+    ...(inViewCorridor(selected) ? [['view', `${CORRIDOR_FLOORS} fl`, `Capitol view corridor · ${CORRIDOR_FLOORS} floors max`]] : []),
   ];
   const meta = [district.name, depth ? `B${depth}` : '', property?.footprint ? `${stats.open}/${property.floors.length} fl` : ''].filter(Boolean).join(' · ');
-  const signature = JSON.stringify([selected, meta, stat, nextAction.map(action => [action.name, action.price, action.unavailable])]);
+  const offered = offerRows(selected);
+  const signature = JSON.stringify([selected, meta, stat, offered, nextAction.map(action => [action.name, action.price, action.unavailable])]);
   if (selectionSignature === signature) return;
   selectionSignature = signature;
   element.innerHTML = `<header><h2>${lot.name}</h2><small>${meta}</small><button type="button" class="symbol close" aria-label="Close selected parcel">${icon('close')}</button></header>` +
     (stat.length ? `<div class="parcel-metrics">${stat.map(([glyph, value, name]) => `<span title="${name}" aria-label="${name} ${value}">${icon(glyph)}${value}</span>`).join('')}</div>` : '') +
+    offered +
     (nextAction.length ? `<div class="actions">${nextAction.map((action, index) =>
-      `<button class="action${action.unavailable ? ' unavailable' : ''}${action.active ? ' active' : ''}" type="button" data-action="${index}" aria-label="${action.name}" title="${action.name}${action.unavailable ? ' · ' + action.unavailable : ''}">${icon(action.glyph)}${action.price ? `<span>${money(action.price)}</span>` : ''}</button>`
+      `<button class="action${action.unavailable ? ' unavailable' : ''}${action.active ? ' active' : ''}" type="button" data-action="${index}" aria-label="${action.name}" title="${action.name}${action.unavailable ? ' · ' + action.unavailable : ''}"${action.color ? ` style="color:${action.color}"` : ''}>${icon(action.glyph)}${action.price ? `<span>${money(action.price)}</span>` : ''}</button>`
     ).join('')}</div>` : '');
 }
 
@@ -731,13 +882,47 @@ $('selection').addEventListener('click', event => {
   if (event.target.closest('.close')) closeSelection();
   const action = event.target.closest('[data-action]');
   if (action) nextAction[Number(action.dataset.action)]?.fn();
+  const add = event.target.closest('[data-offer-add]');
+  if (add && offer) joinLine(Number(add.dataset.offerAdd), offer.id);
+  const skip = event.target.closest('[data-offer-skip]');
+  if (skip && offer) {
+    declined.add(`${offer.id}:${skip.dataset.offerSkip}`);
+    offer.lines = offer.lines.filter(line => line !== Number(skip.dataset.offerSkip));
+    if (!offer.lines.length) offer = null;
+    update();
+  }
+  const stop = event.target.closest('[data-stop]');
+  if (stop && lineView !== null) {
+    if (armedStop === stop.dataset.stop) dropStop(lineView, stop.dataset.stop);
+    else {
+      armedStop = stop.dataset.stop;
+      const reason = quoteRemoveStop(state, lineView, armedStop).reason;
+      if (reason) armedStop = null;
+      announce(reason || `${LOT[parsePlatform(stop.dataset.stop).id].name} · Tap again to remove`, Boolean(reason));
+      update();
+    }
+  }
+  if (event.target.closest('[data-line-add]') && lineView !== null) {
+    stopPick = stopPick === lineView ? null : lineView;
+    armedStop = null;
+    if (stopPick !== null) setDepth(state.lines[stopPick].depth, { quiet: true });
+    announce(stopPick !== null ? `${state.lines[stopPick].name} · Pick a station` : HELP[tool]);
+    update();
+  }
 });
 $('network').addEventListener('click', event => {
   const button = event.target.closest('[data-line]');
   if (!button) return;
   const line = state.lines[Number(button.dataset.line)];
+  const reopen = lineView === line.id;
+  selected = null;
+  offer = null;
+  armedStop = null;
+  stopPick = null;
+  lineView = reopen ? null : line.id;
   setDepth(line.depth);
   announce(`${line.name} Line · B${line.depth} · ${line.stops.length} stations`);
+  update();
 });
 for (const button of all('[data-tool]')) button.addEventListener('click', () => setTool(button.dataset.tool));
 for (const button of all('[data-depth]')) button.addEventListener('click', () => setDepth(Number(button.dataset.depth)));
@@ -952,7 +1137,7 @@ function frame(now) {
   }
   if (tower.active()) tower.draw();
   else map.draw(state, { selected: bridgeOrigin ?? selected, depth, hover, keyboard, xray, land: tool === 'parcel', railOrigin: draft?.origin,
-    rail: pointerPreview?.points ?? draft?.points, railValid: pointerPreview?.valid ?? true });
+    rail: pointerPreview?.points ?? draft?.points ?? offerRail?.points, railValid: pointerPreview?.valid ?? offerRail?.valid ?? true });
   if (now - lastHud > 200) {
     lastHud = now;
     update();

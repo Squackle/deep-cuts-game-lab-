@@ -1,10 +1,12 @@
-import { BUILDING_RATE, FLOORS, FOOTPRINTS, LOT, MAP, PARCELS, demolitionCost, distance } from './districts.mjs';
+import { BUILDING_RATE, FLOORS, FLOOR_Z, FOOTPRINTS, LOT, MAP, PARCELS, demolitionCost, distance } from './districts.mjs';
 
 // The city around your towers: land that gets dearer, markets that rise and
 // fall, rival developers, and the Capitol view corridor's height cap.
 export const RIVAL_EVERY = 4;
 export const MAX_RIVALS = 8;
-export const CORRIDOR_FLOORS = 8;
+export const CORRIDOR_FLOORS = 25;
+// Affordable homes earn extra floors, one for each, up to this many (Austin's density bonus).
+export const BONUS_FLOORS = 8;
 const CYCLE = 96;
 const PHASE = [0, 32, 64];
 
@@ -12,7 +14,7 @@ const PHASE = [0, 32, 64];
 const RIVAL_PLATE = 1200;
 const near = (a, b) => distance(LOT[a], LOT[b]) <= 2;
 
-// Congress Avenue south of the Capitol keeps the view open: towers on its blocks stop at 8 floors.
+// Congress Avenue south of the Capitol keeps the view open: towers on its blocks stop at 25 floors.
 export function inViewCorridor(id) {
   const lot = LOT[id];
   return Boolean(lot && Math.abs(lot.x + .5 - MAP.corridor.x) <= 1 && lot.y >= MAP.corridor.from);
@@ -56,9 +58,12 @@ export function parcelsOf(state, id) {
   const a = lot.parcels.reduce((sum, parcel) => sum + parcel.a, 0);
   // A rival's tower is worth more as it goes up: three years from their purchase to topping out.
   const built = Math.min(1, Math.max(0, (state.month - (rival.since ?? -99)) / 36));
-  const area = rival.height * RIVAL_PLATE;
+  const area = rivalFloors(rival) * RIVAL_PLATE;
   return [{ a, land, bldg: Math.round(area * BUILDING_RATE.tower * built / 5) * 5, floors: 0, area, name: '', pieces: [], rival: true }];
 }
+
+// A rival's floors: given, or (older saves) worked back from its height on the map.
+export const rivalFloors = rival => rival.floors ?? Math.max(1, Math.round(rival.height / FLOOR_Z));
 
 // Which of a block's parcels you hold: all of them once the block is yours.
 export function ownedParcels(state, id) {
@@ -98,7 +103,7 @@ export function landPrice(state, id) {
 // Taking down whatever stands on the block.
 export function removalCost(state, id) {
   const rival = state.rivals?.[id];
-  if (rival) return demolitionCost(rival.height * RIVAL_PLATE, rival.height);
+  if (rival) return demolitionCost(rivalFloors(rival) * RIVAL_PLATE, rivalFloors(rival));
   return LOT[id]?.existing?.removal ?? 0;
 }
 
@@ -110,7 +115,7 @@ export function bookValue(state) {
 
 export function heightLimit(state, id) {
   const property = state.holdings[id];
-  const bonus = Math.min(3, property.floors.filter(floor => floor === 'affordable').length);
+  const bonus = Math.min(BONUS_FLOORS, property.floors.filter(floor => floor === 'affordable').length);
   const limit = FOOTPRINTS[property.footprint].floors + bonus;
   return inViewCorridor(id) ? Math.min(CORRIDOR_FLOORS, limit) : limit;
 }
@@ -130,7 +135,10 @@ export function rivalMonth(state, news) {
     !inViewCorridor(lot.id) && mine.some(id => distance(lot, LOT[id]) <= 3));
   if (!free.length) return;
   const pick = free.reduce((best, lot) => landPrice(state, lot.id) > landPrice(state, best.id) ? lot : best);
-  const height = 22 + ((state.month * 7 + pick.x * 3 + pick.y) % 24);
-  state.rivals[pick.id] = { kind: (pick.x + pick.y) % 4, height, occupants: Math.round(height * 2.4), removal: demolitionCost(height * RIVAL_PLATE, height), rival: true, since: state.month };
+  // 15 to 38 floors, drawn at the real storey height.
+  const floors = 15 + ((state.month * 7 + pick.x * 3 + pick.y) % 24);
+  const height = Math.round(floors * FLOOR_Z + 2);
+  state.rivals[pick.id] = { kind: (pick.x + pick.y) % 4, height, floors, occupants: Math.round(floors * 2.4),
+    removal: demolitionCost(floors * RIVAL_PLATE, floors), rival: true, since: state.month };
   news.push({ text: `A rival developer took ${pick.name}`, warn: true, id: pick.id });
 }

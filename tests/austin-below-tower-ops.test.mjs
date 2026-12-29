@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { MONTH_SECONDS } from '../austin-below/districts.mjs';
+import { CELL_M, FLOOR_Z, FOOTPRINTS, MONTH_SECONDS, Z_PER_M } from '../austin-below/districts.mjs';
+import { heightLimit } from '../austin-below/city.mjs';
 import { LOAN, STEP, borrow, creditLimit, quoteBorrow, repay } from '../austin-below/finance.mjs';
-import { buildOnLot, ledger, loadSandbox, newSandbox, quoteBuild, tickSandbox, towerUse, updateProgress } from '../austin-below/sandbox.mjs';
+import { SAVE_VERSION, buildOnLot, ledger, loadSandbox, newSandbox, quoteBuild, tickSandbox, towerUse, updateProgress } from '../austin-below/sandbox.mjs';
 import { TENANTS, TERM, needScores, offers, starsFor, towerFacts } from '../austin-below/tenants.mjs';
-import { MANAGER, leaseCount, operateTower, settleTowerMonth } from '../austin-below/tower-ops.mjs';
+import { MANAGER, PORTFOLIO_LEASES, leaseCount, operateTower, settleTowerMonth } from '../austin-below/tower-ops.mjs';
 
 // The map's blocks are real and most have buildings on them. Like a scenario start, a bought
 // block in these tests comes cleared, so the money checks below stay about what they test.
@@ -27,7 +28,8 @@ function compactTower(state, id, floors) {
 test('pick a tenant, grow a tower, then earn a portfolio and, at month end, the metro permit', () => {
   const state = newSandbox();
   state.cash = 1e7;
-  compactTower(state, 'seaholm', ['apartments', 'offices', 'retail']);
+  compactTower(state, 'seaholm', ['apartments', 'offices', 'retail', 'apartments', 'offices', 'apartments', 'offices', 'retail']);
+  assert.equal(PORTFOLIO_LEASES, 8);
   assert.match(quoteBuild(state, 'seaholm', 'entrance').reason, /Metro permit/);
   build(state, 'congress', 'parcel');
   assert.match(quoteBuild(state, 'congress', 'tower', 'compact').reason, /first tower/);
@@ -45,17 +47,17 @@ test('pick a tenant, grow a tower, then earn a portfolio and, at month end, the 
   const before = state.cash;
   assert.equal(operateTower(state, 'seaholm', 'hire').ok, true);
   assert.equal(state.cash, before - MANAGER.hire);
-  tick(state, 20);
-  assert.equal(leaseCount(state.holdings.seaholm), 3, 'the manager signs the best offer for each empty floor');
+  tick(state, 25);
+  assert.equal(leaseCount(state.holdings.seaholm), 8, 'the manager signs the best offer for each empty floor');
   assert.equal(state.progress.portfolio, true);
   build(state, 'congress', 'tower', 'compact');
 
   build(state, 'seaholm', 'floor', 'offices');
   build(state, 'seaholm', 'floor', 'apartments');
-  assert.match(operateTower(state, 'seaholm', 'lease', 3).reason, /coverage/);
+  assert.match(operateTower(state, 'seaholm', 'lease', 8).reason, /coverage/);
   for (const type of ['water', 'power', 'lift']) build(state, 'seaholm', type);
-  tick(state, 20);
-  assert.equal(leaseCount(state.holdings.seaholm), 5);
+  tick(state, 10);
+  assert.equal(leaseCount(state.holdings.seaholm), 10);
   assert.equal(state.holdings.seaholm.operations.stars, 2);
   assert.equal(state.progress.metro, false, 'the permit waits for the monthly settlement');
   tick(state, MONTH_SECONDS);
@@ -123,7 +125,7 @@ test('tenants weigh their floor: noisy neighbours, elevator queues and transit m
 });
 
 test('stars need occupancy, happiness and, from 4★, a nearby metro; they unlock taller footprints', () => {
-  const facts = { floors: 11, occupancy: .9, mood: .7, retail: true, manager: true, transit: false, condition: 90, leased: 10 };
+  const facts = { floors: 30, occupancy: .9, mood: .7, retail: true, manager: true, transit: false, condition: 90, leased: 27 };
   assert.equal(starsFor(facts, 'wide'), 3);
   assert.equal(starsFor({ ...facts, transit: true }, 'wide'), 4);
   assert.equal(starsFor({ ...facts, transit: true }, 'standard'), 3, 'a standard tower tops out at 3★');
@@ -187,12 +189,14 @@ test('Alpha 0.2 and 0.3 saves keep their towers, and each old lease becomes a te
   previous.holdings.seaholm = { footprint: 'standard', floors: ['apartments', 'offices'], power: 3, water: 3, lift: 1 };
   previous.stations.seaholm = { levels: { 1: { platform: { axis: 'x', line: null } } }, lines: [], parking: true };
   const state = loadSandbox(JSON.stringify(previous));
-  assert.equal(state.version, 8);
+  assert.equal(state.version, SAVE_VERSION);
   assert.equal(state.progress.lead, 'seaholm');
   assert.equal(state.progress.metro, true);
-  assert.deepEqual(state.holdings.seaholm.operations.leases.map(tenant => TENANTS[tenant.type].kind), ['apartments', 'offices']);
+  // Each old floor is now the three real storeys that hold the same floor area.
+  assert.deepEqual(state.holdings.seaholm.operations.leases.map(tenant => TENANTS[tenant.type].kind),
+    ['apartments', 'apartments', 'apartments', 'offices', 'offices', 'offices']);
   assert.equal(state.finance.credit, 60);
-  assert.equal(towerUse(state, 'seaholm').open, 2);
+  assert.equal(towerUse(state, 'seaholm').open, 6);
   assert.ok(towerUse(state, 'seaholm').jobs > 0);
   assert.equal(state.stations.seaholm.parking, true);
   updateProgress(state);
@@ -206,6 +210,44 @@ test('Alpha 0.2 and 0.3 saves keep their towers, and each old lease becomes a te
     operations: { leases: [true, false], manager: null, condition: 90, queue: 2, visitors: 0, elevator: 0, clock: 0 } };
   const loaded = loadSandbox(JSON.stringify(alpha3));
   assert.equal(TENANTS[loaded.holdings.library.operations.leases[0].type].kind, 'retail');
-  assert.equal(loaded.holdings.library.operations.leases[1], null);
+  assert.equal(loaded.holdings.library.floors.length, 5);
+  assert.equal(loaded.holdings.library.operations.leases.at(-1), null);
   assert.equal(loaded.holdings.library.operations.condition, 90);
+});
+
+test('player towers are on the real buildings\' scale: 3.7 m storeys, real plates and real floor counts', () => {
+  assert.ok(Math.abs(FLOOR_Z - 3.7 * Z_PER_M) < 1e-9, 'a storey is drawn as tall as a real building\'s level');
+  assert.deepEqual(Object.values(FOOTPRINTS).map(type => type.floors), [12, 25, 30, 45, 72]);
+  for (const type of Object.values(FOOTPRINTS)) {
+    assert.ok(type.side >= 25 && type.side <= 50, `${type.name} plate ${type.side} m across`);
+    assert.ok(Math.abs(type.size * CELL_M - type.side) < 1e-9);
+    assert.ok(Math.abs(type.capacity / type.scale - 29) < .5, 'people per floor follow its area');
+  }
+  // A 20-floor tower stands as tall as a real 20-floor building (data/build.py: 3.7 m a level).
+  assert.equal(Math.round(20 * FLOOR_Z), Math.round(20 * 3.7 * Z_PER_M));
+});
+
+test('version 8 saves rebuild each tower in real storeys, with its uses, tenants and services', () => {
+  const old = newSandbox();
+  old.cash = 1e7;
+  build(old, 'seaholm', 'parcel');
+  build(old, 'seaholm', 'tower', 'standard');
+  const tower = old.holdings.seaholm;
+  tower.floors = ['retail', 'offices', 'offices', 'offices', 'apartments', 'apartments', 'condos', 'condos'];
+  tower.operations.leases = tower.floors.map(floor => floor === 'condos' ? null : { type: floor === 'offices' ? 'studio' : floor === 'retail' ? 'cafe' : 'singles', mood: .7, months: 2, low: 0 });
+  Object.assign(tower, { power: 9, water: 9, lift: 3, built: 172000 });
+  old.version = 8;
+  const state = loadSandbox(JSON.stringify(old));
+  const moved = state.holdings.seaholm;
+  assert.equal(state.version, SAVE_VERSION);
+  assert.equal(moved.floors.length, 25);
+  assert.deepEqual([...new Set(moved.floors)], ['retail', 'offices', 'apartments', 'condos']);
+  assert.equal(moved.floors.filter(floor => floor === 'offices').length, 9);
+  assert.equal(moved.operations.leases.length, 25);
+  assert.equal(moved.operations.leases.filter(Boolean).length, 19);
+  assert.notEqual(moved.operations.leases[1], moved.operations.leases[2], 'each storey has its own tenant');
+  assert.equal(towerUse(state, 'seaholm').open, 25, 'the services that covered the tower still do');
+  assert.equal(moved.built, 172000, 'the books keep what it cost');
+  assert.ok(moved.floors.length <= heightLimit(state, 'seaholm'));
+  assert.deepEqual(loadSandbox(JSON.stringify(state)), state);
 });

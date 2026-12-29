@@ -33,7 +33,7 @@ const OTHER_DEMAND = [.8, .66, .78];
 // One grid cell is a block about 108 m across with its streets; the block itself is about 7,200 m².
 export const CELL_M = 108;
 export const BLOCK_M2 = 7200;
-const Z_PER_M = .41;
+export const Z_PER_M = .41;
 // Land, $k per m² of ground: about $1,400 a square foot on Congress, a third of that by campus.
 export const LAND_RATE = { congress: 15, warehouse: 12.5, seaholm: 11, rainey: 11, capitol: 8.5, ut: 5.5 };
 const OTHER_LAND = 6.5;
@@ -160,18 +160,33 @@ export const LOT = Object.fromEntries(PARCELS.map(parcel => [parcel.id, parcel])
 const parcelsAt = new Map(PARCELS.map(parcel => [`${parcel.x}:${parcel.y}`, parcel]));
 export const parcelAt = (x, y) => parcelsAt.get(`${x}:${y}`);
 export const POINTS = MAP.points;
-// Tower foundations: digging, the core and the podium, before any floor goes on. A standard floor
-// plate is about 4,000 m²; price is building one such floor at about $4,000–5,000 a m².
+// Player towers are on the same scale as the real buildings: a storey is 3.7 m, as the map's own
+// buildings are drawn (data/build.py), and a footprint's side is its floor plate's, in metres.
+export const FLOOR_M = 3.7;
+export const FLOOR_Z = FLOOR_M * Z_PER_M;
+// FLOORS' rents and build costs are for PLATE m² of floor; a tower's floors scale by its own plate.
+export const PLATE = 4000;
+// A purchase of power, water or one elevator serves this many floors.
+export const SERVICE_FLOORS = 8;
+// Tower foundations: digging, the core and the podium, before any floor goes on. heft scales the
+// building-wide costs (repairs, fines, fixed upkeep); scale is a floor's share of PLATE.
+const tower = (name, side, floors, price, heft, icon, extra = {}) => ({
+  name, side, size: side / CELL_M, plate: side * side, scale: side * side / PLATE, floors, price, heft, icon,
+  // People on a floor: about 29 for every PLATE m².
+  capacity: Math.round(29 * side * side / PLATE * 10) / 10, ...extra,
+});
 export const FOOTPRINTS = {
-  compact: { name: 'Compact tower', price: 12000, size: .46, floors: 5, capacity: 20, scale: .75, icon: 'smallTower' },
-  standard: { name: 'Standard tower', price: 20000, size: .6, floors: 8, capacity: 29, scale: 1, icon: 'tower' },
-  wide: { name: 'Wide tower', price: 32000, size: .74, floors: 11, capacity: 39, scale: 1.35, icon: 'wideTower' },
-  tall: { name: 'Tall tower', price: 55000, size: .64, floors: 16, capacity: 31, scale: 1.1, stars: 3, icon: 'tallTower' },
-  supertall: { name: 'Supertall tower', price: 100000, size: .68, floors: 24, capacity: 33, scale: 1.2, stars: 4, icon: 'supertall' },
+  compact: tower('Compact tower', 32, 12, 12000, .75, 'smallTower'),
+  standard: tower('Standard tower', 36, 25, 20000, 1, 'tower'),
+  wide: tower('Wide tower', 46, 30, 32000, 1.35, 'wideTower'),
+  tall: tower('Tall tower', 38, 45, 55000, 1.1, 'tallTower', { stars: 3 }),
+  supertall: tower('Supertall tower', 40, 72, 100000, 1.2, 'supertall', { stars: 4 }),
 };
-// Monthly rent is per floor in $k for a standard footprint with a content tenant, at the top of
-// today's downtown asking rents, so a floor pays for itself in about five years; price is the
-// build cost of one standard floor. demand is the lot's demand column the floor draws on. Condos
+// Floors a tower's elevators reach.
+export const liftFloors = property => property.lift * SERVICE_FLOORS;
+// Monthly rent is in $k for PLATE m² of floor with a content tenant, at the top of today's downtown
+// asking rents, so a floor pays for itself in about five years; price is the build cost of that
+// much floor. demand is the lot's demand column the floor draws on. Condos
 // sell once (sale) and then pay a small owners' fee as rent. Parking holds cars instead of tenants.
 export const FLOORS = {
   apartments: { name: 'Apartments', price: 17000, rent: 320, demand: 0, color: '#a5c6a0', icon: 'home' },

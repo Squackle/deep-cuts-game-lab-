@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { BLOCK_M2, FLOORS, FOOTPRINTS, LOT, MAP, PARCELS, synthParcels } from '../austin-below/districts.mjs';
+import { BLOCK_M2, FLOORS, FOOTPRINTS, LOT, MAP, PARCELS, floorPrice, synthParcels } from '../austin-below/districts.mjs';
 import { bookValue, landPrice, ownedParcels, parcelPrice, parcelsOf, removalCost, rivalMonth } from '../austin-below/city.mjs';
 import { MEASURES } from '../austin-below/scenarios.mjs';
-import { OLD_MONEY, buildOnLot, loadSandbox, newSandbox, quoteBuild, siteNeedsClearing } from '../austin-below/sandbox.mjs';
+import { OLD_MONEY, SAVE_VERSION, buildOnLot, loadSandbox, newSandbox, quoteBuild, siteNeedsClearing } from '../austin-below/sandbox.mjs';
 import { TENANTS, starRent } from '../austin-below/tenants.mjs';
 
 // A small made-up block: a surface lot, a shop and a mid-rise, each with its own owner.
@@ -137,7 +137,7 @@ test('equity counts what you built; demolition and overpaying come off it', () =
   state.holdings.trinity.cleared = true;
   buildOnLot(state, 'trinity', 'tower', 'compact');
   buildOnLot(state, 'trinity', 'floor', 'offices');
-  assert.equal(bookValue(state), paid + FOOTPRINTS.compact.price + Math.round(FLOORS.offices.price * .75 / 50) * 50);
+  assert.equal(bookValue(state), paid + FOOTPRINTS.compact.price + floorPrice('compact', 'offices'));
   assert.ok(Math.abs(MEASURES.net(state) - start) < 1, 'building at cost keeps equity');
 }));
 
@@ -153,7 +153,7 @@ test('version 7 saves move to today\'s money: cash and loans scale up, held lots
     operations: { leases: [null, null, null], manager: { budget: 80, spent: 20, leaseClock: 0 }, condition: 90, queue: 0, wait: 0, visitors: 0, elevator: 0, clock: 0, stars: 1, fails: 0 } };
   old.holdings.library = { footprint: null, floors: [], power: 3, water: 3, lift: 1 };
   const state = loadSandbox(JSON.stringify(old));
-  assert.equal(state.version, 8);
+  assert.equal(state.version, SAVE_VERSION);
   assert.equal(state.cash, 2500 * OLD_MONEY);
   assert.equal(state.debt, 5000 * OLD_MONEY);
   assert.equal(state.mode.loan, 6000 * OLD_MONEY);

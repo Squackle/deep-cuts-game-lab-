@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { LOT, MONTH_SECONDS, coord } from '../austin-below/districts.mjs';
+import { LOT, MONTH_SECONDS, SERVICE_FLOORS, coord } from '../austin-below/districts.mjs';
 import { operateTower } from '../austin-below/tower-ops.mjs';
 import { LOAN } from '../austin-below/finance.mjs';
-import { buildBridge, buildOnLot, connectTrack, ledger, loadSandbox, newSandbox, platformFor,
+import { SAVE_VERSION, buildBridge, buildOnLot, connectTrack, ledger, loadSandbox, newSandbox, platformFor,
   platformKey, quoteTrack, railPath, routeBetween, siteNeedsClearing, tickSandbox, towerUse } from '../austin-below/sandbox.mjs';
 
 // The map's blocks are real and most have buildings on them. Like a scenario start, a bought
@@ -123,10 +123,10 @@ test('skybridges carry actual trips and utilities open constructed upper floors'
   advance(state, 50);
   assert.ok(state.bridgeTrips > 0);
   build(state, 'library', 'floor', 'retail');
-  build(state, 'library', 'floor', 'offices');
-  assert.equal(towerUse(state, 'library').open, 3);
+  while (state.holdings.library.floors.length < SERVICE_FLOORS + 1) build(state, 'library', 'floor', 'offices');
+  assert.equal(towerUse(state, 'library').open, SERVICE_FLOORS);
   for (const item of ['water', 'power', 'lift']) build(state, 'library', item);
-  assert.equal(towerUse(state, 'library').open, 4);
+  assert.equal(towerUse(state, 'library').open, SERVICE_FLOORS + 1);
 });
 
 test('saves from the old made-up map move onto real blocks, metro and all', () => {
@@ -149,7 +149,7 @@ test('saves from the old made-up map move onto real blocks, metro and all', () =
   old.bridges = [{ from: 'lot-14-15', to: 'lot-14-13', floor: 2 }];
   old.rivals = { 'lot-3-3': { kind: 1, height: 30, occupants: 70, removal: 180, rival: true } };
   const state = loadSandbox(JSON.stringify(old));
-  assert.equal(state.version, 8);
+  assert.equal(state.version, SAVE_VERSION);
   const ids = [...Object.keys(state.holdings), ...Object.keys(state.stations), ...Object.keys(state.rivals)];
   for (const id of ids) assert.ok(LOT[id], `${id} is a real block`);
   assert.equal(new Set(Object.keys(state.holdings)).size, 4);

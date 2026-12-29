@@ -87,6 +87,7 @@ export function createTowerScene(canvas) {
         x += w + 5;
       }
     }
+    if (ground + 2 >= height) return;
     rect(0, ground + 2, width, height - ground - 2, '#283e46');
     rect(0, ground + 2, width, 9, '#abb09b');
     rect(0, ground + 11, width, 2, '#d0c5a5');
@@ -203,7 +204,9 @@ export function createTowerScene(canvas) {
     text('LOBBY', x + Math.max(42, w * .13), y + floorH * .21, '#2c494b', Math.max(8, Math.min(12, floorH * .19)));
   }
 
-  function draw(state, id, stats, focus) {
+  // scroll: how far the view has moved up from the street, in px of the tower's own height (the
+  // returned layout is in that tall frame: extra is the most it can scroll, content its height).
+  function draw(state, id, stats, focus, scroll = null) {
     const bounds = canvas.getBoundingClientRect();
     const width = Math.max(1, bounds.width);
     const height = Math.max(1, bounds.height);
@@ -218,9 +221,17 @@ export function createTowerScene(canvas) {
     const ops = property.operations;
     const count = property.floors.length;
     const type = FOOTPRINTS[property.footprint];
-    const ground = height - (height < 420 ? 32 : 58);
-    const floorH = Math.max(14, Math.min(width < 550 ? 53 : 69, (ground - 39) / (count + 1)));
+    const street = height - (height < 420 ? 32 : 58);
+    // Room over the roof for its button, clear of the tower's name and readout on a phone.
+    const headroom = width < 700 ? 96 : height < 500 ? 48 : 72;
+    // Floors stay big enough to read and tap; a tall tower scrolls instead of shrinking.
+    const floorH = Math.max(width < 550 ? 24 : 26, Math.min(width < 550 ? 53 : 69, (street - headroom) / (count + 1)));
     const lobbyH = floorH;
+    const extra = Math.max(0, Math.ceil((count + 1) * floorH + headroom - street));
+    const offset = Math.max(0, Math.min(extra, scroll ?? extra));
+    const ground = street + extra;
+    // Rows of the tall frame on screen now, with a floor to spare either side.
+    const seen = y => y > offset - floorH * 2 && y < offset + height + floorH;
     const buildingW = Math.min(width - 49, 655 * (.75 + type.size * .32), width * (width < 620 ? .80 : .63));
     const left = (width - buildingW) / 2 - 6;
     const top = ground - lobbyH - count * floorH;
@@ -230,19 +241,23 @@ export function createTowerScene(canvas) {
     const interiorX = left + facade;
     const interiorW = buildingW - shaftW - facade * 2;
     const shaftX = interiorX + interiorW;
-    background(width, height, ground, state.age);
+    background(width, height, ground - offset, state.age);
+    ctx.translate(0, -offset);
     rect(left - 7, ground - 1, buildingW + shade + 16, 5, '#e1c9a6');
     poly([[left + buildingW, top], [left + buildingW + shade, top - shade * .47],
       [left + buildingW + shade, ground - shade * .47], [left + buildingW, ground]], '#3b555d', '#a4b5a477');
     for (let i = 0; i <= count; i++) {
       const y = top + i * floorH;
+      if (!seen(y)) continue;
       poly([[left + buildingW, y], [left + buildingW + shade, y - shade * .47],
         [left + buildingW + shade, y - shade * .47 + 2.4], [left + buildingW, y + 2.4]], '#728b85');
     }
-    rect(left, top, buildingW, ground - top, '#263940');
+    rect(left, Math.max(top, offset - 4), buildingW, Math.min(ground, offset + height + 4) - Math.max(top, offset - 4), '#263940');
     const floors = [];
     for (const [i, floor] of property.floors.entries()) {
       const y = ground - lobbyH - (i + 1) * floorH;
+      floors.push({ x: left, y, w: buildingW, h: floorH });
+      if (!seen(y)) continue;
       room(floor, stats.floors[i], interiorX, y + 2, interiorW, floorH - 4, state.age, i);
       rect(left, y, buildingW, 2.5, floor === 'retail' ? '#d8b890' : '#b8c3ac');
       if (focus === i) {
@@ -250,13 +265,12 @@ export function createTowerScene(canvas) {
         ctx.lineWidth = 2;
         ctx.strokeRect(interiorX, y + 2, interiorW - 1, floorH - 3);
       }
-      floors.push({ x: left, y, w: buildingW, h: floorH });
     }
     lobby(interiorX, ground - lobbyH + 2, interiorW, lobbyH - 4, ops, state.stations[id], state.age);
     rect(shaftX, top + 1, shaftW, ground - top - 2, '#192f39');
     for (let i = 0; i <= count; i++) {
       const y = ground - (i + 1) * floorH;
-      rect(shaftX, y + 2, shaftW, 1.25, '#647e7b');
+      if (seen(y)) rect(shaftX, y + 2, shaftW, 1.25, '#647e7b');
     }
     if (id !== lastTower) liftPosition = ops.elevator;
     const elapsed = lastAge === null ? 0 : Math.max(0, Math.min(.25, state.age - lastAge));
@@ -294,8 +308,9 @@ export function createTowerScene(canvas) {
       person(x, ground + 8, 10, i, state.age);
     }
 
+    ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
     return { roof: { x: bx - 53, y: Math.max(0, by - 14), w: 106, h: 29 }, floors,
-      lobby: { x: left, y: ground - lobbyH, w: buildingW, h: lobbyH } };
+      lobby: { x: left, y: ground - lobbyH, w: buildingW, h: lobbyH }, extra, content: height + extra, offset };
   }
 
   return { draw };

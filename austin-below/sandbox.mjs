@@ -1,19 +1,23 @@
-import { COLORS, FLOORS, FOOTPRINTS, HEIGHT, LINE_NAMES, LOT, MONTH_SECONDS, PARCELS, POINTS, WIDTH, coord, distance, floorPrice } from './districts.mjs';
-import { CORRIDOR_FLOORS, demandAt, existingOf, heightLimit, inViewCorridor, landPrice, ownedParcels, parcelPrice, parcelsOf, removalCost, rivalMonth } from './city.mjs';
+import { COLORS, FLOORS, FOOTPRINTS, HEIGHT, LINE_NAMES, LOT, MONTH_SECONDS, PARCELS, POINTS, SERVICE_FLOORS, WIDTH, coord, distance, floorPrice, liftFloors } from './districts.mjs';
+import { BONUS_FLOORS, CORRIDOR_FLOORS, demandAt, existingOf, heightLimit, inViewCorridor, landPrice, ownedParcels, parcelPrice, parcelsOf, removalCost, rivalMonth } from './city.mjs';
 import { LOAN, loanPayment, newFinance, settleFinance } from './finance.mjs';
 import { checkScenario, scenarioById } from './scenarios.mjs';
 import { bestStars, moodFor, needScores, newTenant, tenantsFor } from './tenants.mjs';
 import { walkPath } from './streets.mjs';
-import { MANAGER, floorRent, newOperations, newProgress, progressStatus, refreshProgress, servicedFloors, settleTowerMonth, tickTowerOperations, towerCosts } from './tower-ops.mjs';
+import { MANAGER, PORTFOLIO_LEASES, floorRent, newOperations, newProgress, progressStatus, refreshProgress, servicedFloors, settleTowerMonth, tickTowerOperations, towerCosts } from './tower-ops.mjs';
 
-export const SAVE_VERSION = 8;
+export const SAVE_VERSION = 9;
 export const SANDBOX = { loan: LOAN, rivals: 'normal', relaxed: false };
-// Money is in $k (1000 = $1M). Tower services serve three floors each; the metro is dug at
+// Money is in $k (1000 = $1M). Tower services serve SERVICE_FLOORS floors each (priced below for
+// PLATE m² floors, three to a purchase, and scaled to the tower's own); the metro is dug at
 // European cost, about $115M a kilometre of tunnel, and a station box runs to tens of millions.
 export const COST = { power: 5000, water: 4000, lift: 6000, entrance: 15000, concourse: 20000, platform: 30000, parking: 12000, bridge: 8000, canopy: 4000, elevator: 6000, escalator: 8000, extension: 20000 };
 export const TRACK = { base: 5000, block: 10000, depth: 2500 };
 // A month of running a line and its stations, and what riders and shoppers bring in.
 export const RUNNING = { line: 400, block: 120, station: 150, platform: 150 };
+// Deeper boxes dig further down: each level below B1 adds to a concourse and a platform.
+export const concoursePrice = depth => COST.concourse + (depth - 1) * 8000;
+export const platformPrice = depth => COST.platform + (depth - 1) * 10000;
 export const FARE = 120;
 export const SALE = 80;
 // Saves before version 8 counted money at about a thirtieth of today's values.
@@ -39,7 +43,7 @@ export function newSandbox(settings = {}) {
 export function loadSandbox(raw) {
   try {
     const state = JSON.parse(raw);
-    if (![2, 3, 4, 5, 6, 7, SAVE_VERSION].includes(state?.version) || !Number.isFinite(state.cash) ||
+    if (![2, 3, 4, 5, 6, 7, 8, SAVE_VERSION].includes(state?.version) || !Number.isFinite(state.cash) ||
         !state.holdings || !state.stations || !Array.isArray(state.lines) ||
         !Array.isArray(state.bridges) || !Array.isArray(state.people)) return newSandbox();
     if (state.version === 2) {
@@ -55,6 +59,7 @@ export function loadSandbox(raw) {
     }
     const oldMap = state.version < 7;
     const oldMoney = state.version < 8;
+    const oldStoreys = state.version < 9;
     if (state.version === 3) migrateTenants(state);
     state.rivals ??= {};
     state.assembly ??= {};
@@ -64,6 +69,7 @@ export function loadSandbox(raw) {
     if (oldMoney) scaleMoney(state);
     if (oldMap) migrateMap(state);
     if (oldMoney) bookHoldings(state);
+    if (oldStoreys) migrateStoreys(state);
     state.version = SAVE_VERSION;
     return state;
   } catch {
@@ -88,17 +94,56 @@ function scaleMoney(state) {
   for (const item of state.news ?? []) for (const key of ['sale', 'fine']) if (item[key]) item[key] = scale(item[key]);
 }
 
-// Lots held before version 8 come with every parcel on them, on the books at today's prices.
+// Lots held before version 8 come with every parcel on them, on the books at today's prices
+// (still in the old floors, version 9's storeys come after).
 function bookHoldings(state) {
   for (const [id, property] of Object.entries(state.holdings)) {
     property.land ??= LOT[id].parcels.reduce((sum, parcel) => sum + parcel.land, 0);
     if (property.footprint && property.built === undefined) {
-      const scale = FOOTPRINTS[property.footprint].scale;
+      const { scale } = OLD_FOOTPRINTS[property.footprint];
       const services = ['power', 'water'].reduce((sum, what) => sum + Math.max(0, property[what] - 3) / 3 * COST[what], 0) + (property.lift - 1) * COST.lift;
       property.built = FOOTPRINTS[property.footprint].price + Math.round(services * scale) +
-        property.floors.reduce((sum, floor) => sum + (floor === 'condos' ? 0 : floorPrice(property.footprint, floor)), 0);
+        property.floors.reduce((sum, floor) => sum + (floor === 'condos' ? 0 : Math.round(FLOORS[floor].price * scale / 50) * 50), 0);
     }
   }
+}
+
+// Before version 9 a tower's floor was drawn 29 m tall on a plate up to 80 m across, and services
+// came three floors at a time. Each old floor becomes the real storeys holding the same floor area
+// (no more than the new height limits allow), with its use and tenant; services cover the same share.
+const OLD_FOOTPRINTS = {
+  compact: { floors: 5, scale: .75 }, standard: { floors: 8, scale: 1 }, wide: { floors: 11, scale: 1.35 },
+  tall: { floors: 16, scale: 1.1 }, supertall: { floors: 24, scale: 1.2 },
+};
+export function storeysPerOldFloor(footprint) {
+  const old = OLD_FOOTPRINTS[footprint];
+  const type = FOOTPRINTS[footprint];
+  return Math.min(old.scale / type.scale, type.floors / old.floors);
+}
+function migrateStoreys(state) {
+  for (const property of Object.values(state.holdings)) {
+    property.power = Math.max(SERVICE_FLOORS, property.power ?? 0);
+    property.water = Math.max(SERVICE_FLOORS, property.water ?? 0);
+    if (!property.footprint || !OLD_FOOTPRINTS[property.footprint]) continue;
+    const k = storeysPerOldFloor(property.footprint);
+    const old = property.floors;
+    const count = Math.min(Math.round(old.length * k), FOOTPRINTS[property.footprint].floors + BONUS_FLOORS);
+    const leases = property.operations?.leases ?? [];
+    const from = j => Math.min(old.length - 1, Math.floor(j * old.length / count));
+    property.floors = Array.from({ length: count }, (_, j) => old[from(j)]);
+    if (property.operations) {
+      property.operations.leases = property.floors.map((_, j) => leases[from(j)] ? { ...leases[from(j)] } : null);
+      property.operations.elevator = 0;
+    }
+    property.power = Math.max(SERVICE_FLOORS, Math.round(property.power * k));
+    property.water = Math.max(SERVICE_FLOORS, Math.round(property.water * k));
+    property.lift = Math.max(1, Math.ceil(property.lift * 3 * k / SERVICE_FLOORS));
+  }
+  for (const bridge of state.bridges ?? []) {
+    const k = storeysPerOldFloor(state.holdings[bridge.from]?.footprint ?? 'standard');
+    bridge.floor = bridgeFloor(state, bridge.from, bridge.to) || Math.max(2, Math.round((bridge.floor - 1) * k) + 1);
+  }
+  state.people = [];
 }
 
 // Alpha 0.3 leases were plain flags. Each becomes the tenant who suits its floor best.
@@ -219,7 +264,7 @@ export function newScenario(id) {
   if (start.cash) state.cash = start.cash;
   // Lots a scenario hands you come assembled and cleared, and on the books at nothing.
   for (const lot of start.own ?? []) {
-    state.holdings[lot] = { footprint: null, floors: [], power: 3, water: 3, lift: 1, cleared: true, land: 0, built: 0 };
+    state.holdings[lot] = { footprint: null, floors: [], power: SERVICE_FLOORS, water: SERVICE_FLOORS, lift: 1, cleared: true, land: 0, built: 0 };
   }
   if (start.portfolio) state.progress.portfolio = true;
   if (start.metro) state.progress.metro = true;
@@ -313,7 +358,7 @@ export function quoteBuild(state, id, what, option = null) {
   if (what === 'tower') {
     if (!Object.hasOwn(FOOTPRINTS, option)) return reject('Choose a tower footprint');
     if (property.footprint) return reject('Tower foundation already built');
-    if (state.progress.lead && !state.progress.portfolio) return reject('Lease three floors and hire a manager in your first tower');
+    if (state.progress.lead && !state.progress.portfolio) return reject(`Lease ${PORTFOLIO_LEASES} floors and hire a manager in your first tower`);
     const needed = FOOTPRINTS[option].stars;
     if (needed && bestStars(state) < needed) return reject(`Needs a ${needed}★ tower`);
     if (inViewCorridor(id) && FOOTPRINTS[option].floors > CORRIDOR_FLOORS) return reject(`Capitol view corridor · ${CORRIDOR_FLOORS} floors max`);
@@ -350,12 +395,12 @@ export function quoteBuild(state, id, what, option = null) {
     if (what === 'concourse') {
       if (level) return reject('Concourse already built');
       if (depth > 1 && !station.levels[depth - 1]) return reject(`Build the B${depth - 1} concourse first`);
-      return affordable(state, COST.concourse + (depth - 1) * 8000);
+      return affordable(state, concoursePrice(depth));
     }
     if (!level) return reject(`Build the B${depth} concourse first`);
     if (level.platform) return reject('Platform already built on this level');
     if (option.axis !== 'x' && option.axis !== 'y') return reject('Choose a platform direction');
-    return affordable(state, COST.platform + (depth - 1) * 10000);
+    return affordable(state, platformPrice(depth));
   }
   if (!property.footprint) return reject('Build a tower foundation first');
   if (what === 'floor') {
@@ -366,11 +411,15 @@ export function quoteBuild(state, id, what, option = null) {
     return affordable(state, floorPrice(property.footprint, option));
   }
   if (what === 'power' || what === 'water' || what === 'lift') {
-    const capacity = what === 'lift' ? property.lift * 3 : property[what];
-    return capacity >= heightLimit(state, id) ? reject('Full tower coverage') :
-      affordable(state, Math.round(COST[what] * FOOTPRINTS[property.footprint].scale / 50) * 50);
+    const capacity = what === 'lift' ? liftFloors(property) : property[what];
+    return capacity >= heightLimit(state, id) ? reject('Full tower coverage') : affordable(state, servicePrice(property.footprint, what));
   }
   return reject('Choose a construction tool');
+}
+
+// Power, water or an elevator for SERVICE_FLOORS of this tower's floors.
+export function servicePrice(footprint, what) {
+  return Math.round(COST[what] * FOOTPRINTS[footprint].scale * SERVICE_FLOORS / 3 / 50) * 50;
 }
 
 export function buildOnLot(state, id, what, option = null) {
@@ -388,7 +437,7 @@ export function buildOnLot(state, id, what, option = null) {
       deal.paid += quote.price;
       // The last parcel completes the block.
       if (deal.owned.length >= count) {
-        state.holdings[id] = { footprint: null, floors: [], power: 3, water: 3, lift: 1, land: deal.paid, built: 0 };
+        state.holdings[id] = { footprint: null, floors: [], power: SERVICE_FLOORS, water: SERVICE_FLOORS, lift: 1, land: deal.paid, built: 0 };
         delete state.assembly[id];
       }
       break;
@@ -434,7 +483,7 @@ export function buildOnLot(state, id, what, option = null) {
       break;
     case 'power':
     case 'water':
-      property[what] += 3;
+      property[what] += SERVICE_FLOORS;
       break;
   }
   return { ok: true, price: quote.price };
@@ -573,6 +622,239 @@ export function connectTrack(state, from, to, points) {
     if (!station.lines.includes(lineId)) station.lines.push(lineId);
   }
   return { ok: true, price: quote.price, line };
+}
+
+// Adding a station to a line that runs past it: the new stop goes where it costs least to reach,
+// between the two stops it sits between or past either end. Tunnel already dug is kept; only new
+// blocks are paid for, with the concourse and platform boxes the station still needs at that depth.
+const otherAxis = value => value === 'x' ? 'y' : 'x';
+const cellKey = point => `${point.x}:${point.y}`;
+const blockPrice = depth => TRACK.block + depth * TRACK.depth;
+
+function dedupe(points) {
+  return points.filter((point, i) => !i || !samePoint(points[i - 1], point)).map(point => ({ x: point.x, y: point.y }));
+}
+
+// Drop the points a straight run passes through, keeping only bends.
+function simplify(points) {
+  const out = [];
+  for (const point of dedupe(points)) {
+    if (out.length >= 2) {
+      const [a, b] = out.slice(-2);
+      if ((a.x === b.x && b.x === point.x) || (a.y === b.y && b.y === point.y)) out.pop();
+    }
+    out.push(point);
+  }
+  return out;
+}
+
+function edgesOf(points) {
+  const cells = trace(points);
+  const edges = new Set();
+  for (let i = 1; i < cells.length; i++) {
+    const [a, b] = [cellKey(cells[i - 1]), cellKey(cells[i])].sort();
+    edges.add(`${a}|${b}`);
+  }
+  return edges;
+}
+
+// Tunnel shapes from one platform to another: an L either way, or a Z for parallel platforms.
+function shapes(from, fromAxis, to, toAxis) {
+  const all = [orthogonal([from], to, fromAxis), orthogonal([from], to, otherAxis(fromAxis)),
+    railPath([from], to, fromAxis, toAxis), railPath([from], to, otherAxis(toAxis), toAxis), railPath([from], to, toAxis, toAxis)];
+  return [...new Map(all.map(points => [JSON.stringify(points), points])).values()];
+}
+
+function stationWorks(station, depth) {
+  const works = [];
+  for (let level = 1; level <= depth; level++) if (!station.levels[level]) works.push({ what: 'concourse', depth: level, price: concoursePrice(level) });
+  if (!station.levels[depth]?.platform) works.push({ what: 'platform', depth, price: platformPrice(depth) });
+  return works;
+}
+
+function stopAt(state, key) {
+  return { point: coord(LOT[parsePlatform(key).id]), axis: platformFor(state, key).axis };
+}
+
+// Checks a rerouted stretch of line: each half leaves and meets its platforms head-on, stays on the
+// grid, never doubles back, and only its newly dug blocks must miss other tunnels and platforms.
+function checkRoute(halves, ends, old, blocked, platforms) {
+  const all = [];
+  for (const [i, raw] of halves.entries()) {
+    const half = dedupe(raw);
+    const [start, end] = [ends[i], ends[i + 1]];
+    if (half.length < 2 || !samePoint(half[0], start.point) || !samePoint(half.at(-1), end.point)) return null;
+    if (axis(half[0], half[1]) !== start.axis || axis(half.at(-2), half.at(-1)) !== end.axis) return null;
+    const cells = trace(half);
+    if (!cells.length || cells.some(point => point.x < .5 || point.y < .5 || point.x >= WIDTH || point.y >= HEIGHT ||
+      point.x % 1 !== .5 || point.y % 1 !== .5)) return null;
+    all.push(...(i ? cells.slice(1) : cells));
+  }
+  const keys = all.map(cellKey);
+  if (new Set(keys).size !== keys.length) return null;
+  const stops = new Set(ends.map(end => cellKey(end.point)));
+  for (const key of keys) {
+    if (old.has(key) || stops.has(key)) continue;
+    if (blocked.has(key) || platforms.has(key)) return null;
+  }
+  return halves.map(simplify);
+}
+
+export function quoteAddStop(state, lineId, id) {
+  const line = state.lines[lineId];
+  const station = state.stations[id];
+  if (!line) return reject('Choose a line');
+  if (!LOT[id] || !station) return reject('Build a street entrance first');
+  const key = platformKey(id, line.depth);
+  if (line.stops.includes(key)) return reject('Already on this line');
+  const existing = station.levels[line.depth]?.platform;
+  if (existing && existing.line !== null) return reject('This platform serves another line');
+  const works = stationWorks(station, line.depth);
+  const here = coord(LOT[id]);
+  const perBlock = blockPrice(line.depth);
+  const platforms = new Set(Object.keys(state.stations).filter(other => other !== id &&
+    state.stations[other].levels[line.depth]?.platform && !line.stops.includes(platformKey(other, line.depth)))
+    .map(other => cellKey(coord(LOT[other]))));
+  let best = null;
+  const consider = (index, halves, ends, old, blocked, replaced) => {
+    const route = checkRoute(halves, ends, old, blocked, platforms);
+    if (!route) return;
+    const dug = [...route.flatMap(half => [...edgesOf(half)])].filter(edge => !replaced.has(edge));
+    const fresh = new Set(dug).size;
+    const track = fresh ? TRACK.base + fresh * perBlock : 0;
+    const length = route.reduce((sum, half) => sum + legLength(half), 0) - (replaced.size ? legLength(line.segments[index - 1]) : 0);
+    if (!best || track < best.track || (track === best.track && length < best.added)) {
+      best = { index, route, track, added: length, axis: ends.find(end => samePoint(end.point, here)).axis, blocks: fresh };
+    }
+  };
+  const tracksExcept = skip => {
+    const cells = new Set();
+    for (const item of state.lines) {
+      if (item.depth !== line.depth) continue;
+      item.segments.forEach((segment, i) => {
+        if (item.id === line.id && i === skip) return;
+        for (const cell of trace(segment)) cells.add(cellKey(cell));
+      });
+    }
+    return cells;
+  };
+  for (const stopAxis of existing ? [existing.axis] : ['x', 'y']) {
+    const stop = { point: here, axis: stopAxis };
+    const first = stopAt(state, line.stops[0]);
+    const last = stopAt(state, line.stops.at(-1));
+    const blocked = tracksExcept(-1);
+    const none = new Set();
+    for (const shape of shapes(last.point, last.axis, here, stopAxis)) consider(line.stops.length, [shape], [last, stop], new Set([cellKey(last.point)]), blocked, none);
+    for (const shape of shapes(here, stopAxis, first.point, first.axis)) consider(0, [shape], [stop, first], new Set([cellKey(first.point)]), blocked, none);
+    for (let i = 1; i < line.stops.length; i++) {
+      const segment = line.segments[i - 1];
+      const ends = [stopAt(state, line.stops[i - 1]), stop, stopAt(state, line.stops[i])];
+      const cells = trace(segment);
+      const old = new Set(cells.map(cellKey));
+      const replaced = edgesOf(segment);
+      const others = tracksExcept(i - 1);
+      const between = (halves) => consider(i, halves, ends, old, others, replaced);
+      for (const a of shapes(ends[0].point, ends[0].axis, here, stopAxis)) {
+        for (const b of shapes(here, stopAxis, ends[2].point, ends[2].axis)) between([a, b]);
+      }
+      const on = cells.findIndex(cell => samePoint(cell, here));
+      if (on > 0 && on < cells.length - 1) between([cells.slice(0, on + 1), cells.slice(on)]);
+      // Short detours off the tunnel already dug: leave it near the station and rejoin past it.
+      const near = cells.map((cell, index) => index).filter(index => distance(cells[index], here) <= 4 && !samePoint(cells[index], here));
+      for (const j of near) {
+        for (const k of near) {
+          if (k <= j) continue;
+          for (const into of [...shapes(cells[j], otherAxis(stopAxis), here, stopAxis), ...shapes(cells[j], stopAxis, here, stopAxis)]) {
+            for (const back of [...shapes(here, stopAxis, cells[k], otherAxis(stopAxis)), ...shapes(here, stopAxis, cells[k], stopAxis)]) {
+              between([[...cells.slice(0, j), ...into], [...back, ...cells.slice(k + 1)]]);
+            }
+          }
+        }
+      }
+    }
+  }
+  if (!best) return reject('No clear tunnel route to this station');
+  const price = best.track + works.reduce((sum, work) => sum + work.price, 0);
+  return { ...affordable(state, price), track: best.track, blocks: best.blocks, works, axis: best.axis, index: best.index,
+    halves: best.route, route: simplify(best.route.flatMap((half, i) => i ? half.slice(1) : half)), added: best.added, key };
+}
+
+// Moves the train back to a stop and lets riders whose trip no longer fits this line walk away.
+function resettle(state, line, current, fallback) {
+  const at = line.stops.indexOf(current);
+  Object.assign(line, { stop: at >= 0 ? at : Math.min(fallback, line.stops.length - 1), next: null, time: 0 });
+  const adjacent = (a, b) => line.stops.some((stop, i) => i && ((line.stops[i - 1] === a && stop === b) || (line.stops[i - 1] === b && stop === a)));
+  state.people = state.people.filter(person => person.path.slice(person.edge).every((edge, i) => {
+    if (edge.mode !== 'train' || edge.line !== line.id) return true;
+    if (i === 0 && person.aboard) return line.stops.includes(edge.to);
+    return adjacent(edge.from, edge.to);
+  }));
+}
+
+export function addStop(state, lineId, id) {
+  const quote = quoteAddStop(state, lineId, id);
+  if (quote.reason) return { ok: false, ...quote };
+  const line = state.lines[lineId];
+  const station = state.stations[id];
+  state.cash -= quote.price;
+  for (const work of quote.works) {
+    if (work.what === 'concourse') station.levels[work.depth] = { platform: null };
+    else station.levels[work.depth].platform = { axis: quote.axis, line: null };
+  }
+  const current = line.stops[line.stop];
+  line.stops.splice(quote.index, 0, quote.key);
+  if (quote.index === 0) line.segments.unshift(quote.halves[0]);
+  else if (quote.index === line.stops.length - 1) line.segments.push(quote.halves[0]);
+  else line.segments.splice(quote.index - 1, 1, ...quote.halves);
+  line.length = line.segments.reduce((sum, segment) => sum + legLength(segment), 0);
+  station.levels[line.depth].platform.line = lineId;
+  if (!station.lines.includes(lineId)) station.lines.push(lineId);
+  resettle(state, line, current, line.stop);
+  return { ok: true, price: quote.price, line, index: quote.index };
+}
+
+// Taking a stop off a line: trains run straight through its platform, or a terminal's tunnel is left unused.
+export function quoteRemoveStop(state, lineId, key) {
+  const line = state.lines[lineId];
+  if (!line || !line.stops.includes(key)) return reject('Choose a stop on this line');
+  if (line.stops.length <= 2) return reject('A line needs two stops');
+  return { reason: '', price: 0, index: line.stops.indexOf(key) };
+}
+
+export function removeStop(state, lineId, key) {
+  const quote = quoteRemoveStop(state, lineId, key);
+  if (quote.reason) return { ok: false, ...quote };
+  const line = state.lines[lineId];
+  const { index } = quote;
+  const current = line.stops[line.stop];
+  line.stops.splice(index, 1);
+  if (index === 0) line.segments.shift();
+  else if (index === line.stops.length) line.segments.pop();
+  else line.segments.splice(index - 1, 2, simplify([...line.segments[index - 1], ...line.segments[index].slice(1)]));
+  line.length = line.segments.reduce((sum, segment) => sum + legLength(segment), 0);
+  const { id, depth } = parsePlatform(key);
+  const station = state.stations[id];
+  const platform = station?.levels[depth]?.platform;
+  if (platform) platform.line = null;
+  if (station) station.lines = station.lines.filter(item => item !== lineId);
+  resettle(state, line, current, Math.max(0, index - 1));
+  return { ok: true, price: 0, line };
+}
+
+// Lines that run past a station (within two blocks of its tunnel, or a short run from either end)
+// and could stop there, each with what adding the stop would cost.
+export function stopOptions(state, id) {
+  const station = state.stations[id];
+  if (!station || !LOT[id]) return [];
+  const here = coord(LOT[id]);
+  return state.lines.filter(line => {
+    if (line.stops.some(key => parsePlatform(key).id === id)) return false;
+    if (station.levels[line.depth]?.platform?.line != null) return false;
+    const ends = [line.stops[0], line.stops.at(-1)].map(key => coord(LOT[parsePlatform(key).id]));
+    return ends.some(end => distance(end, here) <= 3) || line.segments.some(segment =>
+      trace(segment).some(cell => Math.max(Math.abs(cell.x - here.x), Math.abs(cell.y - here.y)) <= 2));
+  }).map(line => ({ line, quote: quoteAddStop(state, line.id, id) }))
+    .filter(item => !item.quote.reason || item.quote.reason === 'Insufficient cash');
 }
 
 function pointAlong(segment, progress) {

@@ -266,3 +266,42 @@ test('the player\'s towers, a selected block and the underground draw in every v
     map.draw(state, { ...SETTINGS, depth: 1, xray: true });
   }
 });
+
+test('a demolition sinks the building into dust over the cached city, then clears; reduced motion skips it', async () => {
+  const { buildOnLot } = await import(pathToFileURL(join(SOURCE, 'sandbox.mjs')));
+  const { existingOf } = await import(pathToFileURL(join(SOURCE, 'city.mjs')));
+  const lot = real.districts.PARCELS.find(item => item.existing && item.existing.floors >= 20 && item.buildings?.length);
+  const realNow = performance.now.bind(performance);
+  let clock = realNow();
+  performance.now = () => clock;
+  try {
+    const { map, state } = view(real, { zoom: 5, at: [lot.x + .5, lot.y + .5], seconds: 0 });
+    state.cash = 1e9;
+    buildOnLot(state, lot.id, 'parcel');
+    const standing = existingOf(state, lot.id);
+    assert.equal(buildOnLot(state, lot.id, 'demolish').ok, true);
+    assert.equal(map.demolish(lot.id, standing), true);
+    clock += 300;
+    map.draw(state, SETTINGS);
+    const cached = map.inspect().statics;
+    assert.ok(!cached.some(item => item.piece?.id === lot.id), 'the cached city is redrawn once without the building');
+    const pieces = map.inspect().layers.filter(item => item.kind === 'wreck').length;
+    assert.equal(pieces, lot.buildings.length, 'the falling building is drawn over the cached city, piece by piece');
+    assert.ok(map.inspect().layers.some(item => item.kind === 'dust'), 'with dust');
+    for (const step of [400, 400, 400, 400]) {
+      clock += step;
+      map.draw(state, SETTINGS);
+      assert.equal(map.inspect().statics, cached, 'and the cache is not rebuilt while it falls');
+    }
+    clock += 600;
+    map.draw(state, SETTINGS);
+    assert.equal(map.demolishing(), false, 'the site is clear in under 2.5 seconds');
+    assert.ok(!map.inspect().layers.some(item => item.kind === 'dust'));
+
+    globalThis.matchMedia = () => ({ matches: true });
+    assert.equal(map.demolish(lot.id, standing), false, 'reduced motion shows the cleared site at once');
+  } finally {
+    performance.now = realNow;
+    delete globalThis.matchMedia;
+  }
+});

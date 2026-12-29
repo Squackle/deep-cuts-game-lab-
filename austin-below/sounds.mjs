@@ -6,6 +6,7 @@ const NOTES = {
   star: [[523, .09], [659, .09], [784, .18]],
   award: [[587, .1], [740, .1], [880, .22]],
   warn: [[330, .2]],
+  demolish: [[196, .12], [147, .34]],
 };
 let context = null;
 let on = true;
