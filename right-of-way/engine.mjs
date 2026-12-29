@@ -113,7 +113,13 @@ export const growth = ramp;
 // The one adoption layer: share of a line's eventual riders on board in a month.
 // Lines saved before opening dates existed count as fully grown.
 export const adoption = (line, month) => growth(month - (line.opened ?? -1e3));
-export const distance = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+// Plain square root: Math.hypot guards against overflow that map distances
+// never reach, and costs about a fifth of a forecast (Dec 29 2026).
+export const distance = (a, b) => {
+  const x = a[0] - b[0],
+    y = a[1] - b[1];
+  return Math.sqrt(x * x + y * y);
+};
 export const tile = ([x, y]) =>
   [Math.floor(x / 4000), Math.floor(y / 4000)].join(",");
 // The first study area: a 48 km band along I-35 from Round Rock to San Antonio.
@@ -808,6 +814,91 @@ export function commuteNetwork(state, data) {
   });
   return { area, jam, stats, price, net, access, served };
 }
+// One forecast's trips between zones, in a form that helper workers
+// (pairs.mjs) can share: each zone's stops as flat rows of [node, minutes to
+// stand on the platform, minutes walking], and the network's best times.
+export function pairContext(net, access, zones, work, jam, of, T) {
+  const start = new Int32Array(zones.length + 1);
+  let size = 0;
+  for (let z = 0; z < zones.length; z++) {
+    start[z] = size;
+    size += access[z] ? access[z].length : 0;
+  }
+  start[zones.length] = size;
+  const vals = new Float64Array(size);
+  for (let z = 0; z < zones.length; z++) if (access[z]) vals.set(access[z], start[z]);
+  return { N: net.n, time: net.time, ride: net.ride, start, vals, zones, work, jam, of, T };
+}
+// n people (commuters: 1.6 trips a weekday) from zone a to zone b: the best
+// transit trip and the share who take it against driving. Pure, so helper
+// workers give the very same numbers. Fills out with [riders to b's
+// district, riders, market, work trips, no-car trips, car km] (the last three
+// only when cw, the census commuting pass) and returns the trip's
+// boarding * N + alighting node key, or −1 with no trip.
+export function pairTrip(c, a, b, n, cw, out) {
+  if (a === b) return -1;
+  const { N, time, ride, start: S, vals: V, zones, T } = c,
+    a0 = S[a],
+    a1 = S[a + 1],
+    e0 = S[b],
+    e1 = S[b + 1];
+  if (a0 === a1 || e0 === e1) return -1;
+  let best = Infinity,
+    key = -1;
+  for (let i = a0; i < a1; i += 3) {
+    const o = V[i] * N,
+      first = V[i + 1];
+    for (let j = e0; j < e1; j += 3) {
+      const k = o + V[j];
+      if (!(ride[k] > 0)) continue;
+      const t = first + time[k] + V[j + 2];
+      if (t < best) {
+        best = t;
+        key = k;
+      }
+    }
+  }
+  if (key < 0) return -1;
+  const k = 1.6,
+    car = carMinutes(zones[a], zones[b], c.work[b], c.jam[c.of[b]]),
+    gap = best - car,
+    pick = 1 / (1 + Math.exp(gap / 10));
+  let r = n * k * pick,
+    market = n,
+    reach = r;
+  // Riders with no car mostly go by transit when it serves them at all
+  // (trips.bin, census()).
+  if (T) {
+    const free = 1 / (1 + Math.exp((gap - others.nocar) / 10)),
+      z = T.noCar[a],
+      h = T.homes[a],
+      more = others.errands * T.rate[a] * T.draw[b];
+    r = n * k * ((1 - z) * pick + z * free);
+    reach = r;
+    r += n * k * more * ((1 - h) * pick + h * free);
+    market = n * (1 + more);
+  }
+  out[0] = reach;
+  out[1] = r;
+  out[2] = market;
+  if (cw) {
+    const w = n * k,
+      noCar = T ? T.noCar[a] : 0,
+      drove = w * (1 - noCar) * pick,
+      free = noCar ? (w * noCar) / (1 + Math.exp((gap - others.nocar) / 10)) : 0;
+    out[3] = drove + free;
+    out[4] = free;
+    out[5] = (drove * distance(zones[a], zones[b])) / 1000;
+  }
+  return key;
+}
+// Helper workers for pairTrip (pairs.mjs), set by the forecast worker when
+// the page can share memory between threads. null: every trip on this thread.
+let pairRunner = null;
+export function setPairs(runner) {
+  pairRunner = runner;
+}
+
 export function forecast(state, data) {
   const { lines, sites, owned, manager, month = 0, cut } = state;
   const { zones, home, work, links } = data,
@@ -849,33 +940,88 @@ export function forecast(state, data) {
   // Only detailed forecasts need the regional report. Count the census
   // commuting pass before adding development, errands and air passengers.
   let countWork = !!state.detail, workTrips = 0, noCarTrips = 0, carKm = 0;
-  function assign(a, b, n) {
-    if (a === b) return 0;
-    const A = access[a],
-      E = access[b];
-    if (!A || !E) return 0;
-    let best = Infinity,
-      key = -1;
-    for (let i = 0; i < A.length; i += 3) {
-      const o = A[i] * N,
-        start = A[i + 1];
-      for (let j = 0; j < E.length; j += 3) {
-        const k = o + E[j];
-        if (!(net.ride[k] > 0)) continue;
-        const t = start + net.time[k] + E[j + 2];
-        if (t < best) {
-          best = t;
-          key = k;
-        }
-      }
+  // Commuters, then new development's trips, each from zone a to zone b over
+  // the best transit trip against driving (pairTrip). With helper workers
+  // (pairs.mjs) the trips are worked out on several cores, then added up
+  // here in the same order, so the totals don't change.
+  const pc = pairContext(net, access, zones, work, jam, area.of, T),
+    one = new Float64Array(6);
+  function take(a, b, key, o, cw) {
+    arrive[area.of[b]] += o[0];
+    if (cw) {
+      workTrips += o[3];
+      noCarTrips += o[4];
+      carKm += o[5];
     }
-    if (key < 0) return 0;
-    return settle(a, b, n, best, key);
+    flow[key] += o[1];
+    pool[key] += o[2];
+    zoneTrips[a] += o[1];
   }
+  function eachTrip(visit) {
+    for (const a of served) {
+      const row = links[a];
+      for (let j = 0; j < row.length; j += 2) visit(a, row[j], row[j + 1], countWork);
+    }
+    // New projects use a separate gravity approximation, including unreachable destinations.
+    for (const [id, counts] of added) {
+      if (!access[id]) continue;
+      counts.forEach((count, k) => {
+        if (!count) return;
+        const from = k ? home : work,
+          p = pull(data, id),
+          total = p[k],
+          near = p[2];
+        if (!total) return;
+        for (const b of served) {
+          const w = (from[b] * near[b]) / total;
+          visit(k ? b : id, k ? id : b, count * w, false);
+        }
+      });
+    }
+  }
+  const shared = pairRunner && pairRunner.ready() ? pairRunner : null;
+  let done = false;
+  if (shared) {
+    let J = 0,
+      jobs = new Float64Array(4 * 65536);
+    eachTrip((a, b, n, cw) => {
+      if (4 * J + 4 > jobs.length) {
+        const more = new Float64Array(jobs.length * 2);
+        more.set(jobs);
+        jobs = more;
+      }
+      jobs[4 * J] = a;
+      jobs[4 * J + 1] = b;
+      jobs[4 * J + 2] = n;
+      jobs[4 * J + 3] = cw ? 1 : 0;
+      J++;
+    });
+    const res = J >= shared.least ? shared.run(pc, jobs, J) : null;
+    if (res) {
+      const { keys, vals } = res;
+      for (let q = 0; q < J; q++) {
+        const key = keys[q];
+        if (key >= 0) take(jobs[4 * q], jobs[4 * q + 1], key, vals.subarray(6 * q, 6 * q + 6), jobs[4 * q + 3] === 1);
+      }
+      done = true;
+    } else {
+      for (let q = 0; q < J; q++) {
+        const a = jobs[4 * q], b = jobs[4 * q + 1], cw = jobs[4 * q + 3] === 1,
+          key = pairTrip(pc, a, b, jobs[4 * q + 2], cw, one);
+        if (key >= 0) take(a, b, key, one, cw);
+      }
+      done = true;
+    }
+  }
+  if (!done)
+    eachTrip((a, b, n, cw) => {
+      const key = pairTrip(pc, a, b, n, cw, one);
+      if (key >= 0) take(a, b, key, one, cw);
+    });
+  countWork = false;
   // Riders from zone a to zone b over the best transit trip (best minutes,
-  // boarding * N + alighting node key) against driving. k turns n into trips:
-  // commuters make 1.6 a weekday, air passengers one each way. into, when
-  // given, also tallies the riders by node pair (air passengers per airport).
+  // boarding * N + alighting node key) against driving, for air passengers:
+  // one trip each way, tallied by node pair in into.
   function settle(a, b, n, best, key, k = 1.6, into = null) {
     const car = carMinutes(zones[a], zones[b], work[b], jam[area.of[b]]),
       gap = best - car,
@@ -894,40 +1040,11 @@ export function forecast(state, data) {
       r += n * k * more * ((1 - h) * pick + h * free);
       market = n * (1 + more);
     } else arrive[area.of[b]] += r;
-    if (countWork) {
-      const w = n * k, noCar = T ? T.noCar[a] : 0;
-      const car = w * (1-noCar) * pick;
-      const free = noCar ? w * noCar / (1 + Math.exp((gap - others.nocar) / 10)) : 0;
-      workTrips += car + free;
-      noCarTrips += free;
-      carKm += car * distance(zones[a],zones[b])/1000;
-    }
     flow[key] += r;
     pool[key] += market;
     zoneTrips[a] += r;
     if (into) into[key] += r;
     return r;
-  }
-  for (const a of served) {
-    const row = links[a];
-    for (let j = 0; j < row.length; j += 2) assign(a, row[j], row[j + 1]);
-  }
-  countWork = false;
-  // New projects use a separate gravity approximation, including unreachable destinations.
-  for (const [id, counts] of added) {
-    if (!access[id]) continue;
-    counts.forEach((count, k) => {
-      if (!count) return;
-      const from = k ? home : work,
-        p = pull(data, id),
-        total = p[k],
-        near = p[2];
-      if (!total) return;
-      for (const b of served) {
-        const w = (from[b] * near[b]) / total;
-        assign(k ? b : id, k ? id : b, count * w);
-      }
-    });
   }
   // Air passengers: half arrive at the terminal from across the region, half
   // leave it, spread by where people live and work. Every trip shares the

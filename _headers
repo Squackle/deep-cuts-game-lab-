@@ -8,3 +8,10 @@
 # Content-hashed GRAFTBOUND client. The HTML entry stays max-age=0 and points at the current name.
 /graftbound/client/*
   Cache-Control: public, max-age=31536000, immutable
+
+# Right of Way's forecast shares memory with helper workers on the other
+# cores (right-of-way/pairs.mjs), which browsers only allow on a
+# cross-origin isolated page. Everything the game loads is same-origin.
+/right-of-way/*
+  Cross-Origin-Opener-Policy: same-origin
+  Cross-Origin-Embedder-Policy: require-corp
