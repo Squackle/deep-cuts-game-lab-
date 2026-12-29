@@ -1,4 +1,4 @@
-import { FLOORS, FOOTPRINTS } from './districts.mjs';
+import { FLOORS, FOOTPRINTS, MARKET } from './districts.mjs';
 
 // A floor is an empty shell first. Units of set widths go into it side by side, on either side of
 // the central elevator core, so a floor can hold a café next to two flats and a small office.
@@ -128,7 +128,7 @@ export const sameRef = (a, b) => a && b && a.floor === b.floor && a.unit === b.u
 // share of the rest of a floor's price as fit-out. A floor filled with one kind costs what a
 // one-use floor of that kind did.
 // SHELL is per PLATE m², like FLOORS' prices: about a third of a finished floor.
-export const SHELL = 5500;
+export const SHELL = Math.round(5500 * MARKET.build / 50) * 50;
 export const shellPrice = footprint => Math.round(SHELL * FOOTPRINTS[footprint].scale / 50) * 50;
 export const unitPrice = (footprint, type, w) =>
   Math.max(5, Math.round((FLOORS[type].price - SHELL) * FOOTPRINTS[footprint].scale * w / slotsOf(footprint) / 5) * 5);

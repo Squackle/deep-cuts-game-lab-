@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="robots" content="noindex, nofollow">
   <meta name="theme-color" content="#14252d">
-  <meta name="description" content="Run Austin towers, keep tenants happy, outbid rivals, stay ahead of the bank, and build a metro that ties your towers together.">
+  <meta name="description" content="Run downtown towers in Austin, Houston and Dallas, keep tenants happy, outbid rivals, stay ahead of the bank, and build a metro that ties your towers together.">
   <title>Austin Below · Game Lab</title>
   <link rel="icon" href="/lab/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="./game.css">
@@ -132,7 +132,7 @@
         <p><span data-icon="cutaway"></span><span>Tap the roof to add a floor, then fill it with units: flats, offices, shops, hotel rooms. Mix them. Tap a vacant unit to pick a tenant. Each wants short elevator waits, quiet (shops are noisy neighbours), a view, shops and transit.</span></p>
         <p><span data-icon="smile"></span><span>Happy tenants pay more and renew after 12 months. Unhappy ones leave.</span></p>
         <p><span data-icon="star"></span><span>Stars raise rent and unlock tall and supertall towers. 4★ needs a metro station within 2 blocks.</span></p>
-        <p><span data-icon="manager"></span><span>A manager fills empty units and pays for repairs. Inspections every 6 months: three fails and the city closes you.</span></p>
+        <p><span data-icon="manager"></span><span>A manager fills empty units and pays for repairs. Inspections every 6 months: three fails in a row and the city closes that tower (no rent) until you fix and reopen it.</span></p>
         <p><span data-icon="condo"></span><span>Condos presell off the plans for a 20% deposit. Affordable homes (up to 8 floors), or a fee, add floors of height.</span></p>
         <p><span data-icon="parking"></span><span>Big towers bring more drivers than the street holds. Garage levels under the lobby or a metro station keep tenants happy.</span></p>
         <p><span data-icon="trend"></span><span>Markets and interest rates rise and fall. Land near your towers and stations gets dearer, and rivals buy lots near you.</span></p>
@@ -143,6 +143,7 @@
         <p><span data-icon="trophy"></span><span>No time limit. Milestones under the map count net worth, towers, stars, riders and lines.</span></p>
         <p id="how-corridor"><span data-icon="view"></span><span>Congress Avenue south of the Capitol is a view corridor: 25 floors max.</span></p>
         <p><span data-icon="bank"></span><span>Tap cash for loans and partners. Banks lend on what you own and what rent covers.</span></p>
+        <p><span data-icon="bank"></span><span>A station inside your own tower on a running line can partner with the transit agency (CapMetro, METRO or DART): 30% of the station back over a year, faster permits, half-price hookups and more tax kept within 2 blocks.</span></p>
         <p><span data-icon="station"></span><span>A 2★ first tower with a manager that turns a profit earns the metro permit. Towers near a station rent for more and keep half their property tax.</span></p>
         <p><span data-icon="rail"></span><span>Start at a platform, tap blocks to add bends, and finish at another platform at the same depth.</span></p>
         <p><span data-icon="rotateRight"></span><span>Drag to pan. Scroll or pinch to zoom. Q and E rotate.</span></p>
@@ -164,6 +165,13 @@
     <form method="dialog">
       <header><span class="dialog-icon" data-icon="gear"></span><button class="symbol" data-icon="close" aria-label="Close settings"></button></header>
       <div class="settings" id="settings"></div>
+    </form>
+  </dialog>
+  <dialog id="event-dialog" class="event-dialog">
+    <form method="dialog">
+      <header><h2 id="event-title">Inspection failed</h2></header>
+      <div class="over-stats event-facts" id="event-facts"></div>
+      <footer><button value="later">Later</button><button value="go" autofocus>Go to tower</button></footer>
     </form>
   </dialog>
   <dialog id="wipe-dialog">

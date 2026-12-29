@@ -218,7 +218,7 @@ test('loans come in sizes the bank underwrites; three months below zero means fo
   assert.equal(state.finance.history.length, 3);
 });
 
-test('every sixth month an inspection fines a run-down tower; three fails close the company', () => {
+test('every sixth month an inspection fines a run-down tower; three fails close that tower, not the company', () => {
   const state = newSandbox();
   compactTower(state, 'seaholm', ['apartments']);
   state.cash = 1e7;
@@ -228,7 +228,8 @@ test('every sixth month an inspection fines a run-down tower; three fails close 
     tick(state, MONTH_SECONDS * 6);
     assert.equal(ops.fails, n);
   }
-  assert.equal(state.over.reason, 'inspections');
+  assert.equal(ops.closed, true);
+  assert.equal(state.over, null);
 });
 
 test('Alpha 0.2 and 0.3 saves keep their towers, and each old lease becomes a tenant', () => {

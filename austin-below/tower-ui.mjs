@@ -253,19 +253,20 @@ export function createTowerInterface({ city, getState, build, operate, openStati
       const stars = property.operations.stars;
       const top = maxStars(property.footprint);
       const facts = towerFacts(state, lotId);
-      if (stars >= top) return [`${stars}★ · top rating`, stars < 5 ? 'Build a taller footprint for more stars' : 'The best address in Austin', [], checkList(starChecks(facts, stars))];
+      if (stars >= top) return [`${stars}★ · top rating`, stars < 5 ? 'Build a taller footprint for more stars' : `The best address in ${globalThis.austinBelowCity?.name ?? 'Austin'}`, [], checkList(starChecks(facts, stars))];
       return [`${stars}★ → ${stars + 1}★`, `Rent ×${(.9 + .05 * (stars + 1)).toFixed(2)} at ${stars + 1}★`, [], checkList(starChecks(facts, stars + 1))];
     }
     if (panel === 'services') {
       const coverage = Math.min(property.power, property.water, liftFloors(property));
       const fails = property.operations.fails ?? 0;
       const ops = property.operations;
-      return ['Utilities & upkeep', `${coverage} floors served · ${Math.round(ops.condition)}% condition · cars ${ops.drivers ?? 0}/${ops.cars ?? 0}${fails ? ` · ${fails}/3 failed inspections` : ''}`, [
+      return ['Utilities & upkeep', `${ops.closed ? 'Closed by the city · ' : ''}${coverage} floors served · ${Math.round(ops.condition)}% condition · cars ${ops.drivers ?? 0}/${ops.cars ?? 0}${fails ? ` · ${fails}/3 failed inspections` : ''}`, [
         towerAction('Add power', 'power', 'power', null, true),
         towerAction('Add water', 'water', 'water', null, true),
         towerAction('Add elevator', 'lift', 'lift', null, true),
         towerAction(`Density bonus: ${BONUS_FEE_FLOORS} more floors of height for a fee`, 'plus', 'bonus', null, true),
         towerAction('Repair building', 'wrench', 'repair'),
+        ...(ops.closed ? [towerAction('Fix and reopen: repairs to 80% and the city reinspects', 'check', 'reopen')] : []),
       ]];
     }
     if (panel === 'manager') {

@@ -12,7 +12,7 @@ heights in map units), its parcels (one per standing building plus open land,
 with real-world-like values), plus streets, footpaths, the lake and its bridges,
 the I-35 decks, parks, parking lots and the Capitol grounds.
 """
-import gzip, json, math, os, re, sys
+import gzip, importlib, json, math, os, re, sys
 from collections import Counter, defaultdict
 
 import shapely
@@ -22,112 +22,43 @@ from shapely.ops import linemerge, nearest_points, polygonize, unary_union
 from shapely.strtree import STRtree
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-OUT = os.path.join(HERE, '..', 'map-data.mjs')
-LAT0, LON0 = 30.27, -97.743
+# python build.py <city>: the city's own streets, places and prices are in cities/<city>.py.
+CITY_ID = sys.argv[1] if len(sys.argv) > 1 else 'austin'
+sys.path.insert(0, HERE)
+C = importlib.import_module('cities.' + CITY_ID)
+OUT = os.path.join(HERE, '..', 'map-data.mjs' if CITY_ID == 'austin' else os.path.join('maps', CITY_ID + '.mjs'))
+SKYLINE = os.path.join(HERE, '..', 'maps', CITY_ID + '-skyline.svg')
+RAW = os.path.join(HERE, 'osm.json.gz' if CITY_ID == 'austin' else 'osm-%s.json.gz' % CITY_ID)
+LAT0, LON0 = C.LAT0, C.LON0
 KX = math.cos(math.radians(LAT0)) * 111320
 KY = 110540
-Z_PER_M = .41  # map height units per metre (one block, about 108 m, draws 44 px wide)
-INSET = .12    # a block's buildings stop this far from a street's centre line
+# A map block draws 44 px wide. Austin's are about 108 m; a city with smaller blocks says how big
+# its are (C.CELL_M), so heights and streets keep the same scale against them.
+CELL_M = getattr(C, 'CELL_M', 108)
+Z_PER_M = .41 if CELL_M == 108 else .41 * 108 / CELL_M  # map height units per metre
+INSET = .12 if CELL_M == 108 else .12 * 108 / CELL_M     # a block's buildings stop this far from a street's centre line
 M_PER_LAYER = 7  # an OSM bridge layer is one deck, about 7 m above the one below
 SQFT = 10.7639
 
-# West to east. Each column is a real north-south street:
-# (name downtown, name north of MLK, name south of the lake). None: no street there, the line
-# sits between its neighbours. A trailing '<' or '>' picks the west or east of two parallel roads.
-COLUMNS = [
-    ('Lamar Boulevard', None, 'Lamar Boulevard'), None, ('Pearl Street', None, 'South 5th Street'),
-    ('West Avenue', None, 'Bouldin Avenue'), ('Rio Grande Street', 'Rio Grande Street', 'South 3rd Street'),
-    ('Nueces Street', 'Nueces Street', 'South 2nd Street'), ('San Antonio Street', 'San Antonio Street', 'South 1st Street'),
-    ('Guadalupe Street', 'Guadalupe Street', None), ('Lavaca Street', 'Whitis Avenue', 'Newton Street'),
-    ('Colorado Street', 'University Avenue', 'Eva Street'), ('Congress Avenue', 'Speedway', 'Congress Avenue'),
-    ('Brazos Street', None, 'Nickerson Street'), ('San Jacinto Boulevard', 'San Jacinto Boulevard', 'Brackenridge Street'),
-    ('Trinity Street', 'Trinity Street', None), ('Neches Street', None, 'Newning Avenue'),
-    ('Red River Street', 'Red River Street', 'East Side Drive'), ('Sabine Street', None, 'Alameda Drive'),
-    # I-35: its two frontage roads are the map's last two lines; the main lanes run between them.
-    ('Interstate 35<', 'Interstate 35<', 'Travis Heights Boulevard'), ('Interstate 35>', 'Interstate 35>', None),
-]
-# North to south. '+' rows are block-sized rows between named ones (across the lake, along
-# South Congress where no street crosses). A tuple row is (name west of a column, name from it on, column).
-ROWS = ['Dean Keeton', '25th', '24th', '23rd', '22nd', '21st', '20th', 'Martin Luther King',
-        '18th', '17th', '16th', '15th', '14th', '13th', '12th', '11th', '10th', '9th', '8th', '7th',
-        '6th', '5th', '4th', '3rd', '2nd', 'Cesar Chavez', '+', '+', '+', '+', '+',
-        ('Barton Springs Road', 'West Riverside Drive', 7), '+', '+', '+', '+',
-        'Academy Drive', 'James Street', 'Gibson Street', 'Elizabeth Street', 'Monroe Street',
-        'Milton Street', 'Annie Street', 'Mary Street', 'Johanna Street']
-MLK = ROWS.index('Martin Luther King')
-LAKE_ROW = ROWS.index('Cesar Chavez')
-SOUTH = next(j for j, r in enumerate(ROWS) if isinstance(r, tuple))  # Riverside: first row south of the lake
-SHORT = {'Martin Luther King': 'MLK', 'Interstate 35<': 'I-35', 'Interstate 35>': 'I-35', 'Interstate 35': 'I-35',
-         'Barton Springs Road': 'Riverside', 'West Riverside Drive': 'Riverside', 'Academy Drive': 'Academy',
-         'South 5th Street': 'S 5th', 'South 3rd Street': 'S 3rd', 'South 2nd Street': 'S 2nd', 'South 1st Street': 'S 1st',
-         'Congress Avenue': 'Congress', 'Travis Heights Boulevard': 'Travis Heights', 'East Side Drive': 'East Side',
-         'Alameda Drive': 'Alameda'}
-
+COLUMNS, ROWS, SHORT = C.COLUMNS, C.ROWS, getattr(C, 'SHORT', {})
 KINDS = ['tower', 'office', 'home', 'hotel', 'shop', 'civic', 'church', 'campus', 'garage', 'works', 'crane']
-FEATURED = [  # id, name, lat, lon: the nearest free block becomes the named lot
-    ('congress', 'Congress Avenue', 30.2652, -97.7442), ('plaza', 'Congress & 5th', 30.2680, -97.7429),
-    ('trinity', 'Trinity', 30.2655, -97.7402), ('rainey', 'Rainey Street', 30.2590, -97.7392),
-    ('seaholm', 'Seaholm', 30.2676, -97.7522), ('library', 'Shoal Creek', 30.2670, -97.7505),
-    ('west-sixth', 'West Sixth', 30.2708, -97.7525), ('warehouse', 'Warehouse', 30.2682, -97.7460),
-    ('republic', 'Republic Square', 30.2685, -97.7480), ('capitol-west', 'West Capitol', 30.2745, -97.7455),
-    ('capitol-east', 'East Capitol', 30.2738, -97.7378), ('medical', 'Medical District', 30.2765, -97.7345),
-    ('drag', 'The Drag', 30.2865, -97.7428), ('ut-west', 'West Campus', 30.2878, -97.7465),
-    ('ut-east', 'East Campus', 30.2810, -97.7340),
-]
-ZONES = [  # id, name, colour, lat, lon (label), zone of each block is its nearest label
-    ('ut', 'UT Austin', '#c98c61', 30.2862, -97.7400), ('capitol', 'Capitol', '#a7b8c4', 30.2760, -97.7410),
-    ('seaholm', 'Seaholm', '#a4c8a6', 30.2690, -97.7530), ('warehouse', 'Warehouse', '#e0b184', 30.2690, -97.7470),
-    ('congress', 'Congress', '#9fbddc', 30.2675, -97.7420), ('rainey', 'Rainey', '#c0a5ce', 30.2595, -97.7375),
-    ('soco', 'South Congress', '#e3a49a', 30.2505, -97.7492),
-]
-POINTS = [  # where the city's own people come from and go, with homes/jobs/shops weights
-    ('union', 30.2866, -97.7411, 10, 38, 19), ('campus', 30.2850, -97.7370, 26, 28, 8),
-    ('government', 30.2765, -97.7390, 5, 46, 7), ('market', 30.2705, -97.7535, 29, 14, 26),
-    ('lakefront', 30.2645, -97.7480, 45, 12, 18), ('office-core', 30.2672, -97.7425, 12, 58, 23),
-    ('trail', 30.2585, -97.7370, 33, 7, 24), ('soco', 30.2495, -97.7493, 30, 11, 32),
-]
-LANDMARKS = {'capitol': (30.27472, -97.74033), 'ut': (30.28620, -97.73938)}
-CAPITOL_GROUNDS = 13105661  # OSM relation: Capitol Square
-# Towers OpenStreetMap has no floor count for yet: floors from public records (CTBUH / Emporis /
-# the buildings' own sites).
-FLOORS = {'JW Marriott Austin': 34, 'W Austin': 37, '360 Condominiums': 44, 'Four Seasons Residences': 32,
-          'Gables Park Tower': 28, 'Hyatt Regency Austin': 17, 'The Bowie': 36}
-# Austin's landmark towers: real floors and architectural top (m), the crown drawn above the roof
-# (m, part of that top), the game's crown style, and floor area (sq ft) where the outline misleads.
-# Sources: CTBUH Skyscraper Center and Wikipedia's list of tallest buildings in Austin.
-TOWERS = {
-    'Waterline': dict(floors=74, top=311.5, crown=22, style='waterline'),       # 98 Red River, opened 2026: 1,022 ft, tallest in Texas
-    'Sixth and Guadalupe': dict(floors=66, top=266.7, crown=24, style='sixth'),  # 875 ft
-    'The Republic': dict(floors=48, top=215.8, crown=6, style='republic'),      # 708 ft
-    'The Independent': dict(floors=58, top=210.3, crown=0, style='independent'),  # 690 ft, the "Jenga" tower
-    'The Austonian': dict(floors=56, top=208.2, crown=12, style='austonian'),   # 683 ft
-    '360 Condominiums': dict(floors=44, top=171.6, crown=6, style='spire'),     # 563 ft
-    'Block 185': dict(floors=35, top=179.5, crown=14, style='sixth', label='Google'),  # 500 W 2nd, Google's tower, 589 ft
-    'Indeed Tower': dict(floors=36, top=179.2, crown=12, style='republic'),     # 588 ft
-    'Frost Bank Tower': dict(floors=33, top=156.9, crown=32, style='frost', gfa=535078),  # 515 ft, 535,078 sq ft
-    'Austin Proper': dict(floors=32, top=121.0, crown=4, style='republic'),     # Austin Proper Hotel & Residences
-    'ATX Tower': dict(floors=58, top=205.7, crown=6, style='spire'),
-    'Modern Austin Residences': dict(floors=55, top=200.6, crown=6, style='republic'),
-}
+FEATURED, ZONES, POINTS = C.FEATURED, C.ZONES, C.POINTS
+LANDMARKS = getattr(C, 'LANDMARKS', {})  # blocks the game draws by hand: never for sale
+GROUNDS = getattr(C, 'GROUNDS', None)    # OSM relation id of grounds drawn with their lawns and walks
+FLOORS, TOWERS = getattr(C, 'FLOORS', {}), getattr(C, 'TOWERS', {})
+FRAMED, SKIP_NAMES = getattr(C, 'FRAMED', set()), getattr(C, 'SKIP_NAMES', set())
 HEIGHT_KEYS = ('height', 'min_height', 'building:levels', 'building:min_level', 'roof:levels')
-FRAMED = {'Frost Bank Tower'}  # drawn by its own art: keep its outline
-SKIP_NAMES = {'Texas State Capitol', 'Main Building', 'UT Tower'}  # drawn by hand in the game
-
-# Land, $ per sq ft of ground. Estimates from published downtown Austin land sales and Travis
-# Central Appraisal District land values, 2021-2025 (not appraisals): the CBD core near Congress
-# about $1,000-1,500, Rainey / Warehouse / Seaholm $800-1,000, Capitol east and the medical
-# district $400-600, West Campus $400-700, South Congress $500-800, east of I-35 $250-400.
-LAND_RATE = {'core': 1450, 'cbd': 1200, 'cbd-north': 950, 'warehouse': 950, 'rainey': 950, 'east-cbd': 800,
-             'capitol-west': 600, 'capitol': 650, 'capitol-east': 480, 'drag': 700, 'west-campus': 600, 'campus-east': 450,
-             'soco': 750, 'soco-waterfront': 850, 'bouldin': 520, 'travis-heights': 480, 'east': 320}
-
+col_band = getattr(C, 'col_band', lambda col, j: col[0])
+skip_crossing = getattr(C, 'skip_crossing', lambda name, j: False)
+house_area = getattr(C, 'house_area', lambda x, y: False)
+corner_row = getattr(C, 'corner_row', lambda y, j, row_name: row_name(j))
 
 def P(lat, lon):
     return ((lon - LON0) * KX, (lat - LAT0) * KY)
 
 
 def load():
-    with gzip.open(os.path.join(HERE, 'osm.json.gz'), 'rt', encoding='utf-8') as f:
+    with gzip.open(RAW, 'rt', encoding='utf-8') as f:
         return json.load(f)['elements']
 
 
@@ -235,13 +166,13 @@ def main():
         return MultiLineString(lines) if lines else None
 
     # Rough frame: downtown's grid angle, for picking among crossings.
-    angle = math.radians(-18.07)
+    angle = math.radians(-C.BEARING)
     ca, sa = math.cos(-angle), math.sin(-angle)
 
     def rot(p):
         return (p[0] * ca - p[1] * sa, p[0] * sa + p[1] * ca)
 
-    main_lanes = street('Purple Heart Trail')  # I-35's main lanes
+    main_lanes = street(C.MAIN_LANES) if getattr(C, 'MAIN_LANES', None) else None  # a freeway's main lanes
     nc, nr = len(COLUMNS), len(ROWS)
     lattice = [[None] * nr for _ in range(nc)]
     for k, col in enumerate(COLUMNS):
@@ -252,9 +183,8 @@ def main():
                 continue
             if isinstance(row, tuple):
                 row = row[0] if k < row[2] else row[1]
-            name = col[2] if j >= SOUTH else col[0] if j >= MLK else col[1]
-            # Lamar bends away north-west above 12th: past there the edge follows the grid instead.
-            if name is None or (name == 'Lamar Boulevard' and MLK <= j < ROWS.index('12th')):
+            name = col_band(col, j)
+            if name is None or skip_crossing(name, j):
                 continue
             pick = name[-1] if name[-1] in '<>' else None
             a, b = street(name.rstrip('<>')), street(row)
@@ -365,7 +295,7 @@ def main():
     # The Capitol grounds' own walks are drawn with the grounds (MAP.grounds), not as grid walkways.
     grounds_lines = Polygon()
     for e in elements:
-        if e['type'] == 'relation' and e['id'] == CAPITOL_GROUNDS:
+        if e['type'] == 'relation' and e['id'] == GROUNDS:
             grounds_lines = unary_union(polygons_of(e))
     if not grounds_lines.is_empty:
         walk_v = [(k, j) for k, j in walk_v if not grounds_lines.contains(Point(lerp(lattice[k][j], lattice[k][j + 1], .5)))]
@@ -471,10 +401,10 @@ def main():
             if seg.geom_type == 'LineString' and (label_at is None or seg.length > label_at[0] + .2 or
                                                   (seg.length > label_at[0] - .2 and abs(x - W * .45) < abs(label_at[1] - W * .45))):
                 label_at = (seg.length, x, (seg.bounds[1] + seg.bounds[3]) / 2)
-    lake_label = [round(label_at[1], 2), round(label_at[2], 2)] if label_at else [W / 2, LAKE_ROW + 2]
+    lake_label = [round(label_at[1], 2), round(label_at[2], 2)] if label_at else [W / 2, getattr(C, 'LAKE_ROW', H // 2) + 2]
 
     # I-35's main lanes: the elevated decks (layer tags), at grade elsewhere.
-    highway, corridor = interstate(elements, grid_line, mapbox)
+    highway, corridor = interstate(elements, grid_line, mapbox, getattr(C, 'HIGHWAY_REFS', ()))
     corridor_grid = unary_union([g for g in (grid_poly(p, .01, 15) for p in getattr(corridor, 'geoms', [corridor])) if g is not None]) \
         if not corridor.is_empty else Polygon()
 
@@ -486,9 +416,9 @@ def main():
         if t.get('leisure') in ('park', 'garden', 'pitch', 'playground', 'dog_park') or \
                 t.get('landuse') in ('grass', 'recreation_ground', 'village_green', 'cemetery'):
             greens.extend(polygons_of(e))
-        if t.get('amenity') in ('university', 'college') and 'Texas' in t.get('name', ''):
+        if t.get('amenity') in ('university', 'college') and getattr(C, 'CAMPUS', None) and C.CAMPUS in t.get('name', ''):
             campus.extend(polygons_of(e))
-        if e['type'] == 'relation' and e['id'] == CAPITOL_GROUNDS:
+        if e['type'] == 'relation' and e['id'] == GROUNDS:
             grounds_real = unary_union(polygons_of(e))
     green_grid = unary_union([g for g in (grid_poly(p, .02) for p in greens if p.area > 300) if g is not None]).intersection(mapbox)
     campus_grid = unary_union([g for g in (grid_poly(p, .02) for p in campus) if g is not None]) if campus else Polygon()
@@ -640,9 +570,8 @@ def main():
             bld['grid'] = g
             building_home[bi] = home_cells(g, bld['floors'] >= 20)
             c = g.centroid
-            # building=yes houses off the main streets (Bouldin, Travis Heights, West Campus) are homes
-            if bld['kind'] == 'shop' and bld['floors'] <= 2 and bld['poly'].area < 230 and \
-                    (c.y >= SOUTH and int(c.x) not in (9, 10) or c.y < MLK):
+            # small low buildings in the city's neighbourhoods of houses are homes
+            if bld['kind'] == 'shop' and bld['floors'] <= 2 and bld['poly'].area < 230 and house_area(c.x, c.y):
                 bld['kind'] = 'home'
     for poly, t, bi, height, low, floors in pieces:
         g = grid_poly(poly)
@@ -705,8 +634,8 @@ def main():
                 footprints[(x, y)].append((bi, clip))
 
     # Each block: water, civic ground (parks, campus, Capitol, I-35) or a lot.
-    capitol = to_grid(P(*LANDMARKS['capitol']))
-    ut = to_grid(P(*LANDMARKS['ut']))
+    landmarks = [to_grid(P(*at)) for at in LANDMARKS.values()]
+    land_rate = C.land_rate if hasattr(C, 'land_rate') else zone_rate(to_grid)
     grounds_grid = grid_poly(grounds_real, .01) if not grounds_real.is_empty else Polygon()
     out_cells = []
     free = []
@@ -718,7 +647,7 @@ def main():
             continue
         green = green_grid.intersection(w).area / w.area if not green_grid.is_empty else 0
         on_campus = not campus_grid.is_empty and campus_grid.contains(Point(x + .5, y + .5))
-        landmark = int(capitol[0]) == x and int(capitol[1]) == y or int(ut[0]) == x and int(ut[1]) == y
+        landmark = any(int(lx) == x and int(ly) == y for lx, ly in landmarks)
         under_deck = not corridor_grid.is_empty and corridor_grid.intersection(w).area > .4 * w.area
         area = sum(p['area'] for p in cell['pieces'])
         tallest = max((p['z1'] for p in cell['pieces']), default=0)
@@ -739,7 +668,7 @@ def main():
             kinds = Counter()
             for p in cell['pieces']:
                 kinds[p['kind']] += p['area'] * (p['z1'] - p['z0'])
-            parcels = make_parcels(cell, footprints[(x, y)], buildings, cell_m2.get((x, y), 108 * 108),
+            parcels = make_parcels(cell, footprints[(x, y)], buildings, cell_m2.get((x, y), CELL_M * CELL_M),
                                    land_rate(x, y), parking_union)
             record['existing'] = {
                 'kind': kinds.most_common(1)[0][0],
@@ -751,7 +680,7 @@ def main():
         if not civic and not occupied:
             cell['pieces'] = []
             free.append((x, y))
-            parcels = make_parcels(cell, [], buildings, cell_m2.get((x, y), 108 * 108), land_rate(x, y), parking_union)
+            parcels = make_parcels(cell, [], buildings, cell_m2.get((x, y), CELL_M * CELL_M), land_rate(x, y), parking_union)
             for p in parcels:
                 p.pop('_removal', None)
         name = cell['names'].most_common(1)[0][0] if cell['names'] else None
@@ -781,19 +710,13 @@ def main():
             record['green'] = round(min(1, green), 2)
         out_cells.append(record)
 
-    congress = next(k for k, c in enumerate(COLUMNS) if c and c[0] == 'Congress Avenue')
+    featured_ok = getattr(C, 'featured_ok', lambda fid, c, featured: 'existing' not in c or c['existing']['floors'] <= 3)
     featured = {}
     taken = set()
     for fid, fname, lat, lon in FEATURED:
         gx, gy = to_grid(P(lat, lon))
         # Nearest block that is free or low-rise (a few floors at most), as a developer would pick.
-        on_congress = fid in ('congress', 'plaza')  # these two sit on Congress Avenue, in the Capitol view corridor
-        # The library block faces Seaholm across one block, on the same street, as the real ones nearly do.
-        beside = featured.get('seaholm') if fid == 'library' else None
-        options = sorted((c for c in out_cells if 'civic' not in c and (c['x'], c['y']) not in taken and c['y'] <= LAKE_ROW and
-                          ('existing' not in c or c['existing']['floors'] <= (8 if on_congress or beside else 3)) and
-                          (not on_congress or c['x'] in (congress - 1, congress) and c['y'] >= ROWS.index('11th')) and
-                          (not beside or abs(c['x'] - beside['x']) + abs(c['y'] - beside['y']) <= 2 and (c['x'] == beside['x'] or c['y'] == beside['y']))),
+        options = sorted((c for c in out_cells if 'civic' not in c and (c['x'], c['y']) not in taken and featured_ok(fid, c, featured)),
                          key=lambda c: math.hypot(c['x'] + .5 - gx, c['y'] + .5 - gy) + (.6 if 'existing' in c else 0))
         pick = options[0]
         taken.add((pick['x'], pick['y']))
@@ -816,24 +739,85 @@ def main():
         'featured': featured,
         'zones': zones,
         'points': points,
-        'capitol': [round(v, 3) for v in capitol], 'ut': [round(v, 3) for v in ut],
-        'corridor': {'x': congress, 'from': ROWS.index('11th')},
+        **(C.extra(to_grid, P) if hasattr(C, 'extra') else {}),
         'lake': [flat(p) for p in lake], 'lakeLabel': lake_label, 'bridges': bridges,
         'highway': highway,
         'grounds': grounds,
         'green': [flat(g) for g in getattr(green_grid, 'geoms', [green_grid]) if g.geom_type == 'Polygon' and g.area > .01],
         'kinds': KINDS,
     }
+    if CITY_ID != 'austin':  # Austin's map keeps its own constants in the game (districts.mjs)
+        data.update(city_terms(featured, zones))
+    data['city'] = {'id': CITY_ID, 'name': getattr(C, 'NAME', CITY_ID.title())}
+    data['lakeName'] = getattr(C, 'LAKE_NAME', '')
+    if getattr(C, 'START', None) in featured:
+        data['start'] = [featured[C.START]['x'], featured[C.START]['y']]
+    data['rail'] = rail_lines(elements, grid_line, mapbox)
     text = json.dumps(data, separators=(',', ':'))
     with open(OUT, 'w', encoding='utf-8') as f:
         f.write('// Built by data/build.py from OpenStreetMap. Map data © OpenStreetMap contributors (ODbL).\n')
         f.write('export const MAP = ' + text + ';\n')
+    skyline(out_cells, W, H)
     lots = [c for c in out_cells if 'civic' not in c]
     print('size %.0f kB' % (len(text) / 1024), 'map %d x %d' % (W, H), 'blocks', len(out_cells), 'lots', len(lots),
           'civic', len(out_cells) - len(lots), 'highway', sum(1 for c in out_cells if c.get('kind') == 'highway'),
           'free', len(free), 'parcels', sum(len(c.get('parcels', [])) for c in out_cells),
           'pieces', sum(len(c['b']) for c in out_cells),
           'streets', len(vertical), len(horizontal), 'walks', len(walk_v), len(walk_h), 'decks', len(highway))
+
+
+def city_terms(featured, zones):
+    """What a city other than Austin tells the game about itself: block size, the market against
+    Austin's, and each zone's demand (homes, offices, shops and hotels)."""
+    demand = getattr(C, 'ZONE_DEMAND', {})
+    for zone in zones:
+        if zone['id'] in demand:
+            zone['demand'] = demand[zone['id']]
+    return {'cellM': CELL_M, 'zPerM': round(Z_PER_M, 4), 'market': getattr(C, 'MARKET', {'rent': 1, 'build': 1}),
+            'north': getattr(C, 'BEARING', 0), 'highwayName': getattr(C, 'HIGHWAY_NAME', '')}
+
+
+def rail_lines(elements, grid_line, mapbox):
+    """The city's light rail and streetcar tracks at street level, in grid units (drawn under the
+    game's own metro, which is underground)."""
+    lines = []
+    for e in elements:
+        t = e.get('tags', {})
+        if e['type'] != 'way' or t.get('railway') not in ('light_rail', 'tram') or not e.get('geometry'):
+            continue
+        if t.get('tunnel') in ('yes',) or t.get('service') in ('yard', 'siding', 'spur', 'crossover'):
+            continue
+        g = grid_line(LineString(way_line(e)), 10).intersection(mapbox)
+        for part in getattr(g, 'geoms', [g]):
+            if part.geom_type == 'LineString' and part.length > .2:
+                lines.append(part)
+    merged = linemerge(lines) if lines else None
+    out = []
+    for line in getattr(merged, 'geoms', [merged]) if merged is not None else []:
+        if line.length > .3:
+            out.append([round(v, 2) for p in line.simplify(.02).coords for v in p])
+    return out
+
+
+def skyline(cells, W, H):
+    """A small skyline picture of the city for the main menu: its blocks' tallest buildings,
+    seen from the south."""
+    steps = 160
+    tops = [0.0] * steps
+    for c in cells:
+        for b in c.get('b', []):
+            xs = b[3::2]
+            lo, hi = int((c['x'] + min(xs)) / W * steps), int((c['x'] + max(xs)) / W * steps)
+            for i in range(max(0, lo), min(steps, hi + 1)):
+                tops[i] = max(tops[i], b[2] / Z_PER_M)  # metres
+    peak = max(tops) or 1
+    w, h = 240, 90
+    pts = ['0,%d' % h] + ['%.1f,%.1f' % (i * w / (steps - 1), h - 4 - (h - 10) * top / peak) for i, top in enumerate(tops)] + ['%d,%d' % (w, h)]
+    svg = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 %d %d" preserveAspectRatio="none">'
+           '<polygon points="%s" fill="#cfe3ea"/></svg>\n') % (w, h, ' '.join(pts))
+    os.makedirs(os.path.dirname(SKYLINE), exist_ok=True)
+    with open(SKYLINE, 'w', encoding='utf-8') as f:
+        f.write(svg)
 
 
 def underground(t):
@@ -879,7 +863,7 @@ def floor_area(shaped):
     return total
 
 
-def interstate(elements, grid_line, mapbox):
+def interstate(elements, grid_line, mapbox, refs):
     """I-35's main lanes as deck polylines in grid units, and its corridor (real units).
     Heights come from OSM's bridge layers (about 7 m a layer). Between two bridges a carriageway
     stays up on its embankment; past the last one it ramps down to the ground over about 250 m."""
@@ -890,7 +874,7 @@ def interstate(elements, grid_line, mapbox):
         if e['type'] != 'way' or not e.get('geometry') or not e.get('nodes'):
             continue
         ref = t.get('ref', '') + ' ' + t.get('name', '')
-        if t.get('highway') != 'motorway' or not ('I 35' in ref or 'Purple Heart' in ref):
+        if t.get('highway') != 'motorway' or not any(r in ref for r in refs):
             continue
         lv = layer(t)
         if lv == 0 and t.get('bridge') in ('yes', 'viaduct'):
@@ -963,7 +947,7 @@ def interstate(elements, grid_line, mapbox):
                 if part.geom_type != 'LineString' or part.length < .03:
                     continue
                 pts = [round(v, 3) for p in part.simplify(.012).coords for v in p]
-                decks.append({'pts': pts, 'z': z, 'w': round(.03 + lanes * 3.7 / 108, 3), 'lanes': lanes})
+                decks.append({'pts': pts, 'z': z, 'w': round(.03 + lanes * 3.7 / CELL_M, 3), 'lanes': lanes})
     decks.sort(key=lambda d: (d['z'], d['pts'][1]))
     return decks, corridor
 
@@ -1024,30 +1008,14 @@ def frange(a, b, step):
         v += step
 
 
-def land_rate(x, y):
-    """Land, $ per sq ft, for a block by where it sits (see LAND_RATE)."""
-    r = ROWS.index
-    if x >= len(COLUMNS) - 2:
-        return LAND_RATE['east']
-    if y >= SOUTH:  # South Congress, Bouldin Creek, Travis Heights
-        if y < ROWS.index('Academy Drive'):
-            return LAND_RATE['soco-waterfront'] if 5 <= x <= 14 else LAND_RATE['bouldin']
-        if x in (9, 10):
-            return LAND_RATE['soco']
-        return LAND_RATE['bouldin'] if x < 9 else LAND_RATE['travis-heights']
-    if y > LAKE_ROW:
-        return LAND_RATE['soco-waterfront']
-    if y < MLK:  # UT and West Campus
-        if x in (6, 7):
-            return LAND_RATE['drag']
-        return LAND_RATE['west-campus'] if x < 6 else LAND_RATE['campus-east']
-    if y >= r('7th'):
-        if 7 <= x <= 12:
-            return LAND_RATE['core'] if x in (9, 10) and r('2nd') >= y >= r('7th') else LAND_RATE['cbd']
-        return LAND_RATE['warehouse'] if x < 7 else LAND_RATE['rainey'] if y >= r('3rd') else LAND_RATE['east-cbd']
-    if y >= r('11th'):
-        return LAND_RATE['cbd-north'] if 7 <= x <= 12 else LAND_RATE['capitol-west'] if x < 7 else LAND_RATE['east-cbd'] * .85
-    return LAND_RATE['capitol'] if 7 <= x <= 12 else LAND_RATE['capitol-west'] if x < 7 else LAND_RATE['capitol-east']
+def zone_rate(to_grid):
+    """Land, $ per sq ft, by the nearest zone label (C.ZONE_RATE: zone id -> rate)."""
+    labels = [(zid, to_grid(P(lat, lon))) for zid, _, _, lat, lon in ZONES]
+
+    def rate(x, y):
+        zid = min(labels, key=lambda z: math.hypot(z[1][0] - x - .5, z[1][1] - y - .5))[0]
+        return C.ZONE_RATE[zid]
+    return rate
 
 
 def building_rate(kind, floors):
@@ -1311,7 +1279,7 @@ def col_name(k, j):
     col = COLUMNS[k]
     if col is None:
         return ''
-    return col[2] if j >= SOUTH else col[0] if j >= MLK else col[1]
+    return col_band(col, j)
 
 
 def report(lattice):
@@ -1448,7 +1416,7 @@ def corner(x, y):
     j = y
     while j > 0 and ROWS[j] == '+':
         j -= 1
-    ew = row_name(j) if y <= LAKE_ROW or j >= SOUTH else 'Lakeshore'
+    ew = corner_row(y, j, row_name)
     ns = short(col_name(x, y) or col_name(x - 1, y) or '').rstrip('<>')
     return '%s & %s' % (ew, ns) if ns and ew != ns else ew
 

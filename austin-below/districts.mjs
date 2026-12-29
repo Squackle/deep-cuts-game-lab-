@@ -1,8 +1,9 @@
 // boot.mjs loads the chosen city's map first (globalThis.austinBelowCity); without one, Austin.
 const MAP = globalThis.austinBelowCity?.MAP ?? (await import('./map-data.mjs')).MAP;
 
-// The map is real downtown Austin (OpenStreetMap, built by data/build.py): every column and row
-// is a real street, so each grid cell is a real city block, with its real buildings.
+// The map is a real downtown (OpenStreetMap, built by data/build.py): every column and row is a
+// real street, so each grid cell is a real city block, with its real buildings. Austin is the
+// first; other cities' maps carry their own block size, market and zones' demand.
 export { MAP };
 export const WIDTH = MAP.width;
 export const HEIGHT = MAP.height;
@@ -24,17 +25,21 @@ const FEATURED_TERMS = {
   congress: { place: 1.2, demand: [.65, .98, .86] }, trinity: { place: 1.05, demand: [.82, .84, .78] },
   rainey: { place: 1, demand: [.94, .55, .88] },
 };
-const ZONE_DEMAND = {
+const AUSTIN_ZONE_DEMAND = {
   ut: [.91, .60, .83], capitol: [.70, .81, .68], seaholm: [.90, .56, .72],
   warehouse: [.73, .74, .89], congress: [.68, .94, .81], rainey: [.88, .58, .83],
 };
+const ZONE_DEMAND = Object.fromEntries(MAP.zones.filter(zone => zone.demand).map(zone => [zone.id, zone.demand]));
+if (!Object.keys(ZONE_DEMAND).length) Object.assign(ZONE_DEMAND, AUSTIN_ZONE_DEMAND);
 const OTHER_DEMAND = [.8, .66, .78];
+// Rents, sale prices and build costs against Austin's (1).
+export const MARKET = { rent: 1, build: 1, ...MAP.market };
 
 // Money is in $k (1000 = $1M), at today's downtown Austin values.
 // One grid cell is a block about 108 m across with its streets; the block itself is about 7,200 m².
-export const CELL_M = 108;
-export const BLOCK_M2 = 7200;
-export const Z_PER_M = .41;
+export const CELL_M = MAP.cellM ?? 108;
+export const BLOCK_M2 = Math.round(7200 * (CELL_M / 108) ** 2);
+export const Z_PER_M = MAP.zPerM ?? .41;
 // Land, $k per m² of ground: about $1,400 a square foot on Congress, a third of that by campus.
 export const LAND_RATE = { congress: 15, warehouse: 12.5, seaholm: 11, rainey: 11, capitol: 8.5, ut: 5.5 };
 const OTHER_LAND = 6.5;
@@ -135,7 +140,7 @@ function makeParcel(cell) {
   const { x, y } = cell;
   const zone = zoneOf(x, y);
   const featured = featuredAt.get(`${x}:${y}`);
-  const terms = featured ? FEATURED_TERMS[featured.id] : null;
+  const terms = featured ? FEATURED_TERMS[featured.id] ?? null : null;
   const demand = terms ? terms.demand : (ZONE_DEMAND[zone.id] ?? OTHER_DEMAND)
     .map((value, i) => Math.max(.35, Math.min(.98, value + (cityNoise(x + i, y + 23) - .5) * .18)));
   const rate = (LAND_RATE[zone.id] ?? OTHER_LAND) * (terms ? terms.place : .85 + cityNoise(x, y) * .3);
@@ -179,12 +184,13 @@ const tower = (name, side, floors, price, heft, icon, extra = {}) => ({
   // People on a floor: about 29 for every PLATE m².
   capacity: Math.round(29 * side * side / PLATE * 10) / 10, ...extra,
 });
+const built = price => Math.round(price * MARKET.build / 50) * 50;
 export const FOOTPRINTS = {
-  compact: tower('Compact tower', 32, 12, 12000, .75, 'smallTower', { months: 4, slots: 8 }),
-  standard: tower('Standard tower', 36, 25, 20000, 1, 'tower', { months: 6, slots: 10 }),
-  wide: tower('Wide tower', 46, 30, 32000, 1.35, 'wideTower', { months: 7, slots: 14 }),
-  tall: tower('Tall tower', 38, 45, 55000, 1.1, 'tallTower', { months: 9, slots: 10, stars: 3 }),
-  supertall: tower('Supertall tower', 40, 72, 100000, 1.2, 'supertall', { months: 12, slots: 12, stars: 4 }),
+  compact: tower('Compact tower', 32, 12, built(12000), .75, 'smallTower', { months: 4, slots: 8 }),
+  standard: tower('Standard tower', 36, 25, built(20000), 1, 'tower', { months: 6, slots: 10 }),
+  wide: tower('Wide tower', 46, 30, built(32000), 1.35, 'wideTower', { months: 7, slots: 14 }),
+  tall: tower('Tall tower', 38, 45, built(55000), 1.1, 'tallTower', { months: 9, slots: 10, stars: 3 }),
+  supertall: tower('Supertall tower', 40, 72, built(100000), 1.2, 'supertall', { months: 12, slots: 12, stars: 4 }),
 };
 // Floors a tower's elevators reach.
 export const liftFloors = property => property.lift * SERVICE_FLOORS;
@@ -201,6 +207,11 @@ export const FLOORS = {
   affordable: { name: 'Affordable homes', price: 15000, rent: 200, demand: 0, color: '#d6cf98', icon: 'affordable' },
   parking: { name: 'Parking', price: 6500, rent: 0, demand: null, color: '#8c979b', icon: 'parking', spaces: 70 },
 };
+for (const floor of Object.values(FLOORS)) {
+  floor.price = built(floor.price);
+  floor.rent = Math.round(floor.rent * MARKET.rent);
+  if (floor.sale) floor.sale = Math.round(floor.sale * MARKET.rent / 50) * 50;
+}
 export const floorPrice = (footprint, type) => Math.round(FLOORS[type].price * FOOTPRINTS[footprint].scale / 50) * 50;
 export const COLORS = ['#bcef9d', '#ecaa7d', '#8ccdf5', '#eab1d9', '#e8ce76', '#b6a4f2'];
 export const LINE_NAMES = ['Mint', 'Cedar', 'Lake', 'Orchid', 'Gold', 'Violet'];

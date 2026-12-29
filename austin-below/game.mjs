@@ -1,6 +1,6 @@
 import { COLORS, FLOORS, FOOTPRINTS, HEIGHT, LOT, MAP, NEIGHBORHOODS, PARCELS, WIDTH, coord, liftFloors, parcelAt } from './districts.mjs';
 import { addStop, borrowLoan, buildBridge, buildOnLot, connectTrack, ledger, partnerDeal, portfolio, quotePartnerDeal, quoteSell, refiQuote, refinance, sellLot, worth,
-  loadSandbox, newSandbox, orthogonal, parsePlatform, platformFor, platformKey, quoteAddStop, quoteBridge, quoteBuild, quoteRemoveStop, quoteTrack, railPath,
+  AGENCY, STATION_DEAL, stationSpend, loadSandbox, newSandbox, orthogonal, parsePlatform, platformFor, platformKey, quoteAddStop, quoteBridge, quoteBuild, quoteRemoveStop, quoteTrack, railPath,
   removeStop, siteNeedsClearing, stopOptions, tickSandbox, towerProgress, towerUse, updateProgress } from './sandbox.mjs';
 import { createMap } from './city-map.mjs';
 import { icon } from './icons.mjs';
@@ -143,6 +143,7 @@ function operate(id, what, option) {
     fire: 'Manager dismissed.',
     policy: option ? `Maintenance budget set to ${money(option)} per month.` : 'Manual repairs selected.',
     repair: 'Maintenance crew finished repairs.',
+    reopen: 'Repaired and reinspected · The city reopened the tower.',
   };
   tower.message(messages[what]);
   updateProgress(state);
@@ -253,6 +254,7 @@ function finishBuild(id, what, option) {
     elevator: 'Station elevator opened · Faster transfers',
     escalator: 'Escalators opened on this level',
     extension: 'Platform extended · More room for boarding',
+    partner: `${AGENCY} partner · ${money(state.stations[id]?.partner?.total ?? 0)} back over ${STATION_DEAL.months} months`,
   };
   if (what === 'parcel' && state.holdings[id] && tool !== 'station') setTool('tower');
   if (what === 'platform') {
@@ -461,6 +463,17 @@ function joinControls(id) {
     .map(({ line, quote }) => control(`Add to ${line.name} Line`, 'addStop', () => joinLine(line.id, id), quote.price, quote.reason, COLORS[line.id]));
 }
 
+// The transit agency's deal for a station in your own tower: its cost share and the city's and
+// state's help around it, in one line.
+function partnerControl(id) {
+  const station = state.stations[id];
+  if (station?.partner) {
+    const left = station.partner.total - station.partner.paid;
+    return { ...control(`${AGENCY} partner · ${left ? money(left) + ' to come' : 'paid'} · permits −40% · hookups −50% · tax kept 75% within ${STATION_DEAL.reach} blocks`, 'bank', () => {}), active: true };
+  }
+  return buildControl(id, 'partner', `Partner with ${AGENCY} · ${money(Math.round(stationSpend(state, id) * STATION_DEAL.share))} back over a year · faster permits · cheaper hookups · more tax kept`, 'bank');
+}
+
 function buildControl(id, type, name, glyph, option = null) {
   const quote = quoteBuild(state, id, type, option);
   return control(name, glyph, () => finishBuild(id, type, option), quote.price, quote.reason);
@@ -507,6 +520,7 @@ function actionsFor(id) {
       buildControl(id, 'parking', 'Build station parking', 'parking'),
       buildControl(id, 'canopy', 'Build covered entrance', 'canopy'),
       buildControl(id, 'elevator', 'Build station elevator', 'lift'),
+      partnerControl(id),
     ];
     const level = station.levels[depth];
     if (!level) return [buildControl(id, 'concourse', `Build B${depth} concourse`, 'concourse', { depth }), ...joinControls(id)];
@@ -693,6 +707,7 @@ function renderFinance() {
   const rows = [
     ['cash', 'Rent', money(forecast.rent)], ['wrench', 'Upkeep and staff', money(-forecast.operating)],
     ...(forecast.capture ? [['station', 'Value capture', money(forecast.capture)]] : []),
+    ...(forecast.grants ? [['bank', `${AGENCY} cost share`, money(forecast.grants)]] : []),
     ...(forecast.partners ? [['people', 'Partners', money(-forecast.partners)]] : []),
     ['debt', 'Loan payment', money(-forecast.principal - forecast.interest)], ['trend', 'Month forecast', money(forecast.net)],
   ];
@@ -778,9 +793,31 @@ function monthToast(receipt) {
   toastTimer = setTimeout(() => { toast.hidden = true; }, 5200);
 }
 
+// A failed inspection or a tower the city closed stops the clock and says which tower, with a
+// button straight to it.
+function inspectionEvent(item) {
+  const dialog = $('event-dialog');
+  if (dialog.open) return;
+  const name = LOT[item.id]?.name ?? 'Your tower';
+  speed = 0;
+  press('speed', speed);
+  $('event-title').textContent = item.event === 'closed' ? `City closed ${name}` : `${name} failed inspection`;
+  $('event-facts').innerHTML = (item.event === 'closed'
+    ? [['frown', 'No rent until it reopens'], ['wrench', 'Fix and reopen in Utilities']]
+    : [['frown', `${item.fails}/3 failed`], ['wrench', `${item.condition}% condition · needs 50%`], ['calendar', `Next inspection month ${item.due}`]])
+    .concat(item.fine ? [['cash', `${money(item.fine)} fine`]] : [])
+    .map(([glyph, text]) => `<span>${icon(glyph)}${text}</span>`).join('');
+  dialog.dataset.lot = item.id;
+  dialog.returnValue = '';
+  dialog.showModal();
+  play('warn');
+}
+
 function showNews() {
   if (!state.news.length) return;
   const items = state.news.splice(0);
+  const event = items.find(item => item.event && state.holdings[item.id]);
+  if (event) inspectionEvent(event);
   const last = items.at(-1);
   const text = items.length > 1 ? `${last.text} · +${items.length - 1} more` : last.text;
   if (tower.active()) tower.message(text, last.warn);
@@ -1016,6 +1053,12 @@ $('wipe-dialog').addEventListener('close', () => {
   wiped = true;
   try { resetLocal(localStorage); } catch { /* Storage may be disabled. */ }
   location.replace(location.pathname);
+});
+$('event-dialog').addEventListener('close', () => {
+  const id = $('event-dialog').dataset.lot;
+  if ($('event-dialog').returnValue !== 'go' || !state.holdings[id]?.footprint) return;
+  openTower(id);
+  tower.openPanel('services');
 });
 $('restart-dialog').addEventListener('close', () => {
   if ($('restart-dialog').returnValue !== 'reset') return;

@@ -141,6 +141,10 @@ export function quoteOperation(state, id, what, floor) {
   } else if (what === 'policy') {
     if (!ops.manager) reason = 'Hire a manager first';
     else if (!MANAGER.budgets.includes(floor)) reason = 'Choose a maintenance budget';
+  } else if (what === 'reopen') {
+    // Repairs up to good condition, and the city's reinspection.
+    if (!ops.closed) reason = 'The tower is open';
+    else price = Math.round((REPAIR * Math.ceil(Math.max(0, 80 - ops.condition) / 38) + 300) * FOOTPRINTS[property.footprint].heft);
   } else if (what === 'repair') {
     price = Math.round(REPAIR * FOOTPRINTS[property.footprint].heft);
     if (ops.condition >= 98) reason = 'The building is already in good condition';
@@ -173,6 +177,9 @@ export function operateTower(state, id, what, floor) {
       break;
     case 'repair':
       ops.condition = Math.min(100, ops.condition + 38);
+      break;
+    case 'reopen':
+      Object.assign(ops, { condition: Math.max(ops.condition, 80), fails: 0, closed: false });
       break;
   }
   return { ok: true, price: quote.price };
@@ -306,7 +313,14 @@ export function settleTowerMonth(state, id, month, news) {
       const fine = Math.round(500 * FOOTPRINTS[property.footprint].heft);
       state.cash -= fine;
       ops.fails = (ops.fails ?? 0) + 1;
-      news.push({ text: `Inspection failed · ${ops.fails}/3 · fined`, warn: true, id, fine });
+      // Three failed inspections in a row and the city closes the tower until it is fixed: no
+      // one may use it, so it earns no rent. The rest of the company carries on.
+      if (ops.fails >= 3 && !ops.closed) {
+        ops.closed = true;
+        news.push({ text: `City closed this tower · condition ${Math.round(ops.condition)}% · Reopen it in Utilities`, warn: true, id, fine, event: 'closed' });
+      } else if (!ops.closed) {
+        news.push({ text: `Inspection failed · ${ops.fails}/3 · repair above 50% by month ${month + 6} or the city closes it`, warn: true, id, fine, event: 'inspection', fails: ops.fails, condition: Math.round(ops.condition), due: month + 6 });
+      }
     } else ops.fails = 0;
   }
 }
