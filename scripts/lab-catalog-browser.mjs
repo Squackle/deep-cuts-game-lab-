@@ -152,7 +152,7 @@ for (const [name, width, height, mobile] of [
           const key = "game-lab:austin-below:sandbox-v4";
           const save = JSON.parse(localStorage.getItem(key));
           const tower = save.holdings.seaholm;
-          Object.assign(tower, { ready: 0, built: tower.floors.length, work: 0 });
+          Object.assign(tower, { ready: 0, built: tower.floors.length, work: 0, permitted: true });
           tower.operations.leads = { apartments: 9, offices: 9, retail: 9, hotel: 9, condos: 9, affordable: 9 };
           save.cash = Math.max(save.cash, 200000);
           localStorage.setItem(key, JSON.stringify(save));
