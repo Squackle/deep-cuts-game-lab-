@@ -194,7 +194,8 @@ for (const [name, width, height, mobile] of [
       await button("Back to city map").click();
       // The cash screen lists what you own, each with refinance and sell.
       await page.locator("#loan").click();
-      await button("Sell Seaholm for " + (await page.locator('[data-sell="seaholm"]').getAttribute("aria-label")).split(" for ")[1]).waitFor();
+      await page.getByRole("button", { name: /^Sell Seaholm for \$/ }).waitFor();
+      await page.getByRole("button", { name: /^Refinance Seaholm/ }).waitFor();
       await page.getByRole("button", { name: "Close finances" }).click();
 
       await pick(places.seaholm);
