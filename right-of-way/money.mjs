@@ -17,7 +17,9 @@ import {
   totals,
   withFare,
   steps,
+  landPays,
 } from "./finance.mjs";
+import { has } from "./modes.mjs";
 import {
   kindOf,
   knob,
@@ -69,6 +71,30 @@ export function createMoney(ctx) {
     changed();
   }
 
+  // Realistic: how much of what the lines lose the land you develop pays.
+  function landStrip(r, s) {
+    if (!has("funding") || s.sandbox || !s.lines.length) return "";
+    const { gap, land, share } = landPays(r);
+    if (!gap && land <= 0) return "";
+    const pctText = gap ? Math.min(999, Math.round(share * 100)) + "%" : "✓";
+    return (
+      '<div class="landpays" title="Rent from your developments, after property tax, upkeep and management, against what the lines lose after fares and grants (' +
+      money(Math.max(0, land)) +
+      " of " +
+      money(gap) +
+      ' a month). Build homes and offices by your stations in Develop to raise it.">' +
+      icon("M2 21h20M4 20V8h6v12M10 20V3h9v17M14 7h1m-1 4h1m-1 4h1") +
+      '<i class="bar"><i style="width:' +
+      Math.min(100, Math.round(share * 100)) +
+      '%"></i></i>' +
+      icon("M3 6h18M3 12h18M3 18h18M7 3v6M16 9v6M10 15v6") +
+      "<b" +
+      (share >= 1 ? ' class="pos"' : "") +
+      ">" +
+      pctText +
+      "</b></div>"
+    );
+  }
   function tile(label, value, css = "", title = "") {
     return (
       '<div class="tile ' +
@@ -465,6 +491,7 @@ export function createMoney(ctx) {
             "How much more you can borrow",
           )) +
       "</div>" +
+      landStrip(r, s) +
       '<div class="seg">' +
       [
         ["net", "In / out"],

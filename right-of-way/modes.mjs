@@ -30,6 +30,8 @@ export const features = Object.freeze({
     reactions: false,
     // Ridership view: riders on each stretch of every line, on the map.
     ridership: false,
+    // Land pays for transit: what development earns against lines' losses.
+    funding: false,
   }),
   real: Object.freeze({
     districts: true,
@@ -39,6 +41,7 @@ export const features = Object.freeze({
     timetables: true,
     reactions: true,
     ridership: true,
+    funding: true,
   }),
 });
 

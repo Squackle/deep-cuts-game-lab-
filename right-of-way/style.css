@@ -4119,3 +4119,33 @@ body.simple #surveyProfile {
 #legend label[hidden] {
   display: none;
 }
+/* Land pays for transit (Realistic, Money tab). */
+.landpays {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 6px 0 10px;
+  color: #445456;
+}
+.landpays svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
+}
+.landpays .bar {
+  flex: 1;
+  height: 8px;
+  border-radius: 4px;
+  background: #e4ecec;
+  overflow: hidden;
+}
+.landpays .bar i {
+  display: block;
+  height: 100%;
+  background: #1f8a5b;
+}
+.landpays b {
+  min-width: 40px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}

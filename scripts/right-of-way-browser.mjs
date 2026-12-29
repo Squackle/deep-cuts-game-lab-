@@ -203,11 +203,18 @@ test("Realistic: Layers > Riders draws riders on each stretch; Simple has no Rid
   await page.waitForTimeout(500);
   const loads = await page.evaluate(() => document.querySelector("#riders").checked);
   assert.ok(loads);
+  // Money: land against the lines' losses (a bus line with no developments).
+  await page.click("#layers");
+  await page.click("#tab4");
+  assert.ok((await page.locator(".landpays").count()) <= 1);
   assert.deepEqual(errors, []);
   await page.close();
   const simple = await open(save([line], { coached: true, mode: "simple" }));
   await simple.page.click("#layers");
   assert.equal(await simple.page.locator("#ridersRow").isVisible(), false);
+  await simple.page.click("#layers");
+  await simple.page.click("#tab4");
+  assert.equal(await simple.page.locator(".landpays").count(), 0);
   assert.deepEqual(simple.errors, []);
   await simple.page.close();
 });

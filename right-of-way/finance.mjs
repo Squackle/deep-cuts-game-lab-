@@ -102,6 +102,15 @@ export function breakdown(r) {
   return { income, costs, totalIn: sum(income), totalOut: sum(costs) };
 }
 
+// Land pays for transit (Realistic): what the lines lose after fares and
+// grants, what the land you develop earns after tax, upkeep and management,
+// and the share of the loss that land covers (1 when lines don't lose).
+export function landPays(r) {
+  const gap = Math.max(0, (r.ops || 0) + (r.overhead || 0) - (r.farebox || 0) - (r.grant || 0) - (r.build || 0) - (r.freight || 0)),
+    land = (r.rent || 0) + (r.parkingNet || 0) - (r.tax || 0) - (r.upkeep || 0) - (r.fee || 0);
+  return { gap, land, share: gap > 0 ? Math.max(0, land) / gap : 1 };
+}
+
 // Months of cash left at this rate; Infinity while the network earns.
 export function runway(cash, net) {
   if (net >= 0) return Infinity;

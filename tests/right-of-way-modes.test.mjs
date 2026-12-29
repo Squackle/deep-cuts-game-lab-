@@ -93,3 +93,18 @@ test("timetables: a held line keeps its minutes; Auto hands it back", async () =
   holdAt(l, null);
   assert.equal(l.kept, undefined);
 });
+
+test("land pays for transit: the share of the lines' loss that development covers", async () => {
+  const { landPays } = await import("../right-of-way/finance.mjs");
+  assert.equal(has("funding", "real"), true);
+  assert.equal(has("funding", "simple"), false);
+  const r = { ops: 10, overhead: 1, farebox: 4, grant: 2, build: 1, rent: 3, tax: 0.5, upkeep: 0.3, fee: 0.2 };
+  const v = landPays(r);
+  assert.equal(v.gap, 4);
+  assert.equal(Math.round(v.land * 10) / 10, 2);
+  assert.equal(v.share, 0.5);
+  // Lines that pay their way: land covers it all.
+  assert.equal(landPays({ ops: 1, farebox: 2, rent: 1 }).share, 1);
+  // Land that loses money covers none.
+  assert.equal(landPays({ ops: 5, rent: 0, upkeep: 1 }).share, 0);
+});
