@@ -5,4 +5,4 @@ node_modules/
 !.env.example
 dist/
 coverage/
-austin-below/data/osm.json.gz
+austin-below/data/osm*.json.gz

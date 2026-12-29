@@ -1,5 +1,5 @@
 name: Austin Below map data
-# Builds Austin Below's real downtown map from OpenStreetMap (ODbL) and commits it to the branch.
+# Builds Austin Below's real downtown maps (Austin, Houston, Dallas) from OpenStreetMap (ODbL) and commits it to the branch.
 # Fetches a fresh copy each run. Runs when the map build scripts change on a claude/ branch, or by hand.
 on:
   push:
@@ -28,25 +28,25 @@ jobs:
         run: python -m pip install "shapely>=2.0,<3"
       - name: Fetch
         working-directory: austin-below/data
-        run: python -u fetch.py
+        run: python -u fetch.py austin houston dallas
       - name: Keep the raw data while the map is being reworked
         if: hashFiles('austin-below/data/RAW') != ''
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
-          git add -f austin-below/data/osm.json.gz
+          git add -f austin-below/data/osm*.json.gz
           git commit -m "Austin Below: raw OpenStreetMap extract" || exit 0
           for i in 1 2 3; do git pull --rebase origin "${GITHUB_REF_NAME}" && git push && exit 0; sleep 10; done; exit 1
       - name: Build
         if: hashFiles('austin-below/data/RAW') == ''
         working-directory: austin-below/data
-        run: PYTHONDONTWRITEBYTECODE=1 python -u build.py
+        run: for c in austin houston dallas; do PYTHONDONTWRITEBYTECODE=1 python -u build.py $c || exit 1; done
       - name: Commit
         if: hashFiles('austin-below/data/RAW') == ''
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
-          git add austin-below/map-data.mjs
+          git add austin-below/map-data.mjs austin-below/maps
           if git diff --cached --quiet; then echo "No changes"; exit 0; fi
           git commit -m "Austin Below: rebuild map data from OpenStreetMap"
           for i in 1 2 3; do git pull --rebase origin "${GITHUB_REF_NAME}" && git push && exit 0; sleep 10; done; exit 1
