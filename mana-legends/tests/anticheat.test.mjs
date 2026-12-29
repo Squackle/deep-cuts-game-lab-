@@ -82,9 +82,9 @@ test('boards a run could never hold are rejected', () => {
   assert.equal(validateBoard(board(1, 2, fiveDrops.slice(0, 3).map((card, i) => unit(i, card.id, 3)))).ok, false, 'too much mana');
   assert.equal(validateBoard(board(1, 7, [unit(0)])).ok, false, 'level 7 on round 1');
   assert.equal(validateBoard(board(maxRound() + 1, 5, [unit(0)])).ok, false, 'past the round ceiling');
-  assert.equal(validateBoard(board(8, 5, [unit(0, 'serra-angel', 3)])).ok, false, 'a 3-star needs 9 copies and the pool has 4');
-  const pool6 = UNITS.find(card => poolMax(card) === 6);
-  assert.equal(validateBoard(board(8, 5, [unit(0, pool6.id, 3), unit(1, pool6.id, 2)])).ok, false, 'more copies than the pool');
+  assert.equal(validateBoard(board(8, 5, [unit(0, 'serra-angel', 3), unit(1, 'serra-angel', 1)])).ok, false, 'ten copies and the pool has 9');
+  const pool10 = UNITS.find(card => poolMax(card) === 10);
+  assert.equal(validateBoard(board(8, 5, [unit(0, pool10.id, 3), unit(1, pool10.id, 2)])).ok, false, 'more copies than the pool');
   assert.equal(validateBoard(board(8, 5, [unit(0, 'runeclaw-bear', 3)])).ok, true);
   assert.ok(maxLevelFor(1) >= ECONOMY.startLevel);
   assert.ok(manaBudgetFor(8) > manaBudgetFor(1));

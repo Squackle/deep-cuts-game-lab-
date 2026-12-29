@@ -32,7 +32,7 @@ Three commanders are open from the start. Niv-Mizzet unlocks at player level 4, 
 
 ### Escort
 
-Ornithopter starts with zero attack. Its Escort ability shields your highest-attack ally at the start of combat and every 12 beats after that. When alone, it shields itself. Niv-Mizzet reduces the interval to 8 beats and triggers Spark on every cast.
+Ornithopter starts with zero attack. Its Escort ability shields your highest-attack ally at the start of combat and every 12 beats after that. When alone, it shields itself. Niv-Mizzet reduces the interval to 7 beats and triggers Spark on every cast.
 
 ## 2.7 · Artifacts and 50 creatures
 
@@ -71,11 +71,11 @@ Your commander stands on a dais and contributes a passive ability and an automat
 
 | Commander | Passive | Signature spell |
 | --- | --- | --- |
-| The Ur-Dragon | Prismatic crown advances every fielded color one pip. | Dragon's Fire grows by 30% per color and splashes nearby enemies at three or more colors. |
+| The Ur-Dragon | Prismatic crown advances every fielded color one pip. | Dragon's Fire grows by 40% per color and splashes nearby enemies at three or more colors. |
 | Edgar Markov | Blood court adds up to three lifelink tokens and strengthens recruited Vampires. | Sorin's Thirst drains the weakest enemy and heals a wounded ally. A kill gives Vampires +2 attack. |
 | Atraxa | Praetors’ Voice boosts attack for flying, vigilance, deathtouch or lifelink. | Tezzeret's Gambit grows attack and shields and renews lost protection on keyword allies. |
 | Niv-Mizzet | Parun speeds ability recharge and sparks a random enemy on allied casts. | Ral's Outburst targets the back line. Each spark since the last blast adds 12% damage up to 36%. |
-| Rafiq | Exalted rewards leaving creature slots open with up to +48% life and attack. | Unflinching Courage gives the strongest ally attack and lifelink. Its next attack hits twice. |
+| Rafiq | Exalted rewards leaving creature slots open with up to +45% life and attack. | Unflinching Courage gives the strongest ally attack and lifelink. Its next attack hits twice. |
 | Korvold | Fae-Cursed turns losses into allied attack and up to two extra mana next round. | Fling hits and stuns the strongest foe for three beats. With four or more allies it also hurls the lowest-life ally for extra damage. |
 
 These original game effects use the values in `autobattler/commanders.mjs`. The guide and simulator share the bond definitions in `autobattler/bonds.mjs`.

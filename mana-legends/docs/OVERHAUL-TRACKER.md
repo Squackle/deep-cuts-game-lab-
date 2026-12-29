@@ -136,7 +136,7 @@ Not checked in a real browser yet.
 
 - Dec 18 2026: research on Merge Tactics, TFT, Battlegrounds, Super Auto Pets, Underlords, Backpack Battles, Mechabellum and game-feel writing in `docs/POLISH-RESEARCH-2.14.md`, gaps ranked by player impact.
 - 2.14.0 takes gaps 1 to 4: sound on by default with a HUD/home mute button, kill-chain callouts with rising cues, combo pitch steps and crit cue, vibration (Settings switch), results count-up and an end-of-expedition run recap. Playback and screens only; rules unchanged.
-- Still open: a real phone check (`?perf=1`), and the balance notes (Blue strongest, Black weakest; cost 4/5 rarely reach 3★).
+- Still open: a real phone check (`?perf=1`). The balance notes (Blue strongest, Black weakest; cost 4/5 rarely reach 3★) were taken up in 2.21.0, below.
 
 ## Combat presentation 2.15 (phase 1, rest of it)
 
@@ -207,3 +207,13 @@ Not checked in a real browser yet.
 - Not seen rendered; not checked on a real phone.
 - Next: phase 6 (collection and progression).
 
+
+## Balance 2.21.0
+
+- Dec 29 2026: rules `mana-legends-2.21.0-balance`. Numbers in CHANGELOG 2.21.0. `save.mjs upgradeFrom213` keeps 2.13 runs (pool +4 cost 4, +5 cost 5; resolve settled once; shop rival rebuilt, elite kept).
+- Method: `tools/balance-sim.mjs 400` (commanders) and `--planner --color=<c>` per color, 400 runs per commander, same seeds before and after. Tuning went through a wrapper that patched data in memory; final numbers are from the real code.
+- Before → after, planner victory: Ur-Dragon 27.5 → 29.7, Edgar 29.0 → 28.5, Atraxa 31.3 → 29.7, Niv-Mizzet 29.5 → 29.7, Rafiq 33.0 → 28.2, Korvold 28.5 → 28.2. R8 30% → 29%. Novice victory about 2% both.
+- Color chase before → after: W 25.4 → 27.1, U 31.0 → 28.8, B 26.8 → 27.1, R 28.2 → 27.8, G 27.1 → 25.0. Green trait numbers barely move Green's result (3 variants within 0.2 points), so Green's drop likely comes from stronger rivals (AI boards get the same White and Black buffs). Next: look at Green's cards rather than its trait.
+- 3-stars: `CHASE_ROUND` 5, `CHASE_CHANCE` .5 (economy.mjs). With `--chase` (planner keeps and buys 2-star copies): per 1,000 runs cost 1: 93, 2: 91, 3: 27, 4: 2.8, 5: 0 (old rules 88/28/13/0/0). A cost 5 3-star is possible now but was not seen in 1,800 runs: an 8-round run rarely reaches 2-star cost 5. Hunting 3-stars costs the planner about 3 points of victory.
+- Tests: tests/chase.test.mjs (3); bonds/artifacts/anticheat/roster updated for the new numbers.
+- Not checked on a real phone; numbers are scripted players against the offline AI.

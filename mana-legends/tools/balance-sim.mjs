@@ -3,6 +3,7 @@
 //
 //   node mana-legends/tools/balance-sim.mjs [runsPerCommander=200] [--json]
 //     [--practice] [--plane=<id>] [--no-planes] [--elite] [--bargain]
+//     [--planner] [--commanders=a,b] [--color=W|U|B|R|G] [--chase]
 //
 // --elite takes every elite encounter (rounds 4 and 6) instead of the usual rival.
 // --bargain takes every bargain (rounds 2 and 5) it can afford, before shopping.
@@ -35,6 +36,15 @@ const noArtifacts = process.argv.includes('--no-artifacts');
 const noPlanes = process.argv.includes('--no-planes');
 const elites = process.argv.includes('--elite');
 const bargains = process.argv.includes('--bargain');
+// --color=<W|U|B|R|G> makes the planner chase one color (off-color creatures
+// only for merges), to compare how strong each color's plan is.
+const chaseColor = (process.argv.find(arg => arg.startsWith('--color=')) || '').slice('--color='.length) || null;
+// --commanders=a,b limits the run to those commanders.
+const onlyCommanders = ((process.argv.find(arg => arg.startsWith('--commanders=')) || '').slice('--commanders='.length) || '').split(',').filter(Boolean);
+// --chase makes the planner keep and buy copies of its 2-star creatures (3-star hunting).
+const chaseStars = process.argv.includes('--chase');
+// --planner skips the novice.
+const plannerOnly = process.argv.includes('--planner');
 const forcedPlane = (process.argv.find(arg => arg.startsWith('--plane=')) || '').slice('--plane='.length) || null;
 if (forcedPlane && !isPlane(forcedPlane)) throw new Error('Unknown plane ' + forcedPlane + '. Try one of: ' + PLANES.map(plane => plane.id).join(', '));
 
@@ -151,7 +161,10 @@ function wantScore(state, card) {
   let score = card.cost;
   if (same >= 2) score += 20;
   else if (same === 1) score += 6;
+  // A copy toward a 3-star: it already holds this creature at 2 stars.
+  if (chaseStars && owned.some(unit => unit.cardId === card.id && unit.star === 2)) score += same >= 1 ? 14 : 8;
   if (commanderFit(state.commander, card, { owned: owned.map(unit => unit.cardId), colors })) score += 5;
+  if (chaseColor && same < 2) score += card.colors.includes(chaseColor) ? 8 : card.colors.length ? -8 : -2;
   return score;
 }
 
@@ -161,7 +174,8 @@ function shopPlanner(state) {
   for (const unit of [...next.bench].sort((a, b) => power(a) - power(b))) {
     if (next.bench.length <= 4) break;
     const copies = [...next.bench, ...next.board].filter(entry => entry.cardId === unit.cardId && entry.star === unit.star).length;
-    if (unit.star === 1 && copies === 1) next = ok(sell(next, unit.instanceId), next);
+    const climbing = chaseStars && [...next.bench, ...next.board].some(entry => entry.cardId === unit.cardId && entry.star === 2);
+    if (unit.star === 1 && copies === 1 && !climbing) next = ok(sell(next, unit.instanceId), next);
   }
   // Level on a schedule: early levels are cheap and add a creature to the field.
   const target = Math.min(7, 2 + Math.floor(next.round / 2) + (next.round >= 6 ? 1 : 0));
@@ -227,7 +241,9 @@ function playRun(commander, seed, smart) {
   }
   // Highest star each creature reached this run (the ledger keeps it).
   const stars = Object.values(state.ledger?.stars || {});
-  return { victory: state.phase === 'victory', wins: state.record.wins, rounds, ended: rounds.length, health: state.health, reason: state.endReason, plane: state.plane || 'none',
+  const threeByCost = [0, 0, 0, 0, 0];
+  for (const [id, star] of Object.entries(state.ledger?.stars || {})) if (star >= 3) threeByCost[cardById(id).cost - 1] += 1;
+  return { threeByCost, victory: state.phase === 'victory', wins: state.record.wins, rounds, ended: rounds.length, health: state.health, reason: state.endReason, plane: state.plane || 'none',
     twoStars: stars.filter(star => star >= 2).length, threeStars: stars.filter(star => star >= 3).length };
 }
 
@@ -236,10 +252,11 @@ if (trace) {
   process.exit(0);
 }
 const report = {};
-for (const smart of [false, true]) {
+for (const smart of plannerOnly ? [true] : [false, true]) {
   const label = smart ? 'planner' : 'novice';
   report[label] = { commanders: {}, byRound: Array.from({ length: ECONOMY.roundsToWin }, () => ({ played: 0, won: 0 })), planes: {} };
-  for (const commander of COMMANDERS) {
+  report[label].threeByCost = [0, 0, 0, 0, 0];
+  for (const commander of COMMANDERS.filter(entry => !onlyCommanders.length || onlyCommanders.includes(entry.id))) {
     let victories = 0, wins = 0, ended = 0, lostToLife = 0, twoStars = 0, threeStars = 0, anyTwo = 0, anyThree = 0;
     for (let index = 0; index < runs; index++) {
       const run = playRun(commander.id, 1000 + index * 7919, smart);
@@ -254,6 +271,7 @@ for (const smart of [false, true]) {
       threeStars += run.threeStars;
       if (run.twoStars) anyTwo += 1;
       if (run.threeStars) anyThree += 1;
+      run.threeByCost.forEach((count, cost) => { report[label].threeByCost[cost] += count; });
       run.rounds.forEach((won, round) => { report[label].byRound[round].played += 1; if (won) report[label].byRound[round].won += 1; });
     }
     report[label].commanders[commander.id] = {
@@ -278,6 +296,7 @@ else {
     for (const [id, row] of Object.entries(data.commanders)) {
       console.log(id.padEnd(16) + (row.victoryRate * 100).toFixed(1).padStart(6) + '%' + row.averageWins.toFixed(2).padStart(10) + row.averageFights.toFixed(2).padStart(12) + (row.outOfLife * 100).toFixed(1).padStart(12) + '%' + row.twoStarsPerRun.toFixed(2).padStart(8) + row.threeStarsPerRun.toFixed(3).padStart(8));
     }
+    console.log('3★ per 1,000 runs by cost: ' + data.threeByCost.map((count, cost) => (cost + 1) + ': ' + (count / (runs * Object.keys(data.commanders).length) * 1000).toFixed(1)).join('  '));
     console.log('win rate by round: ' + data.byRound.map((row, index) => 'R' + (index + 1) + ' ' + (row.played ? Math.round(row.won / row.played * 100) + '%' : '-')).join('  '));
     console.log('victory by plane: ' + Object.entries(data.planes).sort(([a], [b]) => (a < b ? -1 : 1)).map(([id, row]) => id + ' ' + (row.victories / row.runs * 100).toFixed(1) + '% (' + row.runs + ')').join('  '));
   }
