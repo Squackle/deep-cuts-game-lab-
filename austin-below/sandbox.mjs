@@ -331,7 +331,8 @@ function affordable(state, price) {
 }
 
 export function quoteBuild(state, id, what, option = null) {
-  const lot = LOT[id];
+  // Only real lots on the map: an id such as __proto__ must never reach the holdings or stations objects.
+  const lot = Object.hasOwn(LOT, id) ? LOT[id] : null;
   if (!lot) return reject('Choose an outlined parcel');
   const property = state.holdings[id];
   const station = state.stations[id];
