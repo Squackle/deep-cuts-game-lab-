@@ -88,6 +88,6 @@ test("the menu lists the region's towns and reads the saved city", () => {
   assert.equal(short(1526656), "1.5M");
   assert.equal(short(135359), "135k");
   const info = summary(JSON.stringify({ month: 13, lines: [{}, {}], home: { name: "Kyle" } }));
-  assert.deepEqual(info, { date: "Feb 2027", lines: 2, home: "Kyle" });
+  assert.deepEqual(info, { date: "Feb 2027", lines: 2, home: "Kyle", mode: "real" });
   assert.equal(summary("nope"), null);
 });

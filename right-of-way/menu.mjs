@@ -6,6 +6,7 @@ import { number, today } from "./days.mjs";
 import { backup, forgetArea, wipe } from "./saves.mjs";
 import { clean, presetOf, presets, readSettings, steps, writeSettings } from "./settings.mjs";
 import { drop, openDraw, readList } from "./draw.mjs";
+import { readMode, writeMode } from "./modes.mjs";
 
 // The same keys as sandbox.mjs (careerKey) and game.mjs (start town), kept
 // here so the menu doesn't load the engine. A test checks they match.
@@ -69,7 +70,12 @@ const paths = {
   x: "M6 6l12 12M18 6L6 18",
   reset: "M4 12a8 8 0 1 0 2.4-5.7M4 4v5h5",
   bin: "M4 7h16M10 11v6M14 11v6M5 7l1 13h12l1-13M9 7V4h6v3",
+  // Simple and Realistic modes (modes.mjs).
+  simple: "M12 3l2.4 5.6L20 11l-5.6 2.4L12 19l-2.4-5.6L4 11l5.6-2.4z",
+  realistic: "M3 21h18M5 21V11M10 21V6M15 21V13M20 21V8",
 };
+// The two ways to play a new city.
+export const modeNames = { simple: "Simple", real: "Realistic" };
 // A drawn area's outline ([lon, lat] points) as a small map, like mapSvg.
 function areaSvg(ring) {
   const lat0 = ring.reduce((a, p) => a + p[1], 0) / (ring.length || 1),
@@ -117,7 +123,7 @@ export function summary(json) {
       month: "short",
       year: "numeric",
     });
-    return { date, lines: s.lines.length, home: s.home?.name || null };
+    return { date, lines: s.lines.length, home: s.home?.name || null, mode: s.mode === "simple" ? "simple" : "real" };
   } catch {
     return null;
   }
@@ -202,6 +208,8 @@ export function startMenu({ store = localStorage, go = (url) => location.assign(
   const info = saved ? summary(saved) : null;
   let pick = towns.find((t) => t.name === info?.home) || towns.find((t) => t.name === "Austin") || towns[0];
   const day = number(today());
+  // Simple or Realistic for a new city: the last pick, Simple at first.
+  let mode = readMode(store) || "simple";
   const url = (flag) => location.pathname + "?" + flag;
 
   const tile = (id, d, label, extra = "") =>
@@ -275,11 +283,28 @@ export function startMenu({ store = localStorage, go = (url) => location.assign(
       )
       .join("") +
     "</div>" +
+    '<div class="mkind" role="radiogroup" aria-label="Mode for a new city">' +
+    ["simple", "real"]
+      .map(
+        (m) =>
+          '<button role="radio" data-mode="' +
+          m +
+          '" aria-checked="' +
+          (m === mode) +
+          '">' +
+          icon(m === "simple" ? paths.simple : paths.realistic, 18) +
+          "<span>" +
+          modeNames[m] +
+          "</span></button>",
+      )
+      .join("") +
+    "</div>" +
     '<div class="mplay">' +
     (info
       ? '<button id="m-continue" class="primary">' +
         icon(paths.play) +
         "<span><b>Continue</b><small>" +
+        (info.mode ? icon(info.mode === "simple" ? paths.simple : paths.realistic, 12) + " " : "") +
         esc((info.home ? info.home + " · " : "") + info.date + " · " + info.lines + (info.lines === 1 ? " line" : " lines")) +
         '</small></span></button><button id="m-new" title="New city">' +
         icon(paths.plus) +
@@ -309,6 +334,12 @@ export function startMenu({ store = localStorage, go = (url) => location.assign(
     for (const b of el.querySelectorAll(".mtowns button")) b.ariaSelected = String(b.dataset.town === pick.name);
     for (const c of el.querySelectorAll(".mmap circle")) c.classList.toggle("on", c.dataset.town === pick.name);
     $("m-where").textContent = pick.name;
+  };
+  el.querySelector(".mkind").onclick = (e) => {
+    const b = e.target.closest("[data-mode]");
+    if (!b) return;
+    mode = b.dataset.mode;
+    for (const x of el.querySelectorAll(".mkind button")) x.ariaChecked = String(x.dataset.mode === mode);
   };
   el.querySelector(".mtowns").onclick = (e) => {
     const b = e.target.closest("button");
@@ -359,7 +390,10 @@ export function startMenu({ store = localStorage, go = (url) => location.assign(
       "</b><small>" +
       esc(mine ? mine.date + " · " + mine.lines + (mine.lines === 1 ? " line" : " lines") : chosen.name) +
       "</small></span></button>";
-    $("m-area-play").onclick = () => go(url("area=" + id + "&play"));
+    $("m-area-play").onclick = () => {
+      if (!mine) writeMode(mode, store);
+      go(url("area=" + id + "&play"));
+    };
   };
   for (const b of el.querySelectorAll(".marea")) b.onclick = () => pickArea(b.dataset.area);
   el.querySelector(".mregion:not(.marea):not(.mdraw)").onclick = () => chosen && pickArea(null);
@@ -378,6 +412,7 @@ export function startMenu({ store = localStorage, go = (url) => location.assign(
     try {
       store.setItem(startKey, JSON.stringify({ name: pick.name, p: pick.p }));
     } catch {}
+    writeMode(mode, store);
     go(url("play"));
   };
   $("m-sandbox").onclick = () => go(flag("sandbox"));

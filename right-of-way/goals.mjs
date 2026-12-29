@@ -169,6 +169,8 @@ export const challenges = [
   {
     id: "expand",
     text: () => "Unlock a new district",
+    // Simple mode opens every district from the start (modes.mjs).
+    fits: (s) => s.mode !== "simple",
     done: (s, r, g) => s.owned.length > g.base.owned,
   },
   {
