@@ -158,7 +158,7 @@ for (const [name, width, height, mobile] of [
           const tower = save.holdings.seaholm;
           Object.assign(tower, { ready: 0, built: tower.floors.length, work: 0, permitted: true });
           tower.operations.leads = { apartments: 9, offices: 9, retail: 9, hotel: 9, condos: 9, affordable: 9 };
-          save.cash = Math.max(save.cash, 200000);
+          save.cash = Math.max(save.cash, 2000000);
           localStorage.setItem(key, JSON.stringify(save));
         });
         await page.goto(origin + "/austin-below/");
