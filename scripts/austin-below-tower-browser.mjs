@@ -53,7 +53,12 @@ function busyTower() {
   for (const item of ["power", "water", "lift", "power", "water"]) build(state, "seaholm", item);
   build(state, "seaholm", "garage");
   build(state, "seaholm", "garage");
+  // Skip the months of construction and lease-up.
+  const tower = state.holdings.seaholm;
+  Object.assign(tower, { ready: 0, built: tower.floors.length, work: 0 });
+  tower.operations.leads = { apartments: 9, offices: 9, retail: 9, hotel: 9, condos: 9, affordable: 9 };
   for (const { floor, unit, item } of eachUnit(state.holdings.seaholm)) if (!item.tenant) operateTower(state, "seaholm", "lease", { floor, unit });
+  assert.ok(eachUnit(tower).filter(({ item }) => item.tenant).length >= 12);
   return JSON.stringify(state);
 }
 
