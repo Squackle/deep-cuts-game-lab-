@@ -71,7 +71,7 @@ jobs:
           echo "count=$(jq length /tmp/todo.json)" >> "$GITHUB_OUTPUT"
           echo "mode=$(cat /tmp/mode 2>/dev/null || echo build)" >> "$GITHUB_OUTPUT"
           cat /tmp/todo.json | head -c 2000
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@v7
         if: steps.todo.outputs.count != '0' || steps.todo.outputs.mode == 'us' || steps.todo.outputs.poll == 'yes'
         with:
           python-version: '3.12'
