@@ -175,3 +175,13 @@ test('saves from the old made-up map move onto real blocks, metro and all', () =
   assert.deepEqual(loadSandbox(JSON.stringify(state)), state);
   advance(state, 20);
 });
+
+test('only real lots can be bought or built on', () => {
+  const state = newSandbox();
+  for (const id of ['__proto__', 'constructor', 'toString']) {
+    assert.match(buildOnLot(state, id, 'parcel').reason, /outlined parcel/);
+    assert.match(buildOnLot(state, id, 'entrance').reason, /outlined parcel/);
+  }
+  assert.deepEqual(Object.keys(state.holdings), []);
+  assert.equal(Object.getPrototypeOf(state.stations), Object.prototype);
+});
