@@ -11,6 +11,7 @@ import { MEASURES, SCENARIOS, scenarioById } from './scenarios.mjs';
 import { AWARDS, newAwards } from './awards.mjs';
 import { play, setSound, soundOn } from './sounds.mjs';
 import { createTowerInterface } from './tower-ui.mjs';
+import { UNITS } from './units.mjs';
 import { resetLocal } from './storage.mjs';
 
 const $ = id => document.getElementById(id);
@@ -113,7 +114,7 @@ function operate(id, what, option) {
   if (what === 'lease') play('lease');
   const messages = {
     lease: `${TENANTS[result.tenant]?.name ?? 'Tenant'} signed for floor ${(option?.floor ?? option) + 1}`,
-    hire: 'Manager hired. They will lease serviced floors and arrange repairs.',
+    hire: 'Manager hired. They will lease serviced units and arrange repairs.',
     fire: 'Manager dismissed.',
     policy: option ? `Maintenance budget set to ${money(option)} per month.` : 'Manual repairs selected.',
     repair: 'Maintenance crew finished repairs.',
@@ -195,7 +196,11 @@ function finishBuild(id, what, option) {
   const messages = {
     parcel: `${lot.name} purchased · ${money(purchased.price)}`,
     tower: `${FOOTPRINTS[option]?.name || 'Tower'} foundation placed`,
-    floor: `${FLOORS[option]?.name || 'Floor'} added`,
+    floor: option ? `Floor of ${FLOORS[option]?.name.toLowerCase()} added` : 'Floor added · Tap it to place units',
+    unit: `${UNITS[option?.type]?.names[UNITS[option?.type]?.sizes.indexOf(option?.w)] ?? 'Unit'} placed`,
+    fill: 'Floor filled',
+    clear: 'Unit removed',
+    garage: `Garage level P${state.holdings[id]?.garage} dug · ramp from the street`,
     power: 'Power capacity expanded',
     water: 'Water capacity expanded',
     lift: 'Elevator capacity expanded',
@@ -913,4 +918,7 @@ press('speed', speed);
 updateProgress(state);
 if (matchMedia('(max-width: 600px)').matches) map.camera.zoom = 1.55;
 update();
+// ?tower=<lot> opens one of your towers straight away, for links and tests.
+const askedTower = new URLSearchParams(location.search).get('tower');
+if (askedTower && state.holdings[askedTower]?.footprint) openTower(askedTower);
 requestAnimationFrame(frame);

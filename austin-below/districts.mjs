@@ -64,11 +64,11 @@ const parcelsAt = new Map(PARCELS.map(parcel => [`${parcel.x}:${parcel.y}`, parc
 export const parcelAt = (x, y) => parcelsAt.get(`${x}:${y}`);
 export const POINTS = MAP.points;
 export const FOOTPRINTS = {
-  compact: { name: 'Compact tower', price: 600, size: .46, floors: 5, capacity: 20, scale: .75, icon: 'smallTower' },
-  standard: { name: 'Standard tower', price: 950, size: .6, floors: 8, capacity: 29, scale: 1, icon: 'tower' },
-  wide: { name: 'Wide tower', price: 1350, size: .74, floors: 11, capacity: 39, scale: 1.35, icon: 'wideTower' },
-  tall: { name: 'Tall tower', price: 1900, size: .64, floors: 16, capacity: 31, scale: 1.1, stars: 3, icon: 'tallTower' },
-  supertall: { name: 'Supertall tower', price: 2900, size: .68, floors: 24, capacity: 33, scale: 1.2, stars: 4, icon: 'supertall' },
+  compact: { name: 'Compact tower', price: 600, size: .46, floors: 5, capacity: 20, scale: .75, slots: 8, icon: 'smallTower' },
+  standard: { name: 'Standard tower', price: 950, size: .6, floors: 8, capacity: 29, scale: 1, slots: 10, icon: 'tower' },
+  wide: { name: 'Wide tower', price: 1350, size: .74, floors: 11, capacity: 39, scale: 1.35, slots: 14, icon: 'wideTower' },
+  tall: { name: 'Tall tower', price: 1900, size: .64, floors: 16, capacity: 31, scale: 1.1, slots: 10, stars: 3, icon: 'tallTower' },
+  supertall: { name: 'Supertall tower', price: 2900, size: .68, floors: 24, capacity: 33, scale: 1.2, slots: 12, stars: 4, icon: 'supertall' },
 };
 // Monthly rent is per floor in $k for a standard footprint with a content
 // tenant; price is the build cost of one standard floor. demand is the

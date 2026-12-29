@@ -1,3 +1,4 @@
+import { mainKind } from './units.mjs';
 import { CIVIC, COLORS, FLOORS, FOOTPRINTS, HEIGHT, LOT, MAP, NEIGHBORHOODS, PARCELS, WIDTH,
   cityNoise, coord, parcelAt } from './districts.mjs';
 import { existingOf, landPrice } from './city.mjs';
@@ -575,9 +576,10 @@ export function createMap(canvas) {
     const use = towerUse(state, lot.id);
     const rim = selected ? '#ebd69aa0' : '#cee3c797';
     block(b.x, b.y, b.w, b.d, 1, 6, ['#829b91', '#456467', '#587f7b'], rim);
-    for (const [i, type] of property.floors.entries()) {
+    for (const [i, shell] of property.floors.entries()) {
       const bottom = 6 + i * 12;
-      const tint = FLOORS[type].color;
+      const type = mainKind(shell);
+      const tint = type ? FLOORS[type].color : '#8a9693';
       block(b.x, b.y, b.w, b.d, bottom, bottom + 12, [tint, tint + '98', tint + 'b9'], rim);
       windows(b, bottom + 3, bottom + 9, use.floors[i]?.occupied ? (type === 'offices' ? '#c0e9ef' : '#ffe1a3') : '#243b43', 5);
     }

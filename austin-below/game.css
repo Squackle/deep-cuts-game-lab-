@@ -326,6 +326,13 @@ dialog .danger { color: #ffb4a6; }
 .tower-target:hover span, .tower-target:focus-visible span, .tower-target[aria-pressed="true"] span { opacity: 1; }
 .tower-target.roof { border-radius: 15px; text-align: center; }
 .tower-target.lobby { width: auto; }
+.tower-stage { touch-action: none; }
+.tower-target.unit span { left: 50%; transform: translate(-50%, -50%); max-width: calc(100% - 4px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tower-target.floor span, .tower-target.garage span, .tower-target.station span { left: 2px; }
+.tower-target .mood-flag { position: absolute; top: 2px; right: 2px; width: 13px; height: 13px; color: #f1a98d; }
+.tower-target .mood-flag svg { width: 100%; height: 100%; }
+.unit-bar { display: block; width: calc(var(--w) * 5px); height: 4px; margin: 1px auto 0;
+  background: repeating-linear-gradient(90deg, currentColor 0 4px, transparent 4px 5px); opacity: .8; }
 .tower-bottom {
   position: absolute; bottom: max(8px, env(safe-area-inset-bottom)); left: 50%;
   transform: translateX(-50%); z-index: 3; display: grid; justify-items: center;

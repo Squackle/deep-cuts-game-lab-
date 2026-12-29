@@ -1,4 +1,5 @@
 import { FLOORS, FOOTPRINTS, LOT, MAP, PARCELS, distance } from './districts.mjs';
+import { floorsOf } from './units.mjs';
 
 // The city around your towers: land that gets dearer, markets that rise and
 // fall, rival developers, and the Capitol view corridor's height cap.
@@ -55,7 +56,7 @@ export function landPrice(state, id) {
 
 export function heightLimit(state, id) {
   const property = state.holdings[id];
-  const bonus = Math.min(3, property.floors.filter(floor => floor === 'affordable').length);
+  const bonus = Math.min(3, Math.floor(floorsOf(property, item => item.type === 'affordable') + 1e-6));
   const limit = FOOTPRINTS[property.footprint].floors + bonus;
   return inViewCorridor(id) ? Math.min(CORRIDOR_FLOORS, limit) : limit;
 }
