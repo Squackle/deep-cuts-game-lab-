@@ -1,4 +1,5 @@
-import { MAP } from './map-data.mjs';
+// boot.mjs loads the chosen city's map first (globalThis.austinBelowCity); without one, Austin.
+const MAP = globalThis.austinBelowCity?.MAP ?? (await import('./map-data.mjs')).MAP;
 
 // The map is real downtown Austin (OpenStreetMap, built by data/build.py): every column and row
 // is a real street, so each grid cell is a real city block, with its real buildings.
