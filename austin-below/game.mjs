@@ -1,11 +1,11 @@
 import { COLORS, FLOORS, FOOTPRINTS, HEIGHT, LOT, NEIGHBORHOODS, WIDTH, coord, parcelAt } from './districts.mjs';
-import { borrowLoan, buildBridge, buildOnLot, connectTrack, ledger, portfolio, worth, loadSandbox, newSandbox, newScenario, orthogonal, parsePlatform,
+import { borrowLoan, buildBridge, buildOnLot, connectTrack, ledger, partnerDeal, portfolio, quotePartnerDeal, quoteSell, refiQuote, refinance, sellLot, worth, loadSandbox, newSandbox, newScenario, orthogonal, parsePlatform,
   platformFor, platformKey, quoteBridge, quoteBuild, quoteTrack, railPath, siteNeedsClearing, tickSandbox, towerProgress, towerUse, updateProgress } from './sandbox.mjs';
 import { createMap } from './city-map.mjs';
 import { icon } from './icons.mjs';
 import { operateTower } from './tower-ops.mjs';
 import { floorOpens } from './construction.mjs';
-import { LOANS, interestRate, loansOf, quoteLoan, quoteRepay, repay } from './finance.mjs';
+import { LOANS, PARTNER, buyout, interestRate, loansOf, partnersOf, quoteBuyout, quoteLoan, quoteRepay, repay } from './finance.mjs';
 import { TENANTS } from './tenants.mjs';
 import { existingOf, inViewCorridor, market, marketTrend } from './city.mjs';
 import { MEASURES, SCENARIOS, scenarioById } from './scenarios.mjs';
@@ -355,7 +355,10 @@ function actionsFor(id) {
   const property = state.holdings[id];
   const station = state.stations[id];
   if (!property) return [buildControl(id, 'parcel', `Buy ${LOT[id].name}`, 'parcel')];
-  if (siteNeedsClearing(state, id)) return [buildControl(id, 'demolish', 'Demolish existing building', 'demolish')];
+  if (siteNeedsClearing(state, id)) return [
+    ...(property.reno ? [] : [buildControl(id, 'renovate', 'Renovate and rent it out', 'wrench')]),
+    buildControl(id, 'demolish', 'Demolish existing building', 'demolish'),
+  ];
   if (tool === 'track') {
     const platform = platformFor(state, platformKey(id, depth));
     if (draft) return [control(draft.points.length > 1 ? 'Undo last bend' : 'Cancel tunnel draft', 'back', () => {
@@ -505,6 +508,8 @@ function renderFinance() {
   const finance = state.finance;
   const rows = [
     ['cash', 'Rent', money(forecast.rent)], ['wrench', 'Upkeep and staff', money(-forecast.operating)],
+    ...(forecast.capture ? [['station', 'Value capture', money(forecast.capture)]] : []),
+    ...(forecast.partners ? [['people', 'Partners', money(-forecast.partners)]] : []),
     ['debt', 'Loan payment', money(-forecast.principal - forecast.interest)], ['trend', 'Month forecast', money(forecast.net)],
   ];
   const book = portfolio(state);
@@ -521,6 +526,23 @@ function renderFinance() {
     const term = `${product.months / 12}y${product.amort ? '' : ' IO'}`;
     return `<button type="button" class="loan${quote.reason ? ' unavailable' : ''}" data-take="${kind}" aria-label="${product.name}: borrow ${money(product.amount)} at about ${(rate * 100).toFixed(1)}%${quote.reason ? ', ' + quote.reason : ''}" title="${product.name}${quote.reason ? ' · ' + quote.reason : ''}">` +
       `${icon(product.icon)}<strong>${money(product.amount)}</strong><small>${(rate * 100).toFixed(1)}% · ${term}</small></button>`;
+  }).join('') + partnersOf(state).map(partner => {
+    const quote = quoteBuyout(state, partner.id);
+    return `<li>${icon('people')}<span>${money(partner.amount)}<small>${Math.round(partner.share * 100)}% of rent</small></span>` +
+      `<button type="button" class="action${quote.reason ? ' unavailable' : ''}" data-buyout="${partner.id}" aria-label="Buy out partner for ${money(quote.amount)}" title="Buy out · ${money(quote.amount)}${quote.reason ? ' · ' + quote.reason : ''}">${icon('minus')}</button></li>`;
+  }).join('');
+  const partnerQuote = quotePartnerDeal(state);
+  const partnerCard = `<button type="button" class="loan${partnerQuote.reason ? ' unavailable' : ''}" data-partner="1" aria-label="Partner: ${money(PARTNER.amount)} for ${PARTNER.share * 100}% of net rent${partnerQuote.reason ? ', ' + partnerQuote.reason : ''}" title="Partner${partnerQuote.reason ? ' · ' + partnerQuote.reason : ''}">` +
+    `${icon('people')}<strong>${money(PARTNER.amount)}</strong><small>${PARTNER.share * 100}% of rent</small></button>`;
+  const owned = Object.keys(state.holdings).map(id => {
+    const property = state.holdings[id];
+    const sale = quoteSell(state, id);
+    const refi = refiQuote(state, id);
+    const refiReason = refi.reason || quoteLoan(state, 'refi', book, { amount: refi.amount, tower: id }).reason;
+    const glyph = property.footprint ? FOOTPRINTS[property.footprint].icon : property.reno ? 'wrench' : 'parcel';
+    return `<li>${icon(glyph)}<span>${LOT[id].name}<small>${sale.reason ? '' : money(sale.price)}</small></span>` +
+      `<button type="button" class="action${refiReason ? ' unavailable' : ''}" data-refi="${id}" aria-label="Refinance ${LOT[id].name}${refi.amount ? ' for ' + money(refi.amount) : ''}" title="Refinance${refi.amount ? ' · ' + money(refi.amount) : ''}${refiReason ? ' · ' + refiReason : ''}">${icon('swap')}</button>` +
+      `<button type="button" class="action${sale.reason ? ' unavailable' : ''}" data-sell="${id}" aria-label="Sell ${LOT[id].name}${sale.reason ? '' : ' for ' + money(sale.price)}" title="Sell${sale.reason ? ' · ' + sale.reason : ' · ' + money(sale.price)}">${icon('cash')}</button></li>`;
   }).join('');
   $('statement').innerHTML = `<div class="credit" title="Credit score">${icon('bank')}<strong>${finance.credit}</strong><small>credit · worth ${money(worth(state))}</small></div>` +
     sparkline(finance.history) +
@@ -529,7 +551,8 @@ function renderFinance() {
     `<dl>${rows.map(([glyph, name, value]) => `<dt>${icon(glyph)}${name}</dt><dd>${value}</dd>`).join('')}</dl>` +
     (finance.missed ? `<p class="warn">${icon('frown')} ${finance.missed}/3 missed payments</p>` : '') +
     (held ? `<ul class="held" aria-label="Your loans">${held}</ul>` : '') +
-    `<div class="loans" aria-label="Loans on offer">${products}</div>`;
+    `<div class="loans" aria-label="Loans on offer">${products}${partnerCard}</div>` +
+    (owned ? `<ul class="held owned" aria-label="What you own">${owned}</ul>` : '');
 }
 
 function showFinance() {
@@ -539,9 +562,18 @@ function showFinance() {
 }
 
 $('finance-dialog').addEventListener('click', event => {
-  const button = event.target.closest('[data-take], [data-repay]');
+  const button = event.target.closest('[data-take], [data-repay], [data-partner], [data-buyout], [data-refi], [data-sell]');
   if (!button) return;
-  const result = button.dataset.take ? borrowLoan(state, button.dataset.take) : repay(state, button.dataset.repay);
+  const { take, repay: loan, partner, buyout: deal, refi, sell } = button.dataset;
+  if (sell && !button.dataset.confirm) {
+    // Selling can't be undone: the first tap arms the button, the second sells.
+    button.dataset.confirm = '1';
+    button.classList.add('armed');
+    $('finance-note').textContent = `Tap again to sell ${LOT[sell].name} for ${money(quoteSell(state, sell).price)}`;
+    return;
+  }
+  const result = take ? borrowLoan(state, take) : loan ? repay(state, loan) : partner ? partnerDeal(state) :
+    deal ? buyout(state, deal) : refi ? refinance(state, refi) : sellLot(state, sell);
   if (result.ok) {
     play('lease');
     save();

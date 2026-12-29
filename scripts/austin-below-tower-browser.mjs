@@ -31,7 +31,8 @@ function build(state, id, what, option = null) {
 // station whose B2 platform is on a line, so trains, riders and cars all show.
 function busyTower() {
   const state = newSandbox();
-  state.cash = 99999;
+  // Land and towers cost real Austin money now.
+  state.cash = 999999;
   state.progress.metro = true;
   state.progress.portfolio = true;
   for (const id of ["seaholm", "congress"]) {
@@ -55,7 +56,7 @@ function busyTower() {
   build(state, "seaholm", "garage");
   // Skip the months of construction and lease-up.
   const tower = state.holdings.seaholm;
-  Object.assign(tower, { ready: 0, built: tower.floors.length, work: 0 });
+  Object.assign(tower, { ready: 0, built: tower.floors.length, work: 0, permitted: true });
   tower.operations.leads = { apartments: 9, offices: 9, retail: 9, hotel: 9, condos: 9, affordable: 9 };
   for (const { floor, unit, item } of eachUnit(state.holdings.seaholm)) if (!item.tenant) operateTower(state, "seaholm", "lease", { floor, unit });
   assert.ok(eachUnit(tower).filter(({ item }) => item.tenant).length >= 12);

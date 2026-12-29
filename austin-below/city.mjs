@@ -50,17 +50,23 @@ export function rateCycle(state) {
   return .002 * Math.sin(2 * Math.PI * state.month / 120);
 }
 
+// Lot costs in the map are relative; this brings them to downtown Austin land prices per
+// floor of tower a block can hold. Towers here top out at 24 floors, about half Austin's
+// tallest, so a block costs about half what it would sell for: $3M to $14M.
+export const LAND_SCALE = 30;
+
 export function landPrice(state, id) {
   const lot = LOT[id];
   const towers = Object.entries(state.holdings).filter(([other, property]) => property.footprint && other !== id && near(other, id)).length;
   const stations = Object.entries(state.stations).some(([other, station]) => station.lines?.length && near(other, id));
   const lift = 1 + .12 * Math.min(4, towers) + .08 * rivalsNear(state, id) + (stations ? .3 : 0) + Math.min(.3, .004 * state.month);
-  return Math.round(lot.cost * lift * (state.rivals?.[id] ? 1.5 : 1) / 5) * 5;
+  return Math.round(lot.cost * LAND_SCALE * lift * (state.rivals?.[id] ? 1.5 : 1) / 50) * 50;
 }
 
 export function heightLimit(state, id) {
   const property = state.holdings[id];
-  const bonus = Math.min(3, Math.floor(floorsOf(property, item => item.type === 'affordable') + 1e-6));
+  // Austin's downtown density bonus: floors' worth of affordable homes, or a fee per extra floor.
+  const bonus = Math.min(3, Math.floor(floorsOf(property, item => item.type === 'affordable') + 1e-6)) + (property.bonus ?? 0);
   const limit = FOOTPRINTS[property.footprint].floors + bonus;
   return inViewCorridor(id) ? Math.min(CORRIDOR_FLOORS, limit) : limit;
 }
@@ -72,7 +78,7 @@ export function rivalMonth(state, news) {
   if (mode.rivals === 'off') return;
   const every = mode.rivalEvery ?? (mode.rivals === 'many' ? 2 : RIVAL_EVERY);
   const most = mode.maxRivals ?? (mode.rivals === 'many' ? 14 : MAX_RIVALS);
-  if (state.month % every || Object.keys(state.rivals).length >= most) return;
+  if (state.month % every || Object.values(state.rivals).filter(item => !item.sold).length >= most) return;
   const mine = Object.keys(state.holdings).filter(id => state.holdings[id].footprint);
   if (!mine.length) return;
   // Rivals build on empty land or replace low-rise blocks, as Austin's developers do.
