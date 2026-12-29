@@ -13,6 +13,7 @@ namespace RightOfWay.Sim.Tests
     // against the web game (tools/export-map-rules.mjs). These modules keep state
     // (the drawn area, the corridor index), so their checks share one class and
     // never run side by side.
+    [Collection(MapState.Name)]
     public class ParityMapRulesTests
     {
         readonly ITestOutputHelper log;

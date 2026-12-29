@@ -10,7 +10,7 @@ namespace RightOfWay.Sim
     }
 
     /// <summary>A development site (game.mjs sites).</summary>
-    public sealed class Site
+    public sealed partial class Site
     {
         public Vec2? P;
         public string Phase;

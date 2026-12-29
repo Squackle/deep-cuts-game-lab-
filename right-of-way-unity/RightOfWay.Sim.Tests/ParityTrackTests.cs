@@ -10,6 +10,7 @@ namespace RightOfWay.Sim.Tests
 {
     // terrain, depth, curves, renewal and observed against the web game
     // (tools/export-track.mjs).
+    [Collection("Map state")]
     public class ParityTrackTests
     {
         readonly ITestOutputHelper log;

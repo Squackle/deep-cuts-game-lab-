@@ -19,7 +19,11 @@ Refresh the fixtures after a web game change:
 
 ```
 node tools/export-fixtures.mjs ../deep-cuts-game-lab-
+node tools/export-forecast.mjs ../deep-cuts-game-lab-
 ```
+
+The forecast test also runs on the full 8 MB `commutes.bin` when the Lab
+checkout is there (`ROW_LAB`, or a `deep-cuts-game-lab-` folder beside this one).
 
 First-time setup: [SETUP.md](SETUP.md). What's ported: [PORTING.md](PORTING.md).
 
