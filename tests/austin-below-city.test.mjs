@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { finish } from './austin-below-helpers.mjs';
 import { LOT, MONTH_SECONDS, PARCELS, distance } from '../austin-below/districts.mjs';
-import { RIVAL_EVERY, demandAt, existingOf, heightLimit, inViewCorridor, landPrice, market, rivalMonth } from '../austin-below/city.mjs';
+import { RIVAL_EVERY, demandAt, existingOf, heightLimit, inViewCorridor, landPrice, market, rentTrend, rivalMonth } from '../austin-below/city.mjs';
 import { interestRate } from '../austin-below/finance.mjs';
 import { buildOnLot, newSandbox, quoteBuild, siteNeedsClearing, tickSandbox, towerUse } from '../austin-below/sandbox.mjs';
 import { connectedTowers, needScores } from '../austin-below/tenants.mjs';
@@ -35,7 +36,7 @@ test('land near your towers and stations costs more, and lot prices rise with ti
 
 test('markets and interest rates move on slow cycles', () => {
   const state = newSandbox();
-  const levels = Array.from({ length: 96 }, (_, month) => { state.month = month; return market(state, 'offices'); });
+  const levels = Array.from({ length: 96 }, (_, month) => { state.month = month; return market(state, 'offices') / rentTrend(state); });
   assert.ok(Math.max(...levels) > 1.1 && Math.min(...levels) < .9);
   state.month = 24;
   const homes = market(state, 'apartments');
@@ -43,6 +44,8 @@ test('markets and interest rates move on slow cycles', () => {
   const rates = Array.from({ length: 120 }, (_, month) => { state.month = month; return interestRate(state); });
   assert.ok(Math.max(...rates) - Math.min(...rates) > .003);
   assert.equal(market(state, 'parking'), 1);
+  state.month = 121;
+  assert.ok(Math.abs(rentTrend(state) - 1.025 ** 10) < .001, 'rents rise about 2.5% a year under the cycle');
 });
 
 test('rivals take free lots near your towers, cut nearby demand, and can be bought out', () => {
@@ -84,7 +87,7 @@ test('Congress Avenue keeps the Capitol view: 8 floors there, and affordable hom
   assert.equal(heightLimit(state, 'seaholm'), 7);
 });
 
-test('condos sell at once, hotels and affordable homes fill themselves, parking holds cars', () => {
+test('condos sell to buyers, hotels and affordable homes fill themselves, parking holds cars', () => {
   const state = newSandbox();
   state.cash = 99999;
   build(state, 'seaholm', 'parcel');
@@ -92,6 +95,7 @@ test('condos sell at once, hotels and affordable homes fill themselves, parking 
   build(state, 'seaholm', 'floor', 'parking');
   build(state, 'seaholm', 'floor', 'condos');
   build(state, 'seaholm', 'floor', 'hotel');
+  finish(state, 'seaholm');
   const cash = state.cash;
   tick(state, .2);
   const ops = state.holdings.seaholm.operations;
@@ -116,6 +120,7 @@ test('drivers outgrow the street in a big tower; parking or a nearby metro resto
   for (const floor of ['offices', 'offices', 'apartments']) build(state, 'seaholm', 'floor', floor);
   for (const type of ['power', 'water', 'lift']) build(state, 'seaholm', type);
   for (const floor of ['offices', 'apartments', 'offices']) build(state, 'seaholm', 'floor', floor);
+  finish(state, 'seaholm');
   for (let i = 0; i < 6; i++) operateTower(state, 'seaholm', 'lease', i);
   tick(state, .2);
   const ops = state.holdings.seaholm.operations;
@@ -137,6 +142,8 @@ test('towers on one metro line or a skybridge share their shops', () => {
   }
   build(state, 'congress', 'floor', 'retail');
   build(state, 'seaholm', 'floor', 'apartments');
+  finish(state, 'congress');
+  finish(state, 'seaholm');
   operateTower(state, 'congress', 'lease', 0);
   const alone = needScores(state, 'seaholm', 0)[3];
   assert.deepEqual(connectedTowers(state, 'seaholm'), []);

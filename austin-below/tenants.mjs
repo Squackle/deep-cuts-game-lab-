@@ -1,8 +1,9 @@
 import { FLOORS, FOOTPRINTS, LOT, distance } from './districts.mjs';
 import { demandAt, market } from './city.mjs';
+import { builtFloors } from './construction.mjs';
 
 export function liftDelay(property) {
-  const served = Math.min(property.floors.length, property.power, property.water, property.lift * 3);
+  const served = Math.min(builtFloors(property), property.power, property.water, property.lift * 3);
   return Math.max(1.4, 2.6 + served * .14 - (property.lift - 1) * .27);
 }
 
@@ -154,9 +155,10 @@ export function towerFacts(state, id, transit = transitScore(state, id)) {
   const property = state.holdings[id];
   const ops = property.operations;
   const tenants = ops.leases.filter(Boolean);
-  const leasable = property.floors.filter(floor => floor !== 'parking').length;
+  const built = builtFloors(property);
+  const leasable = property.floors.slice(0, built).filter(floor => floor !== 'parking').length;
   return {
-    floors: property.floors.length,
+    floors: built,
     occupancy: leasable ? tenants.length / leasable : 0,
     mood: tenants.length ? tenants.reduce((sum, tenant) => sum + tenant.mood, 0) / tenants.length : 0,
     retail: property.floors.some((floor, n) => floor === 'retail' && ops.leases[n]),

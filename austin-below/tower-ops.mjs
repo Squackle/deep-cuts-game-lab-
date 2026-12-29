@@ -1,9 +1,14 @@
-import { FLOORS, FOOTPRINTS, MONTH_SECONDS } from './districts.mjs';
-import { market } from './city.mjs';
+import { FLOORS, FOOTPRINTS, MONTH_SECONDS, floorPrice } from './districts.mjs';
+import { demandAt, market } from './city.mjs';
+import { builtFloors } from './construction.mjs';
 import { AUTO, TENANTS, TERM, bestOffer, liftDelay, moodFor, needScores, newTenant, offers, rentFor, starsFor, towerFacts, transitScore } from './tenants.mjs';
 
-export const MANAGER = { hire: 250, wage: 45, budgets: [0, 80, 160], leaseDelay: 8 };
+export const MANAGER = { hire: 250, wage: 25, budgets: [0, 80, 160], leaseDelay: 8 };
 export const REPAIR = 40;
+// Floors of each kind a downtown tower signs in a month at full demand. Apartments lease up
+// about a floor a month; offices take years to fill; condos sell over months; affordable homes
+// have waitlists.
+export const LEASE_UP = { apartments: 1, offices: .4, retail: .35, hotel: .6, condos: .5, affordable: 2 };
 export const DAY = MONTH_SECONDS / 2;
 
 export function newOperations(leases = []) {
@@ -27,18 +32,30 @@ export function rushOf(hour) {
 }
 
 export function servicedFloors(property) {
-  return Math.min(property.floors.length, property.power, property.water, property.lift * 3);
+  return Math.min(builtFloors(property), property.power, property.water, property.lift * 3);
 }
 
 export function leaseCount(property) {
   return (property.operations?.leases ?? []).slice(0, servicedFloors(property)).filter(Boolean).length;
 }
 
+// Monthly running costs: Travis County property tax (about 1.2% of what the floor cost, a year) and upkeep on
+// every finished floor, leased or not, plus the lobby, security and any manager.
 export function towerCosts(property) {
-  const scale = property.footprint ? FOOTPRINTS[property.footprint].scale : 0;
-  return (property.footprint ? Math.round((10 + property.floors.length * 5) * scale) : 2) +
-    (property.operations?.manager ? MANAGER.wage : 0);
+  if (!property.footprint) return 2;
+  const scale = FOOTPRINTS[property.footprint].scale;
+  const built = property.floors.slice(0, builtFloors(property));
+  const tax = built.reduce((sum, type) => sum + floorPrice(property.footprint, type) * .001, 0);
+  return Math.round(12 * scale + tax + built.length * 4 * scale) + (property.operations?.manager ? MANAGER.wage : 0);
 }
+
+// Floors of a kind that are open, empty and waiting for a tenant or buyer.
+function vacancies(property, kind) {
+  const served = servicedFloors(property);
+  return property.floors.filter((floor, i) => floor === kind && i < served && !property.operations.leases[i]).length;
+}
+
+export const leadsFor = (property, kind) => property.operations?.leads?.[kind] ?? 0;
 
 export function progressStatus(state, operatingRent) {
   const property = state.holdings[state.progress.lead];
@@ -77,7 +94,9 @@ export function quoteOperation(state, id, what, floor) {
     if (!Number.isInteger(index) || !property.floors[index]) reason = 'Select a completed floor first';
     else if (ops.leases[index]) reason = 'This floor is already leased';
     else if (property.floors[index] === 'parking') reason = 'Parking floors hold cars, not tenants';
+    else if (index >= builtFloors(property)) reason = 'Still under construction';
     else if (index >= servicedFloors(property)) reason = 'Add power, water, and elevator coverage first';
+    else if (leadsFor(property, property.floors[index]) < 1) reason = 'No one is looking yet';
     else if (floor?.type && !offers(state, id, index).some(offer => offer.type === floor.type)) reason = 'That tenant is no longer looking';
   } else if (what === 'hire') {
     price = MANAGER.hire;
@@ -89,7 +108,7 @@ export function quoteOperation(state, id, what, floor) {
     if (!ops.manager) reason = 'Hire a manager first';
     else if (!MANAGER.budgets.includes(floor)) reason = 'Choose a maintenance budget';
   } else if (what === 'repair') {
-    price = Math.round(REPAIR * FOOTPRINTS[property.footprint].scale);
+    price = Math.round((REPAIR + 12 * builtFloors(property)) * FOOTPRINTS[property.footprint].scale);
     if (ops.condition >= 98) reason = 'The building is already in good condition';
   } else reason = 'Choose a tower action';
   return { reason: reason || (price > 0 && state.cash < price ? 'Insufficient cash' : ''), price };
@@ -106,6 +125,7 @@ export function operateTower(state, id, what, floor) {
       const index = floor?.floor ?? floor;
       const offer = floor?.type ? offers(state, id, index).find(item => item.type === floor.type) : bestOffer(state, id, index);
       ops.leases[index] = newTenant(offer.type, offer.mood);
+      ops.leads[state.holdings[id].floors[index]] -= 1;
       return { ok: true, price: 0, tenant: offer.type };
     }
     case 'hire':
@@ -158,12 +178,24 @@ export function tickTowerOperations(state, id, seconds, occupants) {
   ops.drivers = Math.round((occupants.homes + occupants.jobs) * (1 - .7 * transit));
   const fit = ops.drivers ? Math.min(1, ops.cars / ops.drivers) : 1;
   ops.access = transit + (1 - transit) * .6 * fit;
+  // Prospects arrive with demand and the market, only while there's an empty floor to show them.
+  ops.leads ??= {};
+  for (const [kind, pace] of Object.entries(LEASE_UP)) {
+    const open = vacancies(property, kind);
+    if (!open) {
+      ops.leads[kind] = Math.min(ops.leads[kind] ?? 0, 0);
+      continue;
+    }
+    const demand = demandAt(state, id, FLOORS[kind].demand) * market(state, kind) * (.7 + .3 * transit);
+    ops.leads[kind] = Math.min(open, (ops.leads[kind] ?? 0) + pace * demand * seconds / MONTH_SECONDS);
+  }
   for (const [i, floor] of property.floors.entries()) {
-    if (i >= served || ops.leases[i] || !AUTO[floor]) continue;
+    if (i >= served || ops.leases[i] || !AUTO[floor] || ops.leads[floor] < 1) continue;
     const mood = moodFor(AUTO[floor], needScores(state, id, i, transit), ops.condition);
     ops.leases[i] = newTenant(AUTO[floor], mood);
+    ops.leads[floor] -= 1;
     if (floor === 'condos') {
-      const sale = Math.round(FLOORS.condos.sale * scale * market(state, floor) * (.75 + .5 * mood) / 5) * 5;
+      const sale = Math.round(FLOORS.condos.sale * scale * market(state, floor) * (.85 + .3 * mood) / 5) * 5;
       state.cash += sale;
       state.news?.push({ text: `Condos on floor ${i + 1} sold · +$${(sale / 1000).toFixed(2)}M`, id, sale });
     }
@@ -179,7 +211,7 @@ export function tickTowerOperations(state, id, seconds, occupants) {
   if (!ops.manager) return;
   ops.manager.leaseClock += seconds;
   if (ops.manager.leaseClock >= MANAGER.leaseDelay) {
-    const vacancy = property.floors.findIndex((floor, i) => i < served && !ops.leases[i] && floor !== 'parking' && !AUTO[floor]);
+    const vacancy = property.floors.findIndex((floor, i) => i < served && !ops.leases[i] && floor !== 'parking' && !AUTO[floor] && ops.leads[floor] >= 1);
     if (vacancy >= 0) operateTower(state, id, 'lease', vacancy);
     ops.manager.leaseClock %= MANAGER.leaseDelay;
   }

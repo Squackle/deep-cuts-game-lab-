@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { MONTH_SECONDS } from '../austin-below/districts.mjs';
-import { LOAN, borrow, creditLimit, quoteBorrow, repay } from '../austin-below/finance.mjs';
-import { buildOnLot, ledger, loadSandbox, newSandbox, quoteBuild, tickSandbox, towerUse, updateProgress } from '../austin-below/sandbox.mjs';
+import { LOANS, repay } from '../austin-below/finance.mjs';
+import { finish } from './austin-below-helpers.mjs';
+import { borrowLoan, buildOnLot, ledger, loadSandbox, newSandbox, quoteBuild, tickSandbox, towerUse, updateProgress } from '../austin-below/sandbox.mjs';
 import { TENANTS, TERM, needScores, offers, starsFor, towerFacts } from '../austin-below/tenants.mjs';
 import { MANAGER, leaseCount, operateTower, settleTowerMonth } from '../austin-below/tower-ops.mjs';
 
@@ -22,10 +23,12 @@ function compactTower(state, id, floors) {
   build(state, id, 'parcel');
   build(state, id, 'tower', 'compact');
   for (const floor of floors) build(state, id, 'floor', floor);
+  finish(state, id);
 }
 
 test('pick a tenant, grow a tower, then earn a portfolio and, at month end, the metro permit', () => {
   const state = newSandbox();
+  state.cash = 200000;
   compactTower(state, 'seaholm', ['apartments', 'offices', 'retail']);
   assert.match(quoteBuild(state, 'seaholm', 'entrance').reason, /Metro permit/);
   build(state, 'congress', 'parcel');
@@ -51,6 +54,8 @@ test('pick a tenant, grow a tower, then earn a portfolio and, at month end, the 
 
   build(state, 'seaholm', 'floor', 'offices');
   build(state, 'seaholm', 'floor', 'apartments');
+  assert.match(operateTower(state, 'seaholm', 'lease', 3).reason, /construction/);
+  finish(state, 'seaholm');
   assert.match(operateTower(state, 'seaholm', 'lease', 3).reason, /coverage/);
   for (const type of ['water', 'power', 'lift']) build(state, 'seaholm', type);
   tick(state, 20);
@@ -140,15 +145,17 @@ test('stars need occupancy, happiness and, from 4★, a nearby metro; they unloc
     ['condition', 'floors', 'leased', 'manager', 'mood', 'occupancy', 'retail', 'transit']);
 });
 
-test('credit grows with rent; three months below zero means foreclosure and the game stops', () => {
+test('loans come in sizes the bank underwrites; three months below zero means foreclosure and the game stops', () => {
   const state = newSandbox();
-  assert.equal(state.debt, LOAN);
-  assert.match(quoteBorrow(state, 0).reason, /Earn more rent/);
-  assert.ok(creditLimit(state, 400) > LOAN);
-  assert.equal(borrow(state, 400).ok, true);
-  assert.equal(state.debt, LOAN + 500);
-  assert.equal(repay(state).ok, true);
-  assert.equal(state.debt, LOAN);
+  assert.equal(state.debt, 0, 'a new company starts on investors\' cash');
+  assert.match(borrowLoan(state, 'small').reason, /what you own/, 'nothing to lend against yet');
+  compactTower(state, 'seaholm', ['apartments', 'apartments']);
+  assert.equal(borrowLoan(state, 'small').ok, true);
+  assert.equal(state.debt, LOANS.small.amount);
+  assert.match(borrowLoan(state, 'mortgage').reason, /85% leased/);
+  assert.match(borrowLoan(state, 'bond').reason, /credit/);
+  assert.equal(repay(state, state.loans[0].id).ok, true);
+  assert.equal(state.debt, 0);
 
   const credit = state.finance.credit;
   state.cash = -1000;
