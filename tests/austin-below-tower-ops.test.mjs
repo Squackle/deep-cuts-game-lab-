@@ -9,8 +9,8 @@ import { TENANTS, TERM, needScores, offers, starsFor, towerFacts } from '../aust
 import { MANAGER, PORTFOLIO_LEASES, leaseCount, operateTower, settleTowerMonth } from '../austin-below/tower-ops.mjs';
 import { eachUnit, mainKind, unitAt } from '../austin-below/units.mjs';
 
-// The map's blocks are real and most have buildings on them. Like a scenario start, a bought
-// block in these tests comes cleared, so the money checks below stay about what they test.
+// The map's blocks are real and most have buildings on them. To keep the money checks simple, a bought
+// block in these tests comes cleared, so the checks below stay about what they test.
 function build(state, id, type, choice) {
   const result = buildOnLot(state, id, type, choice);
   assert.equal(result.ok, true, result.reason);
@@ -218,7 +218,7 @@ test('loans come in sizes the bank underwrites; three months below zero means fo
   assert.equal(state.finance.history.length, 3);
 });
 
-test('every sixth month an inspection fines a run-down tower; three fails close the company', () => {
+test('every sixth month an inspection fines a run-down tower; three fails close that tower, not the company', () => {
   const state = newSandbox();
   compactTower(state, 'seaholm', ['apartments']);
   state.cash = 1e7;
@@ -228,7 +228,8 @@ test('every sixth month an inspection fines a run-down tower; three fails close 
     tick(state, MONTH_SECONDS * 6);
     assert.equal(ops.fails, n);
   }
-  assert.equal(state.over.reason, 'inspections');
+  assert.equal(ops.closed, true);
+  assert.equal(state.over, null);
 });
 
 test('Alpha 0.2 and 0.3 saves keep their towers, and each old lease becomes a tenant', () => {

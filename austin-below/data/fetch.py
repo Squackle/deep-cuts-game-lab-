@@ -1,12 +1,21 @@
-"""Fetches downtown Austin from OpenStreetMap (Overpass) for Austin Below's map.
+"""Fetches a downtown from OpenStreetMap (Overpass) for Austin Below's maps.
 
-Writes data/osm.json.gz. Map data © OpenStreetMap contributors, ODbL.
+python fetch.py [city ...]  (default: austin). Writes data/osm.json.gz for Austin and
+data/osm-<city>.json.gz for the others. Map data © OpenStreetMap contributors, ODbL.
 Run by .github/workflows/austin-below-map.yml; the game never calls Overpass.
 """
 import gzip, json, os, sys, time, urllib.parse, urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-BBOX = (30.2420, -97.7600, 30.2960, -97.7200)  # south, west, north, east
+BBOXES = {  # south, west, north, east
+    'austin': (30.2420, -97.7600, 30.2960, -97.7200),
+    'houston': (29.7430, -95.3800, 29.7700, -95.3520),
+    'dallas': (32.7680, -96.8140, 32.7930, -96.7830),
+}
+
+
+def raw_path(city):
+    return os.path.join(HERE, 'osm.json.gz' if city == 'austin' else 'osm-%s.json.gz' % city)
 ENDPOINTS = ['https://overpass-api.de/api/interpreter',
              'https://overpass.private.coffee/api/interpreter',
              'https://maps.mail.ru/osm/tools/overpass/api/interpreter']
@@ -21,12 +30,13 @@ QUERY = """[out:json][timeout:240];
   way["landuse"~"^(grass|recreation_ground|village_green|construction|education|religious|cemetery)$"]({b});
   way["amenity"~"^(parking|university|college)$"]({b}); relation["amenity"~"^(parking|university|college)$"]({b});
   way["man_made"="bridge"]({b});
+  way["railway"~"^(light_rail|tram|rail|subway)$"]({b});
 );
 out geom;"""
 
 
-def fetch():
-    b = ','.join(str(v) for v in BBOX)
+def fetch(city):
+    b = ','.join(str(v) for v in BBOXES[city])
     data = urllib.parse.urlencode({'data': QUERY.format(b=b)}).encode()
     last = None
     for attempt in range(6):
@@ -48,6 +58,7 @@ def fetch():
 
 
 if __name__ == '__main__':
-    raw = fetch()
-    with gzip.open(os.path.join(HERE, 'osm.json.gz'), 'wt', encoding='utf-8') as f:
-        json.dump(raw, f, separators=(',', ':'))
+    for city in sys.argv[1:] or ['austin']:
+        raw = fetch(city)
+        with gzip.open(raw_path(city), 'wt', encoding='utf-8') as f:
+            json.dump(raw, f, separators=(',', ':'))

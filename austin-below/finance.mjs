@@ -34,16 +34,12 @@ export function newFinance() {
 }
 
 const spread = state => (70 - state.finance.credit) * .0004;
-const shockOf = state => {
-  const mode = state.mode ?? {};
-  return mode.rateBump && state.month >= (mode.startMonth ?? 1) + mode.bumpFrom ? mode.rateBump : 0;
-};
 
 // Monthly interest on a floating loan (or a new one at today's terms). Fixed loans keep the rate they were signed at.
 export function interestRate(state, loan = null) {
   if (loan?.fixed) return loan.fixed / 12;
   const base = productOf(loan)?.rate ?? LOANS.build.rate;
-  return Math.max(.002, (base + spread(state) + (loan?.penalty ?? 0)) / 12 + rateCycle(state) + shockOf(state));
+  return Math.max(.002, (base + spread(state) + (loan?.penalty ?? 0)) / 12 + rateCycle(state));
 }
 
 export const loansOf = state => state.loans ?? [];
@@ -140,7 +136,7 @@ function newLoan(state, kind, amount = null) {
   const product = kind === 'refi' ? REFI : LOANS[kind];
   const loan = { id: `loan-${state.month}-${kind}-${loansOf(state).length}`, kind, balance: amount ?? product.amount, taken: state.month,
     due: state.month + product.months, amort: product.amort };
-  if (product.fixed) loan.fixed = Math.round((product.rate + spread(state) + rateCycle(state) * 12 + shockOf(state) * 12) * 10000) / 10000;
+  if (product.fixed) loan.fixed = Math.round((product.rate + spread(state) + rateCycle(state) * 12) * 10000) / 10000;
   return loan;
 }
 
@@ -235,7 +231,7 @@ export function settleFinance(state, statement, news, book = null) {
 // Largest refinance one tower supports: 65% of its value, and payments its own rent covers 1.2×.
 export function refiSize(state, tower) {
   if (!tower?.value || tower.noi <= 0) return 0;
-  const rate = (REFI.rate + spread(state)) / 12 + rateCycle(state) + shockOf(state);
+  const rate = (REFI.rate + spread(state)) / 12 + rateCycle(state);
   const constant = rate / (1 - (1 + rate) ** -REFI.amort);
   const byRent = tower.noi / REFI.dscr / constant;
   return Math.floor(Math.min(REFI.ltv * tower.value, byRent) / 5000) * 5000;

@@ -1,6 +1,6 @@
-import { COLORS, FLOORS, FOOTPRINTS, HEIGHT, LOT, NEIGHBORHOODS, WIDTH, coord, liftFloors, parcelAt } from './districts.mjs';
+import { COLORS, FLOORS, FOOTPRINTS, HEIGHT, LOT, MAP, NEIGHBORHOODS, PARCELS, WIDTH, coord, liftFloors, parcelAt } from './districts.mjs';
 import { addStop, borrowLoan, buildBridge, buildOnLot, connectTrack, ledger, partnerDeal, portfolio, quotePartnerDeal, quoteSell, refiQuote, refinance, sellLot, worth,
-  loadSandbox, newSandbox, newScenario, orthogonal, parsePlatform, platformFor, platformKey, quoteAddStop, quoteBridge, quoteBuild, quoteRemoveStop, quoteTrack, railPath,
+  AGENCY, STATION_DEAL, stationSpend, loadSandbox, newSandbox, orthogonal, parsePlatform, platformFor, platformKey, quoteAddStop, quoteBridge, quoteBuild, quoteRemoveStop, quoteTrack, railPath,
   removeStop, siteNeedsClearing, stopOptions, tickSandbox, towerProgress, towerUse, updateProgress } from './sandbox.mjs';
 import { createMap } from './city-map.mjs';
 import { icon } from './icons.mjs';
@@ -9,30 +9,30 @@ import { floorOpens } from './construction.mjs';
 import { LOANS, PARTNER, buyout, interestRate, loansOf, partnersOf, quoteBuyout, quoteLoan, quoteRepay, repay } from './finance.mjs';
 import { TENANTS } from './tenants.mjs';
 import { BONUS_FEE_FLOORS, CORRIDOR_FLOORS, existingOf, inViewCorridor, market, marketTrend, ownedParcels, parcelsOf, removalCost } from './city.mjs';
-import { MEASURES, SCENARIOS, scenarioById } from './scenarios.mjs';
+import { MEASURES } from './measures.mjs';
+import { checkMilestones, nextMilestones, short } from './milestones.mjs';
 import { AWARDS, newAwards } from './awards.mjs';
 import { play, setSound, soundOn } from './sounds.mjs';
 import { createTowerInterface } from './tower-ui.mjs';
 import { UNITS } from './units.mjs';
-import { resetLocal } from './storage.mjs';
+import { readSettings, resetLocal, savedGame } from './storage.mjs';
+import { cityById, saveKey } from './cities.mjs';
 
 const $ = id => document.getElementById(id);
 const all = selector => [...document.querySelectorAll(selector)];
 const canvas = $('city');
 const map = createMap(canvas);
-const SAVE_KEY = 'game-lab:austin-below:sandbox-v4';
-const PRIOR_SAVE_KEYS = ['game-lab:austin-below:sandbox-v3', 'game-lab:austin-below:sandbox-v2'];
-const SCENARIO_KEY = 'game-lab:austin-below:scenario-v1';
-const CAMPAIGN_KEY = 'game-lab:austin-below:campaign';
+// boot.mjs picks the city and loads its map; each city keeps its own save.
+const CITY = globalThis.austinBelowCity ?? cityById('austin');
+const SAVE_KEY = saveKey(CITY.id);
 const AWARDS_KEY = 'game-lab:austin-below:awards';
+const store = (() => { try { return localStorage; } catch { return null; } })();
+const params = new URLSearchParams(location.search);
 const readJSON = (key, fallback) => { try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; } };
 let wiped = false;
 const writeJSON = (key, value) => { if (wiped) return; try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* Storage may be disabled. */ } };
-let campaign = readJSON(CAMPAIGN_KEY, {});
 let earned = readJSON(AWARDS_KEY, []);
-let sandboxSettings = { equity: 250000, rivals: 'normal', relaxed: false };
 let lastStars = {};
-let shownResult = false;
 const TOOLS = ['select', 'parcel', 'tower', 'station', 'track', 'bridge'];
 
 const HELP = {
@@ -43,10 +43,11 @@ const HELP = {
   track: 'Pick a platform. Tap to add bends or finish at another platform.',
   bridge: 'Pick a tower, then a facing tower to bridge.',
 };
-let state = newSandbox();
-try {
-  state = loadSandbox(localStorage.getItem(SAVE_KEY) ?? PRIOR_SAVE_KEYS.map(key => localStorage.getItem(key)).find(Boolean));
-} catch { /* Storage may be disabled. */ }
+// ?new=1 starts a new game with the menu's settings; otherwise the city's save carries on.
+const saved = params.has('new') ? null : savedGame(store, CITY.id);
+let state = saved ? loadSandbox(saved) : newSandbox(readSettings(store));
+// Milestones passed before they were kept count quietly.
+checkMilestones(state);
 let selected = null;
 let tool = 'select';
 let depth = 0;
@@ -82,6 +83,14 @@ let shownMonth = state.month;
 let toastTimer = null;
 
 for (const element of all('[data-icon]')) element.innerHTML = icon(element.dataset.icon);
+// The keyboard cursor starts on the map's own start cell, or its first named lot.
+const firstLot = LOT[Object.keys(MAP.featured ?? {}).find(id => LOT[id])] ?? PARCELS[0];
+const START = MAP.start ? { x: MAP.start[0], y: MAP.start[1] } : { x: firstLot.x, y: firstLot.y };
+$('map-place').textContent = `${CITY.name}, ${CITY.state}`;
+$('map-area').textContent = CITY.area;
+canvas.setAttribute('aria-label', canvas.getAttribute('aria-label').replace('Austin', CITY.name));
+// Only maps with a view corridor have its rule.
+$('how-corridor').hidden = !MAP.corridor;
 // Money is kept in $k: $850k, $12.5M, $340M, $1.25B.
 const money = value => {
   const size = Math.abs(Math.round(value));
@@ -134,6 +143,7 @@ function operate(id, what, option) {
     fire: 'Manager dismissed.',
     policy: option ? `Maintenance budget set to ${money(option)} per month.` : 'Manual repairs selected.',
     repair: 'Maintenance crew finished repairs.',
+    reopen: 'Repaired and reinspected · The city reopened the tower.',
   };
   tower.message(messages[what]);
   updateProgress(state);
@@ -144,7 +154,7 @@ function operate(id, what, option) {
 
 function save() {
   if (wiped) return;
-  try { localStorage.setItem(state.mode?.kind === 'scenario' ? SCENARIO_KEY : SAVE_KEY, JSON.stringify(state)); } catch { /* Continue without local storage. */ }
+  try { localStorage.setItem(SAVE_KEY, JSON.stringify(state)); } catch { /* Continue without local storage. */ }
 }
 
 function announce(message, warning = false) {
@@ -244,6 +254,7 @@ function finishBuild(id, what, option) {
     elevator: 'Station elevator opened · Faster transfers',
     escalator: 'Escalators opened on this level',
     extension: 'Platform extended · More room for boarding',
+    partner: `${AGENCY} partner · ${money(state.stations[id]?.partner?.total ?? 0)} back over ${STATION_DEAL.months} months`,
   };
   if (what === 'parcel' && state.holdings[id] && tool !== 'station') setTool('tower');
   if (what === 'platform') {
@@ -452,6 +463,17 @@ function joinControls(id) {
     .map(({ line, quote }) => control(`Add to ${line.name} Line`, 'addStop', () => joinLine(line.id, id), quote.price, quote.reason, COLORS[line.id]));
 }
 
+// The transit agency's deal for a station in your own tower: its cost share and the city's and
+// state's help around it, in one line.
+function partnerControl(id) {
+  const station = state.stations[id];
+  if (station?.partner) {
+    const left = station.partner.total - station.partner.paid;
+    return { ...control(`${AGENCY} partner · ${left ? money(left) + ' to come' : 'paid'} · permits −40% · hookups −50% · tax kept 75% within ${STATION_DEAL.reach} blocks`, 'bank', () => {}), active: true };
+  }
+  return buildControl(id, 'partner', `Partner with ${AGENCY} · ${money(Math.round(stationSpend(state, id) * STATION_DEAL.share))} back over a year · faster permits · cheaper hookups · more tax kept`, 'bank');
+}
+
 function buildControl(id, type, name, glyph, option = null) {
   const quote = quoteBuild(state, id, type, option);
   return control(name, glyph, () => finishBuild(id, type, option), quote.price, quote.reason);
@@ -498,6 +520,7 @@ function actionsFor(id) {
       buildControl(id, 'parking', 'Build station parking', 'parking'),
       buildControl(id, 'canopy', 'Build covered entrance', 'canopy'),
       buildControl(id, 'elevator', 'Build station elevator', 'lift'),
+      partnerControl(id),
     ];
     const level = station.levels[depth];
     if (!level) return [buildControl(id, 'concourse', `Build B${depth} concourse`, 'concourse', { depth }), ...joinControls(id)];
@@ -648,8 +671,8 @@ function update() {
   showNews();
   checkStars();
   checkAwards();
+  checkGoals();
   renderGoalBar();
-  showResult();
   showOver();
   const earnedMetro = !announcedProgress.metro && state.progress.metro;
   const earnedPortfolio = !announcedProgress.portfolio && state.progress.portfolio;
@@ -684,6 +707,7 @@ function renderFinance() {
   const rows = [
     ['cash', 'Rent', money(forecast.rent)], ['wrench', 'Upkeep and staff', money(-forecast.operating)],
     ...(forecast.capture ? [['station', 'Value capture', money(forecast.capture)]] : []),
+    ...(forecast.grants ? [['bank', `${AGENCY} cost share`, money(forecast.grants)]] : []),
     ...(forecast.partners ? [['people', 'Partners', money(-forecast.partners)]] : []),
     ['debt', 'Loan payment', money(-forecast.principal - forecast.interest)], ['trend', 'Month forecast', money(forecast.net)],
   ];
@@ -769,9 +793,31 @@ function monthToast(receipt) {
   toastTimer = setTimeout(() => { toast.hidden = true; }, 5200);
 }
 
+// A failed inspection or a tower the city closed stops the clock and says which tower, with a
+// button straight to it.
+function inspectionEvent(item) {
+  const dialog = $('event-dialog');
+  if (dialog.open) return;
+  const name = LOT[item.id]?.name ?? 'Your tower';
+  speed = 0;
+  press('speed', speed);
+  $('event-title').textContent = item.event === 'closed' ? `City closed ${name}` : `${name} failed inspection`;
+  $('event-facts').innerHTML = (item.event === 'closed'
+    ? [['frown', 'No rent until it reopens'], ['wrench', 'Fix and reopen in Utilities']]
+    : [['frown', `${item.fails}/3 failed`], ['wrench', `${item.condition}% condition · needs 50%`], ['calendar', `Next inspection month ${item.due}`]])
+    .concat(item.fine ? [['cash', `${money(item.fine)} fine`]] : [])
+    .map(([glyph, text]) => `<span>${icon(glyph)}${text}</span>`).join('');
+  dialog.dataset.lot = item.id;
+  dialog.returnValue = '';
+  dialog.showModal();
+  play('warn');
+}
+
 function showNews() {
   if (!state.news.length) return;
   const items = state.news.splice(0);
+  const event = items.find(item => item.event && state.holdings[item.id]);
+  if (event) inspectionEvent(event);
   const last = items.at(-1);
   const text = items.length > 1 ? `${last.text} · +${items.length - 1} more` : last.text;
   if (tower.active()) tower.message(text, last.warn);
@@ -779,63 +825,47 @@ function showNews() {
   if (items.some(item => item.warn)) play('warn');
 }
 
-const starText = count => '★'.repeat(count) + '☆'.repeat(3 - count);
-
-// The bar under the map label: a scenario's three goals and time left, or the first three steps in a new sandbox.
+// The bar above the message: the first three steps in a new game, then the next milestone on each track.
+let goalSignature = '';
 function renderGoalBar() {
   const bar = $('goal-bar');
-  let items = [];
-  if (state.mode?.kind === 'scenario') {
-    const scenario = scenarioById(state.mode.id);
-    const left = state.mode.startMonth + scenario.months - state.month;
-    items = [['calendar', `${left}`, 'Months left', false],
-      ...scenario.goals.map((item, i) => {
-        const value = MEASURES[item.measure](state);
-        const shown = ['net', 'debt', 'gain'].includes(item.measure) ? money(value) : value;
-        const target = ['net', 'debt', 'gain'].includes(item.measure) ? money(item.target) : item.target;
-        return [item.icon, state.mode.met[i] ? '✓' : `${shown}/${target}`, item.name, state.mode.met[i]];
-      })];
-  } else {
-    const owned = Object.values(state.holdings);
-    const steps = [['parcel', owned.length > 0, 'Buy a lot'], ['tower', owned.some(property => property.footprint), 'Build a tower'],
-      ['key', MEASURES.leased(state) > 0, 'Sign a tenant']];
-    if (steps.every(step => step[1])) items = [];
-    else items = steps.map(([glyph, done, name]) => [glyph, done ? '✓' : '', name, done]);
-  }
+  const owned = Object.values(state.holdings);
+  const steps = [['parcel', owned.length > 0, 'Buy a lot'], ['tower', owned.some(property => property.footprint), 'Build a tower'],
+    ['key', MEASURES.leased(state) > 0, 'Sign a tenant']];
+  const items = !steps.every(step => step[1]) ? steps.map(([glyph, done, name]) => [glyph, done ? '✓' : '', name, done]) :
+    nextMilestones(state).map(({ track, value, target }) => [track.icon, `${short(value, track.money)}/${short(target, track.money)}`, track.name, false]);
   const html = items.map(([glyph, value, name, done]) =>
     `<span class="${done ? 'done' : ''}" title="${name}" aria-label="${name}${value ? ' ' + value : ''}">${icon(glyph)}${value ? `<b>${value}</b>` : ''}</span>`).join('');
-  if (bar.innerHTML !== html) bar.innerHTML = html;
+  if (goalSignature !== html) bar.innerHTML = goalSignature = html;
   bar.hidden = !items.length;
 }
 
+// A milestone reached flashes once; the game carries on.
+function checkGoals() {
+  const fresh = checkMilestones(state);
+  if (!fresh.length) return;
+  flash(fresh.map(({ track, target }) => `${icon(track.icon)}${short(target, track.money)}`).join(''),
+    `Milestone: ${fresh.map(({ track, target }) => `${track.name} ${short(target, track.money)}`).join(', ')}`);
+  play('star');
+  save();
+}
+
 function renderMenu() {
-  const scenarios = SCENARIOS.map((scenario, i) => {
-    const best = campaign[scenario.id] ?? 0;
-    const active = state.mode?.kind === 'scenario' && state.mode.id === scenario.id && !state.result;
-    return `<button type="button" class="scenario${active ? ' active' : ''}" data-scenario="${scenario.id}" aria-label="${i + 1}. ${scenario.name}, ${best} of 3 stars${active ? ', in progress' : ''}" title="${scenario.name} · ${scenario.months} months">${icon(scenario.icon)}<span>${i + 1}</span><b>${starText(best)}</b></button>`;
-  }).join('');
-  const choice = (key, value, label, glyph = '') => `<button type="button" class="chip${sandboxSettings[key] === value ? ' on' : ''}" data-setting="${key}" data-value="${value}" aria-pressed="${sandboxSettings[key] === value}">${glyph ? icon(glyph) : ''}${label}</button>`;
+  const got = AWARDS.filter(award => earned.includes(award.id)).length;
   const awards = AWARDS.map(award => `<span class="${earned.includes(award.id) ? 'got' : ''}" title="${award.name}" aria-label="${award.name}${earned.includes(award.id) ? ', earned' : ''}">${icon(award.icon)}</span>`).join('');
-  const resume = state.mode?.kind === 'scenario'
-    ? `<button type="button" class="chip" data-resume="sandbox">${icon('back')}Sandbox</button>`
-    : localStorage.getItem(SCENARIO_KEY) ? `<button type="button" class="chip" data-resume="scenario">${icon('play')}Scenario</button>` : '';
+  $('how-equity').textContent = money(state.mode?.equity ?? 250000);
   $('menu').innerHTML =
-    `<h3>${icon('star')} Campaign <small>${Object.values(campaign).reduce((sum, stars) => sum + stars, 0)}/30</small></h3><div class="scenarios">${scenarios}</div>` +
-    `<h3>${icon('cutaway')} Sandbox</h3><div class="settings">` +
-      `<div>${icon('cash')}${choice('equity', 150000, '$150M')}${choice('equity', 250000, '$250M')}${choice('equity', 400000, '$400M')}</div>` +
-      `<div>${icon('demolish')}${choice('rivals', 'off', 'No rivals')}${choice('rivals', 'normal', 'Rivals')}${choice('rivals', 'many', 'Many')}</div>` +
-      `<div>${icon('smile')}${choice('relaxed', false, 'Bank can foreclose')}${choice('relaxed', true, 'Relaxed')}</div>` +
-      `<div><button type="button" class="chip start" id="restart">${icon('plus')}New sandbox</button>${resume}</div></div>` +
-    `<h3>${icon('trophy')} Awards <small>${earned.length}/${AWARDS.length}</small></h3><div class="awards">${awards}</div>` +
-    `<div class="settings"><div><button type="button" class="chip${soundOn() ? ' on' : ''}" id="sound" aria-pressed="${soundOn()}">${icon('sound')}Sound</button>` +
-      `<button type="button" class="chip wipe" id="wipe" title="Reset local save">${icon('trash')}Reset</button></div></div>`;
+    `<div class="settings"><div><button type="button" class="chip" id="home">${icon('grid')}Cities</button>` +
+      `<button type="button" class="chip${soundOn() ? ' on' : ''}" id="sound" aria-pressed="${soundOn()}">${icon('sound')}Sound</button>` +
+      `<button type="button" class="chip start" id="restart">${icon('plus')}New game</button>` +
+      `<button type="button" class="chip wipe" id="wipe" title="Reset local save">${icon('trash')}Reset</button></div></div>` +
+    `<h3 aria-label="Awards ${got} of ${AWARDS.length}">${icon('trophy')}<small>${got}/${AWARDS.length}</small></h3><div class="awards">${awards}</div>`;
 }
 
 function startGame(next) {
   state = next;
   announcedProgress = { ...state.progress };
   shownMonth = state.month;
-  shownResult = false;
   lastStars = {};
   $('month-toast').hidden = true;
   tower.close();
@@ -845,30 +875,9 @@ function startGame(next) {
   setTool('select');
   setDepth(0, { quiet: true });
   map.reset();
-  if (state.mode?.kind === 'scenario') {
-    const scenario = scenarioById(state.mode.id);
-    announce(`${scenario.name} · ${scenario.months} months`);
-  } else announce('Choose a parcel for your first tower.');
+  announce('Choose a parcel for your first tower.');
   save();
   update();
-}
-
-function showResult() {
-  if (!state.result || shownResult) return;
-  shownResult = true;
-  const scenario = scenarioById(state.result.id);
-  const best = Math.max(campaign[scenario.id] ?? 0, state.result.stars);
-  campaign = { ...campaign, [scenario.id]: best };
-  writeJSON(CAMPAIGN_KEY, campaign);
-  $('result-title').textContent = state.over ? (state.over.reason === 'inspections' ? 'The city closed your tower' : 'The bank foreclosed') : scenario.name;
-  $('result-stars').textContent = starText(state.result.stars);
-  $('result-stars').setAttribute('aria-label', `${state.result.stars} of 3 stars`);
-  $('result-goals').innerHTML = scenario.goals.map((item, i) =>
-    `<span class="${state.mode.met[i] ? 'done' : ''}">${icon(item.icon)}${item.name}${icon(state.mode.met[i] ? 'check' : 'close')}</span>`).join('');
-  const index = SCENARIOS.indexOf(scenario);
-  $('result-next').hidden = index === SCENARIOS.length - 1;
-  if (state.result.stars) play('star');
-  $('result-dialog').showModal();
 }
 
 let flashTimer = null;
@@ -883,7 +892,6 @@ function flash(html, label) {
 
 function checkAwards() {
   const fresh = newAwards(state, earned);
-  if (SCENARIOS.every(item => (campaign[item.id] ?? 0) > 0) && !earned.includes('campaign')) fresh.push(AWARDS.find(award => award.id === 'campaign'));
   if (!fresh.length) return;
   earned = [...earned, ...fresh.map(award => award.id)];
   writeJSON(AWARDS_KEY, earned);
@@ -904,7 +912,7 @@ function checkStars() {
 }
 
 function showOver() {
-  if (!state.over || state.mode?.kind === 'scenario' || $('over-dialog').open) return;
+  if (!state.over || $('over-dialog').open) return;
   const towers = Object.values(state.holdings).filter(property => property.footprint);
   const best = towers.reduce((top, property) => Math.max(top, property.operations.stars ?? 0), 0);
   $('over-title').textContent = state.over.reason === 'inspections' ? 'The city closed your tower' : 'The bank foreclosed';
@@ -990,6 +998,10 @@ for (const button of all('[data-speed]')) button.addEventListener('click', () =>
 });
 for (const id of ['finance', 'loan']) $(id).addEventListener('click', showFinance);
 $('over-dialog').addEventListener('close', () => {
+  if ($('over-dialog').returnValue === 'home') {
+    goHome();
+    return;
+  }
   $('restart-dialog').returnValue = 'reset';
   $('restart-dialog').dispatchEvent(new Event('close'));
 });
@@ -999,6 +1011,12 @@ $('xray').addEventListener('click', () => {
   $('xray').setAttribute('aria-pressed', String(xray));
   announce(xray ? 'Other track levels are visible as dashed lines.' : 'Only the selected track level is visible.');
 });
+// Back to the main menu, saving first.
+function goHome() {
+  save();
+  location.assign(location.pathname);
+}
+
 $('help').addEventListener('click', () => {
   renderMenu();
   $('help-dialog').showModal();
@@ -1006,23 +1024,13 @@ $('help').addEventListener('click', () => {
 $('menu').addEventListener('click', event => {
   const target = event.target.closest('button');
   if (!target) return;
-  if (target.dataset.scenario) {
-    $('help-dialog').close();
-    startGame(newScenario(target.dataset.scenario));
+  if (target.id === 'home') {
+    goHome();
     return;
   }
-  if (target.dataset.setting) {
-    const { setting, value } = target.dataset;
-    sandboxSettings = { ...sandboxSettings, [setting]: setting === 'equity' ? Number(value) : setting === 'relaxed' ? value === 'true' : value };
-  } else if (target.id === 'sound') {
+  if (target.id === 'sound') {
     setSound(!soundOn());
     play('lease');
-  } else if (target.dataset.resume) {
-    save();
-    const raw = target.dataset.resume === 'scenario' ? localStorage.getItem(SCENARIO_KEY) : localStorage.getItem(SAVE_KEY);
-    $('help-dialog').close();
-    startGame(raw ? loadSandbox(raw) : newSandbox());
-    return;
   } else if (target.id === 'wipe') {
     $('help-dialog').close();
     $('wipe-dialog').returnValue = 'cancel';
@@ -1036,14 +1044,6 @@ $('menu').addEventListener('click', event => {
   }
   renderMenu();
 });
-$('result-dialog').addEventListener('close', () => {
-  const index = SCENARIOS.findIndex(item => item.id === state.result?.id);
-  if ($('result-dialog').returnValue === 'next' && index >= 0 && index < SCENARIOS.length - 1) startGame(newScenario(SCENARIOS[index + 1].id));
-  else {
-    renderMenu();
-    $('help-dialog').showModal();
-  }
-});
 $('wipe-dialog').addEventListener('close', () => {
   if ($('wipe-dialog').returnValue !== 'wipe') {
     renderMenu();
@@ -1054,9 +1054,15 @@ $('wipe-dialog').addEventListener('close', () => {
   try { resetLocal(localStorage); } catch { /* Storage may be disabled. */ }
   location.replace(location.pathname);
 });
+$('event-dialog').addEventListener('close', () => {
+  const id = $('event-dialog').dataset.lot;
+  if ($('event-dialog').returnValue !== 'go' || !state.holdings[id]?.footprint) return;
+  openTower(id);
+  tower.openPanel('services');
+});
 $('restart-dialog').addEventListener('close', () => {
   if ($('restart-dialog').returnValue !== 'reset') return;
-  startGame(newSandbox(sandboxSettings));
+  startGame(newSandbox(readSettings(store)));
 });
 
 const at = event => {
@@ -1166,7 +1172,7 @@ document.addEventListener('keydown', event => {
   const shift = { arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, -1], arrowdown: [0, 1] }[key];
   if (shift || key === 'enter' || key === ' ') {
     event.preventDefault();
-    keyboard ??= { x: LOT.congress.x, y: LOT.congress.y };
+    keyboard ??= { ...START };
     if (shift) {
       // Arrows move the same way on screen whichever way the map is turned.
       const [dx, dy] = [shift, [-shift[1], shift[0]], [-shift[0], -shift[1]], [shift[1], -shift[0]]][map.camera.quarter];
@@ -1211,7 +1217,13 @@ updateProgress(state);
 // Phones start closer in, by as much as the map has grown past its first 17 x 28 blocks.
 if (matchMedia('(max-width: 600px)').matches) map.camera.zoom = 1.55 * (WIDTH + HEIGHT) / 45;
 update();
+// A new game is saved at once, so a reload carries it on rather than starting again.
+if (params.has('new')) {
+  save();
+  params.delete('new');
+  history.replaceState(null, '', `${location.pathname}?${params}`);
+}
 // ?tower=<lot> opens one of your towers straight away, for links and tests.
-const askedTower = new URLSearchParams(location.search).get('tower');
+const askedTower = params.get('tower');
 if (askedTower && state.holdings[askedTower]?.footprint) openTower(askedTower);
 requestAnimationFrame(frame);

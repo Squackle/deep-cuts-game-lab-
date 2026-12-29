@@ -1,4 +1,5 @@
 import { COLORS, FOOTPRINTS } from './districts.mjs';
+import { LIVERY } from './livery.mjs';
 import { hourOf, rushOf } from './tower-ops.mjs';
 import { freeRuns, wings } from './units.mjs';
 import { createPeople } from './tower-people.mjs';
@@ -252,8 +253,11 @@ export function createTowerScene(canvas, options = {}) {
     g.fillRect(W * .02, -H * .26, W * .96, H * .06);
   }
 
+  // An electric city bus in the agency's colours: body, a light front section, a band sweeping
+  // down the side, dark glass, a bike rack on the nose (the right end faces forward).
   function busSprite(g, L, H) {
-    g.fillStyle = '#5f9c95';
+    const bus = LIVERY.bus;
+    g.fillStyle = bus.body;
     g.beginPath();
     g.moveTo(L * .01, -H * .12);
     g.lineTo(L * .01, -H * .9);
@@ -263,17 +267,40 @@ export function createTowerScene(canvas, options = {}) {
     g.lineTo(L * .995, -H * .12);
     g.closePath();
     g.fill();
-    g.fillStyle = '#e9dfc2';
-    g.fillRect(L * .01, -H * .34, L * .985, H * .08);
-    g.fillStyle = '#2a3c44';
-    for (let x = L * .05; x < L * .9; x += L * .105) g.fillRect(x, -H * .86, L * .085, H * .36);
-    g.fillRect(L * .925, -H * .88, L * .06, H * .5);
-    g.fillStyle = '#3f6e69';
-    g.fillRect(L * .17, -H * .86, L * .06, H * .72);
-    g.fillRect(L * .62, -H * .86, L * .06, H * .72);
+    g.save();
+    g.clip();
+    g.fillStyle = bus.front;
+    g.beginPath();
+    g.moveTo(L * .74, -H * .12);
+    g.lineTo(L * .82, -H);
+    g.lineTo(L, -H);
+    g.lineTo(L, -H * .12);
+    g.closePath();
+    g.fill();
+    g.fillStyle = bus.band;
+    g.beginPath();
+    g.moveTo(L * .5, -H * .12);
+    g.lineTo(L * .62, -H * .5);
+    g.lineTo(L * .72, -H * .5);
+    g.lineTo(L * .64, -H * .12);
+    g.closePath();
+    g.fill();
+    g.fillStyle = bus.trim;
+    g.fillRect(0, -H * .3, L * .52, H * .05);
+    g.restore();
+    g.fillStyle = '#16232a';
+    g.fillRect(L * .04, -H * .88, L * .72, H * .38);
+    g.fillRect(L * .9, -H * .92, L * .085, H * .66);
+    g.fillStyle = '#2c4450';
+    for (let x = L * .14; x < L * .74; x += L * .15) g.fillRect(x, -H * .88, L * .012, H * .38);
+    g.fillStyle = '#41545c';
+    g.fillRect(L * .79, -H * .86, L * .07, H * .72);
+    g.strokeStyle = '#8d979b';
+    g.lineWidth = Math.max(1, H * .05);
+    g.strokeRect(L * .995, -H * .42, L * .02, H * .2);
     g.fillStyle = '#f6e3b0';
-    g.fillRect(L * .975, -H * .26, L * .02, H * .08);
-    for (const cx of [L * .16, L * .8]) {
+    g.fillRect(L * .975, -H * .24, L * .02, H * .07);
+    for (const cx of [L * .2, L * .82]) {
       g.fillStyle = '#1d2629';
       g.beginPath();
       g.arc(cx, -H * .12, H * .13, 0, Math.PI * 2);
@@ -787,6 +814,8 @@ export function createTowerScene(canvas, options = {}) {
     rect(x + fH * .29, feet - fH * .08, fH * .03, fH * .08, '#55443a');
   }
 
+  // A long low-floor light rail train in the agency's livery: a rounded silver nose with a dark
+  // windscreen at each end, a stripe low on the body, and the line's own colour along the roof.
   function trainSide(train, info, feet, color) {
     const { fH } = geo;
     const H = fH * .9;
@@ -794,34 +823,53 @@ export function createTowerScene(canvas, options = {}) {
       const x = train.x + c * (info.carLen + info.gap);
       if (x > geo.sxB || x + info.carLen < geo.sxA) continue;
       const y = feet - H + fH * .08;
+      const first = c === 0;
+      const last = c === info.cars - 1;
       const r = fH * .14;
-      ctx.beginPath();
-      ctx.moveTo(x + (c === 0 ? r * 2 : 0), y);
-      ctx.lineTo(x + info.carLen - (c === info.cars - 1 ? r * 2 : 0), y);
-      ctx.quadraticCurveTo(x + info.carLen, y, x + info.carLen, y + r * 2);
-      ctx.lineTo(x + info.carLen, feet + fH * .1);
-      ctx.lineTo(x, feet + fH * .1);
-      ctx.lineTo(x, y + r * 2);
-      ctx.quadraticCurveTo(x, y, x + r * 2, y);
-      ctx.closePath();
-      ctx.fillStyle = color;
+      const nose = fH * .5;
+      const body = () => {
+        ctx.beginPath();
+        ctx.moveTo(x + (first ? nose : 0), y);
+        ctx.lineTo(x + info.carLen - (last ? nose : 0), y);
+        if (last) ctx.quadraticCurveTo(x + info.carLen, y, x + info.carLen, y + H * .55);
+        else ctx.lineTo(x + info.carLen, y);
+        ctx.lineTo(x + info.carLen, feet + fH * .1);
+        ctx.lineTo(x, feet + fH * .1);
+        if (first) {
+          ctx.lineTo(x, y + H * .55);
+          ctx.quadraticCurveTo(x, y, x + nose, y);
+        } else ctx.lineTo(x, y);
+        ctx.closePath();
+      };
+      body();
+      ctx.fillStyle = LIVERY.body;
       ctx.fill();
-      rect(x, y, info.carLen, fH * .06, '#00000022');
-      rect(x + fH * .1, y + H * .2, info.carLen - fH * .2, H * .32, '#2a3c44');
-      rect(x, feet - fH * .18, info.carLen, fH * .05, '#00000026');
-      for (const off of [.2, .5, .8]) {
+      ctx.save();
+      body();
+      ctx.clip();
+      if (first) rect(x, y, nose * 1.3, feet - y + fH * .1, LIVERY.nose);
+      if (last) rect(x + info.carLen - nose * 1.3, y, nose * 1.3, feet - y + fH * .1, LIVERY.nose);
+      if (first) rect(x, y + H * .1, nose * .9, H * .42, LIVERY.glass);
+      if (last) rect(x + info.carLen - nose * .9, y + H * .1, nose * .9, H * .42, LIVERY.glass);
+      ctx.restore();
+      rect(x + (first ? nose : 0), y, info.carLen - (first ? nose : 0) - (last ? nose : 0), fH * .07, color);
+      rect(x + (first ? nose * 1.3 : fH * .06), y + H * .2, info.carLen - (first ? nose * 1.3 : fH * .06) - (last ? nose * 1.3 : fH * .06), H * .32, LIVERY.glass);
+      if (LIVERY.band) rect(x, feet - fH * .3, info.carLen, fH * .06, LIVERY.band);
+      rect(x, feet - fH * .22, info.carLen, fH * .045, LIVERY.accent);
+      rect(x, feet - fH * .12, info.carLen, fH * .04, '#00000026');
+      for (const off of [.3, .7]) {
         const dx = x + off * info.carLen;
         const dw = fH * .34;
         const open = train.doors * dw * .48;
         rect(dx - dw / 2 - 1, y + H * .12, dw + 2, feet - y - H * .12, '#00000030');
         if (open > 0) rect(dx - open, y + H * .14, open * 2, feet - y - H * .14, '#1d2a2d');
-        rect(dx - dw / 2 - open, y + H * .14, dw / 2, feet - y - H * .14, mix(color, '#2a3c44', .18));
-        rect(dx + open, y + H * .14, dw / 2, feet - y - H * .14, mix(color, '#2a3c44', .18));
-        rect(dx - dw / 2 - open + 2, y + H * .22, dw / 2 - 4, H * .22, '#2a3c44');
-        rect(dx + open + 2, y + H * .22, dw / 2 - 4, H * .22, '#2a3c44');
+        rect(dx - dw / 2 - open, y + H * .14, dw / 2, feet - y - H * .14, LIVERY.shade);
+        rect(dx + open, y + H * .14, dw / 2, feet - y - H * .14, LIVERY.shade);
+        rect(dx - dw / 2 - open + 2, y + H * .22, dw / 2 - 4, H * .3, LIVERY.glass);
+        rect(dx + open + 2, y + H * .22, dw / 2 - 4, H * .3, LIVERY.glass);
       }
-      if (c === 0) rect(x + fH * .04, feet - fH * .38, fH * .06, fH * .05, '#f6e3b0');
-      if (c === info.cars - 1) rect(x + info.carLen - fH * .1, feet - fH * .38, fH * .06, fH * .05, '#d4604a');
+      if (first) rect(x + fH * .04, feet - fH * .36, fH * .07, fH * .05, '#f6e3b0');
+      if (last) rect(x + info.carLen - fH * .11, feet - fH * .36, fH * .07, fH * .05, '#d4604a');
     }
   }
 
@@ -1208,9 +1256,9 @@ export function createTowerScene(canvas, options = {}) {
       const sh = fH * .34;
       ctx.beginPath();
       ctx.roundRect ? ctx.roundRect(sx - sw / 2, sy, sw, sh, fH * .06) : ctx.rect(sx - sw / 2, sy, sw, sh);
-      ctx.fillStyle = '#1f4a4c';
+      ctx.fillStyle = LIVERY.sign;
       ctx.fill();
-      ctx.strokeStyle = '#d6f2b6';
+      ctx.strokeStyle = '#ffffff';
       ctx.lineWidth = Math.max(1.5, fH * .045);
       ctx.lineJoin = 'round';
       ctx.beginPath();

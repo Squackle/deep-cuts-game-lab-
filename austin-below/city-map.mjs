@@ -2,6 +2,7 @@ import { mainKind } from './units.mjs';
 import { CIVIC, COLORS, FLOORS, FLOOR_Z, FOOTPRINTS, HEIGHT, LOT, MAP, NEIGHBORHOODS, PARCELS, WIDTH,
   cityNoise, coord, parcelAt } from './districts.mjs';
 import { existingOf, landPrice } from './city.mjs';
+import { LIVERY } from './livery.mjs';
 import { personPose, platformKey, siteNeedsClearing, towerUse, trainPose } from './sandbox.mjs';
 import { CURB, CURB_DRIVES, INTERSECTIONS, ROAD_SEGMENTS, ROAD_WIDTH, SIDEWALK, STATION_BOX,
   carPose, garageDrives, lotWindow, onStreet, parkingBays } from './streets.mjs';
@@ -10,8 +11,11 @@ const TILE_X = 40;
 const TILE_Y = 19;
 const DEPTH = 20;
 const FOREST = ['#598169', '#779575', '#496e58'];
-const [CAP_X, CAP_Y] = MAP.capitol;
-const campusTower = { x: MAP.ut[0] - .3, y: MAP.ut[1] - .18, w: .6, d: .36, h: 12, kind: 'ut' };
+// Austin's Capitol and UT Tower are drawn by hand; other cities have neither.
+const HAS_CAPITOL = Boolean(MAP.capitol);
+const [CAP_X, CAP_Y] = MAP.capitol ?? [-99, -99];
+const campusTower = MAP.ut ? { x: MAP.ut[0] - .3, y: MAP.ut[1] - .18, w: .6, d: .36, h: 12, kind: 'ut' } : null;
+const RAIL = (MAP.rail ?? []).map(flat => polygonPointsOf(flat));
 // Real buildings: top, lit side, shaded side, and window glow for each kind of use.
 const KIND_COLORS = {
   tower: ['#7e9097', '#3f5e6b', '#557079', '#b8d2d6a0'], office: ['#87a0ad', '#44606f', '#5a7886', '#c3e2eba0'],
@@ -21,6 +25,7 @@ const KIND_COLORS = {
   garage: ['#8d9393', '#5a6264', '#6e7678', '#cfd6c460'], works: ['#868b7c', '#53594f', '#676d61', '#d9d2b060'],
   crane: ['#c4ae7e', '#7d6e4c', '#988660', '#f0d58a70'],
 };
+function polygonPointsOf(flat) { return Array.from({ length: flat.length / 2 }, (_, i) => ({ x: flat[i * 2], y: flat[i * 2 + 1] })); }
 const polygonPoints = flat => Array.from({ length: flat.length / 2 }, (_, i) => ({ x: flat[i * 2], y: flat[i * 2 + 1] }));
 const CELL_AT = new Map(MAP.cells.map(cell => [`${cell.x}:${cell.y}`, cell]));
 // Extra height (map units) of an iconic tower's crown when the map data gives none.
@@ -387,6 +392,12 @@ export function createMap(canvas) {
     const walks = GROUNDS ? GROUNDS.walks ?? [] : capitolWalk();
     for (const flat of walks) line(polygonPoints(flat).map(p => project(p.x, p.y, 1.5)), '#a69a7b', walk + Math.max(1, s));
     for (const flat of walks) line(polygonPoints(flat).map(p => project(p.x, p.y, 1.55)), '#e3d6b2', walk);
+    // The city's own light rail at street level (Houston's METRORail, Dallas's DART).
+    for (const track of RAIL) {
+      const points = track.map(p => project(p.x, p.y, 1.6));
+      line(points, '#4c5b61', Math.max(1.6, .07 * TILE_X * s));
+      line(points, '#b7c3c6', Math.max(.6, .018 * TILE_X * s));
+    }
     // Shade under the I-35 deck.
     for (const road of HIGHWAY) {
       if ((road.z ?? 9) < 2) continue;
@@ -397,7 +408,7 @@ export function createMap(canvas) {
   // Until the map data has the Capitol grounds, the Great Walk runs from 11th St to the south steps.
   function capitolWalk() {
     const row = MAP.rows.indexOf('11th');
-    return row > CAP_Y ? [[CAP_X, CAPITOL_BOX.y1 + .02, CAP_X, row - CURB]] : [];
+    return HAS_CAPITOL && row > CAP_Y ? [[CAP_X, CAPITOL_BOX.y1 + .02, CAP_X, row - CURB]] : [];
   }
 
   // Walkways for people only: pale pavers with a darker edge, no lanes, no cars.
@@ -579,9 +590,9 @@ export function createMap(canvas) {
     for (const item of TREES) {
       if (inFrame(item.x, item.y, 20)) list.push(treeSprite(item));
     }
-    if (inFrame(CAP_X, CAP_Y, 60)) list.push(...capitolSprites());
-    const { x, y, w, d, h } = campusTower;
-    if (inFrame(x, y, h + 30)) {
+    if (HAS_CAPITOL && inFrame(CAP_X, CAP_Y, 60)) list.push(...capitolSprites());
+    if (campusTower && inFrame(campusTower.x, campusTower.y, campusTower.h + 30)) {
+      const { x, y, w, d, h } = campusTower;
       list.push(sprite([{ x, y }, { x: x + w, y }, { x: x + w, y: y + d }, { x, y: y + d }], 0, h + 30, () => backgroundBuilding(campusTower)));
     }
     for (const road of HIGHWAY) list.push(...deckSprites(road.pts, road.w ?? .5, road.z ?? 9, 'highway', road.lanes ?? 6));
@@ -1239,13 +1250,15 @@ export function createMap(canvas) {
       slab(x + .015, y, .19, .26, 14.1, '#639c96', '#d0e5be80');
     }
     if (station.elevator) {
-      block(x - .24, y + .08, .18, .22, 2, 15, ['#c9d5ad', '#517b89', '#82aeaa'], '#d4e2c798');
-      block(x - .25, y + .06, .21, .26, 15, 17, ['#c6daba', '#72948a', '#91ac94']);
+      // A glass elevator headhouse, as the downtown station plans draw them.
+      block(x - .24, y + .08, .18, .22, 2, 15, ['#d8ecf0', '#6f9fb4', '#9cc6d4'], '#e8f6f8a0');
+      block(x - .25, y + .06, .21, .26, 15, 17, ['#e1ecef', '#8aa3ad', '#a9bcc3']);
       line([project(x - .17, y + .31, 4), project(x - .17, y + .31, 13)], '#b6e1d7', 1.5);
     }
+    // The station's sign: a tall pylon in the agency's colour.
     const pegX = x + .24;
-    line([project(pegX, y + .34, 3), project(pegX, y + .34, 13)], '#728f87', 1.5);
-    if (scale() >= .34) label('M', project(pegX, y + .34, 14), Math.max(8, 11 * scale()), '#d3f4b3', true);
+    block(pegX - .025, y + .32, .05, .05, 1.5, 17, [LIVERY.sign, LIVERY.sign, LIVERY.sign], '#ffffff60');
+    if (scale() >= .34) label('M', project(pegX, y + .345, 18), Math.max(8, 11 * scale()), '#ffffff', true);
     if (station.parking) {
       const { bays, along } = parkingBays(lot);
       for (const bay of bays) {
@@ -1515,10 +1528,10 @@ export function createMap(canvas) {
       const point = project(...zone.label, 7);
       if (camera.zoom < NEAR) label(zone.name, point, zoneLabelSize, zone.color, true);
     }
-    if (camera.zoom >= NEAR) label('TEXAS CAPITOL', project(CAP_X, CAP_Y + .9, 2), zoneLabelSize, '#ecd4a7', true);
-    label('LADY BIRD LAKE', project(MAP.lakeLabel[0], MAP.lakeLabel[1], 0), frame.width < 650 ? 8 : 11, '#a7cdd1');
+    if (HAS_CAPITOL && camera.zoom >= NEAR) label('TEXAS CAPITOL', project(CAP_X, CAP_Y + .9, 2), zoneLabelSize, '#ecd4a7', true);
+    if (MAP.lake.length) label(MAP.lakeName || 'LADY BIRD LAKE', project(MAP.lakeLabel[0], MAP.lakeLabel[1], 0), frame.width < 650 ? 8 : 11, '#a7cdd1');
     if (HIGHWAY_LABEL && inFrame(HIGHWAY_LABEL.x, HIGHWAY_LABEL.y, 20)) {
-      label('I-35', project(HIGHWAY_LABEL.x, HIGHWAY_LABEL.y, HIGHWAY_LABEL.z + 9), frame.width < 650 ? 9 : 12, '#f0b49a', true);
+      label(MAP.highwayName || 'I-35', project(HIGHWAY_LABEL.x, HIGHWAY_LABEL.y, HIGHWAY_LABEL.z + 9), frame.width < 650 ? 9 : 12, '#f0b49a', true);
     }
     for (const lot of PARCELS) {
       if (state.holdings[lot.id] || !inFrame(lot.x + .5, lot.y + .5, 80)) continue;
@@ -1781,8 +1794,9 @@ export function createMap(canvas) {
         const w = alongX ? .43 : .17;
         const d = alongX ? .17 : .43;
         const car = { x: pose.x - w / 2 + (alongX ? shift : 0), y: pose.y - d / 2 + (alongX ? 0 : shift), w, d };
-        block(car.x, car.y, car.w, car.d, z + 3, z + 11, ['#e5ead1', COLORS[route.id], '#70978f'], '#f1fae8');
-        windows(car, z + 6, z + 8, '#315764', 3);
+        // The agency's livery on the sides, the line's colour on the roof.
+        block(car.x, car.y, car.w, car.d, z + 3, z + 11, [COLORS[route.id], LIVERY.body, LIVERY.shade], '#f1fae8');
+        windows(car, z + 6, z + 8, LIVERY.glass, 3);
       }
     }
     if (settings.rail?.length > 1) trackArt(settings.rail, z + 6, settings.railValid ? '#dcf9a3' : '#ffb38c', true);

@@ -1,5 +1,4 @@
-import { FOOTPRINTS } from './districts.mjs';
-import { MAP } from './map-data.mjs';
+import { FOOTPRINTS, MAP } from './districts.mjs';
 
 // Real downtown streets: each grid line is a real street, and a block-long piece of it exists
 // where the real street does (data/build.py checks OpenStreetMap). One cell is one city block.

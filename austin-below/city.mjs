@@ -20,9 +20,10 @@ const RIVAL_PLATE = 1200;
 const near = (a, b) => distance(LOT[a], LOT[b]) <= 2;
 
 // Congress Avenue south of the Capitol keeps the view open: towers on its blocks stop at 25 floors.
+// Only maps with a view corridor have the rule.
 export function inViewCorridor(id) {
   const lot = LOT[id];
-  return Boolean(lot && Math.abs(lot.x + .5 - MAP.corridor.x) <= 1 && lot.y >= MAP.corridor.from);
+  return Boolean(lot && MAP.corridor && Math.abs(lot.x + .5 - MAP.corridor.x) <= 1 && lot.y >= MAP.corridor.from);
 }
 
 export function existingOf(state, id) {
@@ -147,8 +148,8 @@ export function rivalMonth(state, news) {
   state.rivals ??= {};
   const mode = state.mode ?? {};
   if (mode.rivals === 'off') return;
-  const every = mode.rivalEvery ?? (mode.rivals === 'many' ? 2 : RIVAL_EVERY);
-  const most = mode.maxRivals ?? (mode.rivals === 'many' ? 14 : MAX_RIVALS);
+  const every = mode.rivals === 'many' ? 2 : RIVAL_EVERY;
+  const most = mode.rivals === 'many' ? 14 : MAX_RIVALS;
   if (state.month % every || Object.values(state.rivals).filter(item => !item.sold).length >= most) return;
   const mine = Object.keys(state.holdings).filter(id => state.holdings[id].footprint);
   if (!mine.length) return;

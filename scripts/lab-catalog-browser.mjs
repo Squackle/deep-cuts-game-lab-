@@ -94,9 +94,12 @@ for (const [name, width, height, mobile] of [
       await page.getByRole("link", { name: "Playtest Austin Below", exact: true }).click();
       await page.waitForURL(origin + "/austin-below/");
       assert.equal(await page.title(), "Austin Below · Game Lab");
+      const button = name => page.getByRole("button", { name, exact: true });
+      // The main menu comes first; a city's game opens at ?city=<id>.
+      await button("Play Austin").click();
+      await page.waitForURL(origin + "/austin-below/?city=austin");
       await page.getByText("1.0", { exact: true }).waitFor();
       assert.equal(await page.locator("#debt").textContent(), "$0k", "a new company starts on investors' cash");
-      const button = name => page.getByRole("button", { name, exact: true });
       // A block is several parcels; this buys every one still for sale.
       const buyBlock = () => page.getByRole("button", { name: /^Buy (all \d+ parcels|the block)$/ });
       await button("Fit map").click();
@@ -162,7 +165,7 @@ for (const [name, width, height, mobile] of [
           save.cash = Math.max(save.cash, 2000000);
           localStorage.setItem(key, JSON.stringify(save));
         });
-        await page.goto(origin + "/austin-below/");
+        await page.goto(origin + "/austin-below/?city=austin");
         await button("Fit map").click();
         cursor = { x: places.congress.x, y: places.congress.y };
         await pick(places.seaholm);
@@ -238,7 +241,7 @@ for (const [name, width, height, mobile] of [
       await button("Building manager").click();
       await button("Dismiss manager").waitFor();
       await button("Menu").click();
-      await button("1. First tower on Congress, 0 of 3 stars").waitFor();
+      await button("Cities").waitFor();
       const legacy = page.getByRole("link", { name: "Play Alpha 0.1" });
       await legacy.click();
       await page.getByRole("heading", { name: "Opening day", exact: true }).waitFor();

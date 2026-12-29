@@ -7,8 +7,8 @@ import { finish } from './austin-below-helpers.mjs';
 import { SAVE_VERSION, borrowLoan, buildBridge, buildOnLot, connectTrack, ledger, loadSandbox, newSandbox, platformFor,
   platformKey, quoteTrack, railPath, routeBetween, siteNeedsClearing, tickSandbox, towerUse } from '../austin-below/sandbox.mjs';
 
-// The map's blocks are real and most have buildings on them. Like a scenario start, a bought
-// block in these tests comes cleared, so the money checks below stay about what they test.
+// The map's blocks are real and most have buildings on them. To keep the money checks simple, a bought
+// block in these tests comes cleared, so the checks below stay about what they test.
 function build(state, id, what, option) {
   const result = buildOnLot(state, id, what, option);
   assert.equal(result.ok, true, result.reason);
