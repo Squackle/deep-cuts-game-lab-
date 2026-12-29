@@ -16,15 +16,22 @@ Checked against the web game at the commit in `fixtures/SOURCE.json`, on the
 | `service-rules.mjs` | `ServiceRules` | ✓ |
 | `goals.mjs` ramp | `Goals` | ✓ |
 | `settings.mjs` | `Tune` | defaults only |
+| `terrain.mjs` | `Terrain` | ✓ 2,002 heights, 4,378 ground works on real Austin elevation |
+| `depth.mjs` | `Depth` | ✓ levels, ramps, portals on 56 lines |
+| `curves.mjs` | `Curves` | ✓ 2,198 bends, 595 slowdowns (within 1e-9: V8 and .NET trig differ in the last bit) |
+| `renewal.mjs`, `observed.mjs` | `Renewal`, `Observed` | ✓ 210 line-months, 40 CapMetro routes |
+| `walk.mjs` | `Walk` | ✓ 1,955 walkshed cells on real downtown streets |
+| `corridors.mjs`, `rail-sections.mjs` | `Corridors` | ✓ 96 sections, 3,766 corridor lookups, freight fees |
+| `airports.mjs` | `Airports` | ✓ runways, grounds, 3,600 serve checks (map layers not ported) |
+| `operations.mjs` parking | `Operations` | ✓ 41 garages over 12 cases |
+| `area.mjs`, `region.mjs` | `Area`, `Region` | ✓ Austin default and a drawn area |
 
 ## Not ported yet
 
 In order, since each needs the one before:
 
-1. `engine.mjs` census, quote, forecast (~900 lines) with what they read:
-   `walk`, `terrain`, `depth`, `curves`, `corridors`, `airports`,
-   `operations`, `observed`, `renewal`, `area`, `region` (~1,700 lines).
-   Parity target: the whole forecast on the crash save.
+1. `engine.mjs` census, quote, forecast (~900 lines). Everything they
+   read is ported. Parity target: the whole forecast on the crash save.
 2. Map data loading (`zones.json`, `commutes.bin`, `streets.bin`, rails).
 3. `growth`, `goals`, `finance`, `property`, `land`, `watch` planner.
 4. Saves (read web game saves so players can bring cities over).

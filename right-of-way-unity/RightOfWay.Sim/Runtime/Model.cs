@@ -15,7 +15,7 @@ namespace RightOfWay.Sim
     }
 
     /// <summary>Upgrades bought at one platform (service-rules.mjs).</summary>
-    public sealed class Platform
+    public sealed partial class Platform
     {
         public bool Long, Access, Bike, Level, Pulse;
     }
@@ -30,7 +30,7 @@ namespace RightOfWay.Sim
     /// One line as the save holds it. Optional fields are nullable where the web
     /// game tells "missing" apart from 0.
     /// </summary>
-    public sealed class Line
+    public sealed partial class Line
     {
         public int Id;
         public int Mode;
@@ -52,7 +52,7 @@ namespace RightOfWay.Sim
     }
 
     /// <summary>A line's numbers from the last forecast (engine.mjs forecast stats).</summary>
-    public sealed class LineStats
+    public sealed partial class LineStats
     {
         public double[] Times = Array.Empty<double>();
         public double Rides, Revenue;
@@ -74,7 +74,7 @@ namespace RightOfWay.Sim
     }
 
     /// <summary>The parts of a save the money and fleet rules touch.</summary>
-    public sealed class GameState
+    public sealed partial class GameState
     {
         public double Cash, Debt, Month;
         public int Red;
@@ -83,7 +83,7 @@ namespace RightOfWay.Sim
     }
 
     /// <summary>The homes, jobs and riders a region has, zone by zone.</summary>
-    public sealed class RegionData
+    public sealed partial class RegionData
     {
         public Vec2[] Zones = Array.Empty<Vec2>();
         public double[] Home = Array.Empty<double>();

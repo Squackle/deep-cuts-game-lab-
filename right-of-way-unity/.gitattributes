@@ -31,3 +31,6 @@
 *.zip filter=lfs diff=lfs merge=lfs -text
 # Map data exported from the web game (rails, zones, commutes) once it moves over
 *.bin filter=lfs diff=lfs merge=lfs -text
+
+# Parity fixtures stay in plain git (small, and the Lab branch has no LFS)
+fixtures/*.bin -filter -diff -merge binary
