@@ -177,7 +177,6 @@ export function createTowerInterface({ city, getState, build, operate, openStati
         empty,
         ...KINDS.map(type => towerAction(`Add a floor of ${FLOORS[type].name.toLowerCase()}`, FLOORS[type].icon, 'floor', type, true)),
         towerAction('Dig a garage level', 'parking', 'garage', null, true),
-        towerAction('Density bonus: one more floor of height for a fee', 'plus', 'bonus', null, true),
       ]];
     }
     if (panel === 'floor') {
@@ -245,6 +244,7 @@ export function createTowerInterface({ city, getState, build, operate, openStati
         towerAction('Add power', 'power', 'power', null, true),
         towerAction('Add water', 'water', 'water', null, true),
         towerAction('Add elevator', 'lift', 'lift', null, true),
+        towerAction('Density bonus: one more floor of height for a fee', 'plus', 'bonus', null, true),
         towerAction('Repair building', 'wrench', 'repair'),
       ]];
     }
