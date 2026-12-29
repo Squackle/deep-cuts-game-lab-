@@ -4116,3 +4116,6 @@ body.simple #surveyProfile {
   border-color: var(--accent);
   color: white;
 }
+#legend label[hidden] {
+  display: none;
+}

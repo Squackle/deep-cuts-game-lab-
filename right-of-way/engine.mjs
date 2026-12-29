@@ -1265,10 +1265,14 @@ function board(lines, stats, net, used, kept) {
   }
   const full = lines.map((l, i) => {
     const L = load[i],
-      out = new Float64Array(l.points.length);
+      out = new Float64Array(l.points.length),
+      // Weekday riders over each stretch, stop k to k + 1 (the ridership view).
+      loads = new Array(Math.max(0, l.points.length - 1));
     let sum = 0;
+    stats[i].loads = loads;
     for (let k = 0; k < l.points.length - 1; k++) {
       sum += L[k];
+      loads[k] = Math.max(0, Math.round(sum));
       // Stretch k runs from stop k to k + 1: it counts for both of them.
       const f = stats[i].limit ? sum / stats[i].limit : 0;
       out[k] = Math.max(out[k], f);

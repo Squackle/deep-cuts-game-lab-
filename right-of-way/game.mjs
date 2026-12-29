@@ -8174,6 +8174,9 @@ function setup() {
   }
   $("layers").innerHTML =
     icon("M2 7l10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5") + "Layers";
+  // Ridership view (Realistic): riders on each stretch from the last forecast.
+  $("ridersRow").hidden = !has("ridership");
+  ui.loads = () => results?.stats?.map((t) => t.loads);
   on("layers", () => ($("legend").hidden = !$("legend").hidden));
   $("rails").checked = ui.rails;
   showRails();
@@ -8190,6 +8193,7 @@ function setup() {
     "showStations",
     "showVehicles",
     "showSites",
+    "riders",
   ])
     $(name).oninput = (e) => {
       ui[name] =

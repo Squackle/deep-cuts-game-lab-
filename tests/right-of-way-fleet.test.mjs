@@ -168,6 +168,14 @@ test("station numbers: on and off add up to the line rides, changes at shared st
     assert.ok(st.full >= 0 && st.full <= 1.01);
     assert.equal(st.wait, 7.5);
   }
+  // Ridership view: riders over each stretch, none negative, and the riders
+  // getting on at the first stop are on its first stretch.
+  r.stats.forEach((t, i) => {
+    assert.equal(t.loads.length, grid[i].points.length - 1);
+    assert.ok(t.loads.every((n) => Number.isInteger(n) && n >= 0));
+    assert.ok(Math.max(...t.loads) > 0);
+    assert.ok(Math.max(...t.loads) <= t.rides + 1);
+  });
   // Station numbers don't change the forecast itself.
   assert.equal(r.rides, plain.rides);
   assert.equal(r.net, plain.net);

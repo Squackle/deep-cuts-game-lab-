@@ -28,6 +28,8 @@ export const features = Object.freeze({
     timetables: false,
     // City reactions: neighbours of new above-ground track push back.
     reactions: false,
+    // Ridership view: riders on each stretch of every line, on the map.
+    ridership: false,
   }),
   real: Object.freeze({
     districts: true,
@@ -36,6 +38,7 @@ export const features = Object.freeze({
     detail: true,
     timetables: true,
     reactions: true,
+    ridership: true,
   }),
 });
 

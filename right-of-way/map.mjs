@@ -1762,6 +1762,32 @@ export function createMap(canvas, geo, data, s, ui) {
       for (const l of s.lines) if (l.mode >= 2) path(track(l), "#1f2933", 14);
       c.globalAlpha = 1;
     }
+    // Ridership view (Realistic, Layers > Riders): each stretch of every line
+    // as thick as the weekday riders over it, busiest stretches numbered.
+    if (ui.riders && ui.loads) {
+      const all = ui.loads() || [];
+      let top = 1;
+      for (const v of all) for (const n of v || []) top = Math.max(top, n);
+      const marks = [];
+      c.globalAlpha = 0.55;
+      c.lineCap = "round";
+      s.lines.forEach((l, i) => {
+        const v = all[i];
+        if (!v?.length || l.hidden) return;
+        const col = l.color || colors[i % colors.length];
+        for (let k = 0; k < v.length; k++) {
+          if (!(v[k] > 0)) continue;
+          const leg = l.legs?.[k] || [l.points[k], l.points[k + 1]],
+            pts = l.mode >= 2 ? curve(leg, l.mode) : leg;
+          path(pts, col, 3 + 24 * Math.sqrt(v[k] / top));
+          marks.push([v[k], pts[Math.floor(pts.length / 2)]]);
+        }
+      });
+      c.globalAlpha = 1;
+      marks.sort((a, b) => b[0] - a[0]);
+      for (const [n, p] of marks.slice(0, 12))
+        text(n >= 1000 ? +(n / 1000).toFixed(1) + "k" : String(n), p, 12, "#132d38");
+    }
     // The leg being drawn: through any tunnel bends to the hovered station
     // or the pointer.
     if (ui.tab === 0 && draft.points.length) {

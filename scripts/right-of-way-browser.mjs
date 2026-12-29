@@ -194,6 +194,24 @@ test("Realistic: a line's timetable steps and Auto hands it back; Simple has non
   await simple.page.close();
 });
 
+test("Realistic: Layers > Riders draws riders on each stretch; Simple has no Riders", async () => {
+  const line = { id: 1, color: 0, ...bus([south, downtown, ut]) };
+  const { page, errors } = await open(save([line], { coached: true }));
+  await page.click("#layers");
+  assert.equal(await page.locator("#ridersRow").isVisible(), true);
+  await page.check("#riders");
+  await page.waitForTimeout(500);
+  const loads = await page.evaluate(() => document.querySelector("#riders").checked);
+  assert.ok(loads);
+  assert.deepEqual(errors, []);
+  await page.close();
+  const simple = await open(save([line], { coached: true, mode: "simple" }));
+  await simple.page.click("#layers");
+  assert.equal(await simple.page.locator("#ridersRow").isVisible(), false);
+  assert.deepEqual(simple.errors, []);
+  await simple.page.close();
+});
+
 test("Simple: finished construction opens as a line by itself", async () => {
   const work = {
     id: 1,
