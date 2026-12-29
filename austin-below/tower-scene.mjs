@@ -1052,7 +1052,8 @@ export function createTowerScene(canvas, options = {}) {
     const floor = property.floors[i];
     const row = stats?.floors?.[i];
     const units = floor?.units ?? [];
-    let key = `${row ? (row.ready ? 1 : 0) : 1}${Math.round(night * 4)}${hour >= 8 && hour < 18 ? 1 : 0}`;
+    const rising = row?.built === false;
+    let key = `${rising ? 2 : row ? (row.ready ? 1 : 0) : 1}${Math.round(night * 4)}${hour >= 8 && hour < 18 ? 1 : 0}`;
     for (const [u, unit] of units.entries()) {
       const data = row?.units?.[u];
       const leased = data ? data.leased : Boolean(unit.tenant);
@@ -1113,7 +1114,25 @@ export function createTowerScene(canvas, options = {}) {
     g.lineTo(geo.stairX + geo.stairW, fH * .5);
     g.lineTo(geo.stairX, top + 2);
     g.stroke();
-    if (row && !row.ready) {
+    if (rising) {
+      // Still going up: bare frame with cross bracing over whatever is planned there.
+      g.fillStyle = '#3b4a4ee6';
+      g.fillRect(geo.bx0, 0, w, fH);
+      g.strokeStyle = '#d8c690';
+      g.lineWidth = 1.4;
+      const bays = Math.max(2, Math.round(w / (fH * 1.6)));
+      g.beginPath();
+      for (let b = 0; b < bays; b++) {
+        const left = geo.bx0 + b * w / bays;
+        g.moveTo(left + 3, fH - 2);
+        g.lineTo(left + w / bays - 3, top + 2);
+        g.moveTo(left + 3, top + 2);
+        g.lineTo(left + w / bays - 3, fH - 2);
+        g.fillStyle = '#8d9a92';
+        g.fillRect(left, top, 3, h);
+      }
+      g.stroke();
+    } else if (row && !row.ready) {
       g.fillStyle = '#16242cb8';
       g.fillRect(geo.bx0, 0, w, fH);
     }

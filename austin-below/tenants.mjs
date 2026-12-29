@@ -1,9 +1,10 @@
 import { FLOORS, FOOTPRINTS, LOT, distance } from './districts.mjs';
 import { demandAt, market } from './city.mjs';
 import { HOMES, eachUnit, floorsOf, share, slotsOf, unitAt } from './units.mjs';
+import { builtFloors } from './construction.mjs';
 
 export function liftDelay(property) {
-  const served = Math.min(property.floors.length, property.power, property.water, property.lift * 3);
+  const served = Math.min(builtFloors(property), property.power, property.water, property.lift * 3);
   return Math.max(1.4, 2.6 + served * .14 - (property.lift - 1) * .27);
 }
 
@@ -169,13 +170,14 @@ export function newTenant(type, mood) {
 export function towerFacts(state, id, transit = transitScore(state, id)) {
   const property = state.holdings[id];
   const ops = property.operations;
-  const units = eachUnit(property).map(({ item }) => item);
+  const built = builtFloors(property);
+  const units = eachUnit(property).filter(({ floor }) => floor < built).map(({ item }) => item);
   const tenants = units.map(item => item.tenant).filter(Boolean);
-  // Bare shell space counts as empty: a tower is as leased as its floors are full.
-  const leasable = property.floors.length * slotsOf(property.footprint);
+  // Bare shell space counts as empty: a tower is as leased as its finished floors are full.
+  const leasable = built * slotsOf(property.footprint);
   const leasedWidth = units.reduce((sum, item) => sum + (item.tenant ? item.w : 0), 0);
   return {
-    floors: property.floors.length,
+    floors: built,
     occupancy: leasable ? leasedWidth / leasable : 0,
     mood: tenants.length ? tenants.reduce((sum, tenant) => sum + tenant.mood, 0) / tenants.length : 0,
     retail: units.some(item => item.type === 'retail' && item.tenant),

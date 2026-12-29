@@ -2,9 +2,10 @@ import { FLOORS, LOT, NEIGHBORHOODS } from './districts.mjs';
 import { heightLimit } from './city.mjs';
 import { quoteBuild, towerProgress, towerUse } from './sandbox.mjs';
 import { AUTO, NEEDS, TENANTS, TERM, maxStars, needScores, offers, starChecks, towerFacts } from './tenants.mjs';
-import { MANAGER, MAX_GARAGE, garageSpaces, hourOf, leaseCount, quoteOperation, towerCosts } from './tower-ops.mjs';
-import { KINDS, UNITS, eachUnit, freeSlots, unitAt } from './units.mjs';
+import { MANAGER, MAX_GARAGE, garageSpaces, hourOf, leadsFor, leaseCount, quoteOperation, towerCosts } from './tower-ops.mjs';
+import { KINDS, UNITS, eachUnit, freeSlots, share, unitAt } from './units.mjs';
 import { createTowerScene } from './tower-scene.mjs';
+import { builtFloors, floorOpens } from './construction.mjs';
 import { icon } from './icons.mjs';
 
 const $ = id => document.getElementById(id);
@@ -112,20 +113,21 @@ export function createTowerInterface({ city, getState, build, operate, openStati
     const state = getState();
     const units = eachUnit(property);
     const signature = JSON.stringify([property.floors.map(shell => shell.units.map(item => [item.type, item.at, item.w,
-      item.tenant ? (item.tenant.mood < .45 ? 'low' : item.tenant.type) : ''])), stats.open, property.garage ?? 0, Boolean(state.stations[lotId])]);
+      item.tenant ? (item.tenant.mood < .45 ? 'low' : item.tenant.type) : ''])), stats.open, builtFloors(property), property.garage ?? 0, Boolean(state.stations[lotId])]);
     if (lastTargets === signature) return;
     lastTargets = signature;
     lastLayout = '';
     const list = [target('Roof, add floor', 'New floor', 'roof', () => activate('build'))];
     for (const i of property.floors.keys()) {
       const free = freeSlots(property, i);
-      list.push(target(`Floor ${i + 1}${stats.floors[i].ready ? '' : ', needs utilities'}${free ? `, ${free} free slots` : ''}`,
+      const plan = stats.floors[i];
+      list.push(target(`Floor ${i + 1}${!plan.built ? ', under construction' : plan.ready ? '' : ', needs utilities'}${free ? `, ${free} free slots` : ''}`,
         String(i + 1).padStart(2, '0'), 'floor', () => activate('floor', i), { floor: i }));
     }
     for (const { floor: i, unit, item } of units) {
       const tenant = item.tenant;
       const low = tenant && tenant.mood < .45;
-      const status = !stats.floors[i].ready ? 'needs utilities' : tenant ? (low ? 'unhappy' : 'leased') : 'vacant';
+      const status = !stats.floors[i].built ? 'under construction' : !stats.floors[i].ready ? 'needs utilities' : tenant ? (low ? 'unhappy' : 'leased') : 'vacant';
       const entry = target(`Floor ${i + 1}, ${unitName(item)}, ${tenant ? TENANTS[tenant.type].name + ', ' : ''}${status}`,
         tenant ? TENANTS[tenant.type].name : unitName(item), 'unit', () => activate('unit', { floor: i, unit }), { floor: i, unit });
       if (low) entry.button.insertAdjacentHTML('beforeend', `<i class="mood-flag">${icon('frown')}</i>`);
@@ -167,9 +169,11 @@ export function createTowerInterface({ city, getState, build, operate, openStati
     const state = getState();
     const ops = property.operations;
     if (panel === 'build') {
+      const rising = property.ready > state.month ? ` · ${icon('crane')} month ${property.ready}` :
+        builtFloors(property) < property.floors.length ? ` · ${icon('crane')} ${builtFloors(property)}/${property.floors.length}` : '';
       const empty = { ...towerAction('Add an empty floor', 'cutaway', 'floor', null, true), caption: null };
       empty.caption = money(empty.price);
-      return ['Add floor', `${property.floors.length} / ${heightLimit(state, lotId)} floors · P${property.garage ?? 0}/${MAX_GARAGE}`, [
+      return ['Add floor', `${property.floors.length} / ${heightLimit(state, lotId)} floors · P${property.garage ?? 0}/${MAX_GARAGE}${rising}`, [
         empty,
         ...KINDS.map(type => towerAction(`Add a floor of ${FLOORS[type].name.toLowerCase()}`, FLOORS[type].icon, 'floor', type, true)),
         towerAction('Dig a garage level', 'parking', 'garage', null, true),
@@ -180,7 +184,7 @@ export function createTowerInterface({ city, getState, build, operate, openStati
       const plan = stats.floors[floor];
       if (!shell || !plan) return null;
       const free = freeSlots(property, floor);
-      const note = !plan.ready ? 'Add power, water or an elevator to open it' :
+      const note = !plan.built ? `Under construction · opens month ${floorOpens(state, property, floor)}` : !plan.ready ? 'Add power, water or an elevator to open it' :
         free ? `${free} free · pick a unit, then its size` : 'Full · tap a unit to lease or remove it';
       if (!free) return [`Floor ${floor + 1}`, note, []];
       const kinds = KINDS.map(type => ({ name: `Place ${FLOORS[type].name.toLowerCase()}`, glyph: FLOORS[type].icon,
@@ -198,6 +202,7 @@ export function createTowerInterface({ city, getState, build, operate, openStati
       const tenant = item.tenant;
       const where = `floor ${floor.floor + 1}`;
       const remove = { ...towerAction('Remove this unit', 'trash', 'clear', floor, true), caption: null };
+      if (!plan.built) return [`${unitName(item)} · ${where}`, `Under construction · opens month ${floorOpens(state, property, floor.floor)}`, [remove]];
       if (!plan.ready) return [`${unitName(item)} · ${where}`, 'Add power, water or an elevator to open it', [remove]];
       if (tenant) {
         const scores = needScores(state, lotId, floor);
@@ -209,7 +214,9 @@ export function createTowerInterface({ city, getState, build, operate, openStati
       }
       if (AUTO[item.type]) return [`${unitName(item)} · ${where}`, 'Fills by itself once open', [remove]];
       const choices = offers(state, lotId, floor);
-      return [`${unitName(item)} · ${where}`, choices.length ? 'Pick a tenant · rent · happiness' : 'Too narrow for the tenants looking now', [
+      const waiting = leadsFor(property, item.type) < share(property, item) - 1e-9;
+      return [`${unitName(item)} · ${where}`, !choices.length ? 'Too narrow for the tenants looking now' :
+        waiting ? 'No one is looking yet · prospects come month by month' : 'Pick a tenant · rent · happiness', [
         ...choices.map(offer => ({
           ...towerAction(`Lease to ${TENANTS[offer.type].name}, ${money(offer.rent)} a month, ${pct(offer.mood)} happy`, TENANTS[offer.type].icon, 'lease', { ...floor, type: offer.type }),
           caption: `${money(offer.rent)} · ${pct(offer.mood)}`,

@@ -1,4 +1,4 @@
-import { FOOTPRINTS } from './districts.mjs';
+import { FLOORS, FOOTPRINTS } from './districts.mjs';
 
 // A floor is an empty shell first. Units of set widths go into it side by side, on either side of
 // the central elevator core, so a floor can hold a café next to two flats and a small office.
@@ -121,3 +121,13 @@ export function mainKind(floor) {
 }
 
 export const sameRef = (a, b) => a && b && a.floor === b.floor && a.unit === b.unit;
+
+// A bare floor (slab, skin, core and risers) costs the same whatever goes in it; each unit pays its
+// share of the rest of a floor's price as fit-out. A floor filled with one kind costs what a
+// one-use floor of that kind did.
+export const SHELL = 2000;
+export const shellPrice = footprint => Math.round(SHELL * FOOTPRINTS[footprint].scale / 10) * 10;
+export const unitPrice = (footprint, type, w) =>
+  Math.max(5, Math.round((FLOORS[type].price - SHELL) * FOOTPRINTS[footprint].scale * w / slotsOf(footprint) / 5) * 5);
+export const floorCost = (footprint, floor) =>
+  shellPrice(footprint) + unitsOn(floor).reduce((sum, item) => sum + unitPrice(footprint, item.type, item.w), 0);
