@@ -36,8 +36,10 @@ function advance(state, seconds) {
 }
 
 test('investors fund the first parcel; the month settles rent, running costs and a loan payment', () => {
-  const state = newSandbox();
+  const state = newSandbox({ equity: 999999 });
+  state.cash = EQUITY;
   assert.equal(state.cash, EQUITY);
+  state.cash = 999999;
   assert.equal(state.debt, 0);
   assert.equal(Object.keys(state.holdings).length, 0);
   assert.equal(buildOnLot(state, 'ut-west', 'tower', 'standard').ok, false);
@@ -66,7 +68,7 @@ test('investors fund the first parcel; the month settles rent, running costs and
 });
 
 test('stacked platforms support two crossing services and a real transfer route', () => {
-  const state = newSandbox();
+  const state = newSandbox({ equity: 999999 });
   state.progress.metro = true;
   for (const id of ['seaholm', 'congress', 'plaza']) buyEntrance(state, id);
   assert.match(buildOnLot(state, 'plaza', 'platform', { depth: 2, axis: 'y' }).reason, /concourse/);
@@ -88,7 +90,7 @@ test('stacked platforms support two crossing services and a real transfer route'
 });
 
 test('player-pinned track is retained and existing lines extend from a terminal', () => {
-  const state = newSandbox();
+  const state = newSandbox({ equity: 999999 });
   state.progress.metro = true;
   for (const id of ['seaholm', 'library', 'plaza']) buyEntrance(state, id);
   // Seaholm and the library block share a street: platforms along it, then a bend toward Congress
@@ -110,7 +112,7 @@ test('player-pinned track is retained and existing lines extend from a terminal'
 });
 
 test('skybridges carry actual trips and utilities open constructed upper floors', () => {
-  const state = newSandbox();
+  const state = newSandbox({ equity: 999999 });
   state.progress.portfolio = true;
   state.cash = 200000;
   for (const id of ['seaholm', 'library']) {

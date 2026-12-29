@@ -46,11 +46,11 @@ test("phone: menu reset clears only Austin Below storage after a confirm", { tim
     await Promise.all([page.waitForEvent("load"), page.getByRole("dialog").getByRole("button", { name: "Reset", exact: true }).click()]);
     await page.getByText("Choose a parcel for your first tower.").waitFor();
     assert.equal(await page.locator("#debt").textContent(), "$0k");
-    // The bank offers five loan sizes; with nothing owned yet, none can be taken.
+    // Five loan sizes and a partner; with nothing owned yet, none can be taken.
     await page.locator("#loan").click();
     await page.locator("#finance-dialog .loan").first().waitFor();
-    assert.equal(await page.locator("#finance-dialog .loan").count(), 5);
-    assert.equal(await page.locator("#finance-dialog .loan.unavailable").count(), 5);
+    assert.equal(await page.locator("#finance-dialog .loan").count(), 6);
+    assert.equal(await page.locator("#finance-dialog .loan.unavailable").count(), 6);
     await page.locator("#finance-dialog .loan").first().click();
     assert.match(await page.locator("#finance-note").textContent(), /own/);
     if (artifactDir) await page.screenshot({ path: join(artifactDir, "phone-austin-loans.png") });

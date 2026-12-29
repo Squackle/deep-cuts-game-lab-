@@ -140,7 +140,9 @@ export function rentFor(state, id, ref, tenant) {
   const floor = FLOORS[item.type];
   const base = floor.rent * FOOTPRINTS[property.footprint].scale * share(property, item);
   const demand = demandAt(state, id, floor.demand);
-  return Math.round(base * TENANTS[tenant.type].rent * (.55 + .6 * tenant.mood) * (.7 + .4 * demand) *
+  // Homes and offices within two blocks of a running metro station rent for about 8% more.
+  const station = transitScore(state, id) >= .75 ? 1.08 : 1;
+  return Math.round(base * station * TENANTS[tenant.type].rent * (.55 + .6 * tenant.mood) * (.7 + .4 * demand) *
     starRent(property.operations.stars ?? 1) * market(state, item.type));
 }
 

@@ -244,6 +244,7 @@ export function createTowerInterface({ city, getState, build, operate, openStati
         towerAction('Add power', 'power', 'power', null, true),
         towerAction('Add water', 'water', 'water', null, true),
         towerAction('Add elevator', 'lift', 'lift', null, true),
+        towerAction('Density bonus: one more floor of height for a fee', 'plus', 'bonus', null, true),
         towerAction('Repair building', 'wrench', 'repair'),
       ]];
     }

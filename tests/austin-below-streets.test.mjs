@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { LOT, MAP, PARCELS, parcelAt } from '../austin-below/districts.mjs';
-import { buildOnLot, loadSandbox, newSandbox, quoteBuild, siteNeedsClearing } from '../austin-below/sandbox.mjs';
+import { buildOnLot, demolitionPrice, loadSandbox, newSandbox, quoteBuild, siteNeedsClearing } from '../austin-below/sandbox.mjs';
 import { CURB_DRIVES, INTERSECTIONS, ROAD_WIDTH, SIDEWALK, carPose, civicLand,
   garageDrives, lotWindow, onStreet, parkingBays, walkPath } from '../austin-below/streets.mjs';
 
@@ -68,8 +68,10 @@ test('every dry block is buyable except civic grounds, with demolition required 
   assert.match(quoteBuild(state, occupied.id, 'entrance').reason, /Remove/);
   assert.match(quoteBuild(state, occupied.id, 'tower', 'compact').reason, /Remove/);
   const initial = state.cash;
+  const removal = demolitionPrice(state, occupied.id);
+  assert.ok(removal >= occupied.existing.removal * 3.9, 'clearing a real block costs real money');
   assert.equal(buildOnLot(state, occupied.id, 'demolish').ok, true);
-  assert.equal(state.cash, initial - occupied.existing.removal);
+  assert.equal(state.cash, initial - removal);
   assert.equal(buildOnLot(state, occupied.id, 'demolish').ok, false);
   state.progress.portfolio = true;
   assert.equal(buildOnLot(state, occupied.id, 'tower', 'compact').ok, true);

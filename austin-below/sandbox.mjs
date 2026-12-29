@@ -1,13 +1,14 @@
 import { COLORS, FLOORS, FOOTPRINTS, HEIGHT, LINE_NAMES, LOT, MONTH_SECONDS, PARCELS, POINTS, WIDTH, coord, distance } from './districts.mjs';
-import { CORRIDOR_FLOORS, demandAt, existingOf, heightLimit, inViewCorridor, landPrice, rivalMonth } from './city.mjs';
-import { EQUITY, appraise, loanPayment, migrateLoans, newFinance, payLoans, settleFinance, takeLoan } from './finance.mjs';
+import { CORRIDOR_FLOORS, demandAt, existingOf, heightLimit, inViewCorridor, landPrice, market, rivalMonth } from './city.mjs';
+import { EQUITY, appraise, building, loanPayment, loansOf, migrateLoans, newFinance, partnerShare, payLoans, quotePartner, refiSize,
+  settleFinance, stabilized, takeLoan, takePartner, totalDebt } from './finance.mjs';
 import { builtFloors, permitMonths, tickConstruction } from './construction.mjs';
 import { checkScenario, scenarioById } from './scenarios.mjs';
-import { TENANTS, bestStars, newTenant, tenantsFor } from './tenants.mjs';
+import { TENANTS, bestStars, newTenant, tenantsFor, transitScore } from './tenants.mjs';
 import { walkPath } from './streets.mjs';
 import { HOMES, UNITS, fillPlan, fitAt, floorCost, newFloor, placeUnit, share, shellPrice, unitAt, unitPrice } from './units.mjs';
 export { shellPrice, unitPrice };
-import { MAX_GARAGE, unitRent, newOperations, newProgress, progressStatus, refreshProgress, servicedFloors, settleTowerMonth, tickTowerOperations, towerCosts } from './tower-ops.mjs';
+import { MAX_GARAGE, RENO, unitRent, newOperations, newProgress, progressStatus, refreshProgress, servicedFloors, settleTowerMonth, tickTowerOperations, towerCosts, towerTax } from './tower-ops.mjs';
 
 export const SAVE_VERSION = 8;
 export const SANDBOX = { equity: EQUITY, rivals: 'normal', relaxed: false };
@@ -248,6 +249,7 @@ export function platformFor(state, key) {
 export function towerUse(state, id) {
   const property = state.holdings[id];
   const result = { homes: 0, jobs: 0, shops: 0, retail: 0, open: 0, rent: 0, floors: [] };
+  if (property?.reno?.open) result.rent = renoRent(state, id);
   if (!property?.footprint) return result;
   const base = FOOTPRINTS[property.footprint];
   const service = servicedFloors(property);
@@ -294,6 +296,27 @@ export function updateProgress(state, settling = false) {
   return refreshProgress(state, towerUse(state, state.progress.lead).rent, settling);
 }
 
+// A renovated low-rise rents its floors as small offices and flats.
+export function renoRent(state, id) {
+  const reno = state.holdings[id]?.reno;
+  if (!reno?.open) return 0;
+  const demand = (demandAt(state, id, 0) + demandAt(state, id, 1)) / 2;
+  return Math.round(reno.floors * RENO.rent * (.7 + .4 * demand) * market(state, 'apartments'));
+}
+
+// Towers within two blocks of a running station keep half their property tax: the tax increment the
+// station creates is captured to repay it, the way Austin's transit districts work.
+export function valueCapture(state) {
+  return Math.round(Object.entries(state.holdings).reduce((sum, [id, property]) =>
+    sum + (property.footprint && transitScore(state, id) >= .75 ? towerTax(property) * .5 : 0), 0));
+}
+
+// A project partners can put money into: a tower going up or with room for more floors.
+export const projectOpen = state => Object.entries(state.holdings).some(([id, property]) =>
+  property.footprint && building(property, state.month, heightLimit(state, id)));
+export const quotePartnerDeal = state => quotePartner(state, projectOpen(state));
+export const partnerDeal = state => takePartner(state, projectOpen(state));
+
 // What the company owns at book or appraised value, and the net rent it earns.
 export function portfolio(state) {
   let value = 0;
@@ -318,11 +341,82 @@ export function ledger(state) {
   const operating = state.lines.reduce((total, line) => total + 40 + Math.ceil(line.length * 3), 0);
   const stations = Object.values(state.stations).reduce((total, station) => total + 8 + Object.values(station.levels).filter(level => level.platform).length * 8, 0);
   const upkeep = Object.values(state.holdings).reduce((total, property) => total + towerCosts(property), 0);
+  const capture = valueCapture(state);
   const { principal, interest } = loanPayment(state);
-  return { rent, operating: operating + stations + upkeep, principal, interest, net: rent - operating - stations - upkeep - principal - interest };
+  const costs = operating + stations + upkeep;
+  // Partners take their share of net rent, and nothing in a month without any.
+  const partners = Math.round(partnerShare(state) * Math.max(0, rent - costs + capture));
+  return { rent, operating: costs, capture, partners, principal, interest, net: rent - costs + capture - partners - principal - interest };
+}
+
+// Selling to an investor: a leased building at its appraised value, an unfinished one at a discount,
+// bare land at 95% of the going price. Sale costs take 2%.
+export function quoteSell(state, id) {
+  const property = state.holdings[id];
+  if (!property) return reject('You do not own this lot');
+  if (state.stations[id]) return reject('A metro station stands here');
+  if (state.over) return reject('The bank has closed your account');
+  const book = appraise(state, id, towerUse(state, id), towerCosts(property));
+  const earning = stabilized(property) || property.reno?.open;
+  const value = property.footprint || property.reno ? (earning ? book.value : book.basis * .8) : landPrice(state, id) * .95;
+  return { reason: '', price: Math.round(value * .98 / 50) * 50 };
+}
+
+export function sellLot(state, id) {
+  const quote = quoteSell(state, id);
+  if (quote.reason) return { ok: false, ...quote };
+  const property = state.holdings[id];
+  state.cash += quote.price;
+  delete state.holdings[id];
+  state.bridges = state.bridges.filter(bridge => bridge.from !== id && bridge.to !== id);
+  if (state.progress.lead === id) state.progress.lead = Object.keys(state.holdings).find(other => state.holdings[other].footprint) ?? null;
+  if (property.footprint) {
+    // The tower stands on under its new owner.
+    const height = Math.max(1, builtFloors(property));
+    state.rivals[id] = { kind: 1, height, occupants: Math.round(height * 2.4), removal: 90 + height * 3, rival: true, sold: true };
+  }
+  // The loan on this tower is repaid, and the rest come down until debt is back within 65% of what's left.
+  for (const loan of loansOf(state).filter(item => item.tower === id)) {
+    const pay = Math.min(loan.balance, Math.max(0, state.cash));
+    loan.balance -= pay;
+    state.cash -= pay;
+  }
+  let excess = totalDebt(state) - .65 * portfolio(state).value;
+  for (const loan of [...loansOf(state)].sort((a, b) => (b.fixed ?? 1) - (a.fixed ?? 1))) {
+    if (excess <= 0 || state.cash <= 0) break;
+    const pay = Math.min(loan.balance, excess, state.cash);
+    loan.balance -= pay;
+    state.cash -= pay;
+    excess -= pay;
+  }
+  state.loans = loansOf(state).filter(loan => loan.balance > 0);
+  state.debt = totalDebt(state);
+  state.sold = (state.sold ?? 0) + 1;
+  return { ok: true, price: quote.price };
+}
+
+// A cash-out refinance on one leased tower, sized on that tower alone.
+export function refiQuote(state, id) {
+  const property = state.holdings[id];
+  if (!property?.footprint && !property?.reno) return { reason: 'Nothing here to refinance', amount: 0 };
+  if (!(stabilized(property) || property.reno?.open)) return { reason: 'Needs 85% leased', amount: 0 };
+  const tower = appraise(state, id, towerUse(state, id), towerCosts(property));
+  return { tower, amount: refiSize(state, tower) };
+}
+
+export function refinance(state, id) {
+  const { reason, tower, amount } = refiQuote(state, id);
+  if (reason) return { ok: false, reason, amount };
+  return takeLoan(state, 'refi', portfolio(state), { amount, tower: id, value: tower.value, noi: tower.noi });
 }
 
 const reject = (reason, price = 0) => ({ reason, price });
+// Real demolition: a few million for a low-rise block, far more for a tower.
+export function demolitionPrice(state, id) {
+  const existing = existingOf(state, id);
+  return existing ? Math.round(existing.removal * (existing.rival ? 20 : 4) / 10) * 10 : 0;
+}
+
 // Each garage level goes deeper and costs more to dig.
 export const garagePrice = (property, level = property.garage ?? 0) => Math.round(FLOORS.parking.price * FOOTPRINTS[property.footprint].scale * (1 + .25 * level) / 5) * 5;
 const garageCost = property => Array.from({ length: property.garage ?? 0 }, (_, level) => garagePrice(property, level)).reduce((a, b) => a + b, 0);
@@ -338,7 +432,21 @@ export function quoteBuild(state, id, what, option = null) {
   if (what === 'parcel') return property ? reject('Parcel already owned') : affordable(state, landPrice(state, id));
   if (state.over) return reject('The bank has closed your account');
   if (!property) return reject('Buy the parcel first');
-  if (what === 'demolish') return siteNeedsClearing(state, id) ? affordable(state, existingOf(state, id).removal) : reject('The site is already clear');
+  if (what === 'demolish') return siteNeedsClearing(state, id) ? affordable(state, demolitionPrice(state, id)) : reject('The site is already clear');
+  if (what === 'renovate') {
+    const existing = existingOf(state, id);
+    if (!siteNeedsClearing(state, id) || !existing) return reject('Nothing standing to renovate');
+    if (existing.rival) return reject('Too big to renovate');
+    if (property.reno) return reject('Already renovated');
+    if ((existing.floors ?? 1) > 6) return reject('Too tall to renovate');
+    return affordable(state, RENO.price * Math.max(1, existing.floors ?? 1));
+  }
+  if (what === 'bonus') {
+    if (!property.footprint) return reject('Build a tower foundation first');
+    if (inViewCorridor(id)) return reject(`Capitol view corridor · ${CORRIDOR_FLOORS} floors max`);
+    if ((property.bonus ?? 0) >= 4) return reject('Density bonus used up');
+    return affordable(state, Math.round(250 * FOOTPRINTS[property.footprint].scale / 10) * 10);
+  }
   if (siteNeedsClearing(state, id)) return reject('Remove the existing building first');
   if (what === 'tower') {
     if (!Object.hasOwn(FOOTPRINTS, option)) return reject('Choose a tower footprint');
@@ -438,8 +546,15 @@ export function buildOnLot(state, id, what, option = null) {
     case 'parcel':
       state.holdings[id] = { footprint: null, floors: [], garage: 0, power: 3, water: 3, lift: 1, basis: quote.price };
       break;
+    case 'renovate':
+      property.reno = { floors: Math.max(1, existingOf(state, id).floors ?? 1), ready: state.month + RENO.months, open: false };
+      break;
+    case 'bonus':
+      property.bonus = (property.bonus ?? 0) + 1;
+      break;
     case 'demolish':
       property.cleared = true;
+      delete property.reno;
       if (state.rivals?.[id]) state.boughtOut = (state.boughtOut ?? 0) + 1;
       delete state.rivals?.[id];
       break;
