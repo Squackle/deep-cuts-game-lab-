@@ -1,4 +1,4 @@
-import { FLOORS, FOOTPRINTS, LOT, MAP, PARCELS, distance } from './districts.mjs';
+import { BUILDING_RATE, FLOORS, FOOTPRINTS, LOT, MAP, PARCELS, demolitionCost, distance } from './districts.mjs';
 
 // The city around your towers: land that gets dearer, markets that rise and
 // fall, rival developers, and the Capitol view corridor's height cap.
@@ -8,6 +8,8 @@ export const CORRIDOR_FLOORS = 8;
 const CYCLE = 96;
 const PHASE = [0, 32, 64];
 
+// A rival tower's floor plate, m².
+const RIVAL_PLATE = 1200;
 const near = (a, b) => distance(LOT[a], LOT[b]) <= 2;
 
 // Congress Avenue south of the Capitol keeps the view open: towers on its blocks stop at 8 floors.
@@ -45,12 +47,65 @@ export function rateCycle(state) {
   return .002 * Math.sin(2 * Math.PI * state.month / 120);
 }
 
-export function landPrice(state, id) {
+// A block's parcels: its owners' own, or, once a rival has assembled it, one parcel with their tower.
+export function parcelsOf(state, id) {
+  const rival = state.rivals?.[id];
   const lot = LOT[id];
+  if (!rival) return lot.parcels;
+  const land = lot.parcels.reduce((sum, parcel) => sum + parcel.land, 0);
+  const a = lot.parcels.reduce((sum, parcel) => sum + parcel.a, 0);
+  // A rival's tower is worth more as it goes up: three years from their purchase to topping out.
+  const built = Math.min(1, Math.max(0, (state.month - (rival.since ?? -99)) / 36));
+  const area = rival.height * RIVAL_PLATE;
+  return [{ a, land, bldg: Math.round(area * BUILDING_RATE.tower * built / 5) * 5, floors: 0, area, name: '', pieces: [], rival: true }];
+}
+
+// Which of a block's parcels you hold: all of them once the block is yours.
+export function ownedParcels(state, id) {
+  if (state.holdings[id]) return parcelsOf(state, id).map((_, i) => i);
+  return state.assembly?.[id]?.owned ?? [];
+}
+
+// Land values swing on their own slow cycle, out of step with rents.
+export function landCycle(state) {
+  return 1 + .08 * Math.sin(2 * Math.PI * (state.month + 16) / CYCLE);
+}
+
+// What one parcel's owner asks: its land and buildings at today's value, plus what's around it.
+// Towers and stations nearby lift land; the market cycle moves it; the view corridor's height cap
+// holds it down; a tall building's owner wants a premium to give it up (a supertall's, several times
+// its worth); a rival wants 30% more;
+// and every parcel you already hold on the block makes the holdouts ask more.
+export function parcelPrice(state, id, i) {
+  const parcel = parcelsOf(state, id)[i];
+  if (!parcel) return 0;
   const towers = Object.entries(state.holdings).filter(([other, property]) => property.footprint && other !== id && near(other, id)).length;
   const stations = Object.entries(state.stations).some(([other, station]) => station.lines?.length && near(other, id));
-  const lift = 1 + .12 * Math.min(4, towers) + .08 * rivalsNear(state, id) + (stations ? .3 : 0) + Math.min(.3, .004 * state.month);
-  return Math.round(lot.cost * lift * (state.rivals?.[id] ? 1.5 : 1) / 5) * 5;
+  const lift = 1 + .08 * Math.min(4, towers) + .05 * rivalsNear(state, id) + (stations ? .2 : 0) + Math.min(.3, .004 * state.month);
+  const land = parcel.land * lift * landCycle(state) * (inViewCorridor(id) ? .85 : 1);
+  const over = Math.max(0, parcel.floors - 30);
+  const trophy = 1 + .025 * over + .0003 * over * over;
+  const holdout = 1 + Math.min(.6, .12 * ownedParcels(state, id).length);
+  return Math.round((land + parcel.bldg * trophy) * holdout * (parcel.rival ? 1.3 : 1) / 10) * 10;
+}
+
+// The block's price: what you still have to buy of it.
+export function landPrice(state, id) {
+  const owned = new Set(ownedParcels(state, id));
+  return parcelsOf(state, id).reduce((sum, _, i) => sum + (owned.has(i) ? 0 : parcelPrice(state, id, i)), 0);
+}
+
+// Taking down whatever stands on the block.
+export function removalCost(state, id) {
+  const rival = state.rivals?.[id];
+  if (rival) return demolitionCost(rival.height * RIVAL_PLATE, rival.height);
+  return LOT[id]?.existing?.removal ?? 0;
+}
+
+// What your holdings are on the books for: land at what you paid, buildings at what they cost.
+export function bookValue(state) {
+  return Object.values(state.holdings).reduce((sum, property) => sum + (property.land ?? 0) + (property.built ?? 0), 0) +
+    Object.values(state.assembly ?? {}).reduce((sum, item) => sum + (item.paid ?? 0), 0);
 }
 
 export function heightLimit(state, id) {
@@ -71,11 +126,11 @@ export function rivalMonth(state, news) {
   const mine = Object.keys(state.holdings).filter(id => state.holdings[id].footprint);
   if (!mine.length) return;
   // Rivals build on empty land or replace low-rise blocks, as Austin's developers do.
-  const free = PARCELS.filter(lot => !state.holdings[lot.id] && (!lot.existing || lot.existing.floors <= 4) && !state.rivals[lot.id] &&
+  const free = PARCELS.filter(lot => !state.holdings[lot.id] && !state.assembly?.[lot.id] && (!lot.existing || lot.existing.floors <= 4) && !state.rivals[lot.id] &&
     !inViewCorridor(lot.id) && mine.some(id => distance(lot, LOT[id]) <= 3));
   if (!free.length) return;
   const pick = free.reduce((best, lot) => landPrice(state, lot.id) > landPrice(state, best.id) ? lot : best);
   const height = 22 + ((state.month * 7 + pick.x * 3 + pick.y) % 24);
-  state.rivals[pick.id] = { kind: (pick.x + pick.y) % 4, height, occupants: Math.round(height * 2.4), removal: 90 + height * 3, rival: true };
+  state.rivals[pick.id] = { kind: (pick.x + pick.y) % 4, height, occupants: Math.round(height * 2.4), removal: demolitionCost(height * RIVAL_PLATE, height), rival: true, since: state.month };
   news.push({ text: `A rival developer took ${pick.name}`, warn: true, id: pick.id });
 }

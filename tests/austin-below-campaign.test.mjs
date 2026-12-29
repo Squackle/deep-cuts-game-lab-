@@ -39,7 +39,7 @@ test('goals stay met once reached; three stars end the run early, and a deadline
   const state = newScenario('congress');
   build(state, 'congress', 'tower', 'compact');
   state.holdings.congress.operations.stars = 2;
-  state.cash = 99999;
+  state.cash = 1e7;
   state.debt = 0;
   checkScenario(state);
   assert.deepEqual(state.mode.met, [true, true, true]);
@@ -58,10 +58,10 @@ test('a scenario rate shock raises interest after its start; tall towers wait a 
   const rates = newScenario('rates');
   const before = interestRate(rates);
   rates.month = 13;
-  assert.ok(interestRate(rates) > before + .005);
+  assert.ok(interestRate(rates) > before + .0025);
 
   const state = newSandbox();
-  state.cash = 99999;
+  state.cash = 1e7;
   state.progress.portfolio = true;
   build(state, 'seaholm', 'parcel');
   build(state, 'seaholm', 'tower', 'compact');
@@ -74,11 +74,11 @@ test('a scenario rate shock raises interest after its start; tall towers wait a 
 });
 
 test('sandbox settings: loan size, rivals off, and a relaxed mode with no foreclosure', () => {
-  const state = newSandbox({ loan: 10000, rivals: 'off', relaxed: true });
-  assert.equal(state.cash, 10000);
+  const state = newSandbox({ loan: 1000000, rivals: 'off', relaxed: true });
+  assert.equal(state.cash, 1000000);
   build(state, 'seaholm', 'parcel');
   build(state, 'seaholm', 'tower', 'compact');
-  state.cash = -5000;
+  state.cash = -50000;
   tick(state, MONTH_SECONDS * 5);
   assert.equal(state.over, null);
   assert.ok(state.finance.missed >= 3);

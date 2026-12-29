@@ -95,15 +95,17 @@ for (const [name, width, height, mobile] of [
       await page.waitForURL(origin + "/austin-below/");
       assert.equal(await page.title(), "Austin Below · Game Lab");
       await page.getByText("1.0", { exact: true }).waitFor();
-      assert.equal(await page.locator("#debt").textContent(), "$6.00M");
+      assert.equal(await page.locator("#debt").textContent(), "$500M");
       const button = name => page.getByRole("button", { name, exact: true });
+      // A block is several parcels; this buys every one still for sale.
+      const buyBlock = () => page.getByRole("button", { name: /^Buy (all \d+ parcels|the block)$/ });
       await button("Fit map").click();
       const city = page.locator("#city");
       // The map is real downtown Austin, so lots are found by name and reached with the keyboard cursor.
       const places = await page.evaluate(async () => {
         const { LOT, PARCELS } = await import("/austin-below/districts.mjs");
         const seaholm = LOT.seaholm;
-        const east = PARCELS.filter(lot => lot.y === seaholm.y && lot.x >= seaholm.x + 4 && lot.x <= seaholm.x + 6 && !lot.featured)
+        const east = PARCELS.filter(lot => lot.y === seaholm.y && lot.x >= seaholm.x + 2 && lot.x <= seaholm.x + 4 && !lot.featured)
           .sort((a, b) => a.cost + (a.existing?.removal ?? 0) - b.cost - (b.existing?.removal ?? 0))[0];
         const at = lot => ({ x: lot.x, y: lot.y, name: lot.name, standing: Boolean(lot.existing) });
         return { seaholm: at(seaholm), west: at(LOT["ut-west"]), congress: at(LOT.congress), east: at(east) };
@@ -125,7 +127,7 @@ for (const [name, width, height, mobile] of [
 
       await button("Rotate right").click();
       await pick(places.west);
-      await button("Buy West Campus").waitFor();
+      await buyBlock().waitFor();
       await button("Close selected parcel").click();
       await button("Fit map").click();
       await button("Zoom in").click();
@@ -135,7 +137,7 @@ for (const [name, width, height, mobile] of [
       await button("Stations").click();
       await page.getByText(/Metro permit · 0\/2★/).waitFor();
       await pick(places.seaholm);
-      await button("Buy Seaholm").click();
+      await buyBlock().click();
       await button("Compact tower · up to 5 floors").click();
       await page.getByRole("heading", { name: "Seaholm Tower", exact: true }).waitFor();
 
@@ -148,7 +150,7 @@ for (const [name, width, height, mobile] of [
       await button("Add offices").click();
       await button("Building manager").click();
       await button("Hire building manager").click();
-      await button("Maintenance budget $160k").click();
+      await button("Maintenance budget $800k").click();
 
       await button("Build floor").click();
       await button("Add retail").click();
@@ -174,7 +176,7 @@ for (const [name, width, height, mobile] of [
       await button("Open station tools at this tower").click();
       await button("Build street entrance").click();
       await pick(places.east);
-      await button(`Buy ${places.east.name}`).click();
+      await buyBlock().click();
       if (places.east.standing) await button("Demolish existing building").click();
       await button("Build street entrance").click();
       await button("Basement 1").click();

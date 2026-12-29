@@ -1,9 +1,12 @@
-import { FLOORS, FOOTPRINTS, MONTH_SECONDS } from './districts.mjs';
+import { FLOORS, FOOTPRINTS, MONTH_SECONDS, floorPrice } from './districts.mjs';
 import { market } from './city.mjs';
 import { AUTO, TENANTS, TERM, bestOffer, liftDelay, moodFor, needScores, newTenant, offers, rentFor, starsFor, towerFacts, transitScore } from './tenants.mjs';
 
-export const MANAGER = { hire: 250, wage: 45, budgets: [0, 80, 160], leaseDelay: 8 };
-export const REPAIR = 40;
+// Money in $k: a management firm's setup fee and monthly fee, and a month's repair budgets.
+export const MANAGER = { hire: 500, wage: 90, budgets: [0, 400, 800], leaseDelay: 8 };
+export const REPAIR = 180;
+// Property tax: about 1% of the book value a year (Texas has no income tax and leans on this one).
+export const TAX = .0008;
 export const DAY = MONTH_SECONDS / 2;
 
 export function newOperations(leases = []) {
@@ -34,9 +37,11 @@ export function leaseCount(property) {
   return (property.operations?.leases ?? []).slice(0, servicedFloors(property)).filter(Boolean).length;
 }
 
+// A month's running costs: building services per floor, property tax and the manager's fee.
 export function towerCosts(property) {
   const scale = property.footprint ? FOOTPRINTS[property.footprint].scale : 0;
-  return (property.footprint ? Math.round((10 + property.floors.length * 5) * scale) : 2) +
+  return (property.footprint ? Math.round((60 + property.floors.length * 20) * scale) : 10) +
+    Math.round(((property.land ?? 0) + (property.built ?? 0)) * TAX) +
     (property.operations?.manager ? MANAGER.wage : 0);
 }
 
@@ -165,7 +170,9 @@ export function tickTowerOperations(state, id, seconds, occupants) {
     if (floor === 'condos') {
       const sale = Math.round(FLOORS.condos.sale * scale * market(state, floor) * (.75 + .5 * mood) / 5) * 5;
       state.cash += sale;
-      state.news?.push({ text: `Condos on floor ${i + 1} sold · +$${(sale / 1000).toFixed(2)}M`, id, sale });
+      // Sold floors leave the books.
+      property.built = Math.max(0, (property.built ?? 0) - floorPrice(property.footprint, floor));
+      state.news?.push({ text: `Condos on floor ${i + 1} sold · +$${(sale / 1000).toFixed(1)}M`, id, sale });
     }
   }
   const ease = Math.min(1, seconds * .08);
@@ -216,7 +223,7 @@ export function settleTowerMonth(state, id, month, news) {
   if (ops.manager) ops.manager.spent = 0;
   if (month % 6 === 0) {
     if (ops.condition < 50) {
-      const fine = Math.round(60 * FOOTPRINTS[property.footprint].scale);
+      const fine = Math.round(500 * FOOTPRINTS[property.footprint].scale);
       state.cash -= fine;
       ops.fails = (ops.fails ?? 0) + 1;
       news.push({ text: `Inspection failed · ${ops.fails}/3 · fined`, warn: true, id, fine });

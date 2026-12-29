@@ -45,7 +45,7 @@ test("phone: menu reset clears only Austin Below storage after a confirm", { tim
     if (artifactDir) await page.screenshot({ path: join(artifactDir, "phone-austin-reset-confirm.png") });
     await Promise.all([page.waitForEvent("load"), page.getByRole("dialog").getByRole("button", { name: "Reset", exact: true }).click()]);
     await page.getByText("Choose a parcel for your first tower.").waitFor();
-    assert.equal(await page.locator("#debt").textContent(), "$6.00M");
+    assert.equal(await page.locator("#debt").textContent(), "$500M");
     const left = await page.evaluate(() => Object.fromEntries(Object.keys(localStorage).map(key => [key, localStorage.getItem(key)])));
     for (const key of own) {
       if (key.endsWith("sandbox-v4") && left[key]) assert.equal(JSON.parse(left[key]).month, 1, "only a fresh sandbox may be saved again");

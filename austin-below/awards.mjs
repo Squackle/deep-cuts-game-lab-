@@ -10,7 +10,7 @@ export const AWARDS = [
   { id: 'metro', name: 'First metro line', icon: 'rail', check: state => state.lines.length >= 1 },
   { id: 'riders', name: '1,000 metro trips', icon: 'people', check: state => state.trips >= 1000 },
   { id: 'debt-free', name: 'Loan paid off', icon: 'debt', check: state => state.debt <= 0 && MEASURES.towers(state) > 0 },
-  { id: 'rich', name: '$10M in the bank', icon: 'cash', check: state => state.cash >= 10000 },
+  { id: 'rich', name: '$500M ahead', icon: 'cash', check: state => MEASURES.net(state) >= 500000 },
   { id: 'buyout', name: 'Bought out a rival', icon: 'demolish', check: state => (state.boughtOut ?? 0) >= 1 },
   { id: 'decade', name: '10 years open', icon: 'calendar', check: state => !state.over && state.month >= 121 },
   { id: 'campaign', name: 'Every scenario won', icon: 'trophy', check: () => false },

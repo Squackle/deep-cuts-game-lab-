@@ -47,7 +47,7 @@ test('markets and interest rates move on slow cycles', () => {
 
 test('rivals take free lots near your towers, cut nearby demand, and can be bought out', () => {
   const state = newSandbox();
-  state.cash = 99999;
+  state.cash = 1e7;
   build(state, 'seaholm', 'parcel');
   build(state, 'seaholm', 'tower', 'compact');
   const news = [];
@@ -68,7 +68,7 @@ test('rivals take free lots near your towers, cut nearby demand, and can be boug
 
 test('Congress Avenue keeps the Capitol view: 8 floors there, and affordable homes add height elsewhere', () => {
   const state = newSandbox();
-  state.cash = 99999;
+  state.cash = 1e7;
   state.progress.portfolio = true;
   assert.equal(inViewCorridor('congress'), true);
   assert.equal(inViewCorridor('seaholm'), false);
@@ -86,7 +86,7 @@ test('Congress Avenue keeps the Capitol view: 8 floors there, and affordable hom
 
 test('condos sell at once, hotels and affordable homes fill themselves, parking holds cars', () => {
   const state = newSandbox();
-  state.cash = 99999;
+  state.cash = 1e7;
   build(state, 'seaholm', 'parcel');
   build(state, 'seaholm', 'tower', 'compact');
   build(state, 'seaholm', 'floor', 'parking');
@@ -99,7 +99,7 @@ test('condos sell at once, hotels and affordable homes fill themselves, parking 
   assert.match(operateTower(state, 'seaholm', 'lease', 0).reason, /Parking/);
   assert.equal(ops.leases[1].type, 'owners');
   assert.equal(ops.leases[2].type, 'guests');
-  assert.ok(state.cash > cash + 500, 'the condo sale arrives in cash');
+  assert.ok(state.cash > cash + 10000, 'the condo sale arrives in cash');
   assert.ok(state.news.some(item => /Condos on floor 2 sold/.test(item.text)));
   assert.ok(ops.cars > 30, 'a parking floor adds spaces');
   assert.ok(towerUse(state, 'seaholm').homes > 0);
@@ -110,7 +110,7 @@ test('condos sell at once, hotels and affordable homes fill themselves, parking 
 
 test('drivers outgrow the street in a big tower; parking or a nearby metro restores access', () => {
   const state = newSandbox();
-  state.cash = 99999;
+  state.cash = 1e7;
   build(state, 'seaholm', 'parcel');
   build(state, 'seaholm', 'tower', 'standard');
   for (const floor of ['offices', 'offices', 'apartments']) build(state, 'seaholm', 'floor', floor);
@@ -129,7 +129,7 @@ test('drivers outgrow the street in a big tower; parking or a nearby metro resto
 
 test('towers on one metro line or a skybridge share their shops', () => {
   const state = newSandbox();
-  state.cash = 99999;
+  state.cash = 1e7;
   state.progress.portfolio = true;
   for (const id of ['seaholm', 'congress']) {
     build(state, id, 'parcel');

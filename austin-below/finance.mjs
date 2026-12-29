@@ -1,22 +1,26 @@
 // Loans, credit and the way a company goes under.
 import { rateCycle } from './city.mjs';
-export const LOAN = 6000;
-export const STEP = 500;
+// Money is in $k. A developer starts on a line of credit and borrows or repays in $5M steps.
+export const LOAN = 500000;
+export const STEP = 5000;
+// Loans amortise over 30 years, as a commercial mortgage does.
+export const TERM_MONTHS = 360;
 export const STRIKES = 3;
 
 export function newFinance() {
   return { credit: 60, missed: 0, history: [] };
 }
 
-// Monthly interest: 0.4% with perfect credit, 1% with none.
+// Monthly interest: 0.35% (4.2% a year) with perfect credit, 0.95% with none.
 export function interestRate(state) {
   const mode = state.mode ?? {};
   const shock = mode.rateBump && state.month >= (mode.startMonth ?? 1) + mode.bumpFrom ? mode.rateBump : 0;
-  return Math.max(.002, .004 + (100 - state.finance.credit) * .00006 + rateCycle(state) + shock);
+  return Math.max(.002, .0035 + (100 - state.finance.credit) * .00006 + rateCycle(state) + shock);
 }
 
+// Banks lend $75M on your name and about four years of the rent you collect, more with good credit.
 export function creditLimit(state, rent) {
-  return Math.floor((3000 + 20 * rent) * (.5 + state.finance.credit / 100) / STEP) * STEP;
+  return Math.floor((75000 + 45 * rent) * (.5 + state.finance.credit / 100) / STEP) * STEP;
 }
 
 export function quoteBorrow(state, rent) {
@@ -48,7 +52,7 @@ export function repay(state) {
 }
 
 export function loanPayment(state) {
-  const principal = Math.min(state.debt, Math.ceil(state.debt / 60));
+  const principal = Math.min(state.debt, Math.ceil(state.debt / TERM_MONTHS));
   const interest = Math.ceil(state.debt * interestRate(state));
   return { principal, interest };
 }

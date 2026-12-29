@@ -1,14 +1,23 @@
 import { COLORS, FLOORS, FOOTPRINTS, HEIGHT, LINE_NAMES, LOT, MONTH_SECONDS, PARCELS, POINTS, WIDTH, coord, distance, floorPrice } from './districts.mjs';
-import { CORRIDOR_FLOORS, demandAt, existingOf, heightLimit, inViewCorridor, landPrice, rivalMonth } from './city.mjs';
+import { CORRIDOR_FLOORS, demandAt, existingOf, heightLimit, inViewCorridor, landPrice, ownedParcels, parcelPrice, parcelsOf, removalCost, rivalMonth } from './city.mjs';
 import { LOAN, loanPayment, newFinance, settleFinance } from './finance.mjs';
 import { checkScenario, scenarioById } from './scenarios.mjs';
 import { bestStars, moodFor, needScores, newTenant, tenantsFor } from './tenants.mjs';
 import { walkPath } from './streets.mjs';
-import { floorRent, newOperations, newProgress, progressStatus, refreshProgress, servicedFloors, settleTowerMonth, tickTowerOperations, towerCosts } from './tower-ops.mjs';
+import { MANAGER, floorRent, newOperations, newProgress, progressStatus, refreshProgress, servicedFloors, settleTowerMonth, tickTowerOperations, towerCosts } from './tower-ops.mjs';
 
-export const SAVE_VERSION = 7;
-export const SANDBOX = { loan: 6000, rivals: 'normal', relaxed: false };
-export const COST = { power: 180, water: 150, lift: 240, entrance: 145, concourse: 130, platform: 225, parking: 145, bridge: 165, canopy: 95, elevator: 190, escalator: 105, extension: 165 };
+export const SAVE_VERSION = 8;
+export const SANDBOX = { loan: LOAN, rivals: 'normal', relaxed: false };
+// Money is in $k (1000 = $1M). Tower services serve three floors each; the metro is dug at
+// European cost, about $115M a kilometre of tunnel, and a station box runs to tens of millions.
+export const COST = { power: 5000, water: 4000, lift: 6000, entrance: 15000, concourse: 20000, platform: 30000, parking: 12000, bridge: 8000, canopy: 4000, elevator: 6000, escalator: 8000, extension: 20000 };
+export const TRACK = { base: 5000, block: 10000, depth: 2500 };
+// A month of running a line and its stations, and what riders and shoppers bring in.
+export const RUNNING = { line: 400, block: 120, station: 150, platform: 150 };
+export const FARE = 120;
+export const SALE = 80;
+// Saves before version 8 counted money at about a thirtieth of today's values.
+export const OLD_MONEY = 30;
 const SPEED = 2.3;
 const DWELL = 1.6;
 const WEIGHT = 3;
@@ -20,7 +29,7 @@ export function siteNeedsClearing(state, id) {
 export function newSandbox(settings = {}) {
   const mode = { kind: 'sandbox', ...SANDBOX, ...settings, startMonth: 1 };
   return {
-    version: SAVE_VERSION, cash: mode.loan ?? LOAN, debt: mode.loan ?? LOAN, month: 1, age: 0, holdings: {}, progress: newProgress(), mode, boughtOut: 0, result: null,
+    version: SAVE_VERSION, cash: mode.loan ?? LOAN, debt: mode.loan ?? LOAN, month: 1, age: 0, holdings: {}, assembly: {}, progress: newProgress(), mode, boughtOut: 0, result: null,
     stations: {}, lines: [], bridges: [], people: [], serial: 0, spawnClock: 0,
     trips: 0, transfers: 0, bridgeTrips: 0, sales: 0, receipt: null,
     finance: newFinance(), news: [], over: null, rivals: {},
@@ -30,7 +39,7 @@ export function newSandbox(settings = {}) {
 export function loadSandbox(raw) {
   try {
     const state = JSON.parse(raw);
-    if (![2, 3, 4, 5, 6, SAVE_VERSION].includes(state?.version) || !Number.isFinite(state.cash) ||
+    if (![2, 3, 4, 5, 6, 7, SAVE_VERSION].includes(state?.version) || !Number.isFinite(state.cash) ||
         !state.holdings || !state.stations || !Array.isArray(state.lines) ||
         !Array.isArray(state.bridges) || !Array.isArray(state.people)) return newSandbox();
     if (state.version === 2) {
@@ -45,18 +54,51 @@ export function loadSandbox(raw) {
       }
     }
     const oldMap = state.version < 7;
+    const oldMoney = state.version < 8;
     if (state.version === 3) migrateTenants(state);
     state.rivals ??= {};
+    state.assembly ??= {};
     state.mode ??= { kind: 'sandbox', ...SANDBOX, startMonth: 1 };
     state.boughtOut ??= 0;
     state.result ??= null;
+    if (oldMoney) scaleMoney(state);
     if (oldMap) migrateMap(state);
+    if (oldMoney) bookHoldings(state);
     state.version = SAVE_VERSION;
     return state;
   } catch {
     // Invalid local data can be replaced by a fresh sandbox.
   }
   return newSandbox();
+}
+
+// Version 8 moved money to today's downtown values: cash and loans scale up by OLD_MONEY.
+function scaleMoney(state) {
+  const scale = value => Math.round(value * OLD_MONEY);
+  state.cash = scale(state.cash);
+  state.debt = scale(state.debt);
+  if (state.mode?.loan) state.mode.loan = Math.round(state.mode.loan * OLD_MONEY);
+  for (const item of state.finance?.history ?? []) Object.assign(item, { cash: scale(item.cash), net: scale(item.net) });
+  if (state.receipt) for (const key of ['rent', 'operating', 'principal', 'interest', 'net']) state.receipt[key] = scale(state.receipt[key] ?? 0);
+  for (const property of Object.values(state.holdings)) {
+    const manager = property.operations?.manager;
+    if (manager) Object.assign(manager, { budget: MANAGER.budgets[Math.max(0, [0, 80, 160].indexOf(manager.budget))], spent: 0 });
+  }
+  for (const rival of Object.values(state.rivals ?? {})) rival.removal = scale(rival.removal);
+  for (const item of state.news ?? []) for (const key of ['sale', 'fine']) if (item[key]) item[key] = scale(item[key]);
+}
+
+// Lots held before version 8 come with every parcel on them, on the books at today's prices.
+function bookHoldings(state) {
+  for (const [id, property] of Object.entries(state.holdings)) {
+    property.land ??= LOT[id].parcels.reduce((sum, parcel) => sum + parcel.land, 0);
+    if (property.footprint && property.built === undefined) {
+      const scale = FOOTPRINTS[property.footprint].scale;
+      const services = ['power', 'water'].reduce((sum, what) => sum + Math.max(0, property[what] - 3) / 3 * COST[what], 0) + (property.lift - 1) * COST.lift;
+      property.built = FOOTPRINTS[property.footprint].price + Math.round(services * scale) +
+        property.floors.reduce((sum, floor) => sum + (floor === 'condos' ? 0 : floorPrice(property.footprint, floor)), 0);
+    }
+  }
 }
 
 // Alpha 0.3 leases were plain flags. Each becomes the tenant who suits its floor best.
@@ -171,16 +213,17 @@ export function migrateMap(state) {
 export function newScenario(id) {
   const scenario = scenarioById(id);
   const start = scenario.start;
-  const state = newSandbox();
+  const state = newSandbox(start.loan ? { loan: start.loan } : {});
   state.month = start.month ?? 1;
   state.age = (state.month - 1) * MONTH_SECONDS;
   if (start.cash) state.cash = start.cash;
+  // Lots a scenario hands you come assembled and cleared, and on the books at nothing.
   for (const lot of start.own ?? []) {
-    state.holdings[lot] = { footprint: null, floors: [], power: 3, water: 3, lift: 1, cleared: true };
+    state.holdings[lot] = { footprint: null, floors: [], power: 3, water: 3, lift: 1, cleared: true, land: 0, built: 0 };
   }
   if (start.portfolio) state.progress.portfolio = true;
   if (start.metro) state.progress.metro = true;
-  state.mode = { kind: 'scenario', id, startMonth: state.month, met: [false, false, false], relaxed: false,
+  state.mode = { kind: 'scenario', id, startMonth: state.month, met: [false, false, false], relaxed: false, equity: state.cash - state.debt,
     rateBump: start.rateBump ?? 0, bumpFrom: start.bumpFrom ?? 0, rivalEvery: start.rivalEvery ?? null, maxRivals: start.maxRivals ?? null };
   return state;
 }
@@ -238,8 +281,8 @@ export function updateProgress(state, settling = false) {
 
 export function ledger(state) {
   const rent = Object.keys(state.holdings).reduce((total, id) => total + towerUse(state, id).rent, 0);
-  const operating = state.lines.reduce((total, line) => total + 40 + Math.ceil(line.length * 3), 0);
-  const stations = Object.values(state.stations).reduce((total, station) => total + 8 + Object.values(station.levels).filter(level => level.platform).length * 8, 0);
+  const operating = state.lines.reduce((total, line) => total + RUNNING.line + Math.ceil(line.length * RUNNING.block), 0);
+  const stations = Object.values(state.stations).reduce((total, station) => total + RUNNING.station + Object.values(station.levels).filter(level => level.platform).length * RUNNING.platform, 0);
   const upkeep = Object.values(state.holdings).reduce((total, property) => total + towerCosts(property), 0);
   const { principal, interest } = loanPayment(state);
   return { rent, operating: operating + stations + upkeep, principal, interest, net: rent - operating - stations - upkeep - principal - interest };
@@ -255,9 +298,17 @@ export function quoteBuild(state, id, what, option = null) {
   if (!lot) return reject('Choose an outlined parcel');
   const property = state.holdings[id];
   const station = state.stations[id];
-  if (what === 'parcel') return property ? reject('Parcel already owned') : affordable(state, landPrice(state, id));
-  if (!property) return reject('Buy the parcel first');
-  if (what === 'demolish') return siteNeedsClearing(state, id) ? affordable(state, existingOf(state, id).removal) : reject('The site is already clear');
+  // option: one parcel's index on the block, or nothing for every parcel still to buy.
+  if (what === 'parcel') {
+    if (property) return reject('Parcel already owned');
+    const owned = ownedParcels(state, id);
+    if (option === null || option === undefined) return affordable(state, landPrice(state, id));
+    if (!parcelsOf(state, id)[option]) return reject('Choose a parcel on this block');
+    if (owned.includes(option)) return reject('Parcel already owned');
+    return affordable(state, parcelPrice(state, id, option));
+  }
+  if (!property) return reject(ownedParcels(state, id).length ? 'Buy every parcel on the block first' : 'Buy the parcel first');
+  if (what === 'demolish') return siteNeedsClearing(state, id) ? affordable(state, removalCost(state, id)) : reject('The site is already clear');
   if (siteNeedsClearing(state, id)) return reject('Remove the existing building first');
   if (what === 'tower') {
     if (!Object.hasOwn(FOOTPRINTS, option)) return reject('Choose a tower footprint');
@@ -273,7 +324,7 @@ export function quoteBuild(state, id, what, option = null) {
       return reject('Metro permit needs a 2★ first tower with a manager that earns more than it costs');
     }
     // A station built into your own tower is a joint development and costs less.
-    return station ? reject('Street entrance already built') : affordable(state, Math.round(COST.entrance * (property.footprint ? .7 : 1)));
+    return station ? reject('Street entrance already built') : affordable(state, Math.round(COST.entrance * (property.footprint ? .7 : 1) / 50) * 50);
   }
   if (what === 'canopy' || what === 'elevator') {
     if (!station) return reject('Build a street entrance first');
@@ -299,12 +350,12 @@ export function quoteBuild(state, id, what, option = null) {
     if (what === 'concourse') {
       if (level) return reject('Concourse already built');
       if (depth > 1 && !station.levels[depth - 1]) return reject(`Build the B${depth - 1} concourse first`);
-      return affordable(state, COST.concourse + (depth - 1) * 45);
+      return affordable(state, COST.concourse + (depth - 1) * 8000);
     }
     if (!level) return reject(`Build the B${depth} concourse first`);
     if (level.platform) return reject('Platform already built on this level');
     if (option.axis !== 'x' && option.axis !== 'y') return reject('Choose a platform direction');
-    return affordable(state, COST.platform + (depth - 1) * 55);
+    return affordable(state, COST.platform + (depth - 1) * 10000);
   }
   if (!property.footprint) return reject('Build a tower foundation first');
   if (what === 'floor') {
@@ -317,7 +368,7 @@ export function quoteBuild(state, id, what, option = null) {
   if (what === 'power' || what === 'water' || what === 'lift') {
     const capacity = what === 'lift' ? property.lift * 3 : property[what];
     return capacity >= heightLimit(state, id) ? reject('Full tower coverage') :
-      affordable(state, Math.round(COST[what] * FOOTPRINTS[property.footprint].scale / 5) * 5);
+      affordable(state, Math.round(COST[what] * FOOTPRINTS[property.footprint].scale / 50) * 50);
   }
   return reject('Choose a construction tool');
 }
@@ -327,11 +378,24 @@ export function buildOnLot(state, id, what, option = null) {
   if (quote.reason) return { ok: false, ...quote };
   state.cash -= quote.price;
   const property = state.holdings[id];
+  // What goes into the tower stays on the books at cost.
+  if (['tower', 'floor', 'power', 'water', 'lift'].includes(what)) property.built = (property.built ?? 0) + quote.price;
   switch (what) {
-    case 'parcel':
-      state.holdings[id] = { footprint: null, floors: [], power: 3, water: 3, lift: 1 };
+    case 'parcel': {
+      const count = parcelsOf(state, id).length;
+      const deal = (state.assembly ??= {})[id] ??= { owned: [], paid: 0 };
+      deal.owned = option === null || option === undefined ? [...Array(count).keys()] : [...deal.owned, option].sort((a, b) => a - b);
+      deal.paid += quote.price;
+      // The last parcel completes the block.
+      if (deal.owned.length >= count) {
+        state.holdings[id] = { footprint: null, floors: [], power: 3, water: 3, lift: 1, land: deal.paid, built: 0 };
+        delete state.assembly[id];
+      }
       break;
+    }
     case 'demolish':
+      // What stood there comes off the books with it: only the land is left.
+      property.land = Math.min(property.land ?? 0, parcelsOf(state, id).reduce((sum, parcel) => sum + parcel.land, 0));
       property.cleared = true;
       if (state.rivals?.[id]) state.boughtOut = (state.boughtOut ?? 0) + 1;
       delete state.rivals?.[id];
@@ -468,7 +532,7 @@ export function quoteTrack(state, from, to, points) {
     trace(segment).some(point => cells.has(`${point.x}:${point.y}`) &&
       !samePoint(point, points[0]) && !samePoint(point, points.at(-1)))));
   if (intersectsTrack) return reject('Another tunnel is in the way. Try a different depth');
-  return { ...affordable(state, 65 + (tracks.length - 1) * (30 + a.depth * 6)), length: tracks.length - 1 };
+  return { ...affordable(state, TRACK.base + (tracks.length - 1) * (TRACK.block + a.depth * TRACK.depth)), length: tracks.length - 1 };
 }
 
 export function connectTrack(state, from, to, points) {
@@ -763,11 +827,11 @@ export function tickSandbox(state, seconds) {
     const destination = person.path.at(-1).to;
     if (person.usedTrain) {
       state.trips += WEIGHT;
-      state.cash += WEIGHT;
+      state.cash += WEIGHT * FARE;
     }
     if (person.shopping && LOT[destination] && towerUse(state, destination).retail) {
       state.sales += WEIGHT;
-      state.cash += WEIGHT * 2;
+      state.cash += WEIGHT * SALE;
     }
     return false;
   });

@@ -6,7 +6,7 @@ import { icon } from './icons.mjs';
 import { operateTower } from './tower-ops.mjs';
 import { borrow, creditLimit, interestRate, quoteBorrow, quoteRepay, repay } from './finance.mjs';
 import { TENANTS } from './tenants.mjs';
-import { existingOf, inViewCorridor, market, marketTrend } from './city.mjs';
+import { existingOf, inViewCorridor, market, marketTrend, ownedParcels, parcelsOf, removalCost } from './city.mjs';
 import { MEASURES, SCENARIOS, scenarioById } from './scenarios.mjs';
 import { AWARDS, newAwards } from './awards.mjs';
 import { play, setSound, soundOn } from './sounds.mjs';
@@ -27,14 +27,14 @@ let wiped = false;
 const writeJSON = (key, value) => { if (wiped) return; try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* Storage may be disabled. */ } };
 let campaign = readJSON(CAMPAIGN_KEY, {});
 let earned = readJSON(AWARDS_KEY, []);
-let sandboxSettings = { loan: 6000, rivals: 'normal', relaxed: false };
+let sandboxSettings = { loan: 500000, rivals: 'normal', relaxed: false };
 let lastStars = {};
 let shownResult = false;
 const TOOLS = ['select', 'parcel', 'tower', 'station', 'track', 'bridge'];
 
 const HELP = {
   select: 'Tap any lot or building to inspect it.',
-  parcel: 'Tap an empty lot or an existing building to see its price.',
+  parcel: 'Tap a block to see its parcels and prices.',
   tower: 'Pick an owned parcel to build a tower.',
   station: 'Pick a parcel for a station. Use B1–B3 to build underground.',
   track: 'Pick a platform. Tap to add bends or finish at another platform.',
@@ -71,7 +71,13 @@ let shownMonth = state.month;
 let toastTimer = null;
 
 for (const element of all('[data-icon]')) element.innerHTML = icon(element.dataset.icon);
-const money = value => `${value < 0 ? '−' : ''}$${Math.abs(value) >= 1000 ? (Math.abs(value) / 1000).toFixed(2) + 'M' : Math.abs(value) + 'k'}`;
+// Money is kept in $k: $850k, $12.5M, $340M, $1.25B.
+const money = value => {
+  const size = Math.abs(Math.round(value));
+  const digits = n => n >= 100 ? 0 : n >= 10 ? 1 : 2;
+  const text = size >= 1e6 ? (size / 1e6).toFixed(2) + 'B' : size >= 1000 ? (size / 1000).toFixed(digits(size / 1000)) + 'M' : size + 'k';
+  return `${value < 0 ? '−' : ''}$${text}`;
+};
 const tower = createTowerInterface({
   city: returnCity, getState: () => state, build: finishBuild, operate, openStation: stationFromTower, money,
 });
@@ -193,7 +199,8 @@ function finishBuild(id, what, option) {
   }
   const lot = LOT[id];
   const messages = {
-    parcel: `${lot.name} purchased · ${money(purchased.price)}`,
+    parcel: state.holdings[id] ? `${lot.name} assembled · ${money(purchased.price)}` :
+      `Parcel bought · ${money(purchased.price)} · ${ownedParcels(state, id).length}/${parcelsOf(state, id).length}`,
     tower: `${FOOTPRINTS[option]?.name || 'Tower'} foundation placed`,
     floor: `${FLOORS[option]?.name || 'Floor'} added`,
     power: 'Power capacity expanded',
@@ -209,7 +216,7 @@ function finishBuild(id, what, option) {
     escalator: 'Escalators opened on this level',
     extension: 'Platform extended · More room for boarding',
   };
-  if (what === 'parcel' && tool !== 'station') setTool('tower');
+  if (what === 'parcel' && state.holdings[id] && tool !== 'station') setTool('tower');
   if (what === 'platform') {
     setTool('station');
     setDepth(option.depth, { quiet: true });
@@ -306,7 +313,7 @@ function choose(pick) {
   selected = id;
   if (tool === 'bridge') bridgePick(id);
   else if (!state.holdings[id]) announce(siteNeedsClearing(state, id) ?
-    'Occupied parcel · Clear the old building after you buy it.' : 'Use the parcel symbol to purchase this lot.');
+    'Buy every parcel, then clear the old buildings.' : 'Buy every parcel to build here.');
   else if (siteNeedsClearing(state, id)) announce('Remove the old building to open the site for construction.');
   else if (state.holdings[id].footprint && !depth && (tool === 'select' || tool === 'tower')) announce('Double-tap or use the cutaway icon to enter this tower.');
   else announce(HELP[tool]);
@@ -345,10 +352,24 @@ function buildControl(id, type, name, glyph, option = null) {
   return control(name, glyph, () => finishBuild(id, type, option), quote.price, quote.reason);
 }
 
+// A block's parcels: buy them all at once, or one at a time (the holdouts ask more as you go).
+const parcelGlyph = parcel => parcel.rival ? 'demolish' : parcel.floors >= 20 ? 'tower' : parcel.floors ? 'smallTower' : 'parking';
+function parcelControls(id) {
+  const parcels = parcelsOf(state, id);
+  const own = new Set(ownedParcels(state, id));
+  const left = parcels.length - own.size;
+  const all = buildControl(id, 'parcel', left > 1 ? `Buy all ${left} parcels` : 'Buy the block', 'parcel');
+  if (parcels.length < 2) return [all];
+  return [all, ...parcels.map((parcel, i) => {
+    const name = [parcel.name, `${Math.round(parcel.a).toLocaleString()} m²`, parcel.floors ? `${parcel.floors} fl` : ''].filter(Boolean).join(' · ');
+    return own.has(i) ? { ...control(`${name} · owned`, 'check', () => {}), active: true } : buildControl(id, 'parcel', name, parcelGlyph(parcel), i);
+  })];
+}
+
 function actionsFor(id) {
   const property = state.holdings[id];
   const station = state.stations[id];
-  if (!property) return [buildControl(id, 'parcel', `Buy ${LOT[id].name}`, 'parcel')];
+  if (!property) return parcelControls(id);
   if (siteNeedsClearing(state, id)) return [buildControl(id, 'demolish', 'Demolish existing building', 'demolish')];
   if (tool === 'track') {
     const platform = platformFor(state, platformKey(id, depth));
@@ -415,8 +436,9 @@ function renderSelection() {
   ] : siteNeedsClearing(state, selected) ? [
     ...(existingOf(state, selected).floors ? [['tower', existingOf(state, selected).floors, 'Floors of the tallest building']] : []),
     ['people', existingOf(state, selected).occupants, existingOf(state, selected).rival ? 'Rival tower occupants' : 'Existing occupants'],
-    ['demolish', money(existingOf(state, selected).removal), 'Demolition cost'],
+    ['demolish', money(removalCost(state, selected)), 'Demolition cost'],
   ] : property ? [] : [
+    ['parcel', `${ownedParcels(state, selected).length}/${parcelsOf(state, selected).length}`, 'Parcels owned'],
     ['home', Math.round(lot.demand[0] * 100) + '%', 'Apartment demand'],
     ['briefcase', Math.round(lot.demand[1] * 100) + '%', 'Office demand'],
     ['shop', Math.round(lot.demand[2] * 100) + '%', 'Retail demand'],
@@ -429,7 +451,7 @@ function renderSelection() {
   element.innerHTML = `<header><h2>${lot.name}</h2><small>${meta}</small><button type="button" class="symbol close" aria-label="Close selected parcel">${icon('close')}</button></header>` +
     (stat.length ? `<div class="parcel-metrics">${stat.map(([glyph, value, name]) => `<span title="${name}" aria-label="${name} ${value}">${icon(glyph)}${value}</span>`).join('')}</div>` : '') +
     (nextAction.length ? `<div class="actions">${nextAction.map((action, index) =>
-      `<button class="action${action.unavailable ? ' unavailable' : ''}" type="button" data-action="${index}" aria-label="${action.name}" title="${action.name}${action.unavailable ? ' · ' + action.unavailable : ''}">${icon(action.glyph)}${action.price ? `<span>${money(action.price)}</span>` : ''}</button>`
+      `<button class="action${action.unavailable ? ' unavailable' : ''}${action.active ? ' active' : ''}" type="button" data-action="${index}" aria-label="${action.name}" title="${action.name}${action.unavailable ? ' · ' + action.unavailable : ''}">${icon(action.glyph)}${action.price ? `<span>${money(action.price)}</span>` : ''}</button>`
     ).join('')}</div>` : '');
 }
 
@@ -450,7 +472,7 @@ function update() {
   const hud = `${state.trips} metro trips · ${state.transfers} transfers · ${state.bridgeTrips} skybridge trips`;
   $('trips').parentElement.title = hud;
   // Downtown's street grid is turned 18° from true north.
-  $('compass-north').style.transform = `rotate(${-63 + 90 * map.camera.quarter}deg)`;
+  $('compass-north').style.transform = `rotate(${map.north().toFixed(1)}deg)`;
   for (const button of all('[data-tool="station"], [data-tool="track"]')) {
     button.classList.toggle('locked', !state.progress.metro);
   }
@@ -592,7 +614,7 @@ function renderMenu() {
   $('menu').innerHTML =
     `<h3>${icon('star')} Campaign <small>${Object.values(campaign).reduce((sum, stars) => sum + stars, 0)}/30</small></h3><div class="scenarios">${scenarios}</div>` +
     `<h3>${icon('cutaway')} Sandbox</h3><div class="settings">` +
-      `<div>${icon('bank')}${choice('loan', 4000, '$4M')}${choice('loan', 6000, '$6M')}${choice('loan', 10000, '$10M')}</div>` +
+      `<div>${icon('bank')}${choice('loan', 250000, '$250M')}${choice('loan', 500000, '$500M')}${choice('loan', 1000000, '$1B')}</div>` +
       `<div>${icon('demolish')}${choice('rivals', 'off', 'No rivals')}${choice('rivals', 'normal', 'Rivals')}${choice('rivals', 'many', 'Many')}</div>` +
       `<div>${icon('smile')}${choice('relaxed', false, 'Bank can foreclose')}${choice('relaxed', true, 'Relaxed')}</div>` +
       `<div><button type="button" class="chip start" id="restart">${icon('plus')}New sandbox</button>${resume}</div></div>` +
@@ -685,11 +707,25 @@ function showOver() {
 }
 
 function cameraMove(command) {
-  if (command === 'left' || command === 'right') map.rotate(command === 'left' ? -1 : 1);
+  if (command === 'left' || command === 'right') {
+    map.rotate(command === 'left' ? -1 : 1);
+    rotated();
+  }
   if (command === 'in' || command === 'out') map.zoom(command === 'in' ? 1.27 : 1 / 1.27);
   if (command === 'reset') map.reset();
   update();
 }
+
+// The rotate buttons glow until the player has turned the map once.
+function rotated() {
+  document.querySelector('.camera')?.classList.remove('hint');
+  try {
+    localStorage.setItem('austin-below:rotated', '1');
+  } catch {}
+}
+try {
+  if (!localStorage.getItem('austin-below:rotated')) document.querySelector('.camera')?.classList.add('hint');
+} catch {}
 
 $('selection').addEventListener('click', event => {
   if (event.target.closest('.close')) closeSelection();
@@ -795,7 +831,10 @@ canvas.addEventListener('pointerdown', event => {
   pointers.set(event.pointerId, point);
   canvas.setPointerCapture(event.pointerId);
   if (pointers.size === 1) gesture = { start: point, moved: false };
-  else if (pointers.size === 2 && gesture) gesture.moved = true;
+  else if (pointers.size === 2 && gesture) {
+    gesture.moved = true;
+    gesture.twist = 0;
+  }
 });
 
 canvas.addEventListener('pointermove', event => {
@@ -811,6 +850,19 @@ canvas.addEventListener('pointermove', event => {
     const after = midpoint(point, other);
     map.pan(after.x - before.x, after.y - before.y);
     map.zoom(span(point, other) / Math.max(1, span(previous, other)), after.x, after.y);
+    // A two-finger twist turns the map a quarter at a time.
+    if (gesture) {
+      let turn = Math.atan2(point.y - other.y, point.x - other.x) - Math.atan2(previous.y - other.y, previous.x - other.x);
+      if (turn > Math.PI) turn -= 2 * Math.PI;
+      if (turn < -Math.PI) turn += 2 * Math.PI;
+      gesture.twist = (gesture.twist ?? 0) + turn;
+      if (Math.abs(gesture.twist) > .75) {
+        map.rotate(gesture.twist > 0 ? 1 : -1);
+        rotated();
+        gesture.twist = 0;
+        update();
+      }
+    }
   } else if (pointers.size === 1 && gesture) {
     if (span(point, gesture.start) > 7) gesture.moved = true;
     if (gesture.moved) {
@@ -828,7 +880,8 @@ function endPointer(event, cancelled) {
   canvas.classList.remove('grabbing');
   if (!cancelled && gesture && !gesture.moved) {
     const point = at(event);
-    const picked = map.pick(point.x, point.y, depth);
+    // A second tap on the same spot reaches the lot behind the tower in front.
+    const picked = map.pick(point.x, point.y, depth, { cycle: tool !== 'track' });
     const now = performance.now();
     const canOpen = !depth && ['select', 'tower'].includes(tool) && state.holdings[picked.id]?.footprint;
     if (canOpen && lastMapTap?.id === picked.id && now - lastMapTap.time < 420 && span(point, lastMapTap.point) < 36) {
@@ -873,8 +926,10 @@ document.addEventListener('keydown', event => {
     event.preventDefault();
     keyboard ??= { x: LOT.congress.x, y: LOT.congress.y };
     if (shift) {
-      keyboard.x = Math.max(0, Math.min(WIDTH - 1, keyboard.x + shift[0]));
-      keyboard.y = Math.max(0, Math.min(HEIGHT - 1, keyboard.y + shift[1]));
+      // Arrows move the same way on screen whichever way the map is turned.
+      const [dx, dy] = [shift, [-shift[1], shift[0]], [-shift[0], -shift[1]], [shift[1], -shift[0]]][map.camera.quarter];
+      keyboard.x = Math.max(0, Math.min(WIDTH - 1, keyboard.x + dx));
+      keyboard.y = Math.max(0, Math.min(HEIGHT - 1, keyboard.y + dy));
     }
     const site = parcelAt(keyboard.x, keyboard.y)?.id;
     if (shift) preview({ id: site, cell: keyboard });
@@ -911,6 +966,7 @@ function frame(now) {
 
 press('speed', speed);
 updateProgress(state);
-if (matchMedia('(max-width: 600px)').matches) map.camera.zoom = 1.55;
+// Phones start closer in, by as much as the map has grown past its first 17 x 28 blocks.
+if (matchMedia('(max-width: 600px)').matches) map.camera.zoom = 1.55 * (WIDTH + HEIGHT) / 45;
 update();
 requestAnimationFrame(frame);
