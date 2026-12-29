@@ -1293,7 +1293,11 @@ export function createTowerScene(canvas, options = {}) {
     const buttonY = roofY - fH * .55;
     const sceneTop = buttonY - fH * .75;
     const sceneBottom = g.rowBottom(Math.max(g.garage, g.sd, 0)) + fH * .5;
-    const reset = Math.round(height * .62);
+    // Open on the whole tower when it fits; otherwise on the street, lobby and as many floors as
+    // fit up to the roof's add button, with the street no lower than 85% down.
+    const span = sceneBottom - sceneTop;
+    const reset = Math.round(span <= height ? -sceneTop + (height - span) / 2 :
+      clamp(-sceneTop + 4, height * .62, height * .85));
     bounds = { lo: Math.min(reset, height - sceneBottom), hi: Math.max(reset, -sceneTop), reset };
     if (id !== lastTower) {
       lastTower = id;
