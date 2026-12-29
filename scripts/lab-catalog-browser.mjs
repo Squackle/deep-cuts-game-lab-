@@ -139,9 +139,9 @@ for (const [name, width, height, mobile] of [
       await button("Compact tower · up to 5 floors").click();
       await page.getByRole("heading", { name: "Seaholm Tower", exact: true }).waitFor();
 
-      await button("Add apartments").click();
+      await button("Add a floor of apartments").click();
       await button("Close tower panel").click();
-      await button("Floor 1, Apartments, under construction").click();
+      await button("Floor 1, under construction").click();
       await page.getByText(/Under construction · opens month/).waitFor();
       await button("Close tower panel").click();
       // Months of permits, building and lease-up pass outside the browser: the saved company's
@@ -165,19 +165,19 @@ for (const [name, width, height, mobile] of [
         await page.getByRole("heading", { name: "Seaholm Tower", exact: true }).waitFor();
       };
       await skipMonths();
-      await button("Floor 1, Apartments, vacant").click();
+      await page.getByRole("button", { name: "Floor 1, Big flat, vacant", exact: true }).first().click();
       await page.getByRole("button", { name: /^Lease to / }).first().click();
       await page.getByText(/signed for floor 1$/).waitFor();
       await button("Roof, add floor").click();
-      await button("Add offices").click();
+      await button("Add a floor of offices").click();
       await button("Building manager").click();
       await button("Hire building manager").click();
       await button("Maintenance budget $160k").click();
 
       await button("Build floor").click();
-      await button("Add retail").click();
-      await button("Add offices").click();
-      await button("Add apartments").click();
+      await button("Add a floor of retail").click();
+      await button("Add a floor of offices").click();
+      await button("Add a floor of apartments").click();
       await button("Tower utilities").click();
       await button("Add power").click();
       await button("Add water").click();

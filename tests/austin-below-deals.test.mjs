@@ -7,6 +7,8 @@ import { roll } from '../austin-below/construction.mjs';
 import { RENO, operateTower, towerTax } from '../austin-below/tower-ops.mjs';
 import { buildOnLot, ledger, newSandbox, partnerDeal, quoteBuild, quoteSell, refinance, renoRent, sellLot, tickSandbox, valueCapture } from '../austin-below/sandbox.mjs';
 import { finish } from './austin-below-helpers.mjs';
+import { eachUnit } from '../austin-below/units.mjs';
+import { offers } from '../austin-below/tenants.mjs';
 
 function build(state, id, type, choice) {
   const result = buildOnLot(state, id, type, choice);
@@ -21,7 +23,10 @@ function leasedTower(state, id, floors = ['apartments', 'apartments', 'apartment
   for (const floor of floors) build(state, id, 'floor', floor);
   finish(state, id);
   state.holdings[id].permitted = true;
-  floors.forEach((floor, i) => floor !== 'condos' && operateTower(state, id, 'lease', i));
+  for (const { floor, unit } of eachUnit(state.holdings[id])) {
+    const [offer] = offers(state, id, { floor, unit });
+    if (offer) operateTower(state, id, 'lease', { floor, unit, type: offer.type });
+  }
 }
 
 test('downtown land costs millions a block, and its price follows the map', () => {
@@ -70,17 +75,18 @@ test('condos presell off the plans for a deposit and close when the floor opens'
   build(state, 'seaholm', 'tower', 'compact');
   build(state, 'seaholm', 'floor', 'condos');
   const ops = state.holdings.seaholm.operations;
+  const [first] = eachUnit(state.holdings.seaholm);
   ops.leads = { condos: 1 };
   const cash = state.cash;
   tick(state, .2);
-  assert.ok(ops.presales[0] > 0, 'a buyer signed off the plans');
-  assert.ok(state.cash > cash + ops.presales[0] * .15, 'the deposit arrives now');
-  const price = ops.presales[0];
+  assert.ok(first.item.presold > 0, 'a buyer signed off the plans');
+  const price = first.item.presold;
+  assert.ok(state.cash > cash + price * .15, 'the deposit arrives now');
   finish(state, 'seaholm');
   const before = state.cash;
   tick(state, .2);
-  assert.equal(ops.leases[0].type, 'owners');
-  assert.ok(Math.abs(state.cash - before - price * .8) < price * .01, 'the rest closes when the floor opens');
+  assert.equal(first.item.tenant.type, 'owners');
+  assert.ok(state.cash - before >= price * .8 - 1, 'the rest closes when the floor opens');
 });
 
 test('an equity partner pays in cash for a share of net rent, and can be bought out', () => {

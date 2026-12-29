@@ -8,6 +8,7 @@ import { LOANS, repay as repayLoan } from '../austin-below/finance.mjs';
 import { existingOf, landPrice } from '../austin-below/city.mjs';
 import { offers } from '../austin-below/tenants.mjs';
 import { RENO, operateTower, servicedFloors } from '../austin-below/tower-ops.mjs';
+import { eachUnit, floorsOf } from '../austin-below/units.mjs';
 import * as sandbox from '../austin-below/sandbox.mjs';
 
 const { buildOnLot, ledger, newSandbox, quoteBuild, tickSandbox } = sandbox;
@@ -28,10 +29,10 @@ function borrowAll(state) {
 function leaseAll(state, id) {
   const property = state.holdings[id];
   if (!property.footprint) return;
-  for (let i = 0; i < servicedFloors(property); i++) {
-    if (property.operations.leases[i] || property.floors[i] === 'parking') continue;
-    const best = offers(state, id, i).reduce((a, b) => (!a || b.rent > a.rent ? b : a), null);
-    if (best) operateTower(state, id, 'lease', { floor: i, type: best.type });
+  for (const { floor, unit, item } of eachUnit(property)) {
+    if (floor >= servicedFloors(property) || item.tenant) continue;
+    const best = offers(state, id, { floor, unit }).reduce((a, b) => (!a || b.rent > a.rent ? b : a), null);
+    if (best) operateTower(state, id, 'lease', { floor, unit, type: best.type });
   }
 }
 
@@ -104,7 +105,8 @@ export function careful(state) {
   if (project) {
     const property = state.holdings[project];
     const price = floorPrice(property.footprint, 'apartments');
-    const owesBuild = (state.loans ?? []).some(loan => loan.kind === 'build');
+    // One construction loan per project.
+    const owesBuild = (state.loans ?? []).filter(loan => loan.kind === 'build').length >= towers.filter(id => sandbox.projectOpen && state.holdings[id].floors.length < FOOTPRINTS[state.holdings[id].footprint].floors).length;
     if (state.cash - price < cushion(state) && !owesBuild) sandbox.borrowLoan(state, 'build');
     for (const what of ['power', 'water', 'lift']) {
       const capacity = what === 'lift' ? property.lift * 3 : property[what];
@@ -118,17 +120,15 @@ export function careful(state) {
     return;
   }
   // Next tower once every tower is full and there's money to finish it.
-  if (towers.some(id => state.holdings[id].operations.leases.filter(Boolean).length < state.holdings[id].floors.length * .85)) return;
-  if (!towers.length && !state.progress.portfolio && towers.length) return;
-  const owesBuild = (state.loans ?? []).some(loan => loan.kind === 'build');
-  // A partner's cash goes into a new project once there's a project to put it in.
-  const budget = state.cash - cushion(state) + (owesBuild ? 0 : LOANS.build.amount) + (sandbox.quotePartnerDeal(state).reason === 'Only for a tower with floors to build' && (state.partners ?? []).length < 1 ? 10000 : 0);
+  if (towers.some(id => floorsOf(state.holdings[id], item => item.tenant) < state.holdings[id].floors.length * .85)) return;
+  // A new project brings its own construction loan, and a partner's cash goes into a new project once there's a project to put it in.
+  const budget = state.cash - cushion(state) + LOANS.build.amount + (sandbox.quotePartnerDeal(state).reason === 'Only for a tower with floors to build' && (state.partners ?? []).length < 3 ? 10000 : 0);
   for (const lot of sites(state).slice(0, 12)) {
     const fullCost = footprint => siteCost(state, lot.id) + FOOTPRINTS[footprint].price + FOOTPRINTS[footprint].floors * floorPrice(footprint, 'apartments') +
       Math.ceil(FOOTPRINTS[footprint].floors / 3) * 3000 * FOOTPRINTS[footprint].scale;
     const footprint = ['wide', 'standard', 'compact'].find(item => fullCost(item) <= budget && (!towers.length || state.progress.portfolio || item));
     if (footprint && startTower(state, lot.id, [footprint])) {
-      if (!(state.partners ?? []).length) sandbox.partnerDeal(state);
+      sandbox.partnerDeal(state);
       return;
     }
   }

@@ -67,11 +67,11 @@ export const POINTS = MAP.points;
 // placement until floors can start going up (Austin site plan review, excavation, foundation).
 // A standard floor plate is about 15,000 sq ft; scale sizes the others against it.
 export const FOOTPRINTS = {
-  compact: { name: 'Compact tower', price: 2000, months: 4, size: .46, floors: 5, capacity: 20, scale: .75, icon: 'smallTower' },
-  standard: { name: 'Standard tower', price: 4000, months: 6, size: .6, floors: 8, capacity: 29, scale: 1, icon: 'tower' },
-  wide: { name: 'Wide tower', price: 6500, months: 7, size: .74, floors: 11, capacity: 39, scale: 1.35, icon: 'wideTower' },
-  tall: { name: 'Tall tower', price: 10000, months: 9, size: .64, floors: 16, capacity: 31, scale: 1.1, stars: 3, icon: 'tallTower' },
-  supertall: { name: 'Supertall tower', price: 16000, months: 12, size: .68, floors: 24, capacity: 33, scale: 1.2, stars: 4, icon: 'supertall' },
+  compact: { name: 'Compact tower', price: 2000, months: 4, size: .46, floors: 5, capacity: 20, scale: .75, slots: 8, icon: 'smallTower' },
+  standard: { name: 'Standard tower', price: 4000, months: 6, size: .6, floors: 8, capacity: 29, scale: 1, slots: 10, icon: 'tower' },
+  wide: { name: 'Wide tower', price: 6500, months: 7, size: .74, floors: 11, capacity: 39, scale: 1.35, slots: 14, icon: 'wideTower' },
+  tall: { name: 'Tall tower', price: 10000, months: 9, size: .64, floors: 16, capacity: 31, scale: 1.1, slots: 10, stars: 3, icon: 'tallTower' },
+  supertall: { name: 'Supertall tower', price: 16000, months: 12, size: .68, floors: 24, capacity: 33, scale: 1.2, slots: 12, stars: 4, icon: 'supertall' },
 };
 // Money is in $k. Monthly rent is per floor for a standard 15,000 sq ft plate with a content
 // tenant, near downtown Austin's high-rise asking rents (about $4.75/sq ft a month for homes and

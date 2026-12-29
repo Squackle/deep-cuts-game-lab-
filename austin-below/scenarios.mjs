@@ -1,13 +1,14 @@
 import { LOT, NEIGHBORHOODS } from './districts.mjs';
 import { inViewCorridor } from './city.mjs';
-import { TENANTS } from './tenants.mjs';
+import { HOMES, eachUnit, floorsOf } from './units.mjs';
 import { worth } from './sandbox.mjs';
 
 // Measures the campaign's goals read. Each takes the game state and returns a number.
 const towers = state => Object.entries(state.holdings).filter(([, property]) => property.footprint);
-const floorsOf = kind => state => towers(state).reduce((sum, [, property]) => sum + property.floors.filter(floor => floor === kind).length, 0);
-const tenantsOf = type => state => towers(state).reduce((sum, [, property]) =>
-  sum + property.operations.leases.filter(tenant => tenant?.type === type).length, 0);
+// Counts are in floors' worth, so two half-floor shops make one shop floor.
+const tally = test => state => Math.floor(towers(state).reduce((sum, [, property]) => sum + floorsOf(property, test), 0) * 10 + 1e-6) / 10;
+const kindOf = kind => tally(item => item.type === kind);
+const tenantsOf = type => tally(item => item.tenant?.type === type);
 const starTowers = (stars, where = () => true) => state => towers(state).filter(([id, property]) => where(id) && property.operations.stars >= stars).length;
 
 export const MEASURES = {
@@ -21,13 +22,12 @@ export const MEASURES = {
   trips: state => state.trips,
   lines: state => state.lines.length,
   longestLine: state => state.lines.reduce((best, line) => Math.max(best, line.stops.length), 0),
-  leased: state => towers(state).reduce((sum, [, property]) => sum + property.operations.leases.filter(Boolean).length, 0),
-  residents: state => towers(state).reduce((sum, [, property]) => sum + property.operations.leases.filter(tenant =>
-    tenant && ['apartments', 'condos', 'affordable'].includes(TENANTS[tenant.type]?.kind)).length, 0),
-  kinds: state => towers(state).reduce((best, [, property]) => Math.max(best, new Set(property.floors).size), 0),
-  hotel: floorsOf('hotel'),
-  retail: floorsOf('retail'),
-  affordable: floorsOf('affordable'),
+  leased: tally(item => item.tenant),
+  residents: tally(item => item.tenant && HOMES.includes(item.type)),
+  kinds: state => towers(state).reduce((best, [, property]) => Math.max(best, new Set(eachUnit(property).map(({ item }) => item.type)).size), 0),
+  hotel: kindOf('hotel'),
+  retail: kindOf('retail'),
+  affordable: kindOf('affordable'),
   students: tenantsOf('students'),
   boughtOut: state => state.boughtOut ?? 0,
   months: state => state.over ? 0 : state.month - (state.mode?.startMonth ?? 1),
@@ -46,7 +46,7 @@ export const SCENARIOS = [
   { id: 'congress', name: 'First tower on Congress', icon: 'tower', months: 60, start: { own: ['congress'] },
     goals: [goal('stars', 2, 'star', '2★ tower'), goal('refinanced', 1, 'debt', 'Refinance with a mortgage'), goal('gain', 5000, 'cash', '$5.00M richer')] },
   { id: 'seaholm', name: 'Seaholm mixed use', icon: 'condo', months: 48, start: { own: ['seaholm'] },
-    goals: [goal('kinds', 4, 'cutaway', '4 kinds of floor in one tower'), goal('stars', 3, 'star', '3★ tower'), goal('leased', 10, 'key', '10 floors filled')] },
+    goals: [goal('kinds', 4, 'cutaway', '4 kinds of unit in one tower'), goal('stars', 3, 'star', '3★ tower'), goal('leased', 10, 'key', '10 floors filled')] },
   { id: 'rainey', name: 'Rainey Street nights', icon: 'bed', months: 48, start: { own: ['rainey'] },
     goals: [goal('hotel', 3, 'bed', '3 hotel floors'), goal('retail', 2, 'shop', '2 shop floors'), goal('gain', 5000, 'cash', '$5.00M richer')] },
   { id: 'corridor', name: 'Capitol view corridor', icon: 'view', months: 60, start: { own: ['congress', 'plaza'], portfolio: true },

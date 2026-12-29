@@ -47,9 +47,9 @@ test('investors fund the first parcel; the month settles rent, running costs and
   assert.equal(buildOnLot(state, 'ut-west', 'parcel').ok, false);
   build(state, 'ut-west', 'tower', 'compact');
   build(state, 'ut-west', 'floor', 'apartments');
-  assert.match(operateTower(state, 'ut-west', 'lease', 0).reason, /construction/);
+  assert.match(operateTower(state, 'ut-west', 'lease', { floor: 0, unit: 0 }).reason, /construction/);
   finish(state, 'ut-west');
-  assert.equal(operateTower(state, 'ut-west', 'lease', 0).ok, true);
+  assert.equal(operateTower(state, 'ut-west', 'lease', { floor: 0, unit: 0 }).ok, true);
   assert.equal(borrowLoan(state, 'small').ok, true);
   assert.ok(towerUse(state, 'ut-west').homes > 0);
   const snapshot = ledger(state);
@@ -121,8 +121,8 @@ test('skybridges carry actual trips and utilities open constructed upper floors'
     build(state, id, 'floor', id === 'seaholm' ? 'apartments' : 'offices');
     build(state, id, 'floor', 'offices');
     finish(state, id);
-    assert.equal(operateTower(state, id, 'lease', 0).ok, true);
-    assert.equal(operateTower(state, id, 'lease', 1).ok, true);
+    assert.equal(operateTower(state, id, 'lease', { floor: 0, unit: 0 }).ok, true);
+    assert.equal(operateTower(state, id, 'lease', { floor: 1, unit: 0 }).ok, true);
   }
   assert.equal(buildBridge(state, 'seaholm', 'library').ok, true);
   assert.equal(routeBetween(state, 'seaholm', 'library')[0].mode, 'bridge');
@@ -157,7 +157,7 @@ test('saves from the old made-up map move onto real blocks, metro and all', () =
   old.bridges = [{ from: 'lot-14-15', to: 'lot-14-13', floor: 2 }];
   old.rivals = { 'lot-3-3': { kind: 1, height: 30, occupants: 70, removal: 180, rival: true } };
   const state = loadSandbox(JSON.stringify(old));
-  assert.equal(state.version, 7);
+  assert.equal(state.version, 8);
   const ids = [...Object.keys(state.holdings), ...Object.keys(state.stations), ...Object.keys(state.rivals)];
   for (const id of ids) assert.ok(LOT[id], `${id} is a real block`);
   assert.equal(new Set(Object.keys(state.holdings)).size, 4);

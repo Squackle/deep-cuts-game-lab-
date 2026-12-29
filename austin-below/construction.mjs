@@ -1,4 +1,5 @@
-import { FOOTPRINTS, MONTH_SECONDS, floorPrice } from './districts.mjs';
+import { FOOTPRINTS, MONTH_SECONDS } from './districts.mjs';
+import { floorCost } from './units.mjs';
 
 // Towers go up the way Austin's do: months of permits, digging and foundation, then about a
 // floor a month (structure, skin and fit-out together). Floors open only once they're built.
@@ -56,7 +57,7 @@ export function tickConstruction(state, seconds) {
       property.work -= FLOOR_MONTHS * MONTH_SECONDS;
       const floor = property.built++;
       if (roll(id, floor, 'overrun') < OVERRUN_CHANCE) {
-        const extra = Math.round(floorPrice(property.footprint, property.floors[floor]) * (.05 + .15 * roll(id, floor, 'size')) / 10) * 10;
+        const extra = Math.round(floorCost(property.footprint, property.floors[floor]) * (.05 + .15 * roll(id, floor, 'size')) / 10) * 10;
         state.cash -= extra;
         property.basis = (property.basis ?? 0) + extra;
         state.news?.push({ text: `Cost overrun · floor ${floor + 1} · −$${(extra / 1000).toFixed(2)}M`, warn: true, id });

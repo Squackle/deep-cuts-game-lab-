@@ -1,0 +1,53 @@
+name: Austin Below tower view (browser)
+on:
+  pull_request:
+    paths:
+      - 'austin-below/**'
+      - 'scripts/austin-below-tower-browser.mjs'
+      - '.github/workflows/austin-below-tower-browser.yml'
+  push:
+    branches: ['claude/**']
+    paths:
+      - 'austin-below/tower-*.mjs'
+      - 'austin-below/units.mjs'
+      - 'scripts/austin-below-tower-browser.mjs'
+      - '.github/workflows/austin-below-tower-browser.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: austin-below-tower-browser-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+      - name: Install pinned isolated browser driver
+        run: |
+          npm install --prefix "$RUNNER_TEMP/ab-browser" --no-save --no-package-lock --ignore-scripts playwright-core@1.56.1
+          node "$RUNNER_TEMP/ab-browser/node_modules/playwright-core/cli.js" install --with-deps chromium
+      - name: Tower view with units, garage and station, PC and phone (headless Chromium)
+        run: |
+          export PLAYWRIGHT_MODULE="$RUNNER_TEMP/ab-browser/node_modules/playwright-core/index.mjs"
+          export LAB_SMOKE_ARTIFACT_DIR="$RUNNER_TEMP/ab-shots"
+          python3 -m http.server 4173 --bind 127.0.0.1 > "$RUNNER_TEMP/server.log" 2>&1 &
+          server=$!
+          trap 'kill "$server"' EXIT
+          curl --fail --silent --show-error --retry 5 --retry-connrefused http://127.0.0.1:4173/ > /dev/null
+          node --test --test-concurrency=1 scripts/austin-below-tower-browser.mjs
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: austin-below-tower-shots-${{ github.event.pull_request.head.sha || github.sha }}
+          path: ${{ runner.temp }}/ab-shots
+          if-no-files-found: ignore
+          retention-days: 7
