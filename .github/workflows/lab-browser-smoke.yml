@@ -13,6 +13,7 @@ on:
       - 'mana-legends/**'
       - 'austin-below/**'
       - 'scripts/lab-catalog-browser.mjs'
+      - 'scripts/austin-below-reset-browser.mjs'
       - 'graftbound/**'
       - 'archemancy/**'
       - 'archamancy/**'
@@ -52,6 +53,7 @@ jobs:
           trap 'kill "$catalog_server_pid"' EXIT
           curl --fail --silent --show-error --retry 5 --retry-connrefused http://127.0.0.1:4173/ > /dev/null
           node --test scripts/lab-catalog-browser.mjs
+          node --test scripts/austin-below-reset-browser.mjs
       - name: Upload exact-head screenshots and failure evidence
         if: always()
         uses: actions/upload-artifact@v7

@@ -11,6 +11,7 @@ import { MEASURES, SCENARIOS, scenarioById } from './scenarios.mjs';
 import { AWARDS, newAwards } from './awards.mjs';
 import { play, setSound, soundOn } from './sounds.mjs';
 import { createTowerInterface } from './tower-ui.mjs';
+import { resetLocal } from './storage.mjs';
 
 const $ = id => document.getElementById(id);
 const all = selector => [...document.querySelectorAll(selector)];
@@ -22,7 +23,8 @@ const SCENARIO_KEY = 'game-lab:austin-below:scenario-v1';
 const CAMPAIGN_KEY = 'game-lab:austin-below:campaign';
 const AWARDS_KEY = 'game-lab:austin-below:awards';
 const readJSON = (key, fallback) => { try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; } };
-const writeJSON = (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* Storage may be disabled. */ } };
+let wiped = false;
+const writeJSON = (key, value) => { if (wiped) return; try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* Storage may be disabled. */ } };
 let campaign = readJSON(CAMPAIGN_KEY, {});
 let earned = readJSON(AWARDS_KEY, []);
 let sandboxSettings = { loan: 6000, rivals: 'normal', relaxed: false };
@@ -124,6 +126,7 @@ function operate(id, what, option) {
 
 
 function save() {
+  if (wiped) return;
   try { localStorage.setItem(state.mode?.kind === 'scenario' ? SCENARIO_KEY : SAVE_KEY, JSON.stringify(state)); } catch { /* Continue without local storage. */ }
 }
 
@@ -592,7 +595,8 @@ function renderMenu() {
       `<div>${icon('smile')}${choice('relaxed', false, 'Bank can foreclose')}${choice('relaxed', true, 'Relaxed')}</div>` +
       `<div><button type="button" class="chip start" id="restart">${icon('plus')}New sandbox</button>${resume}</div></div>` +
     `<h3>${icon('trophy')} Awards <small>${earned.length}/${AWARDS.length}</small></h3><div class="awards">${awards}</div>` +
-    `<div class="settings"><div><button type="button" class="chip${soundOn() ? ' on' : ''}" id="sound" aria-pressed="${soundOn()}">${icon('sound')}Sound</button></div></div>`;
+    `<div class="settings"><div><button type="button" class="chip${soundOn() ? ' on' : ''}" id="sound" aria-pressed="${soundOn()}">${icon('sound')}Sound</button>` +
+      `<button type="button" class="chip wipe" id="wipe" title="Reset local save">${icon('trash')}Reset</button></div></div>`;
 }
 
 function startGame(next) {
@@ -739,6 +743,11 @@ $('menu').addEventListener('click', event => {
     $('help-dialog').close();
     startGame(raw ? loadSandbox(raw) : newSandbox());
     return;
+  } else if (target.id === 'wipe') {
+    $('help-dialog').close();
+    $('wipe-dialog').returnValue = 'cancel';
+    $('wipe-dialog').showModal();
+    return;
   } else if (target.id === 'restart') {
     $('help-dialog').close();
     $('restart-dialog').returnValue = 'cancel';
@@ -754,6 +763,16 @@ $('result-dialog').addEventListener('close', () => {
     renderMenu();
     $('help-dialog').showModal();
   }
+});
+$('wipe-dialog').addEventListener('close', () => {
+  if ($('wipe-dialog').returnValue !== 'wipe') {
+    renderMenu();
+    $('help-dialog').showModal();
+    return;
+  }
+  wiped = true;
+  try { resetLocal(localStorage); } catch { /* Storage may be disabled. */ }
+  location.replace(location.pathname);
 });
 $('restart-dialog').addEventListener('close', () => {
   if ($('restart-dialog').returnValue !== 'reset') return;

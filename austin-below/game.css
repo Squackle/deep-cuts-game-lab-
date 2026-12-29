@@ -205,6 +205,8 @@ dialog footer button { padding: 7px 11px; background: #31493f; border: 1px solid
 .chip svg { width: 14px; height: 14px; }
 .chip.on { color: var(--mint); border-color: var(--mint); }
 .chip.start { color: var(--sand); border-color: var(--sand); }
+.chip.wipe { color: #ffb4a6; border-color: #ffb4a666; margin-left: auto; }
+dialog .danger { color: #ffb4a6; }
 .awards { display: flex; flex-wrap: wrap; gap: 6px; }
 .awards span { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; border: 1px solid var(--border); opacity: .35; }
 .awards span.got { opacity: 1; color: var(--sand); border-color: var(--sand); }
