@@ -73,6 +73,13 @@ function oneUseSave() {
   return JSON.stringify(state);
 }
 
+// Screenshots go to the artifact folder and, small, into the log, so they can be read from the job log too.
+async function shot(page, name) {
+  if (artifactDir) await page.screenshot({ path: join(artifactDir, `${name}.png`) });
+  const jpeg = await page.screenshot({ type: "jpeg", quality: 55 });
+  console.log(`SHOT ${name} ${jpeg.toString("base64")}`);
+}
+
 async function openTower(page, save) {
   // Seed the save from another page of the Lab: the game saves on its way out, over a seed.
   await page.goto(origin + "/");
@@ -92,7 +99,7 @@ for (const [name, viewport, mobile] of [["phone", { width: 390, height: 844 }, t
       page.on("pageerror", error => errors.push(error.message));
       await openTower(page, busyTower());
       await page.waitForTimeout(6000);
-      if (artifactDir) await page.screenshot({ path: join(artifactDir, `${name}-austin-tower.png`) });
+      await shot(page, `${name}-austin-tower`);
 
       const units = await page.locator(".tower-target.unit").count();
       assert.ok(units >= 12, `${units} unit targets`);
@@ -101,7 +108,14 @@ for (const [name, viewport, mobile] of [["phone", { width: 390, height: 844 }, t
       await page.locator("#tower-panel h3").waitFor();
       assert.match(await page.locator("#tower-panel h3").textContent(), /floor 1/);
 
-      await page.getByRole("button", { name: "Roof, add floor" }).click();
+      const roof = page.getByRole("button", { name: "Roof, add floor" });
+      if (!(await roof.isVisible())) {
+        const box = await page.locator("#tower-stage").boundingBox();
+        await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+        await page.mouse.wheel(0, -1500);
+        await page.waitForTimeout(300);
+      }
+      await roof.click();
       await page.getByRole("button", { name: "Add an empty floor" }).waitFor();
       await page.getByRole("button", { name: "Dig a garage level" }).waitFor();
 
@@ -115,7 +129,7 @@ for (const [name, viewport, mobile] of [["phone", { width: 390, height: 844 }, t
       await page.mouse.move(x, y - 260, { steps: 6 });
       await page.mouse.up();
       await page.waitForTimeout(2500);
-      if (artifactDir) await page.screenshot({ path: join(artifactDir, `${name}-austin-tower-below.png`) });
+      await shot(page, `${name}-austin-tower-below`);
       assert.ok(await page.getByRole("button", { name: "Garage level P2" }).isVisible(), "the second garage level scrolls into view");
       await page.getByRole("button", { name: "Garage level P1" }).click();
       assert.match(await page.locator("#tower-panel h3").textContent(), /Garage/);
@@ -148,7 +162,7 @@ test("phone: a 1.0 save's one-use floors open as rows of units and its parking f
     page.on("pageerror", error => errors.push(error.message));
     await openTower(page, oneUseSave());
     await page.waitForTimeout(3000);
-    if (artifactDir) await page.screenshot({ path: join(artifactDir, "phone-austin-tower-old-save.png") });
+    await shot(page, "phone-austin-tower-old-save");
     assert.equal(await page.getByRole("button", { name: /^Floor 1, .*Startup/ }).count(), 2, "the office floor's tenant moves into both its units");
     assert.equal(await page.getByRole("button", { name: "Garage level P1" }).count(), 1);
     assert.deepEqual(errors, []);
