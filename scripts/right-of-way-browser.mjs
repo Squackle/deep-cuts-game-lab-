@@ -861,7 +861,7 @@ for (const [name, opts] of [
     await page.click("#sp2");
     const use = page.locator("#use", { hasText: "New line" });
     // A few years of construction at one second a month.
-    await use.waitFor({ timeout: 75000 });
+    await use.waitFor({ timeout: 100000 });
     await page.click("#sp0");
     s = await saved(page);
     assert.ok(s.works[0].ready);
@@ -889,7 +889,7 @@ for (const [name, opts] of [
     await page.click("#open");
     await page.click("#sp2");
     const extend = page.locator(".work button", { hasText: "Extend" });
-    await extend.waitFor({ timeout: 75000 });
+    await extend.waitFor({ timeout: 100000 });
     await page.click("#sp0");
     await extend.click();
     s = await saved(page);

@@ -26,6 +26,8 @@ export const features = Object.freeze({
     detail: false,
     // Timetables: the player sets how often each line runs.
     timetables: false,
+    // City reactions: neighbours of new above-ground track push back.
+    reactions: false,
   }),
   real: Object.freeze({
     districts: true,
@@ -33,6 +35,7 @@ export const features = Object.freeze({
     autoOpen: false,
     detail: true,
     timetables: true,
+    reactions: true,
   }),
 });
 
