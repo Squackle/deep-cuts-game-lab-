@@ -369,3 +369,11 @@ dialog .danger { color: #ffb4a6; }
 }
 .dock .locked { opacity: .60; }
 .selection .action[aria-label^="Open "]:first-child { color: var(--sand); }
+
+/* Map data credit (OpenStreetMap, ODbL): small, always on screen, out of the way. */
+.map-credit {
+  position: absolute; right: 3px; top: 50%; transform: translateY(-50%); writing-mode: vertical-rl;
+  font: 600 10px system-ui, sans-serif; color: #c9d6cc; opacity: .55; text-decoration: none; z-index: 1;
+}
+.map-credit:hover, .map-credit:focus-visible { opacity: 1; }
+.board[data-mode="tower"] > .map-credit { display: none; }

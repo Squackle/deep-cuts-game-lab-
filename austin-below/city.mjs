@@ -1,4 +1,4 @@
-import { FLOORS, FOOTPRINTS, LOT, PARCELS, distance } from './districts.mjs';
+import { FLOORS, FOOTPRINTS, LOT, MAP, PARCELS, distance } from './districts.mjs';
 
 // The city around your towers: land that gets dearer, markets that rise and
 // fall, rival developers, and the Capitol view corridor's height cap.
@@ -10,10 +10,10 @@ const PHASE = [0, 32, 64];
 
 const near = (a, b) => distance(LOT[a], LOT[b]) <= 2;
 
-// Congress Avenue south of the Capitol keeps the view open: towers there stop at 8 floors.
+// Congress Avenue south of the Capitol keeps the view open: towers on its blocks stop at 8 floors.
 export function inViewCorridor(id) {
   const lot = LOT[id];
-  return Boolean(lot && Math.abs(lot.x + .5 - 12) <= 1 && lot.y >= 9);
+  return Boolean(lot && Math.abs(lot.x + .5 - MAP.corridor.x) <= 1 && lot.y >= MAP.corridor.from);
 }
 
 export function existingOf(state, id) {
@@ -70,7 +70,8 @@ export function rivalMonth(state, news) {
   if (state.month % every || Object.keys(state.rivals).length >= most) return;
   const mine = Object.keys(state.holdings).filter(id => state.holdings[id].footprint);
   if (!mine.length) return;
-  const free = PARCELS.filter(lot => !state.holdings[lot.id] && !lot.existing && !state.rivals[lot.id] &&
+  // Rivals build on empty land or replace low-rise blocks, as Austin's developers do.
+  const free = PARCELS.filter(lot => !state.holdings[lot.id] && (!lot.existing || lot.existing.floors <= 4) && !state.rivals[lot.id] &&
     !inViewCorridor(lot.id) && mine.some(id => distance(lot, LOT[id]) <= 3));
   if (!free.length) return;
   const pick = free.reduce((best, lot) => landPrice(state, lot.id) > landPrice(state, best.id) ? lot : best);

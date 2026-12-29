@@ -6,7 +6,7 @@ import { bestStars, moodFor, needScores, newTenant, tenantsFor } from './tenants
 import { walkPath } from './streets.mjs';
 import { floorRent, newOperations, newProgress, progressStatus, refreshProgress, servicedFloors, settleTowerMonth, tickTowerOperations, towerCosts } from './tower-ops.mjs';
 
-export const SAVE_VERSION = 6;
+export const SAVE_VERSION = 7;
 export const SANDBOX = { loan: 6000, rivals: 'normal', relaxed: false };
 export const COST = { power: 180, water: 150, lift: 240, entrance: 145, concourse: 130, platform: 225, parking: 145, bridge: 165, canopy: 95, elevator: 190, escalator: 105, extension: 165 };
 const SPEED = 2.3;
@@ -30,7 +30,7 @@ export function newSandbox(settings = {}) {
 export function loadSandbox(raw) {
   try {
     const state = JSON.parse(raw);
-    if (![2, 3, 4, 5, SAVE_VERSION].includes(state?.version) || !Number.isFinite(state.cash) ||
+    if (![2, 3, 4, 5, 6, SAVE_VERSION].includes(state?.version) || !Number.isFinite(state.cash) ||
         !state.holdings || !state.stations || !Array.isArray(state.lines) ||
         !Array.isArray(state.bridges) || !Array.isArray(state.people)) return newSandbox();
     if (state.version === 2) {
@@ -44,11 +44,13 @@ export function loadSandbox(raw) {
         property.operations = newOperations(property.floors.map(() => true));
       }
     }
+    const oldMap = state.version < 7;
     if (state.version === 3) migrateTenants(state);
     state.rivals ??= {};
     state.mode ??= { kind: 'sandbox', ...SANDBOX, startMonth: 1 };
     state.boughtOut ??= 0;
     state.result ??= null;
+    if (oldMap) migrateMap(state);
     state.version = SAVE_VERSION;
     return state;
   } catch {
@@ -75,6 +77,94 @@ function migrateTenants(state) {
       return newTenant(type, moodFor(type, scores, ops.condition));
     });
   }
+}
+
+// Saves before version 7 were made on the old made-up map. The named lots keep their names on the
+// real map; every other lot moves to the real block in the same part of town (a straight fit through
+// the named lots' old and new places), and metro tunnels are re-dug between the moved stations.
+const OLD_PLACES = {
+  'ut-west': [5, 3], 'ut-east': [13, 3], drag: [7, 5], 'capitol-west': [8, 8], 'capitol-east': [15, 8],
+  medical: [17, 5], 'west-sixth': [3, 11], seaholm: [4, 16], library: [6, 16], warehouse: [8, 14],
+  republic: [8, 11], plaza: [12, 12], congress: [12, 16], trinity: [15, 13], rainey: [17, 17],
+};
+
+function oldMapFit() {
+  const pairs = Object.entries(OLD_PLACES).filter(([id]) => LOT[id]).map(([id, [x, y]]) => [[x + .5, y + .5], coord(LOT[id])]);
+  const solve = pick => {
+    const m = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
+    const v = [0, 0, 0];
+    for (const [[x, y], to] of pairs) {
+      const f = [x, y, 1];
+      for (let a = 0; a < 3; a++) {
+        v[a] += f[a] * to[pick];
+        for (let b = 0; b < 3; b++) m[a][b] += f[a] * f[b];
+      }
+    }
+    for (let i = 0; i < 3; i++) {
+      for (let r = 0; r < 3; r++) {
+        if (r === i) continue;
+        const k = m[r][i] / m[i][i];
+        for (let c = 0; c < 3; c++) m[r][c] -= k * m[i][c];
+        v[r] -= k * v[i];
+      }
+    }
+    return v.map((value, i) => value / m[i][i]);
+  };
+  const [ax, ay] = [solve('x'), solve('y')];
+  return (x, y) => ({ x: ax[0] * x + ax[1] * y + ax[2], y: ay[0] * x + ay[1] * y + ay[2] });
+}
+
+export function migrateMap(state) {
+  const fit = oldMapFit();
+  const moved = new Map();
+  const taken = new Set([...Object.keys(state.holdings), ...Object.keys(state.stations), ...Object.keys(state.rivals ?? {})]
+    .filter(id => LOT[id] && !id.startsWith('lot-')));
+  const place = id => {
+    if (!id.startsWith('lot-')) return LOT[id] ? id : null;
+    if (moved.has(id)) return moved.get(id);
+    const [, x, y] = id.split('-').map(Number);
+    const at = fit(x + .5, y + .5);
+    const lot = PARCELS.filter(item => !taken.has(item.id))
+      .reduce((best, item) => Math.hypot(item.x + .5 - at.x, item.y + .5 - at.y) < Math.hypot(best.x + .5 - at.x, best.y + .5 - at.y) ? item : best);
+    taken.add(lot.id);
+    moved.set(id, lot.id);
+    return lot.id;
+  };
+  const rekey = (object, keep = () => true) => Object.fromEntries(Object.entries(object ?? {})
+    .map(([id, value]) => [place(id), value]).filter(([id, value]) => id && keep(id, value)));
+  state.holdings = rekey(state.holdings);
+  // A tower or bought lot keeps its cleared ground on its new block.
+  for (const [id, property] of Object.entries(state.holdings)) if (LOT[id].existing) property.cleared = true;
+  state.stations = rekey(state.stations);
+  state.rivals = rekey(state.rivals, id => !state.holdings[id]);
+  if (state.progress?.lead) state.progress.lead = place(state.progress.lead);
+  const stop = key => {
+    const { id, depth } = parsePlatform(key);
+    return platformKey(place(id), depth);
+  };
+  for (const line of state.lines) {
+    line.stops = line.stops.map(stop);
+    const axisOf = key => platformFor(state, key)?.axis ?? 'x';
+    line.segments = line.stops.slice(1).map((key, i) => {
+      const from = line.stops[i];
+      const a = coord(LOT[parsePlatform(from).id]);
+      const b = coord(LOT[parsePlatform(key).id]);
+      return railPath([a], b, axisOf(from), axisOf(key));
+    });
+    line.length = line.segments.reduce((sum, segment) => sum + legLength(segment), 0);
+    Object.assign(line, { stop: 0, next: null, direction: 1, time: 0 });
+  }
+  state.bridges = state.bridges.filter(bridge => {
+    bridge.from = place(bridge.from);
+    bridge.to = place(bridge.to);
+    const a = LOT[bridge.from];
+    const b = LOT[bridge.to];
+    const ok = a && b && distance(a, b) <= 3 && (a.x === b.x || a.y === b.y);
+    if (!ok) state.cash += COST.bridge;
+    return ok;
+  });
+  state.people = [];
+  state.news = [];
 }
 
 // A campaign scenario starts from a fresh company with its own lots, month and pressures.
@@ -541,10 +631,30 @@ function weighted(places, key, roll) {
   return places.at(-1);
 }
 
+// The real city's own homes, jobs and shops: each standing block draws people by what its
+// buildings are, scaled so all of downtown together weighs about as much as a few of your towers.
+const USES = {
+  home: [1, 0, 0], tower: [.5, .5, 0], office: [0, 1, 0], hotel: [0, .3, .7], shop: [0, .3, .7],
+  civic: [0, 1, 0], church: [0, .2, .3], campus: [.4, .6, 0], works: [0, 1, 0], garage: [0, 0, 0], crane: [0, 0, 0],
+};
+const CITY = (() => {
+  const raw = PARCELS.filter(lot => lot.existing).map(lot => {
+    const use = USES[lot.existing.kind] ?? USES.tower;
+    return { id: lot.id, homes: lot.existing.occupants * use[0], jobs: lot.existing.occupants * use[1], shops: lot.existing.occupants * use[2] };
+  });
+  const scale = {};
+  for (const key of ['homes', 'jobs', 'shops']) {
+    const target = POINTS.reduce((sum, point) => sum + point[key], 0) * 3;
+    scale[key] = target / Math.max(1, raw.reduce((sum, item) => sum + item[key], 0));
+  }
+  return raw.map(item => ({ id: item.id, homes: item.homes * scale.homes, jobs: item.jobs * scale.jobs, shops: item.shops * scale.shops }));
+})();
+
 function spawn(state) {
   if (state.people.length >= 160) return;
   const id = state.serial++;
-  const places = [...POINTS, ...Object.keys(state.holdings).map(lot => {
+  const places = [...POINTS, ...CITY.filter(place => siteNeedsClearing(state, place.id) && !state.rivals?.[place.id]),
+    ...Object.keys(state.holdings).map(lot => {
     const stats = towerUse(state, lot);
     return { id: lot, ...stats, homes: stats.homes + (state.stations[lot]?.parking ? 26 : 0) };
   })];

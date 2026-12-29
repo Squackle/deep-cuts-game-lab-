@@ -1,15 +1,65 @@
-import { COLORS, FLOORS, FOOTPRINTS, HEIGHT, LAKE, LOT, NEIGHBORHOODS, PARCELS, WIDTH,
+import { CIVIC, COLORS, FLOORS, FOOTPRINTS, HEIGHT, LOT, MAP, NEIGHBORHOODS, PARCELS, WIDTH,
   cityNoise, coord, parcelAt } from './districts.mjs';
 import { existingOf, landPrice } from './city.mjs';
 import { personPose, platformKey, siteNeedsClearing, towerUse, trainPose } from './sandbox.mjs';
-import { CAMPUS_GREEN, CAPITOL_GROUNDS, CURB_DRIVES, INTERSECTIONS, ROAD_SEGMENTS, ROAD_WIDTH, SIDEWALK,
-  carPose, garageDrives, onStreet, parkingBays } from './streets.mjs';
+import { CURB, CURB_DRIVES, INTERSECTIONS, ROAD_SEGMENTS, ROAD_WIDTH, SIDEWALK,
+  carPose, garageDrives, lotWindow, onStreet, parkingBays } from './streets.mjs';
 
 const TILE_X = 40;
 const TILE_Y = 19;
 const DEPTH = 20;
 const FOREST = ['#598169', '#779575', '#496e58'];
-const campusTower = { x: 10.1, y: 3, w: .75, d: .8, h: 28, kind: 'ut' };
+const [CAP_X, CAP_Y] = MAP.capitol;
+const campusTower = { x: MAP.ut[0] - .3, y: MAP.ut[1] - .18, w: .6, d: .36, h: 12, kind: 'ut' };
+// Real buildings: top, lit side, shaded side, and window glow for each kind of use.
+const KIND_COLORS = {
+  tower: ['#7e9097', '#3f5e6b', '#557079', '#b8d2d6a0'], office: ['#87a0ad', '#44606f', '#5a7886', '#c3e2eba0'],
+  home: ['#8f9f86', '#4f6658', '#657c69', '#f1d9a090'], hotel: ['#a493a9', '#5d5266', '#766a7c', '#f3d6a8a0'],
+  shop: ['#a59380', '#6a5d52', '#82725f', '#efcf9b80'], civic: ['#cbb49a', '#8c7462', '#a58c7a', '#f2deb980'],
+  church: ['#d0c0a6', '#8e8270', '#a69986', '#f5e2b880'], campus: ['#b3654c', '#8a6a52', '#a3846a', '#f6dcaa80'],
+  garage: ['#8d9393', '#5a6264', '#6e7678', '#cfd6c460'], works: ['#868b7c', '#53594f', '#676d61', '#d9d2b060'],
+  crane: ['#c4ae7e', '#7d6e4c', '#988660', '#f0d58a70'],
+};
+// Each real building piece: its block, outline (grid units), base and roof height (map units).
+const pieceOf = (cell, id) => cell.b.map(([kind, low, high, ...flat]) => {
+  const points = [];
+  for (let i = 0; i < flat.length; i += 2) points.push({ x: flat[i], y: flat[i + 1] });
+  const cx = points.reduce((sum, p) => sum + p.x, 0) / points.length;
+  const cy = points.reduce((sum, p) => sum + p.y, 0) / points.length;
+  return { id, kind: MAP.kinds[kind % 100], frost: kind >= 100, low, high, points, cx, cy };
+});
+const CIVIC_PIECES = CIVIC.flatMap(cell => pieceOf(cell, null));
+const LOT_PIECES = new Map(PARCELS.map(lot => [lot.id, pieceOf({ b: lot.buildings }, lot.id)]));
+const polygonPoints = flat => Array.from({ length: flat.length / 2 }, (_, i) => ({ x: flat[i * 2], y: flat[i * 2 + 1] }));
+const LAKE_SHAPES = MAP.lake.map(polygonPoints);
+const GREEN_SHAPES = MAP.green.map(polygonPoints);
+function inside(points, x, y) {
+  let found = false;
+  for (let i = 0, j = points.length - 1; i < points.length; j = i++) {
+    const a = points[i];
+    const b = points[j];
+    if ((a.y > y) !== (b.y > y) && x < (b.x - a.x) * (y - a.y) / (b.y - a.y) + a.x) found = !found;
+  }
+  return found;
+}
+const onRoad = (x, y) => ROAD_SEGMENTS.some(({ a, b, axis }) => axis === 'x' ?
+  x >= a.x - CURB && x <= b.x + CURB && Math.abs(y - a.y) <= CURB : y >= a.y - CURB && y <= b.y + CURB && Math.abs(x - a.x) <= CURB);
+const builtUp = new Set([...CIVIC_PIECES, ...[...LOT_PIECES.values()].flat()].map(p => `${Math.floor(p.cx * 4)}:${Math.floor(p.cy * 4)}`));
+// Trees in the parks and on the campus lawns; small waves on the lake.
+const TREES = [];
+for (let i = 0; TREES.length < 260 && i < 6000; i++) {
+  const x = cityNoise(i, 31) * WIDTH;
+  const y = cityNoise(i, 57) * HEIGHT;
+  if (GREEN_SHAPES.some(shape => inside(shape, x, y)) && !onRoad(x, y) && !builtUp.has(`${Math.floor(x * 4)}:${Math.floor(y * 4)}`)) {
+    TREES.push({ x, y, seed: cityNoise(i, 8) });
+  }
+}
+const WAVES = [];
+for (let i = 0; WAVES.length < 70 && i < 3000; i++) {
+  const x = cityNoise(i, 4) * (WIDTH - 1);
+  const y = HEIGHT - 4 + cityNoise(i, 14) * 4;
+  if (LAKE_SHAPES.some(shape => inside(shape, x, y) && inside(shape, x + 1, y))) WAVES.push({ x, y, length: .15 + cityNoise(i, 19) * .8, i });
+}
 const VEHICLE_PALETTES = [
   ['#d7b997', '#86766b', '#ae9782'], ['#add1cd', '#58777f', '#73a3a7'],
   ['#e4ab8e', '#88564e', '#bd7766'], ['#d3d6cc', '#7f8d8b', '#9aa8a1'],
@@ -20,6 +70,7 @@ export function createMap(canvas) {
   const display = canvas.getContext('2d', { alpha: false });
   let ctx = display;
   const terrainCache = document.createElement('canvas');
+  const scratch = document.createElement('canvas').getContext('2d');
   let terrainKey = '';
   let frame = { width: 1, height: 1, ratio: 1 };
   let hits = [];
@@ -36,10 +87,18 @@ export function createMap(canvas) {
   }
 
   function scale() {
-    return Math.min(frame.width / 1710, frame.height / 941) * camera.zoom;
+    const span = WIDTH + HEIGHT;
+    return Math.min(frame.width / (span * 40.7), frame.height / (span * 22.4)) * camera.zoom;
   }
 
+  // Hand-drawn landmarks are drawn in their own frame, scaled onto their real spot.
+  let local = null;
   function project(x, y, z = 0) {
+    if (local) {
+      x = local.x + (x - local.cx) * local.k;
+      y = local.y + (y - local.cy) * local.k;
+      z *= local.kz;
+    }
     const [u, v] = rotated(x, y);
     const s = scale();
     return { x: frame.width / 2 + camera.panX + (u - v) * TILE_X * s,
@@ -132,101 +191,229 @@ export function createMap(canvas) {
     const asphalt = '#263c44';
     const curb = '#a7aaa0';
     const half = ROAD_WIDTH / 2;
-    for (const segment of ROAD_SEGMENTS) streetSlab(segment, SIDEWALK + .062, .85, curb);
-    for (const { x, y } of INTERSECTIONS) slab(x - SIDEWALK - .062, y - SIDEWALK - .062, .764, .764, .92, curb);
+    for (const segment of ROAD_SEGMENTS) streetSlab(segment, CURB, .85, curb);
+    for (const { x, y } of INTERSECTIONS) slab(x - CURB, y - CURB, CURB * 2, CURB * 2, .92, curb);
     for (const segment of ROAD_SEGMENTS) {
-      streetSlab(segment, half + .025, 1, '#53666a');
+      streetSlab(segment, half + .01, 1, '#53666a');
       streetSlab(segment, half, 1.05, asphalt);
     }
     for (const { x, y, legs } of INTERSECTIONS) {
-      if (!Object.keys(legs).length) continue;
       slab(x - half, y - half, ROAD_WIDTH, ROAD_WIDTH, 1.15, asphalt);
+      if (scale() < .45) continue;
       for (const [direction, active] of Object.entries(legs)) {
         if (!active) continue;
         const alongX = direction === 'west' || direction === 'east';
         const sign = direction === 'west' || direction === 'north' ? -1 : 1;
-        for (let stripe = -.15; stripe < .16; stripe += .061) {
-          if (alongX) slab(x + sign * SIDEWALK - .060, y + stripe, .12, .027, 1.37, '#e0d9c0');
-          else slab(x + stripe, y + sign * SIDEWALK - .060, .027, .12, 1.37, '#e0d9c0');
+        for (let stripe = -.05; stripe < .051; stripe += .025) {
+          if (alongX) slab(x + sign * (SIDEWALK - .01) - .022, y + stripe - .006, .044, .012, 1.37, '#e0d9c0');
+          else slab(x + stripe - .006, y + sign * (SIDEWALK - .01) - .022, .012, .044, 1.37, '#e0d9c0');
         }
-        const stop = sign * (SIDEWALK + .092);
-        if (alongX) slab(x + stop - .013, y - sign * .163 - .007, .028, .16, 1.4, '#e5dec698');
-        else slab(x + sign * .006 - (sign < 0 ? .14 : 0), y + stop - .013, .14, .028, 1.4, '#e5dec698');
       }
       if (Object.keys(legs).length === 4 && (x + y) % 3 !== 0) {
         for (const sign of [-1, 1]) {
-          const px = x + sign * .32;
-          const py = y - sign * .32;
-          block(px, py, .022, .023, 1.4, 8.4, ['#b3a990', '#565e5d', '#6f7670']);
-          block(px - .018, py, .064, .04, 7, 10, ['#385254', '#283d41', '#415754']);
-          const lamp = project(px + .024, py + .027, 8.6);
+          const px = x + sign * .108;
+          const py = y - sign * .108;
+          block(px, py, .01, .01, 1.4, 8.4, ['#b3a990', '#565e5d', '#6f7670']);
+          const lamp = project(px + .005, py + .005, 8.6);
           ctx.fillStyle = sign > 0 ? '#d7a086' : '#c6e4a4';
           ctx.fillRect(lamp.x - .6, lamp.y - .6, 1.2, 1.2);
         }
       }
     }
+    if (scale() < .35) return;
     for (const { a, b, axis } of ROAD_SEGMENTS) {
       const horizontal = axis === 'x';
       const at = position => horizontal ? project(position, a.y, 1.3) : project(a.x, position, 1.3);
       const first = horizontal ? a.x : a.y;
       const last = horizontal ? b.x : b.y;
-      for (let i = first + .48; i < last - .50; i += .42) {
-        line([at(i), at(Math.min(last - .45, i + .16))], '#ddbb787d', Math.max(.65, scale()));
+      for (let i = first + .2; i < last - .2; i += .2) {
+        line([at(i), at(Math.min(last - .16, i + .08))], '#ddbb787d', Math.max(.65, scale() * .6));
       }
     }
   }
 
-  function grounds() {
-    for (const area of [CAPITOL_GROUNDS, CAMPUS_GREEN]) {
-      slab(area.x + .24, area.y + .24, area.w - .48, area.h - .48, 1.4, '#6b8967', '#b2bfa180');
-    }
-    // The Capitol's stone promenade continues the Congress Avenue axis through the grounds.
-    slab(11.78, 8.15, .43, 1.59, 2, '#b8ad94');
-    slab(10.21, 8.38, 3.57, .26, 1.8, '#a7a18b');
-    slab(10.8, 9.02, 2.42, .42, 2, '#b8a991');
-    slab(9.24, 3.15, 2.5, .35, 2, '#b4a991');
-    for (const x of [10.36, 10.83, 13.18, 13.63]) {
-      tree(x, 7.46, cityNoise(x, 7));
-      tree(x, 9.56, cityNoise(x, 9));
-    }
-    for (const x of [9.44, 10.05, 11.34]) {
-      tree(x, 1.63, cityNoise(x, 3));
-      tree(x, 4.43, cityNoise(x, 4));
-    }
+  // The city that doesn't move: ground, lake, streets, and every real building still standing.
+  // It is drawn once per camera into a cache; moving things draw over it each frame.
+  let staticObjects = [];
+  let staticHits = [];
+  // While the map pans or zooms, the cached city is moved and scaled as a picture, and redrawn
+  // once the camera rests. It is drawn with a margin so a short pan shows no empty edge.
+  const MARGIN = .25;
+  let cached = null;
+  let cameraKey = '';
+  let cameraMoved = 0;
+  let margin = 0;
+  function cacheShift() {
+    const k = camera.zoom / cached.zoom;
+    const cx = frame.width / 2;
+    const cy = centerY();
+    return { k, x: cx + camera.panX - (cx + cached.panX) * k, y: cy + camera.panY - (cy + cached.panY) * k };
   }
+  const toCache = (point, shift) => ({ x: (point.x - shift.x) / shift.k, y: (point.y - shift.y) / shift.k });
 
-  function terrain() {
-    const signature = [frame.width, frame.height, frame.ratio, camera.zoom, camera.quarter, camera.panX, camera.panY].join(':');
-    if (signature !== terrainKey) {
+  function terrain(standing = '') {
+    const signature = [frame.width, frame.height, frame.ratio, camera.quarter, standing].join(':');
+    const now = performance.now();
+    const view = [camera.zoom, camera.panX, camera.panY].join(':');
+    if (view !== cameraKey) {
+      cameraKey = view;
+      cameraMoved = now;
+    }
+    const resting = now - cameraMoved > 140;
+    const shift = cached && cacheShift();
+    const stale = !cached || signature !== terrainKey ||
+      (resting && (shift.k !== 1 || shift.x !== 0 || shift.y !== 0)) ||
+      shift.k < .55 || shift.k > 1.8 || Math.abs(shift.x) > frame.width * MARGIN * 1.6 || Math.abs(shift.y) > frame.height * MARGIN * 1.6;
+    if (stale) {
       terrainKey = signature;
-      const { width, height, ratio } = frame;
-      terrainCache.width = Math.max(1, Math.round(width * ratio));
-      terrainCache.height = Math.max(1, Math.round(height * ratio));
+      cached = { zoom: camera.zoom, panX: camera.panX, panY: camera.panY };
+      const { width, height } = frame;
+      // Phones cap a canvas near 16M pixels; the cache stays well under that.
+      const ratio = Math.min(frame.ratio, Math.sqrt(12e6 / (width * height * (1 + 2 * MARGIN) ** 2)));
+      margin = MARGIN;
+      terrainCache.width = Math.max(1, Math.round(width * (1 + 2 * MARGIN) * ratio));
+      terrainCache.height = Math.max(1, Math.round(height * (1 + 2 * MARGIN) * ratio));
       ctx = terrainCache.getContext('2d');
-      ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+      ctx.setTransform(ratio, 0, 0, ratio, width * MARGIN * ratio, height * MARGIN * ratio);
       ctx.lineJoin = 'round';
+      ctx.lineCap = 'round';
       block(0, 0, WIDTH, HEIGHT, -13, 0, ['#65776a', '#37494a', '#283e45'], '#a4b5a64d');
-      slab(0, LAKE, WIDTH, HEIGHT - LAKE, .5, '#315b66');
-      slab(0, LAKE - .15, WIDTH, .25, 1, '#67846f');
-      for (let i = 0; i < 61; i++) {
-        const x = cityNoise(i, 4) * (WIDTH - 1);
-        const y = LAKE + .22 + cityNoise(i, 14) * (HEIGHT - LAKE - .5);
-        line([project(x, y, 1), project(x + .15 + cityNoise(i, 19) * .8, y, 1)], i % 3 ? '#659ba349' : '#a7c2ab5e');
+      for (const shape of LAKE_SHAPES) {
+        polygon(shape.map(p => project(p.x, p.y, .5)), '#315b66');
+        line(shape.map(p => project(p.x, p.y, .6)), '#67846f', Math.max(1, 3 * scale()));
       }
-      for (const x of [3, 12, 19]) {
-        block(x - .18, LAKE - .12, .36, HEIGHT - LAKE + .11, .5, 3, ['#827c6e', '#526569', '#536063'], '#a5aaa468');
-        line([project(x + .12, LAKE, 5), project(x + .12, HEIGHT, 5)], '#b5ad8d', 1.3);
+      for (const wave of WAVES) {
+        line([project(wave.x, wave.y, 1), project(wave.x + wave.length, wave.y, 1)], wave.i % 3 ? '#659ba349' : '#a7c2ab5e');
+      }
+      for (const [width, ...flat] of MAP.bridges) {
+        const points = polygonPoints(flat);
+        line(points.map(p => project(p.x, p.y, 2)), '#526569', Math.max(1.5, width * TILE_X * scale()));
+        line(points.map(p => project(p.x, p.y, 3)), '#827c6e', Math.max(1, width * .7 * TILE_X * scale()));
       }
       for (const lot of PARCELS) {
+        const w = lotWindow(lot.x, lot.y);
         const tint = cityNoise(lot.x + 2, lot.y + 1) > .62 ? '#647566' : '#596b60';
-        slab(lot.x + .14, lot.y + .14, .72, .72, .52, tint, '#bcc5a53d');
+        slab(w.x0, w.y0, w.x1 - w.x0, w.y1 - w.y0, .52, tint, '#bcc5a53d');
+        for (const flat of lot.parking) polygon(polygonPoints(flat).map(p => project(p.x, p.y, .6)), '#46575b', '#7d8b8740');
       }
+      for (const cell of CIVIC) {
+        const w = lotWindow(cell.x, cell.y);
+        slab(w.x0, w.y0, w.x1 - w.x0, w.y1 - w.y0, .52, '#8f9483', '#b2bfa140');
+      }
+      for (const shape of GREEN_SHAPES) polygon(shape.map(p => project(p.x, p.y, 1.4)), '#6b8967', '#b2bfa140');
       streetArt();
-      grounds();
-      for (let i = 0; i < 43; i++) tree(.18 + i * .455, LAKE + .43, cityNoise(i, 2));
+      for (const item of TREES) tree(item.x, item.y, item.seed);
+      const pieces = [...CIVIC_PIECES, ...PARCELS.filter(lot => standing.includes(`|${lot.id}|`)).flatMap(lot => LOT_PIECES.get(lot.id))];
+      staticObjects = pieces.filter(piece => inFrame(piece.cx, piece.cy, piece.high + 20)).map(piece => ({
+        order: project(piece.cx, piece.cy).y, piece, paint: () => paintPiece(piece),
+      }));
+      staticObjects.push({ order: project(CAP_X, CAP_Y + .3).y, landmark: [CAP_X, CAP_Y, .95, .6, 42], paint: capitol },
+        { order: project(MAP.ut[0], MAP.ut[1]).y, landmark: [MAP.ut[0], MAP.ut[1], .4, .3, 42], paint: () => backgroundBuilding(campusTower) });
+      staticObjects.sort((a, b) => a.order - b.order);
+      const lotHull = new Map();
+      for (const item of staticObjects) {
+        const drawn = item.paint() ?? landmarkOutline(item.landmark);
+        item.box = bounds(drawn);
+        if (item.piece?.id) lotHull.set(item.piece.id, [...(lotHull.get(item.piece.id) ?? []), ...drawn]);
+      }
+      staticHits = [...lotHull].map(([id, points]) => ({ id, points: hull(points) }));
+      margin = 0;
       ctx = display;
     }
-    ctx.drawImage(terrainCache, 0, 0, frame.width, frame.height);
+    const { k, x, y } = cacheShift();
+    ctx.drawImage(terrainCache, x - frame.width * MARGIN * k, y - frame.height * MARGIN * k,
+      frame.width * (1 + 2 * MARGIN) * k, frame.height * (1 + 2 * MARGIN) * k);
+  }
+
+  function landmarkOutline([x, y, w, d, h]) {
+    return [project(x - w, y - d), project(x + w, y - d), project(x + w, y + d), project(x - w, y + d),
+      project(x - w, y - d, h), project(x + w, y - d, h), project(x + w, y + d, h), project(x - w, y + d, h)];
+  }
+
+  function bounds(points) {
+    const box = [Infinity, Infinity, -Infinity, -Infinity];
+    for (const p of points) {
+      box[0] = Math.min(box[0], p.x);
+      box[1] = Math.min(box[1], p.y);
+      box[2] = Math.max(box[2], p.x);
+      box[3] = Math.max(box[3], p.y);
+    }
+    return box;
+  }
+
+  function hull(points) {
+    const sorted = [...points].sort((a, b) => a.x - b.x || a.y - b.y);
+    const cross = (o, a, b) => (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
+    const half = list => {
+      const out = [];
+      for (const p of list) {
+        while (out.length >= 2 && cross(out.at(-2), out.at(-1), p) <= 0) out.pop();
+        out.push(p);
+      }
+      return out.slice(0, -1);
+    };
+    return [...half(sorted), ...half([...sorted].reverse())];
+  }
+
+  // A real building piece: the walls that face the camera, back to front, then the roof.
+  function prism(points, low, high, colors, stroke) {
+    const uv = points.map(p => rotated(p.x, p.y));
+    let area = 0;
+    for (let i = 0; i < uv.length; i++) {
+      const j = (i + 1) % uv.length;
+      area += uv[i][0] * uv[j][1] - uv[j][0] * uv[i][1];
+    }
+    const sign = area < 0 ? -1 : 1;
+    const top = points.map(p => project(p.x, p.y, high));
+    const base = points.map(p => project(p.x, p.y, low));
+    const walls = [];
+    for (let i = 0; i < uv.length; i++) {
+      const j = (i + 1) % uv.length;
+      const du = uv[j][0] - uv[i][0];
+      const dv = uv[j][1] - uv[i][1];
+      const nu = sign * dv;
+      const nv = -sign * du;
+      if (nu + nv <= 0) continue;
+      walls.push({ i, j, depth: uv[i][0] + uv[i][1] + uv[j][0] + uv[j][1], tint: nu > nv ? colors[2] : colors[1],
+        length: Math.hypot(du, dv) });
+    }
+    walls.sort((a, b) => a.depth - b.depth);
+    for (const wall of walls) polygon([top[wall.i], top[wall.j], base[wall.j], base[wall.i]], wall.tint, stroke);
+    polygon(top, colors[0], stroke);
+    return { top, base, walls };
+  }
+
+  function paintPiece(piece, highlight = null) {
+    const colors = KIND_COLORS[piece.kind] ?? KIND_COLORS.tower;
+    const { low, high, points } = piece;
+    const s = scale();
+    const { top, base, walls } = prism(points, low, high, colors, highlight ?? (s > .5 ? '#acb6a54a' : null));
+    if (s > .42 && high - low > 10) {
+      for (const wall of walls) {
+        if (wall.length < .1) continue;
+        const a = points[wall.i];
+        const b = points[wall.j];
+        const count = Math.min(16, Math.round(wall.length * 15));
+        for (let i = 0; i < count; i++) {
+          const f = (i + .5) / count;
+          const x = a.x + (b.x - a.x) * f;
+          const y = a.y + (b.y - a.y) * f;
+          line([project(x, y, low + 3), project(x, y, high - 2)], i % 5 === 4 ? '#23363c' : colors[3], Math.max(.8, 2.2 * s));
+        }
+      }
+    }
+    if (piece.frost) {
+      const apex = project(piece.cx, piece.cy, high + 16);
+      for (let i = 0; i < top.length; i++) polygon([top[i], top[(i + 1) % top.length], apex], i % 2 ? '#9fbdc1' : '#9ab2b0', '#b7dbd477');
+      return [...top, ...base, apex];
+    }
+    if (piece.kind === 'crane' && high > 30 && s > .3) {
+      const mast = [project(piece.cx, piece.cy, high), project(piece.cx, piece.cy, high + 22)];
+      line(mast, '#e0b44c', Math.max(1, 1.6 * s));
+      line([project(piece.cx - .2, piece.cy, high + 21), project(piece.cx + .12, piece.cy, high + 21)], '#e0b44c', Math.max(1, 1.4 * s));
+      return [...top, ...base, mast[1]];
+    }
+    return [...top, ...base];
   }
 
   function dome(x, y) {
@@ -261,6 +448,15 @@ export function createMap(canvas) {
   }
 
   function capitol() {
+    local = { x: CAP_X, y: CAP_Y, cx: 12, cy: 8.4, k: .55, kz: .6 };
+    try {
+      capitolArt();
+    } finally {
+      local = null;
+    }
+  }
+
+  function capitolArt() {
     const stone = ['#cdab92', '#a97d69', '#ba907c'];
     const trim = ['#e2c0a2', '#b48c74', '#c5a18a'];
     const roof = ['#82947d', '#647d70', '#738c76'];
@@ -313,9 +509,9 @@ export function createMap(canvas) {
     if (kind === 'plant') {
       for (let i = 0; i < 3; i++) block(x + .11 + i * .27, y + .15, .105, .13, h, h + 14, ['#c6b19a', '#8e7566', '#a58a73']);
     } else if (kind === 'ut') {
-      block(x + .19, y + .19, w - .38, d - .38, h, h + 34, ['#b2a58b', '#7e7664', '#a29a81'], '#dcc4a0a0');
-      block(x + .14, y + .14, w - .28, d - .28, h + 31, h + 36, ['#c9b99a', '#ac9b81', '#94826b']);
-      const clock = project(x + .38, y + .61, h + 29);
+      block(x + .2, y + .08, w - .4, d - .16, h, h + 28, ['#b2a58b', '#7e7664', '#a29a81'], '#dcc4a0a0');
+      block(x + .18, y + .06, w - .36, d - .12, h + 26, h + 30, ['#c9b99a', '#ac9b81', '#94826b']);
+      const clock = project(x + .3, y + .3, h + 23);
       ctx.fillStyle = '#e4c781';
       ctx.beginPath();
       ctx.arc(clock.x, clock.y, Math.max(1.6, 3 * scale()), 0, 2 * Math.PI);
@@ -331,7 +527,7 @@ export function createMap(canvas) {
 
   function inFrame(x, y, height = 0) {
     const foot = project(x, y);
-    const pad = 42 * scale() + 24;
+    const pad = 42 * scale() + 24 + Math.max(frame.width, frame.height) * margin;
     return foot.x > -pad && foot.x < frame.width + pad &&
       foot.y > -pad && foot.y - height * scale() < frame.height + pad;
   }
@@ -344,8 +540,11 @@ export function createMap(canvas) {
     if (!owned && !selected && !hovered && !available && (!lot.featured || settings.depth)) return;
     const tint = selected || hovered ? '#f6dd9a' : owned ? '#c6e8a8' : available ? '#d6d6a992' : '#c1d2bca0';
     const z = settings.depth ? -DEPTH * settings.depth + .35 : 1.5;
-    slab(lot.x + .19, lot.y + .19, .62, .62, z, selected ? '#859369b8' : owned ? '#789470a8' : available ? '#7083726e' : '#344c4cb0',
-      tint, selected ? 2 : 1);
+    const w = lotWindow(lot.x, lot.y);
+    // A block with real buildings still standing is outlined, not covered.
+    const standing = !settings.depth && LOT_PIECES.get(lot.id).length && siteNeedsClearing(state, lot.id) && !state.rivals?.[lot.id];
+    slab(w.x0 + .05, w.y0 + .05, w.x1 - w.x0 - .1, w.y1 - w.y0 - .1, z,
+      standing ? null : selected ? '#859369b8' : owned ? '#789470a8' : available ? '#7083726e' : '#344c4cb0', tint, selected ? 2 : 1);
   }
 
   function buildingHit(id, item, height = item.h) {
@@ -359,19 +558,20 @@ export function createMap(canvas) {
     }
   }
 
+  // A rival developer's tower.
   function existingBuilding(lot, existing) {
     const { kind, height } = existing;
-    const item = { x: lot.x + .24, y: lot.y + .225, w: kind === 'plant' ? .61 : .53,
-      d: kind === 'plant' ? .44 : .53, h: height, kind };
+    const item = { x: lot.x + .22, y: lot.y + .22, w: .56, d: .56, h: height, kind };
     backgroundBuilding(item);
-    buildingHit(lot.id, item, height + (kind === 'frost' ? 14 : 0));
+    buildingHit(lot.id, item, height);
+    return corners(item.x, item.y, item.w, item.d, 0).concat(corners(item.x, item.y, item.w, item.d, height));
   }
 
   function playerTower(state, lot, selected) {
     const property = state.holdings[lot.id];
     if (!property?.footprint) return;
     const { size } = FOOTPRINTS[property.footprint];
-    const b = { x: lot.x + (.94 - size) / 2, y: lot.y + (.94 - size) / 2, w: size, d: size };
+    const b = { x: lot.x + (1 - size) / 2, y: lot.y + (1 - size) / 2, w: size, d: size };
     const use = towerUse(state, lot.id);
     const rim = selected ? '#ebd69aa0' : '#cee3c797';
     block(b.x, b.y, b.w, b.d, 1, 6, ['#829b91', '#456467', '#587f7b'], rim);
@@ -384,13 +584,14 @@ export function createMap(canvas) {
     const height = 6 + property.floors.length * 12;
     block(b.x + .13, b.y + .13, b.w - .26, b.d - .26, height, height + 3, ['#b7c4a1', '#607772', '#749386']);
     buildingHit(lot.id, b, height + 3);
+    return corners(b.x, b.y, b.w, b.d, 0).concat(corners(b.x, b.y, b.w, b.d, height + 3));
   }
 
   function surfaceStation(state, lot) {
     const station = state.stations[lot.id];
     if (!station) return;
-    const x = lot.x + .72;
-    const y = lot.y + .59;
+    const x = lot.x + .6;
+    const y = lot.y + .48;
     block(x - .05, y - .04, .30, .38, 1.7, 3.4, ['#bbb99f', '#728275', '#92a38e'], '#d7d6ba');
     const count = 6;
     for (let step = 0; step < count; step++) {
@@ -419,8 +620,8 @@ export function createMap(canvas) {
     if (station.parking) {
       const { bays, along } = parkingBays(lot);
       for (const bay of bays) {
-        const w = along === 'x' ? .246 : .13;
-        const d = along === 'x' ? .13 : .246;
+        const w = along === 'x' ? .11 : .06;
+        const d = along === 'x' ? .06 : .11;
         slab(bay.x - w / 2, bay.y - d / 2, w, d, 1.9, '#3a5056', '#d3caa7', .7);
       }
     }
@@ -428,14 +629,14 @@ export function createMap(canvas) {
 
   function drawCar(car) {
     const alongX = car.axis === 'x';
-    const w = alongX ? .22 : .112;
-    const d = alongX ? .112 : .22;
+    const w = alongX ? .075 : .036;
+    const d = alongX ? .036 : .075;
     const x = car.x - w / 2;
     const y = car.y - d / 2;
     const palette = VEHICLE_PALETTES[car.index % VEHICLE_PALETTES.length];
     block(x, y, w, d, 1.45, 4.55, palette, '#14252c92');
-    const insetX = alongX ? .05 : .018;
-    const insetY = alongX ? .018 : .05;
+    const insetX = alongX ? .017 : .006;
+    const insetY = alongX ? .006 : .017;
     block(x + insetX, y + insetY, w - 2 * insetX, d - 2 * insetY, 4.55, 6.2,
       [palette[0], '#35545b', '#506d73'], '#cbd2be50');
   }
@@ -464,52 +665,86 @@ export function createMap(canvas) {
     ctx.globalAlpha = 1;
   }
 
+  // Lots whose real buildings still stand (bought or not), as a key for the cached city.
+  function standingKey(state) {
+    let key = '|';
+    for (const lot of PARCELS) {
+      if (LOT_PIECES.get(lot.id).length && siteNeedsClearing(state, lot.id) && !state.rivals?.[lot.id]) key += `${lot.id}|`;
+    }
+    return key;
+  }
+
   function drawSurface(state, settings) {
-    terrain();
+    terrain(standingKey(state));
     const objects = [];
+    const blockers = [];
     for (const lot of PARCELS) {
       if (!inFrame(lot.x + .5, lot.y + .5, 146)) continue;
       parcelStatus(state, lot, settings);
       const existing = existingOf(state, lot.id);
+      const order = project(lot.x + .5, lot.y + .5).y;
       if (existing && siteNeedsClearing(state, lot.id)) {
-        objects.push({ x: lot.x + .5, y: lot.y + .5, paint: () => existingBuilding(lot, existing) });
+        if (state.rivals?.[lot.id]) blockers.push({ order, paint: () => existingBuilding(lot, existing) });
+        else if (settings.selected === lot.id || settings.hover === lot.id) {
+          for (const piece of LOT_PIECES.get(lot.id)) objects.push({ order: project(piece.cx, piece.cy).y, paint: () => paintPiece(piece, '#f6dd9a') });
+        }
       } else if (state.holdings[lot.id]) {
-        objects.push({ x: lot.x + .55, y: lot.y + .55, paint: () => {
-          playerTower(state, lot, settings.selected === lot.id);
+        blockers.push({ order: project(lot.x + .55, lot.y + .55).y, paint: () => {
+          const drawn = playerTower(state, lot, settings.selected === lot.id);
           surfaceStation(state, lot);
+          return drawn ?? corners(lot.x + .2, lot.y + .2, .6, .6, 0).concat(corners(lot.x + .2, lot.y + .2, .6, .6, 16));
         } });
       }
     }
-    objects.push({ x: 12, y: 8.5, paint: capitol }, { x: campusTower.x, y: campusTower.y, paint: () => backgroundBuilding(campusTower) });
     for (const bridge of state.bridges) {
       const a = LOT[bridge.from];
       const b = LOT[bridge.to];
-      objects.push({ x: (a.x + b.x) / 2 + .52, y: (a.y + b.y) / 2 + .52, paint: () => bridgeArt(bridge) });
+      blockers.push({ order: project((a.x + b.x) / 2 + .52, (a.y + b.y) / 2 + .52).y, paint: () => {
+        bridgeArt(bridge);
+        const z = 6 + (bridge.floor - 1) * 12;
+        return [project(a.x + .5, a.y + .5, z), project(b.x + .5, b.y + .5, z + 10)];
+      } });
     }
+    // Things the player builds are drawn over the cached city, so the real buildings in front
+    // of them are drawn again on top, keeping the skyline in the right order.
+    const front = new Set();
+    const shift = cacheShift();
+    for (const item of blockers) {
+      const [x0, y0, x1, y1] = boxAround(item);
+      const a = toCache({ x: x0, y: y0 }, shift);
+      const b = toCache({ x: x1, y: y1 }, shift);
+      const box = [a.x, a.y, b.x, b.y];
+      const order = (item.order - shift.y) / shift.k;
+      for (const other of staticObjects) {
+        if (other.order > order && other.box && other.box[0] < box[2] && other.box[2] > box[0] &&
+            other.box[1] < box[3] && other.box[3] > box[1]) front.add(other);
+      }
+      objects.push(item);
+    }
+    for (const other of front) objects.push({ order: other.order * shift.k + shift.y, paint: other.paint });
     const garageTrips = Object.entries(state.stations).filter(([, station]) => station.parking)
       .flatMap(([id]) => garageDrives(LOT[id]));
     for (const drive of [...CURB_DRIVES, ...garageTrips]) {
       const car = carPose(drive, state.age);
-      if (car && inFrame(car.x, car.y, 8)) objects.push({ ...car, paint: () => drawCar(car) });
+      if (car && inFrame(car.x, car.y, 8)) objects.push({ order: project(car.x, car.y).y, paint: () => drawCar(car) });
     }
     for (const person of state.people) {
       const pose = personPose(person);
       if (!pose || pose.depth > .2 || !inFrame(pose.x, pose.y, 140)) continue;
       const edge = person.path[person.edge];
       const bridge = pose.raised && state.bridges.find(item => [item.from, item.to].includes(edge.from) && [item.from, item.to].includes(edge.to));
-      objects.push({ ...pose, paint: () => drawPerson(pose, bridge ? 6 + (bridge.floor - 1) * 12 + 10 : 3) });
+      objects.push({ order: project(pose.x, pose.y).y, paint: () => drawPerson(pose, bridge ? 6 + (bridge.floor - 1) * 12 + 10 : 3) });
     }
-    objects.forEach(item => { item.order = project(item.x, item.y).y; });
     objects.sort((a, b) => a.order - b.order);
-    objects.forEach(item => item.paint());
+    for (const item of objects) item.paint();
 
     const zoneLabelSize = frame.width < 650 ? 10 : 13;
     for (const zone of NEIGHBORHOODS) {
       const point = project(...zone.label, 7);
       if (camera.zoom < 2.05) label(zone.name, point, zoneLabelSize, zone.color, true);
     }
-    if (camera.zoom >= 2.05) label('TEXAS CAPITOL', project(12, 9.58, 2), zoneLabelSize, '#ecd4a7', true);
-    label('LADY BIRD LAKE', project(10, 20.45, 0), frame.width < 650 ? 8 : 11, '#a7cdd1');
+    if (camera.zoom >= 2.05) label('TEXAS CAPITOL', project(CAP_X, CAP_Y + .9, 2), zoneLabelSize, '#ecd4a7', true);
+    label('LADY BIRD LAKE', project(MAP.lakeLabel[0], MAP.lakeLabel[1], 0), frame.width < 650 ? 8 : 11, '#a7cdd1');
     for (const lot of PARCELS) {
       if (state.holdings[lot.id] || !inFrame(lot.x + .5, lot.y + .5, 80)) continue;
       const active = settings.hover === lot.id || settings.selected === lot.id;
@@ -523,6 +758,15 @@ export function createMap(canvas) {
         { x: at.x + 6, y: at.y + 6 }, { x: at.x - 6, y: at.y + 6 },
       ] });
     }
+  }
+
+  // Screen box of something the player built, measured by drawing it once off screen.
+  function boxAround(item) {
+    const saved = ctx;
+    ctx = scratch;
+    const drawn = item.paint();
+    ctx = saved;
+    return bounds(drawn);
   }
 
   function trackArt(points, z, color, dry = false) {
@@ -608,9 +852,7 @@ export function createMap(canvas) {
 
   function underground(state, settings) {
     ctx.globalAlpha = .31;
-    terrain();
-    capitol();
-    backgroundBuilding(campusTower);
+    terrain(standingKey(state));
     ctx.globalAlpha = 1;
     const z = -DEPTH * settings.depth;
     block(0, 0, WIDTH, HEIGHT, z - 24, z - 14, ['#203440', '#192a33', '#223741'], '#354650');
@@ -699,7 +941,9 @@ export function createMap(canvas) {
   function pick(x, y, depth) {
     const point = inverse(x, y, -DEPTH * depth);
     const cell = { x: Math.floor(point.x), y: Math.floor(point.y) };
-    const id = hits.findLast(hit => inside(hit.points, x, y))?.id;
+    const at = cached ? toCache({ x, y }, cacheShift()) : { x, y };
+    const id = hits.findLast(hit => inside(hit.points, x, y))?.id ??
+      (depth ? undefined : staticHits.findLast(hit => inside(hit.points, at.x, at.y))?.id);
     return { cell, id: id ?? (depth || !onStreet(point) ? parcelAt(cell.x, cell.y)?.id : undefined) };
   }
 

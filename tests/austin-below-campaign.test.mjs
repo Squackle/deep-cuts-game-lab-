@@ -7,9 +7,12 @@ import { MEASURES, SCENARIOS, checkScenario, goalMet } from '../austin-below/sce
 import { buildOnLot, loadSandbox, newSandbox, newScenario, quoteBuild, tickSandbox } from '../austin-below/sandbox.mjs';
 import { transitScore } from '../austin-below/tenants.mjs';
 
+// The map's blocks are real and most have buildings on them. Like a scenario start, a bought
+// block in these tests comes cleared, so the money checks below stay about what they test.
 function build(state, id, type, choice) {
   const result = buildOnLot(state, id, type, choice);
   assert.equal(result.ok, true, result.reason);
+  if (type === 'parcel' && !state.rivals?.[id]) state.holdings[id].cleared = true;
 }
 
 function tick(state, seconds) {

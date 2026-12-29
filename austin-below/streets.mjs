@@ -1,16 +1,21 @@
-export const ROAD_WIDTH = .36;
-export const SIDEWALK = .32;
-const LANE = .091;
-const XS = [0, 3, 7, 10, 12, 16, 19, 20];
-const YS = [0, 5, 7, 10, 14, 16, 18, 19];
+import { MAP } from './map-data.mjs';
+
+// Real downtown streets: each grid line is a real street, and a block-long piece of it exists
+// where the real street does (data/build.py checks OpenStreetMap). One cell is one city block.
+export const ROAD_WIDTH = .13;
+export const SIDEWALK = .095;
+export const CURB = .12;
+const LANE = .033;
 const SIDES = [-1, 1];
 
-export const CAPITOL_GROUNDS = { x: 10, y: 7, w: 4, h: 3 };
-export const CAMPUS_GREEN = { x: 9, y: 1, w: 3, h: 4 };
-const park = (x, y, item) => x >= item.x && x < item.x + item.w && y >= item.y && y < item.y + item.h;
-
+const civic = new Set(MAP.cells.filter(cell => cell.civic).map(cell => `${cell.x}:${cell.y}`));
+const dry = new Set(MAP.cells.map(cell => `${cell.x}:${cell.y}`));
+// Parks, the Capitol grounds and the UT campus.
 export function civicLand(x, y) {
-  return park(x, y, CAPITOL_GROUNDS) || park(x, y, CAMPUS_GREEN);
+  return civic.has(`${x}:${y}`);
+}
+export function dryLand(x, y) {
+  return dry.has(`${x}:${y}`);
 }
 
 export const ROAD_SEGMENTS = [];
@@ -18,6 +23,16 @@ export const INTERSECTIONS = [];
 const junctions = new Map();
 const roadGraph = new Map();
 const footGraph = new Map();
+const vertical = new Set(MAP.streets.v.map(([x, y]) => `${x}:${y}`));
+const horizontal = new Set(MAP.streets.h.map(([x, y]) => `${x}:${y}`));
+
+// The part of a block inside its sidewalks: buildings and towers stand here.
+export function lotWindow(x, y) {
+  return {
+    x0: x + (vertical.has(`${x}:${y}`) ? CURB : 0), y0: y + (horizontal.has(`${x}:${y}`) ? CURB : 0),
+    x1: x + 1 - (vertical.has(`${x + 1}:${y}`) ? CURB : 0), y1: y + 1 - (horizontal.has(`${x}:${y + 1}`) ? CURB : 0),
+  };
+}
 
 function key(point) { return `${point.x.toFixed(3)},${point.y.toFixed(3)}`; }
 function dist(a, b) { return Math.abs(a.x - b.x) + Math.abs(a.y - b.y); }
@@ -30,13 +45,23 @@ function link(graph, a, b) {
   }
 }
 
+function junction(x, y) {
+  const id = key({ x, y });
+  if (!junctions.has(id)) {
+    const point = { x, y, legs: {} };
+    junctions.set(id, point);
+    INTERSECTIONS.push(point);
+  }
+  return junctions.get(id);
+}
+
 function road(a, b, axis) {
   const segment = { a, b, axis };
   ROAD_SEGMENTS.push(segment);
   link(roadGraph, a, b);
   const horizontal = axis === 'x';
-  junctions.get(key(a)).legs[horizontal ? 'east' : 'south'] = true;
-  junctions.get(key(b)).legs[horizontal ? 'west' : 'north'] = true;
+  junction(a.x, a.y).legs[horizontal ? 'east' : 'south'] = true;
+  junction(b.x, b.y).legs[horizontal ? 'west' : 'north'] = true;
   const [along, across] = horizontal ? ['x', 'y'] : ['y', 'x'];
   for (const side of SIDES) {
     link(footGraph, { [along]: a[along] + SIDEWALK, [across]: a[across] + side * SIDEWALK },
@@ -44,25 +69,8 @@ function road(a, b, axis) {
   }
 }
 
-for (const x of XS) {
-  for (const y of YS) {
-    const junction = { x, y, legs: {} };
-    INTERSECTIONS.push(junction);
-    junctions.set(key(junction), junction);
-  }
-}
-for (const y of YS) {
-  for (let i = 1; i < XS.length; i++) road({ x: XS[i - 1], y }, { x: XS[i], y }, 'x');
-}
-for (const x of XS) {
-  for (let i = 1; i < YS.length; i++) {
-    const a = YS[i - 1];
-    const b = YS[i];
-    // Congress Avenue terminates at the Capitol grounds. The campus mall is pedestrian-only too.
-    if ((x === 12 && a === 7) || (x === 10 && a === 0)) continue;
-    road({ x, y: a }, { x, y: b }, 'y');
-  }
-}
+for (const [x, y] of MAP.streets.h) road({ x, y }, { x: x + 1, y }, 'x');
+for (const [x, y] of MAP.streets.v) road({ x, y }, { x, y: y + 1 }, 'y');
 
 for (const { x, y } of INTERSECTIONS) {
   for (const offset of SIDES) {
@@ -79,10 +87,39 @@ function shortest(graph, start, end) {
   const points = new Map([[startKey, start]]);
   const from = new Map();
   const costs = new Map([[startKey, 0]]);
-  const open = new Set([startKey]);
-  while (open.size) {
-    const active = [...open].reduce((best, item) => costs.get(item) + dist(points.get(item), end) <
-      costs.get(best) + dist(points.get(best), end) ? item : best);
+  const heap = [[dist(start, end), startKey]];
+  const push = item => {
+    heap.push(item);
+    for (let i = heap.length - 1; i > 0;) {
+      const parent = (i - 1) >> 1;
+      if (heap[parent][0] <= heap[i][0]) break;
+      [heap[parent], heap[i]] = [heap[i], heap[parent]];
+      i = parent;
+    }
+  };
+  const pop = () => {
+    const top = heap[0];
+    const last = heap.pop();
+    if (heap.length) {
+      heap[0] = last;
+      for (let i = 0; ;) {
+        const l = i * 2 + 1;
+        const r = l + 1;
+        let m = i;
+        if (l < heap.length && heap[l][0] < heap[m][0]) m = l;
+        if (r < heap.length && heap[r][0] < heap[m][0]) m = r;
+        if (m === i) break;
+        [heap[m], heap[i]] = [heap[i], heap[m]];
+        i = m;
+      }
+    }
+    return top;
+  };
+  const closed = new Set();
+  while (heap.length) {
+    const [, active] = pop();
+    if (closed.has(active)) continue;
+    closed.add(active);
     if (active === endKey) {
       const route = [end];
       for (let step = endKey; from.has(step);) {
@@ -91,7 +128,6 @@ function shortest(graph, start, end) {
       }
       return route.reverse();
     }
-    open.delete(active);
     for (const point of graph.get(active) ?? []) {
       const next = key(point);
       const cost = costs.get(active) + dist(points.get(active), point);
@@ -99,7 +135,7 @@ function shortest(graph, start, end) {
       costs.set(next, cost);
       points.set(next, point);
       from.set(next, active);
-      open.add(next);
+      push([cost + dist(point, end), next]);
     }
   }
   return [];
@@ -132,7 +168,7 @@ function approach(point) {
     [along]: end[along] + (i ? -SIDEWALK : SIDEWALK),
     [across]: projection[across],
   })).reduce((best, next) => dist(next, projection) < dist(best, projection) ? next : best);
-  const start = { ...point, [across]: Math.floor(point[across]) + (side > 0 ? .24 : .76) };
+  const start = { ...point, [across]: Math.floor(point[across]) + (side > 0 ? .2 : .8) };
   return {
     corner,
     path: [start, { ...start, [along]: projection[along] }, projection, corner],
@@ -193,11 +229,11 @@ function makeDrive(segment, parkAt, side, index, driveway = null) {
     index, parked: parkAt, heading: segment.axis, bay: Boolean(driveway) };
 }
 
-export const CURB_DRIVES = ROAD_SEGMENTS.filter(({ a, b }, index) => index % 3 === 1 && dist(a, b) >= 2)
+export const CURB_DRIVES = ROAD_SEGMENTS.filter((segment, index) => index % 11 === 4)
   .map((segment, index) => {
     const side = index % 2 ? 1 : -1;
     const [along, across] = segment.axis === 'x' ? ['x', 'y'] : ['y', 'x'];
-    const at = { [along]: (segment.a[along] + segment.b[along]) / 2, [across]: segment.a[across] + side * .152 };
+    const at = { [along]: (segment.a[along] + segment.b[along]) / 2, [across]: segment.a[across] + side * .056 };
     return makeDrive(segment, at, side, index);
   }).filter(Boolean);
 
@@ -205,10 +241,10 @@ export function parkingBays(parcel) {
   const x = parcel.x + .5;
   const y = parcel.y + .5;
   const { segment, side, along, across, projection } = nearestStreet({ x, y });
-  const front = along === 'x' ? { x, y: parcel.y + (side > 0 ? .11 : .89) } :
-    { x: parcel.x + (side > 0 ? .11 : .89), y };
-  const bays = [-.26, 0, .26].map(offset => ({ ...front, [along]: front[along] + offset }));
-  const driveway = { ...projection, [along]: front[along] - .36 };
+  const front = along === 'x' ? { x, y: parcel.y + (side > 0 ? .19 : .81) } :
+    { x: parcel.x + (side > 0 ? .19 : .81), y };
+  const bays = [-.14, 0, .14].map(offset => ({ ...front, [along]: front[along] + offset }));
+  const driveway = { ...projection, [along]: front[along] - .24 };
   return { segment, side, along, across, bays, driveway };
 }
 

@@ -1,30 +1,39 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { LAKE, LOT, WIDTH, parcelAt } from '../austin-below/districts.mjs';
+import { LOT, MAP, PARCELS, parcelAt } from '../austin-below/districts.mjs';
 import { buildOnLot, loadSandbox, newSandbox, quoteBuild, siteNeedsClearing } from '../austin-below/sandbox.mjs';
-import { CAPITOL_GROUNDS, CURB_DRIVES, INTERSECTIONS, ROAD_WIDTH, SIDEWALK, carPose, civicLand,
-  garageDrives, onStreet, parkingBays, walkPath } from '../austin-below/streets.mjs';
+import { CURB_DRIVES, INTERSECTIONS, ROAD_WIDTH, SIDEWALK, carPose, civicLand,
+  garageDrives, lotWindow, onStreet, parkingBays, walkPath } from '../austin-below/streets.mjs';
 
-test('Congress Avenue meets a real junction and ends at the Capitol lawn', () => {
-  const squared = INTERSECTIONS.find(point => point.x === 3 && point.y === 5);
-  assert.equal(Object.keys(squared.legs).length, 4);
-  const northGate = INTERSECTIONS.find(point => point.x === 12 && point.y === 7);
-  assert.ok(northGate.legs.north && !northGate.legs.south);
-  for (let y = CAPITOL_GROUNDS.y + .4; y < 9.7; y += .2) {
-    assert.equal(onStreet({ x: 12, y }, ROAD_WIDTH / 2), false, 'Capitol axis through lawn is pedestrian-only');
-  }
+const hasStreet = (axis, x, y) => MAP.streets[axis].some(([sx, sy]) => sx === x && sy === y);
+
+test('the map is real downtown: Congress Avenue runs from the lake to the Capitol, whose grounds are not for sale', () => {
+  const congress = MAP.corridor.x;
+  assert.equal(MAP.columns[congress], 'Congress');
+  const first = MAP.rows.indexOf('11th');
+  const last = MAP.rows.indexOf('Cesar Chavez');
+  for (let y = first; y < last; y++) assert.ok(hasStreet('v', congress, y), `Congress Avenue between rows ${y} and ${y + 1}`);
+  const [cx, cy] = MAP.capitol.map(Math.floor);
+  assert.ok(civicLand(cx, cy), 'the Capitol stands on its grounds');
+  assert.equal(parcelAt(cx, cy), undefined);
+  assert.ok(MAP.credit.includes('OpenStreetMap'));
+  const tallest = PARCELS.filter(lot => lot.existing).reduce((best, lot) => lot.existing.floors > best.existing.floors ? lot : best);
+  assert.ok(tallest.existing.floors >= 50, `${tallest.name} is among the real towers`);
 });
 
 test('pedestrians walk alongside the road and cross it at an intersection', () => {
-  const points = walkPath({ x: 4.5, y: 4.5 }, { x: 4.5, y: 5.5 });
-  assert.ok(points.some((point, i) => i > 0 && point.y === 5 - SIDEWALK &&
+  const pair = PARCELS.find(lot => parcelAt(lot.x, lot.y + 1) && hasStreet('h', lot.x, lot.y + 1) &&
+    hasStreet('v', lot.x, lot.y) && hasStreet('v', lot.x + 1, lot.y) && hasStreet('v', lot.x, lot.y + 1) && hasStreet('v', lot.x + 1, lot.y + 1));
+  const line = pair.y + 1;
+  const points = walkPath({ x: pair.x + .5, y: pair.y + .5 }, { x: pair.x + .5, y: line + .5 });
+  assert.ok(points.some((point, i) => i > 0 && Math.abs(point.y - (line - SIDEWALK)) < 1e-9 &&
     points[i - 1].y === point.y && point.x !== points[i - 1].x), 'parallel sidewalk leg before crossing');
   const crossings = points.slice(1).map((point, index) => [points[index], point])
-    .filter(([a, b]) => (a.y < 5 && b.y > 5) || (b.y < 5 && a.y > 5));
+    .filter(([a, b]) => (a.y < line && b.y > line) || (b.y < line && a.y > line));
   assert.equal(crossings.length, 1);
   const [[a, b]] = crossings;
   assert.equal(a.x, b.x);
-  assert.ok([3, 7].some(x => Math.abs(Math.abs(a.x - x) - SIDEWALK) < .0001));
+  assert.ok([pair.x, pair.x + 1].some(x => Math.abs(Math.abs(a.x - x) - SIDEWALK) < .0001));
 });
 
 test('drivers use many road routes and spend time parked at matching station bays', () => {
@@ -36,21 +45,22 @@ test('drivers use many road routes and spend time parked at matching station bay
   const drives = garageDrives(station);
   assert.equal(drives.length, 3);
   assert.deepEqual(drives.map(drive => drive.parked), parkingBays(station).bays);
+  const window = lotWindow(station.x, station.y);
+  for (const bay of parkingBays(station).bays) assert.ok(bay.x > window.x0 && bay.x < window.x1 && bay.y > window.y0 && bay.y < window.y1, 'bays sit on the block');
   const trace = Array.from({ length: 150 }, (_, tick) => carPose(drives[0], tick * .5));
   assert.ok(trace.some(pose => pose?.parked && pose.x === drives[0].parked.x && pose.y === drives[0].parked.y));
   const parking = trace.findIndex(pose => pose?.parked);
   assert.ok(trace.slice(parking + 1).some(pose => pose && !pose.parked), 'parked car leaves again');
+  assert.ok(INTERSECTIONS.length > 300);
 });
 
-test('all dry city grid lots are buyable except civic grounds, with demolition required on occupied land', () => {
-  for (let y = 0; y < LAKE; y++) {
-    for (let x = 0; x < WIDTH; x++) assert.equal(Boolean(parcelAt(x, y)), !civicLand(x, y));
-  }
-  assert.equal(parcelAt(7, LAKE), undefined);
+test('every dry block is buyable except civic grounds, with demolition required where real buildings stand', () => {
+  for (const cell of MAP.cells) assert.equal(Boolean(parcelAt(cell.x, cell.y)), !cell.civic);
+  assert.equal(parcelAt(0, MAP.height - 1), undefined, 'the lake is not for sale');
   const state = newSandbox();
-  const vacant = parcelAt(5, 16);
-  const occupied = parcelAt(3, 15);
-  assert.ok(!vacant.existing && occupied.existing.occupants > 0);
+  const vacant = PARCELS.find(lot => !lot.existing);
+  const occupied = PARCELS.find(lot => lot.existing && lot.existing.floors <= 3 && !lot.featured);
+  assert.ok(!vacant.existing && occupied.existing.occupants > 0 && occupied.buildings.length > 0);
   assert.equal(buildOnLot(state, vacant.id, 'parcel').ok, true);
   assert.equal(buildOnLot(state, vacant.id, 'tower', 'compact').ok, true);
   assert.equal(buildOnLot(state, occupied.id, 'parcel').ok, true);
@@ -69,7 +79,9 @@ test('station upgrades require their respective modules and retain existing sand
   const base = newSandbox();
   base.progress.metro = true;
   const id = 'library';
-  for (const what of ['parcel', 'entrance']) assert.equal(buildOnLot(base, id, what).ok, true);
+  assert.equal(buildOnLot(base, id, 'parcel').ok, true);
+  if (siteNeedsClearing(base, id)) assert.equal(buildOnLot(base, id, 'demolish').ok, true);
+  assert.equal(buildOnLot(base, id, 'entrance').ok, true);
   const state = loadSandbox(JSON.stringify(base));
   assert.deepEqual(state, base);
   assert.equal(siteNeedsClearing(state, id), false);
