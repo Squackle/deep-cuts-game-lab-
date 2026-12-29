@@ -1,6 +1,6 @@
-import { MEASURES } from './scenarios.mjs';
+import { MEASURES } from './measures.mjs';
 
-// Awards are kept per browser across every game, campaign and sandbox alike.
+// Awards are kept per browser across every game and city.
 export const AWARDS = [
   { id: 'first-lease', name: 'First tenant', icon: 'key', check: state => MEASURES.leased(state) >= 1 },
   { id: 'three-stars', name: '3★ tower', icon: 'star', check: state => MEASURES.stars(state) >= 3 },
@@ -13,7 +13,7 @@ export const AWARDS = [
   { id: 'rich', name: '$500M ahead', icon: 'cash', check: state => MEASURES.gain(state) >= 500000 },
   { id: 'buyout', name: 'Bought out a rival', icon: 'demolish', check: state => (state.boughtOut ?? 0) >= 1 },
   { id: 'decade', name: '10 years open', icon: 'calendar', check: state => !state.over && state.month >= 121 },
-  { id: 'campaign', name: 'Every scenario won', icon: 'trophy', check: () => false },
+  { id: 'billion', name: '$1B ahead', icon: 'trophy', check: state => MEASURES.gain(state) >= 1e6 },
 ];
 
 export function newAwards(state, earned) {

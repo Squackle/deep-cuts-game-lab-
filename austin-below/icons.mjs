@@ -85,6 +85,8 @@ const art = {
   trash: '<path d="M4 7h16M9 7V4h6v3m-9 0 1 13h10l1-13M10 11v6m4-6v6"/>',
   crane: '<path d="M6 21V4m0 0h14M6 4l-3 4h3m14-4v5m-2 0h4v3h-4zM3 21h6M6 9l4-5m-4 9 4-4"/>',
   swap: '<path d="M4 8h15l-3-3m4 11H5l3 3"/>',
+  grid: '<rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/>',
+  gear: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M4.9 4.9l2.1 2.1m10 10 2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/>',
 };
 
 export function icon(name) {

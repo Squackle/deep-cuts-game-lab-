@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { BLOCK_M2, FLOORS, FOOTPRINTS, LOT, MAP, PARCELS, floorPrice, synthParcels } from '../austin-below/districts.mjs';
 import { bookValue, landPrice, ownedParcels, parcelPrice, parcelsOf, removalCost, rivalMonth } from '../austin-below/city.mjs';
-import { MEASURES } from '../austin-below/scenarios.mjs';
+import { MEASURES } from '../austin-below/measures.mjs';
 import { OLD_MONEY, SAVE_VERSION, buildOnLot, loadSandbox, newSandbox, quoteBuild, siteNeedsClearing } from '../austin-below/sandbox.mjs';
 import { TENANTS, starRent } from '../austin-below/tenants.mjs';
 

@@ -85,7 +85,7 @@ async function openTower(page, save) {
   // Seed the save from another page of the Lab: the game saves on its way out, over a seed.
   await page.goto(origin + "/");
   await page.evaluate(([key, value]) => localStorage.setItem(key, value), [SAVE_KEY, save]);
-  await page.goto(origin + "/austin-below/?tower=seaholm");
+  await page.goto(origin + "/austin-below/?city=austin&tower=seaholm");
   await page.locator("#tower-view").waitFor({ state: "visible" });
   await page.locator(".tower-target.unit").first().waitFor({ state: "attached" });
 }

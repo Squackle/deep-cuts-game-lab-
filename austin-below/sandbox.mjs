@@ -5,7 +5,6 @@ import { BONUS_FEE, BONUS_FEE_FLOORS, BONUS_FEES, BONUS_FLOORS, CORRIDOR_FLOORS,
 import { EQUITY, appraise, building, loanPayment, loansOf, migrateLoans, newFinance, partnerShare, payLoans, quotePartner, refiSize,
   settleFinance, stabilized, takeLoan, takePartner, totalDebt } from './finance.mjs';
 import { builtFloors, permitMonths, tickConstruction } from './construction.mjs';
-import { checkScenario, scenarioById } from './scenarios.mjs';
 import { TENANTS, bestStars, newTenant, tenantsFor, transitScore } from './tenants.mjs';
 import { walkPath } from './streets.mjs';
 import { HOMES, UNITS, fillPlan, fitAt, floorCost, newFloor, placeUnit, share, shellPrice, unitAt, unitPrice } from './units.mjs';
@@ -44,7 +43,7 @@ export function newSandbox(settings = {}) {
   const mode = { kind: 'sandbox', ...SANDBOX, ...settings, startMonth: 1 };
   mode.startWorth = mode.equity;
   return {
-    version: SAVE_VERSION, cash: mode.equity ?? EQUITY, debt: 0, loans: [], month: 1, age: 0, holdings: {}, assembly: {}, progress: newProgress(), mode, boughtOut: 0, result: null,
+    version: SAVE_VERSION, cash: mode.equity ?? EQUITY, debt: 0, loans: [], month: 1, age: 0, holdings: {}, assembly: {}, progress: newProgress(), mode, boughtOut: 0, milestones: {},
     stations: {}, lines: [], bridges: [], people: [], serial: 0, spawnClock: 0,
     trips: 0, transfers: 0, bridgeTrips: 0, sales: 0, receipt: null,
     finance: newFinance(), news: [], over: null, rivals: {},
@@ -78,7 +77,13 @@ export function loadSandbox(raw) {
     state.assembly ??= {};
     state.mode ??= { kind: 'sandbox', ...SANDBOX, startMonth: 1 };
     state.boughtOut ??= 0;
-    state.result ??= null;
+    state.milestones ??= {};
+    // Scenarios are gone: a scenario save carries on as a sandbox, without its deadline or pressures.
+    if (state.mode.kind === 'scenario') {
+      const { id, met, rateBump, bumpFrom, rivalEvery, maxRivals, ...kept } = state.mode;
+      state.mode = { rivals: SANDBOX.rivals, relaxed: false, ...kept, kind: 'sandbox' };
+    }
+    delete state.result;
     if (kind === 'v1') scaleMoney(state, OLD_MONEY);
     if (kind === 'loans7' || kind === 'units8') scaleMoney(state, LOAN_MONEY);
     if (state.version < 7) migrateMap(state);
@@ -365,25 +370,6 @@ export function migrateMap(state) {
   });
   state.people = [];
   state.news = [];
-}
-
-// A campaign scenario starts from a fresh company with its own lots, month and pressures.
-export function newScenario(id) {
-  const scenario = scenarioById(id);
-  const start = scenario.start;
-  const state = newSandbox();
-  state.month = start.month ?? 1;
-  state.age = (state.month - 1) * MONTH_SECONDS;
-  if (start.cash) state.cash = start.cash;
-  // Lots a scenario hands you come assembled and cleared, and on the books at nothing.
-  for (const lot of start.own ?? []) {
-    state.holdings[lot] = { footprint: null, floors: [], garage: 0, power: SERVICE_FLOORS, water: SERVICE_FLOORS, lift: 1, cleared: true, basis: 0 };
-  }
-  if (start.portfolio) state.progress.portfolio = true;
-  if (start.metro) state.progress.metro = true;
-  state.mode = { kind: 'scenario', id, startMonth: state.month, met: [false, false, false], relaxed: false, equity: state.cash - state.debt, startWorth: state.cash,
-    rateBump: start.rateBump ?? 0, bumpFrom: start.bumpFrom ?? 0, rivalEvery: start.rivalEvery ?? null, maxRivals: start.maxRivals ?? null };
-  return state;
 }
 
 export function platformKey(id, depth) { return `${id}:${depth}`; }
@@ -1396,7 +1382,7 @@ function advanceTrain(state, line, seconds) {
 }
 
 export function tickSandbox(state, seconds) {
-  if (state.over || state.result) return;
+  if (state.over) return;
   state.age += seconds;
   tickConstruction(state, seconds);
   for (const id of Object.keys(state.holdings)) tickTowerOperations(state, id, seconds, towerUse(state, id));
@@ -1445,5 +1431,4 @@ export function tickSandbox(state, seconds) {
     }
     state.month = month;
   }
-  checkScenario(state);
 }

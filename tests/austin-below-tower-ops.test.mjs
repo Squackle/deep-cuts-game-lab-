@@ -9,8 +9,8 @@ import { TENANTS, TERM, needScores, offers, starsFor, towerFacts } from '../aust
 import { MANAGER, PORTFOLIO_LEASES, leaseCount, operateTower, settleTowerMonth } from '../austin-below/tower-ops.mjs';
 import { eachUnit, mainKind, unitAt } from '../austin-below/units.mjs';
 
-// The map's blocks are real and most have buildings on them. Like a scenario start, a bought
-// block in these tests comes cleared, so the money checks below stay about what they test.
+// The map's blocks are real and most have buildings on them. To keep the money checks simple, a bought
+// block in these tests comes cleared, so the checks below stay about what they test.
 function build(state, id, type, choice) {
   const result = buildOnLot(state, id, type, choice);
   assert.equal(result.ok, true, result.reason);
