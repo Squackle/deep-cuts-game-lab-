@@ -1,5 +1,9 @@
 # Mana Legends changelog
 
+## 2.21.1 · Results replay icon
+
+The Replays & sharing button on the fight results card keeps its play icon at button size. The unsized SVG had grown to hundreds of pixels and covered the result, worst on a phone held sideways. Combat rules stay `mana-legends-2.21.0-balance`.
+
 ## 2.21.0 · Balance: colors, commanders and 3-stars
 
 Combat rules move to `mana-legends-2.21.0-balance`. Saves from 2.13–2.20 carry over (a fight already played is settled, never refought), fight history from older rules drops off, and recorded rivals come from 2.21 boards only.

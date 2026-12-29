@@ -114,6 +114,8 @@ async function play(viewport, reduced, touch = false) {
     await page.getByText('MVP', { exact: true }).waitFor();
     assert.equal(await page.locator('.combat-log.is-open').count(), 0);
     assert.ok(await page.evaluate(() => window.__manaLegends.state.lastResult.log.length > 0), 'the fight still records its log');
+    const replayIcon = await page.locator('#results .replay-link .icon').boundingBox();
+    assert.ok(replayIcon && replayIcon.width <= 32 && replayIcon.height <= 32, 'the results replay icon stays a small glyph');
     await page.getByRole('button', { name: 'Next round' }).click();
     await page.getByText('Round 2', { exact: true }).waitFor();
     // Back on the menu the fight's XP flies into the bar (taps pass through it).
