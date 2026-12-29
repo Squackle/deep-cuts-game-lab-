@@ -2,8 +2,9 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { LOT, MONTH_SECONDS, SERVICE_FLOORS, coord } from '../austin-below/districts.mjs';
 import { operateTower } from '../austin-below/tower-ops.mjs';
-import { LOAN } from '../austin-below/finance.mjs';
-import { SAVE_VERSION, buildBridge, buildOnLot, connectTrack, ledger, loadSandbox, newSandbox, platformFor,
+import { EQUITY, LOANS } from '../austin-below/finance.mjs';
+import { finish } from './austin-below-helpers.mjs';
+import { SAVE_VERSION, borrowLoan, buildBridge, buildOnLot, connectTrack, ledger, loadSandbox, newSandbox, platformFor,
   platformKey, quoteTrack, railPath, routeBetween, siteNeedsClearing, tickSandbox, towerUse } from '../austin-below/sandbox.mjs';
 
 // The map's blocks are real and most have buildings on them. Like a scenario start, a bought
@@ -34,17 +35,20 @@ function advance(state, seconds) {
   for (let i = 0; i < seconds * 10; i++) tickSandbox(state, .1);
 }
 
-test('the loan finances independent parcel choices and settles with operating costs and rent', () => {
+test('investors fund the first parcel; the month settles rent, running costs and a loan payment', () => {
   const state = newSandbox();
-  assert.equal(state.cash, LOAN);
-  assert.equal(state.debt, LOAN);
+  assert.equal(state.cash, EQUITY);
+  assert.equal(state.debt, 0);
   assert.equal(Object.keys(state.holdings).length, 0);
   assert.equal(buildOnLot(state, 'ut-west', 'tower', 'standard').ok, false);
   build(state, 'ut-west', 'parcel');
   assert.equal(buildOnLot(state, 'ut-west', 'parcel').ok, false);
   build(state, 'ut-west', 'tower', 'compact');
   build(state, 'ut-west', 'floor', 'apartments');
-  assert.equal(operateTower(state, 'ut-west', 'lease', 0).ok, true);
+  assert.match(operateTower(state, 'ut-west', 'lease', { floor: 0, unit: 0 }).reason, /construction/);
+  finish(state, 'ut-west');
+  assert.equal(operateTower(state, 'ut-west', 'lease', { floor: 0, unit: 0 }).ok, true);
+  assert.equal(borrowLoan(state, 'small').ok, true);
   assert.ok(towerUse(state, 'ut-west').homes > 0);
   const snapshot = ledger(state);
   advance(state, MONTH_SECONDS - .5);
@@ -55,7 +59,8 @@ test('the loan finances independent parcel choices and settles with operating co
   assert.equal(receipt.principal, snapshot.principal);
   assert.ok(Math.abs(receipt.rent - snapshot.rent) <= 20, 'rent moves only with tenant happiness');
   assert.equal(receipt.net, receipt.rent - receipt.operating - receipt.principal - receipt.interest);
-  assert.equal(state.debt, LOAN - receipt.principal);
+  assert.ok(receipt.principal > 0 && receipt.interest > 0);
+  assert.equal(state.debt, LOANS.small.amount - receipt.principal);
   assert.ok(Math.abs(state.cash - (cash + receipt.net)) <= 3, 'fares in the last second are the only other income');
   assert.equal(state.month, 2);
 });
@@ -115,8 +120,9 @@ test('skybridges carry actual trips and utilities open constructed upper floors'
     build(state, id, 'tower', 'standard');
     build(state, id, 'floor', id === 'seaholm' ? 'apartments' : 'offices');
     build(state, id, 'floor', 'offices');
-    assert.equal(operateTower(state, id, 'lease', 0).ok, true);
-    assert.equal(operateTower(state, id, 'lease', 1).ok, true);
+    finish(state, id);
+    assert.equal(operateTower(state, id, 'lease', { floor: 0, unit: 0 }).ok, true);
+    assert.equal(operateTower(state, id, 'lease', { floor: 1, unit: 0 }).ok, true);
   }
   assert.equal(buildBridge(state, 'seaholm', 'library').ok, true);
   assert.equal(routeBetween(state, 'seaholm', 'library')[0].mode, 'bridge');
@@ -124,6 +130,8 @@ test('skybridges carry actual trips and utilities open constructed upper floors'
   assert.ok(state.bridgeTrips > 0);
   build(state, 'library', 'floor', 'retail');
   while (state.holdings.library.floors.length < SERVICE_FLOORS + 1) build(state, 'library', 'floor', 'offices');
+  assert.equal(towerUse(state, 'library').open, 2, 'new floors open once built');
+  finish(state, 'library');
   assert.equal(towerUse(state, 'library').open, SERVICE_FLOORS);
   for (const item of ['water', 'power', 'lift']) build(state, 'library', item);
   assert.equal(towerUse(state, 'library').open, SERVICE_FLOORS + 1);

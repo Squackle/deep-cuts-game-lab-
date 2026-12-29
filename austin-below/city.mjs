@@ -1,4 +1,5 @@
 import { BUILDING_RATE, FLOORS, FLOOR_Z, FOOTPRINTS, LOT, MAP, PARCELS, demolitionCost, distance } from './districts.mjs';
+import { floorsOf } from './units.mjs';
 
 // The city around your towers: land that gets dearer, markets that rise and
 // fall, rival developers, and the Capitol view corridor's height cap.
@@ -33,11 +34,15 @@ export function demandAt(state, id, column) {
   return LOT[id].demand[column] * (1 - Math.min(.12, .04 * rivalsNear(state, id)));
 }
 
-// Rent for each kind of floor moves on an 8-year cycle, out of step with the others.
+// Austin rents have grown about 2.5% a year over the long run, while a fixed-rate loan stays put.
+export const RENT_GROWTH = .025;
+export const rentTrend = state => (1 + RENT_GROWTH) ** (Math.max(0, (state.month ?? 1) - 1) / 12);
+
+// Rent for each kind of floor moves on an 8-year cycle, out of step with the others, around a slow rise.
 export function market(state, floor) {
   const column = FLOORS[floor]?.demand;
   if (column === null || column === undefined) return 1;
-  return 1 + .12 * Math.sin(2 * Math.PI * (state.month + PHASE[column]) / CYCLE);
+  return (1 + .12 * Math.sin(2 * Math.PI * (state.month + PHASE[column]) / CYCLE)) * rentTrend(state);
 }
 
 export function marketTrend(state, column) {
@@ -107,15 +112,16 @@ export function removalCost(state, id) {
   return LOT[id]?.existing?.removal ?? 0;
 }
 
-// What your holdings are on the books for: land at what you paid, buildings at what they cost.
+// What your holdings are on the books for: land at what you paid, buildings at what they cost
+// (basis), and what you've paid so far for parcels on blocks you're still assembling.
 export function bookValue(state) {
-  return Object.values(state.holdings).reduce((sum, property) => sum + (property.land ?? 0) + (property.built ?? 0), 0) +
+  return Object.values(state.holdings).reduce((sum, property) => sum + (property.basis ?? 0), 0) +
     Object.values(state.assembly ?? {}).reduce((sum, item) => sum + (item.paid ?? 0), 0);
 }
 
 export function heightLimit(state, id) {
   const property = state.holdings[id];
-  const bonus = Math.min(BONUS_FLOORS, property.floors.filter(floor => floor === 'affordable').length);
+  const bonus = Math.min(BONUS_FLOORS, Math.floor(floorsOf(property, item => item.type === 'affordable') + 1e-6));
   const limit = FOOTPRINTS[property.footprint].floors + bonus;
   return inViewCorridor(id) ? Math.min(CORRIDOR_FLOORS, limit) : limit;
 }

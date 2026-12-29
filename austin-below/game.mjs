@@ -1,17 +1,19 @@
 import { COLORS, FLOORS, FOOTPRINTS, HEIGHT, LOT, NEIGHBORHOODS, WIDTH, coord, liftFloors, parcelAt } from './districts.mjs';
-import { addStop, buildBridge, buildOnLot, connectTrack, ledger, loadSandbox, newSandbox, newScenario, orthogonal, parsePlatform,
+import { addStop, borrowLoan, buildBridge, buildOnLot, connectTrack, ledger, portfolio, worth, loadSandbox, newSandbox, newScenario, orthogonal, parsePlatform,
   platformFor, platformKey, quoteAddStop, quoteBridge, quoteBuild, quoteRemoveStop, quoteTrack, railPath, removeStop, siteNeedsClearing,
   stopOptions, tickSandbox, towerProgress, towerUse, updateProgress } from './sandbox.mjs';
 import { createMap } from './city-map.mjs';
 import { icon } from './icons.mjs';
 import { operateTower } from './tower-ops.mjs';
-import { borrow, creditLimit, interestRate, quoteBorrow, quoteRepay, repay } from './finance.mjs';
+import { floorOpens } from './construction.mjs';
+import { LOANS, interestRate, loansOf, quoteLoan, quoteRepay, repay } from './finance.mjs';
 import { TENANTS } from './tenants.mjs';
 import { CORRIDOR_FLOORS, existingOf, inViewCorridor, market, marketTrend, ownedParcels, parcelsOf, removalCost } from './city.mjs';
 import { MEASURES, SCENARIOS, scenarioById } from './scenarios.mjs';
 import { AWARDS, newAwards } from './awards.mjs';
 import { play, setSound, soundOn } from './sounds.mjs';
 import { createTowerInterface } from './tower-ui.mjs';
+import { UNITS } from './units.mjs';
 import { resetLocal } from './storage.mjs';
 
 const $ = id => document.getElementById(id);
@@ -28,7 +30,7 @@ let wiped = false;
 const writeJSON = (key, value) => { if (wiped) return; try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* Storage may be disabled. */ } };
 let campaign = readJSON(CAMPAIGN_KEY, {});
 let earned = readJSON(AWARDS_KEY, []);
-let sandboxSettings = { loan: 500000, rivals: 'normal', relaxed: false };
+let sandboxSettings = { equity: 250000, rivals: 'normal', relaxed: false };
 let lastStars = {};
 let shownResult = false;
 const TOOLS = ['select', 'parcel', 'tower', 'station', 'track', 'bridge'];
@@ -128,7 +130,7 @@ function operate(id, what, option) {
   if (what === 'lease') play('lease');
   const messages = {
     lease: `${TENANTS[result.tenant]?.name ?? 'Tenant'} signed for floor ${(option?.floor ?? option) + 1}`,
-    hire: 'Manager hired. They will lease serviced floors and arrange repairs.',
+    hire: 'Manager hired. They will lease serviced units and arrange repairs.',
     fire: 'Manager dismissed.',
     policy: option ? `Maintenance budget set to ${money(option)} per month.` : 'Manual repairs selected.',
     repair: 'Maintenance crew finished repairs.',
@@ -222,8 +224,12 @@ function finishBuild(id, what, option) {
   const messages = {
     parcel: state.holdings[id] ? `${lot.name} assembled · ${money(purchased.price)}` :
       `Parcel bought · ${money(purchased.price)} · ${ownedParcels(state, id).length}/${parcelsOf(state, id).length}`,
-    tower: `${FOOTPRINTS[option]?.name || 'Tower'} foundation placed`,
-    floor: `${FLOORS[option]?.name || 'Floor'} added`,
+    tower: `${FOOTPRINTS[option]?.name || 'Tower'} · permits and foundation until month ${state.holdings[id]?.ready}`,
+    floor: `${option ? `Floor of ${FLOORS[option]?.name.toLowerCase()}` : 'Floor'} ordered · opens month ${floorOpens(state, state.holdings[id], state.holdings[id]?.floors.length - 1) ?? state.month}`,
+    unit: `${UNITS[option?.type]?.names[UNITS[option?.type]?.sizes.indexOf(option?.w)] ?? 'Unit'} placed`,
+    fill: 'Floor filled',
+    clear: 'Unit removed',
+    garage: `Garage level P${state.holdings[id]?.garage} dug · ramp from the street`,
     power: 'Power capacity expanded',
     water: 'Water capacity expanded',
     lift: 'Elevator capacity expanded',
@@ -674,29 +680,46 @@ function renderFinance() {
     ['cash', 'Rent', money(forecast.rent)], ['wrench', 'Upkeep and staff', money(-forecast.operating)],
     ['debt', 'Loan payment', money(-forecast.principal - forecast.interest)], ['trend', 'Month forecast', money(forecast.net)],
   ];
-  const borrowQuote = quoteBorrow(state, forecast.rent);
-  const repayQuote = quoteRepay(state);
-  $('statement').innerHTML = `<div class="credit" title="Credit score">${icon('bank')}<strong>${finance.credit}</strong><small>credit · ${(interestRate(state) * 1200).toFixed(1)}%/yr · limit ${money(creditLimit(state, forecast.rent))}</small></div>` +
+  const book = portfolio(state);
+  const pct = rate => `${(rate * 1200).toFixed(1)}%`;
+  const held = loansOf(state).map(loan => {
+    const product = LOANS[loan.kind] ?? LOANS.small;
+    const quote = quoteRepay(state, loan.id);
+    return `<li>${icon(product.icon)}<span>${money(Math.round(loan.balance))}<small>${pct(interestRate(state, loan))} · ${icon('calendar')}${loan.due}</small></span>` +
+      `<button type="button" class="action${quote.reason ? ' unavailable' : ''}" data-repay="${loan.id}" aria-label="Repay ${product.name} ${money(Math.round(loan.balance))}" title="Repay ${product.name}${quote.reason ? ' · ' + quote.reason : ''}">${icon('minus')}</button></li>`;
+  }).join('');
+  const products = Object.entries(LOANS).map(([kind, product]) => {
+    const quote = quoteLoan(state, kind, book);
+    const rate = product.rate + (70 - finance.credit) * .0004;
+    const term = `${product.months / 12}y${product.amort ? '' : ' IO'}`;
+    return `<button type="button" class="loan${quote.reason ? ' unavailable' : ''}" data-take="${kind}" aria-label="${product.name}: borrow ${money(product.amount)} at about ${(rate * 100).toFixed(1)}%${quote.reason ? ', ' + quote.reason : ''}" title="${product.name}${quote.reason ? ' · ' + quote.reason : ''}">` +
+      `${icon(product.icon)}<strong>${money(product.amount)}</strong><small>${(rate * 100).toFixed(1)}% · ${term}</small></button>`;
+  }).join('');
+  $('statement').innerHTML = `<div class="credit" title="Credit score">${icon('bank')}<strong>${finance.credit}</strong><small>credit · worth ${money(worth(state))}</small></div>` +
     sparkline(finance.history) +
     `<div class="market">${[['home', 'apartments', 0, 'Homes'], ['briefcase', 'offices', 1, 'Offices'], ['shop', 'retail', 2, 'Shops']].map(([glyph, floor, column, name]) =>
       `<span title="${name} market" aria-label="${name} market ${Math.round(market(state, floor) * 100)}%, ${marketTrend(state, column) > 0 ? 'rising' : 'falling'}">${icon(glyph)}${Math.round(market(state, floor) * 100)}%${icon(marketTrend(state, column) > 0 ? 'up' : 'down')}</span>`).join('')}</div>` +
     `<dl>${rows.map(([glyph, name, value]) => `<dt>${icon(glyph)}${name}</dt><dd>${value}</dd>`).join('')}</dl>` +
     (finance.missed ? `<p class="warn">${icon('frown')} ${finance.missed}/3 missed payments</p>` : '') +
-    `<div class="actions"><button type="button" class="action${borrowQuote.reason ? ' unavailable' : ''}" id="borrow" aria-label="Borrow $500k" title="Borrow $500k${borrowQuote.reason ? ' · ' + borrowQuote.reason : ''}">${icon('plus')}<span>$500k</span></button>` +
-    `<button type="button" class="action${repayQuote.reason ? ' unavailable' : ''}" id="repay" aria-label="Repay $500k" title="Repay $500k${repayQuote.reason ? ' · ' + repayQuote.reason : ''}">${icon('minus')}<span>$500k</span></button></div>`;
+    (held ? `<ul class="held" aria-label="Your loans">${held}</ul>` : '') +
+    `<div class="loans" aria-label="Loans on offer">${products}</div>`;
 }
 
 function showFinance() {
+  $('finance-note').textContent = '';
   renderFinance();
   $('finance-dialog').showModal();
 }
 
 $('finance-dialog').addEventListener('click', event => {
-  const button = event.target.closest('#borrow, #repay');
+  const button = event.target.closest('[data-take], [data-repay]');
   if (!button) return;
-  const rent = ledger(state).rent;
-  const result = button.id === 'borrow' ? borrow(state, rent) : repay(state);
-  if (result.ok) save();
+  const result = button.dataset.take ? borrowLoan(state, button.dataset.take) : repay(state, button.dataset.repay);
+  if (result.ok) {
+    play('lease');
+    save();
+  }
+  $('finance-note').textContent = result.ok ? '' : result.reason;
   renderFinance();
   update();
 });
@@ -734,8 +757,8 @@ function renderGoalBar() {
     items = [['calendar', `${left}`, 'Months left', false],
       ...scenario.goals.map((item, i) => {
         const value = MEASURES[item.measure](state);
-        const shown = item.measure === 'net' || item.measure === 'debt' ? money(value) : value;
-        const target = item.measure === 'net' || item.measure === 'debt' ? money(item.target) : item.target;
+        const shown = ['net', 'debt', 'gain'].includes(item.measure) ? money(value) : value;
+        const target = ['net', 'debt', 'gain'].includes(item.measure) ? money(item.target) : item.target;
         return [item.icon, state.mode.met[i] ? '✓' : `${shown}/${target}`, item.name, state.mode.met[i]];
       })];
   } else {
@@ -765,7 +788,7 @@ function renderMenu() {
   $('menu').innerHTML =
     `<h3>${icon('star')} Campaign <small>${Object.values(campaign).reduce((sum, stars) => sum + stars, 0)}/30</small></h3><div class="scenarios">${scenarios}</div>` +
     `<h3>${icon('cutaway')} Sandbox</h3><div class="settings">` +
-      `<div>${icon('bank')}${choice('loan', 250000, '$250M')}${choice('loan', 500000, '$500M')}${choice('loan', 1000000, '$1B')}</div>` +
+      `<div>${icon('cash')}${choice('equity', 150000, '$150M')}${choice('equity', 250000, '$250M')}${choice('equity', 400000, '$400M')}</div>` +
       `<div>${icon('demolish')}${choice('rivals', 'off', 'No rivals')}${choice('rivals', 'normal', 'Rivals')}${choice('rivals', 'many', 'Many')}</div>` +
       `<div>${icon('smile')}${choice('relaxed', false, 'Bank can foreclose')}${choice('relaxed', true, 'Relaxed')}</div>` +
       `<div><button type="button" class="chip start" id="restart">${icon('plus')}New sandbox</button>${resume}</div></div>` +
@@ -956,7 +979,7 @@ $('menu').addEventListener('click', event => {
   }
   if (target.dataset.setting) {
     const { setting, value } = target.dataset;
-    sandboxSettings = { ...sandboxSettings, [setting]: setting === 'loan' ? Number(value) : setting === 'relaxed' ? value === 'true' : value };
+    sandboxSettings = { ...sandboxSettings, [setting]: setting === 'equity' ? Number(value) : setting === 'relaxed' ? value === 'true' : value };
   } else if (target.id === 'sound') {
     setSound(!soundOn());
     play('lease');
@@ -1154,4 +1177,7 @@ updateProgress(state);
 // Phones start closer in, by as much as the map has grown past its first 17 x 28 blocks.
 if (matchMedia('(max-width: 600px)').matches) map.camera.zoom = 1.55 * (WIDTH + HEIGHT) / 45;
 update();
+// ?tower=<lot> opens one of your towers straight away, for links and tests.
+const askedTower = new URLSearchParams(location.search).get('tower');
+if (askedTower && state.holdings[askedTower]?.footprint) openTower(askedTower);
 requestAnimationFrame(frame);

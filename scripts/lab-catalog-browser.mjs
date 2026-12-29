@@ -95,7 +95,7 @@ for (const [name, width, height, mobile] of [
       await page.waitForURL(origin + "/austin-below/");
       assert.equal(await page.title(), "Austin Below · Game Lab");
       await page.getByText("1.0", { exact: true }).waitFor();
-      assert.equal(await page.locator("#debt").textContent(), "$500M");
+      assert.equal(await page.locator("#debt").textContent(), "$0k", "a new company starts on investors' cash");
       const button = name => page.getByRole("button", { name, exact: true });
       // A block is several parcels; this buys every one still for sale.
       const buyBlock = () => page.getByRole("button", { name: /^Buy (all \d+ parcels|the block)$/ });
@@ -138,28 +138,56 @@ for (const [name, width, height, mobile] of [
       await page.getByText(/Metro permit · 0\/2★/).waitFor();
       await pick(places.seaholm);
       await buyBlock().click();
-      await button("Compact tower · up to 5 floors").click();
+      await button("Compact tower · up to 12 floors").click();
       await page.getByRole("heading", { name: "Seaholm Tower", exact: true }).waitFor();
 
-      await button("Add apartments").click();
+      await button("Add a floor of apartments").click();
       await button("Close tower panel").click();
-      await button("Floor 1, Apartments, vacant").click();
+      await button("Floor 1, under construction").click();
+      await page.getByText(/Under construction · opens month/).waitFor();
+      await button("Close tower panel").click();
+      // Months of permits, building and lease-up pass outside the browser: the saved company's
+      // Seaholm floors are finished and a tenant waits for each kind of floor.
+      const skipMonths = async () => {
+        await page.goto(origin + "/");
+        await page.evaluate(() => {
+          const key = "game-lab:austin-below:sandbox-v4";
+          const save = JSON.parse(localStorage.getItem(key));
+          const tower = save.holdings.seaholm;
+          Object.assign(tower, { ready: 0, built: tower.floors.length, work: 0 });
+          tower.operations.leads = { apartments: 9, offices: 9, retail: 9, hotel: 9, condos: 9, affordable: 9 };
+          save.cash = Math.max(save.cash, 200000);
+          localStorage.setItem(key, JSON.stringify(save));
+        });
+        await page.goto(origin + "/austin-below/");
+        await button("Fit map").click();
+        cursor = { x: places.congress.x, y: places.congress.y };
+        await pick(places.seaholm);
+        await button("Open Seaholm tower").click();
+        await page.getByRole("heading", { name: "Seaholm Tower", exact: true }).waitFor();
+      };
+      await skipMonths();
+      await page.getByRole("button", { name: "Floor 1, Big flat, vacant", exact: true }).first().click();
       await page.getByRole("button", { name: /^Lease to / }).first().click();
       await page.getByText(/signed for floor 1$/).waitFor();
       await button("Roof, add floor").click();
-      await button("Add offices").click();
+      await button("Add a floor of offices").click();
       await button("Building manager").click();
       await button("Hire building manager").click();
       await button("Maintenance budget $800k").click();
 
       await button("Build floor").click();
-      await button("Add retail").click();
-      await button("Add offices").click();
-      await button("Add apartments").click();
+      await button("Add a floor of retail").click();
+      // A 2★ tower has ten floors: the roof orders five at a tap, then what is left up to its 12.
+      await button("Floors per tap: 1").click();
+      await button("Add 5 floors of offices").click();
+      await button("Add 4 floors of apartments").click();
       await button("Tower utilities").click();
       await button("Add power").click();
       await button("Add water").click();
       await button("Add elevator").click();
+      await button("Close tower panel").click();
+      await skipMonths();
       await button("Tower rating").click();
       await page.getByRole("heading", { name: /★/ }).waitFor();
       await button("Fastest speed").click();

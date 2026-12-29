@@ -1,3 +1,4 @@
+import { mainKind } from './units.mjs';
 import { CIVIC, COLORS, FLOORS, FLOOR_Z, FOOTPRINTS, HEIGHT, LOT, MAP, NEIGHBORHOODS, PARCELS, WIDTH,
   cityNoise, coord, parcelAt } from './districts.mjs';
 import { existingOf, landPrice } from './city.mjs';
@@ -1146,7 +1147,8 @@ export function createMap(canvas) {
   // Each use's colour on the roof and, darker, on the two walls (solid, so nothing shows through).
   const shade = (hex, k) => '#' + [1, 3, 5].map(i => Math.round(parseInt(hex.slice(i, i + 2), 16) * (1 - k) + 0x1f * k)
     .toString(16).padStart(2, '0')).join('');
-  const FLOOR_TINTS = Object.fromEntries(Object.entries(FLOORS).map(([type, { color }]) => [type, [color, shade(color, .42), shade(color, .26)]]));
+  const FLOOR_TINTS = Object.fromEntries([...Object.entries(FLOORS), ['shell', { color: '#8a9693' }], ['frame', { color: '#9ba49e' }]]
+    .map(([type, { color }]) => [type, [color, shade(color, .42), shade(color, .26)]]));
 
   function facade(b, z0, z1, count, glow) {
     const s = scale();
@@ -1195,13 +1197,16 @@ export function createMap(canvas) {
       block(b.x, b.y, b.w, b.d, .6, 1.8, ['#8e9890', '#56625f', '#6b7773'], rim);
       block(b.x + b.w * .36, b.y + b.d * .36, b.w * .28, b.d * .28, 1.8, 9, ['#c2c0ad', '#7d7c70', '#949385']);
     }
+    // Runs of storeys drawn as one block: by the use that fills most of each floor, whether anyone
+    // is in, and floors still under construction as bare frame.
+    const kinds = floors.map((floor, i) => use.floors[i]?.built === false ? 'frame' : mainKind(floor) ?? 'shell');
     for (let i = 0; i < floors.length;) {
-      const type = floors[i];
+      const type = kinds[i];
       const lit = use.floors[i]?.occupied > 0;
       let j = i + 1;
-      while (j < floors.length && floors[j] === type && (use.floors[j]?.occupied > 0) === lit) j++;
+      while (j < floors.length && kinds[j] === type && (use.floors[j]?.occupied > 0) === lit) j++;
       block(b.x, b.y, b.w, b.d, i * FLOOR_Z, j * FLOOR_Z, FLOOR_TINTS[type], rim);
-      facade(b, i * FLOOR_Z, j * FLOOR_Z, j - i, lit ? (type === 'offices' ? '#c0e9efd0' : '#ffe1a3d0') : '#38515aa0');
+      if (type !== 'frame') facade(b, i * FLOOR_Z, j * FLOOR_Z, j - i, lit ? (type === 'offices' ? '#c0e9efd0' : '#ffe1a3d0') : '#38515aa0');
       i = j;
     }
     // The roof's plant room.

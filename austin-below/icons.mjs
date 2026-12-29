@@ -83,6 +83,7 @@ const art = {
   check: '<path d="m5 12 4 4L19 6"/>',
   info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8h.01"/>',
   trash: '<path d="M4 7h16M9 7V4h6v3m-9 0 1 13h10l1-13M10 11v6m4-6v6"/>',
+  crane: '<path d="M6 21V4m0 0h14M6 4l-3 4h3m14-4v5m-2 0h4v3h-4zM3 21h6M6 9l4-5m-4 9 4-4"/>',
   swap: '<path d="M4 8h15l-3-3m4 11H5l3 3"/>',
 };
 

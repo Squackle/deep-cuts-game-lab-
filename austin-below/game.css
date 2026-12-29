@@ -168,6 +168,19 @@ dialog footer button { padding: 7px 11px; background: #31493f; border: 1px solid
 #statement dt svg, .credit svg { width: 16px; height: 16px; color: var(--mint); }
 #statement dd { margin: 0; font: 750 .88rem ui-monospace, monospace; text-align: right; }
 #statement .actions { justify-content: flex-end; }
+.loans { display: grid; grid-template-columns: repeat(auto-fit, minmax(92px, 1fr)); gap: 6px; }
+.loan { display: grid; justify-items: center; gap: 2px; padding: 8px 4px; border: 1px solid var(--border); border-radius: 10px; background: #2c3a33; color: inherit; font: inherit; cursor: pointer; }
+.loan:hover { border-color: var(--sand); }
+.loan svg { width: 18px; height: 18px; color: var(--mint); }
+.loan strong { font: 750 .92rem ui-monospace, monospace; }
+.loan small, .held small { color: var(--muted); font: 650 .7rem ui-monospace, monospace; display: flex; gap: 3px; align-items: center; }
+.loan.unavailable { opacity: .45; }
+.held { list-style: none; margin: 0; padding: 0; display: grid; gap: 5px; }
+.held li { display: grid; grid-template-columns: auto 1fr auto; gap: 8px; align-items: center; font: 750 .88rem ui-monospace, monospace; }
+.held li > svg, .held small svg { width: 15px; height: 15px; color: var(--mint); }
+.held span { display: grid; }
+#finance-note { color: #ffd2ad; margin: 0; }
+#finance-note:empty { display: none; }
 #statement .warn { color: #ffd2ad; display: flex; gap: 6px; align-items: center; }
 .credit { display: flex; gap: 7px; align-items: baseline; }
 .credit strong { font: 750 1.3rem ui-monospace, monospace; }
@@ -331,13 +344,7 @@ dialog .danger { color: #ffb4a6; }
 .tower-readout small { grid-column: 2; color: var(--muted); font-size: .66rem; }
 .tower-stage { position: absolute; inset: 0 0 max(95px, calc(env(safe-area-inset-bottom) + 95px)); }
 #tower-canvas { width: 100%; height: 100%; display: block; }
-.tower-targets {
-  position: absolute; inset: 0; overflow: hidden auto; overscroll-behavior: contain;
-  scrollbar-width: none; touch-action: pan-y;
-}
-.tower-targets::-webkit-scrollbar { display: none; }
-/* Sets the scroll height to the tower's (tower-ui sets --content-h). */
-.tower-targets::before { content: ''; position: absolute; top: 0; left: 0; width: 1px; height: var(--content-h, 100%); }
+.tower-targets { position: absolute; inset: 0; pointer-events: none; }
 .tower-target {
   position: absolute; pointer-events: auto; border: 1px solid transparent; border-radius: 3px;
   background: transparent; color: var(--ink); padding: 0; text-align: left; cursor: pointer;
@@ -351,6 +358,13 @@ dialog .danger { color: #ffb4a6; }
 .tower-target:hover span, .tower-target:focus-visible span, .tower-target[aria-pressed="true"] span { opacity: 1; }
 .tower-target.roof { border-radius: 15px; text-align: center; }
 .tower-target.lobby { width: auto; }
+.tower-stage { touch-action: none; }
+.tower-target.unit span { left: 50%; transform: translate(-50%, -50%); max-width: calc(100% - 4px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tower-target.floor span, .tower-target.garage span, .tower-target.station span { left: 2px; }
+.tower-target .mood-flag { position: absolute; top: 2px; right: 2px; width: 13px; height: 13px; color: #f1a98d; }
+.tower-target .mood-flag svg { width: 100%; height: 100%; }
+.unit-bar { display: block; width: calc(var(--w) * 5px); height: 4px; margin: 1px auto 0;
+  background: repeating-linear-gradient(90deg, currentColor 0 4px, transparent 4px 5px); opacity: .8; }
 .tower-bottom {
   position: absolute; bottom: max(8px, env(safe-area-inset-bottom)); left: 50%;
   transform: translateX(-50%); z-index: 3; display: grid; justify-items: center;

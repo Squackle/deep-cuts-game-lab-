@@ -1,21 +1,31 @@
 // Plays each Austin Below scenario with a plain scripted strategy (buy a block, build, let a
-// manager lease, borrow when short, repay when flush) and reports the stars it earns.
+// manager lease, take a construction or bank loan when short, refinance finished towers, repay
+// when flush) and reports the stars it earns.
 // Run: node scripts/austin-below-balance.mjs [scenario ...] [--log]
 // tests/austin-below-balance.test.mjs uses playScenario to prove every scenario can be won.
 import { pathToFileURL } from 'node:url';
 import { LOT, PARCELS, coord, distance, liftFloors } from '../austin-below/districts.mjs';
 import { inViewCorridor, landPrice, removalCost } from '../austin-below/city.mjs';
-import { STEP, borrow, repay } from '../austin-below/finance.mjs';
+import { interestRate, loansOf, repay } from '../austin-below/finance.mjs';
 import { MEASURES, scenarioById } from '../austin-below/scenarios.mjs';
-import { buildOnLot, connectTrack, ledger, newScenario, platformFor, platformKey, quoteBuild, railPath, siteNeedsClearing, tickSandbox } from '../austin-below/sandbox.mjs';
-import { offers } from '../austin-below/tenants.mjs';
-import { MANAGER, operateTower } from '../austin-below/tower-ops.mjs';
+import { borrowLoan, buildOnLot, connectTrack, ledger, newScenario, platformFor, platformKey, quoteBuild, railPath, siteNeedsClearing, tickSandbox } from '../austin-below/sandbox.mjs';
+import { AUTO, offers } from '../austin-below/tenants.mjs';
+import { MANAGER, operateTower, servicedFloors } from '../austin-below/tower-ops.mjs';
+import { eachUnit } from '../austin-below/units.mjs';
 
 const rent = state => ledger(state).rent;
-// Borrow in steps until the price is covered with a few months of losses still in hand.
-const reserve = state => Math.max(3000, -ledger(state).net * 6);
+// A few months of losses kept in hand.
+const reserve = state => Math.max(30000, -ledger(state).net * 6);
+// One construction loan for each tower going up, and a bank loan or two to bridge a short month;
+// otherwise the plan waits for rent to catch up.
+const rising = state => Object.values(state.holdings).filter(property => property.footprint && (property.built ?? 0) < property.floors.length).length;
+const count = (state, kind) => loansOf(state).filter(loan => loan.kind === kind).length;
+const borrow = state => (count(state, 'build') < rising(state) && borrowLoan(state, 'build').ok) ||
+  (count(state, 'small') < 2 && borrowLoan(state, 'small').ok);
+// Finished, leased towers move onto long loans, which pay off the construction money.
+const refinance = state => ['bond', 'tower', 'mortgage'].forEach(kind => borrowLoan(state, kind));
 function fund(state, price) {
-  while (state.cash < price + reserve(state)) if (!borrow(state, rent(state)).ok) break;
+  while (state.cash < price + reserve(state)) if (!borrow(state)) break;
   return state.cash >= price + reserve(state);
 }
 
@@ -39,19 +49,18 @@ function tower(state, id, footprint, floors, { students = false } = {}) {
   const property = state.holdings[id];
   if (!property.footprint && !act(state, id, 'tower', footprint)) return false;
   const fill = () => {
-    // Sign the best-paying tenant on every open floor (or students, where the goal wants them).
-    property.floors.forEach((floor, i) => {
-      if (students && floor === 'apartments') return;
-      if (!property.operations.leases[i] && floor !== 'parking' && !['condos', 'hotel', 'affordable'].includes(floor)) operateTower(state, id, 'lease', i);
-    });
-    if (students) {
-      property.floors.forEach((floor, i) => {
-        if (floor === 'apartments' && !property.operations.leases[i] && offers(state, id, i).some(offer => offer.type === 'students')) {
-          operateTower(state, id, 'lease', { floor: i, type: 'students' });
-        }
-      });
+    // Sign the best-paying tenant in every open unit (or students, where the goal wants them).
+    const served = servicedFloors(property);
+    for (const { floor, unit, item } of eachUnit(property)) {
+      if (floor >= served || item.tenant || AUTO[item.type]) continue;
+      const ref = { floor, unit };
+      if (students && item.type === 'apartments') {
+        if (offers(state, id, ref).some(offer => offer.type === 'students')) operateTower(state, id, 'lease', { ...ref, type: 'students' });
+      } else operateTower(state, id, 'lease', ref);
     }
-    if (property.floors.length >= 2 && !property.operations.manager) {
+    // A manager signs the best-paying tenant first, so a student tower fills before one is hired.
+    const waiting = students && MEASURES.students(state) < scenarioById('campus').goals[0].target;
+    if (property.floors.length >= 2 && !property.operations.manager && !waiting) {
       fund(state, MANAGER.hire);
       if (!operateTower(state, id, 'hire').ok) return false;
       operateTower(state, id, 'policy', MANAGER.budgets.at(-1));
@@ -102,8 +111,10 @@ function connectTrackQuote(state, a, b, points) {
   return false;
 }
 
+// Dearest loans first, while the cash would still cover the cushion.
 function repaySpare(state, keep) {
-  while (state.debt > 0 && state.cash - STEP > keep && repay(state).ok);
+  const loans = [...loansOf(state)].sort((a, b) => interestRate(state, b) - interestRate(state, a));
+  for (const loan of loans) if (state.cash - loan.balance > keep) repay(state, loan.id);
 }
 
 // Cheapest blocks by today's asking price that pass a test.
@@ -142,11 +153,11 @@ const buyout = s => {
 // Each plan runs at the start of every month: steps in order, stopping at the first one not done.
 const PLANS = {
   congress: () => [
-    s => tower(s, 'congress', 'standard', stretch(['retail', 'offices', 'apartments', 'condos', 'condos', 'condos', 'condos', 'condos'], 25)),
+    s => tower(s, 'congress', 'standard', stretch(['retail', 'offices', 'apartments', 'apartments', 'apartments', 'apartments', 'apartments', 'apartments'], 25)),
     settle(2000),
   ],
   seaholm: () => [
-    s => tower(s, 'seaholm', 'wide', stretch(['retail', 'offices', 'apartments', 'hotel', 'offices', 'apartments', 'affordable', 'offices', 'apartments', 'offices', 'apartments', 'offices'], 33)),
+    s => tower(s, 'seaholm', 'standard', stretch(['retail', 'offices', 'apartments', 'hotel', 'apartments', 'apartments', 'affordable', 'offices', 'apartments', 'apartments', 'apartments', 'offices'], 26)),
     settle(5000),
   ],
   rainey: () => [
@@ -214,8 +225,9 @@ export function playScenario(id, { log = false, until = 0, keep = false } = {}) 
     if (state.month !== month) {
       month = state.month;
       state.plan.step = plan.findIndex(step => !step(state));
-      // Keep a cushion: borrow before cash runs out.
-      while (state.cash < reserve(state) && borrow(state, rent(state)).ok);
+      // Keep a cushion: borrow before cash runs out, and refinance what is finished.
+      refinance(state);
+      while (state.cash < reserve(state) && borrow(state));
       if (log) console.log(id, state.month, Math.round(state.cash), Math.round(state.debt), 'net', MEASURES.net(state), 'rent', rent(state), 'ledger', ledger(state).net, state.mode.met.join(''), 'step', state.plan.step, JSON.stringify(state.plan));
     }
     tickSandbox(state, 1);

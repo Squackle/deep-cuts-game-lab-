@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { MONTH_SECONDS } from '../austin-below/districts.mjs';
+import { FOOTPRINTS, MONTH_SECONDS } from '../austin-below/districts.mjs';
 import { AWARDS, newAwards } from '../austin-below/awards.mjs';
 import { interestRate } from '../austin-below/finance.mjs';
 import { MEASURES, SCENARIOS, checkScenario, goalMet } from '../austin-below/scenarios.mjs';
-import { buildOnLot, loadSandbox, newSandbox, newScenario, quoteBuild, tickSandbox } from '../austin-below/sandbox.mjs';
+import { buildOnLot, loadSandbox, newSandbox, newScenario, quoteBuild, tickSandbox, towerUse } from '../austin-below/sandbox.mjs';
 import { transitScore } from '../austin-below/tenants.mjs';
 
 // The map's blocks are real and most have buildings on them. Like a scenario start, a bought
@@ -39,6 +39,7 @@ test('goals stay met once reached; three stars end the run early, and a deadline
   const state = newScenario('congress');
   build(state, 'congress', 'tower', 'compact');
   state.holdings.congress.operations.stars = 2;
+  state.refinanced = 1;
   state.cash = 1e7;
   state.debt = 0;
   checkScenario(state);
@@ -54,7 +55,7 @@ test('goals stay met once reached; three stars end the run early, and a deadline
   assert.equal(late.result.stars, 0);
 });
 
-test('a scenario rate shock raises interest after its start; tall towers wait a month for their hearing', () => {
+test('a scenario rate shock raises interest after its start; towers wait for permits and rise two floors a month', () => {
   const rates = newScenario('rates');
   const before = interestRate(rates);
   rates.month = 13;
@@ -68,14 +69,24 @@ test('a scenario rate shock raises interest after its start; tall towers wait a 
   state.holdings.seaholm.operations.stars = 3;
   build(state, 'library', 'parcel');
   build(state, 'library', 'tower', 'tall');
-  assert.match(quoteBuild(state, 'library', 'floor', 'offices').reason, /Public hearing/);
-  tick(state, MONTH_SECONDS + 1);
-  assert.equal(quoteBuild(state, 'library', 'floor', 'offices').reason, '');
+  const tower = state.holdings.library;
+  assert.equal(tower.ready, state.month + FOOTPRINTS.tall.months, 'permits and foundation come first');
+  build(state, 'library', 'floor', 'offices');
+  build(state, 'library', 'floor', 'offices');
+  assert.equal(towerUse(state, 'library').open, 0, 'a floor that is ordered is not open');
+  tick(state, MONTH_SECONDS * FOOTPRINTS.tall.months);
+  assert.equal(tower.built, 0, 'nothing rises before the foundation is done');
+  tick(state, MONTH_SECONDS / 2 + 1);
+  assert.equal(tower.built, 1, 'about two floors a month');
+  tick(state, MONTH_SECONDS / 2);
+  assert.equal(tower.built, 2);
+  assert.equal(towerUse(state, 'library').open, 2);
 });
 
-test('sandbox settings: loan size, rivals off, and a relaxed mode with no foreclosure', () => {
-  const state = newSandbox({ loan: 1000000, rivals: 'off', relaxed: true });
+test('sandbox settings: starting money, rivals off, and a relaxed mode with no foreclosure', () => {
+  const state = newSandbox({ equity: 1000000, rivals: 'off', relaxed: true });
   assert.equal(state.cash, 1000000);
+  assert.equal(state.debt, 0);
   build(state, 'seaholm', 'parcel');
   build(state, 'seaholm', 'tower', 'compact');
   state.cash = -50000;

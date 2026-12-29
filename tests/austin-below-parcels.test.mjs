@@ -40,7 +40,7 @@ test('a block is several parcels: buy them one by one or all at once, and build 
   assert.equal(buildOnLot(state, 'trinity', 'parcel').ok, true, 'buy the rest at once');
   assert.equal(state.cash, cash - rest);
   assert.ok(state.holdings.trinity);
-  assert.equal(state.holdings.trinity.land, each[0] + rest, 'land goes on the books at what it cost');
+  assert.equal(state.holdings.trinity.basis, each[0] + rest, 'land goes on the books at what it cost');
   assert.deepEqual(state.assembly, {});
   assert.deepEqual(ownedParcels(state, 'trinity'), [0, 1, 2]);
   assert.equal(landPrice(state, 'trinity'), 0);
@@ -131,13 +131,15 @@ test('equity counts what you built; demolition and overpaying come off it', () =
   state.debt = 0;
   const start = MEASURES.net(state);
   buildOnLot(state, 'trinity', 'parcel');
-  const paid = state.holdings.trinity.land;
+  const paid = state.holdings.trinity.basis;
   assert.ok(Math.abs(MEASURES.net(state) - start) < 1, 'buying land at its price keeps equity');
   assert.equal(siteNeedsClearing(state, 'trinity'), Boolean(LOT.trinity.existing));
   state.holdings.trinity.cleared = true;
   buildOnLot(state, 'trinity', 'tower', 'compact');
+  const floor = quoteBuild(state, 'trinity', 'floor', 'offices').price;
+  assert.ok(Math.abs(floor - floorPrice('compact', 'offices')) <= 100, 'a filled floor costs what a floor of offices does');
   buildOnLot(state, 'trinity', 'floor', 'offices');
-  assert.equal(bookValue(state), paid + FOOTPRINTS.compact.price + floorPrice('compact', 'offices'));
+  assert.equal(bookValue(state), paid + FOOTPRINTS.compact.price + floor);
   assert.ok(Math.abs(MEASURES.net(state) - start) < 1, 'building at cost keeps equity');
 }));
 
@@ -145,6 +147,7 @@ test('version 7 saves move to today\'s money: cash and loans scale up, held lots
   const old = newSandbox();
   old.version = 7;
   delete old.assembly;
+  delete old.loans;
   old.cash = 2500;
   old.debt = 5000;
   old.mode.loan = 6000;
@@ -156,12 +159,17 @@ test('version 7 saves move to today\'s money: cash and loans scale up, held lots
   assert.equal(state.version, SAVE_VERSION);
   assert.equal(state.cash, 2500 * OLD_MONEY);
   assert.equal(state.debt, 5000 * OLD_MONEY);
-  assert.equal(state.mode.loan, 6000 * OLD_MONEY);
+  assert.equal(state.mode.loan, undefined, 'the opening loan is now a bank loan');
+  assert.deepEqual(state.loans.map(loan => loan.balance), [5000 * OLD_MONEY]);
   assert.deepEqual(state.finance.history[0], { month: 3, cash: 2500 * OLD_MONEY, net: -40 * OLD_MONEY });
   assert.deepEqual(state.assembly, {});
   assert.deepEqual(ownedParcels(state, 'library'), LOT.library.parcels.map((_, i) => i));
-  assert.equal(state.holdings.library.land, LOT.library.parcels.reduce((sum, parcel) => sum + parcel.land, 0));
-  assert.equal(state.holdings.seaholm.built, FOOTPRINTS.standard.price + FLOORS.offices.price + FLOORS.apartments.price);
+  const land = id => LOT[id].parcels.reduce((sum, parcel) => sum + parcel.land + (LOT[id].existing && !state.holdings[id].cleared && !state.holdings[id].footprint ? parcel.bldg : 0), 0);
+  assert.equal(state.holdings.library.basis, land('library'), 'a held lot is on the books at today\'s value');
+  const seaholm = state.holdings.seaholm;
+  assert.equal(seaholm.floors.length, 9, 'three old floors are nine real storeys');
+  assert.equal(seaholm.built, 9);
+  assert.ok(seaholm.basis > land('seaholm') + FOOTPRINTS.standard.price + 8 * floorPrice('standard', 'offices') * .8, 'the tower is on the books at today\'s cost');
   assert.equal(state.holdings.seaholm.operations.manager.budget, 400);
   assert.deepEqual(loadSandbox(JSON.stringify(state)), state);
 });

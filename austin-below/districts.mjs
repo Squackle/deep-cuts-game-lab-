@@ -168,26 +168,29 @@ export const FLOOR_Z = FLOOR_M * Z_PER_M;
 export const PLATE = 4000;
 // A purchase of power, water or one elevator serves this many floors.
 export const SERVICE_FLOORS = 8;
-// Tower foundations: digging, the core and the podium, before any floor goes on. heft scales the
-// building-wide costs (repairs, fines, fixed upkeep); scale is a floor's share of PLATE.
+// Tower foundations: permits, digging, the core and the podium, paid when the tower is placed,
+// before any floor goes on. months: from placement until floors can start going up (Austin site
+// plan review, excavation, foundation). heft scales the building-wide costs (repairs, fines, fixed
+// upkeep); scale is a floor's share of PLATE. slots: unit widths across a floor (units.mjs), about
+// 3.6 m each along the plate's face.
 const tower = (name, side, floors, price, heft, icon, extra = {}) => ({
   name, side, size: side / CELL_M, plate: side * side, scale: side * side / PLATE, floors, price, heft, icon,
   // People on a floor: about 29 for every PLATE m².
   capacity: Math.round(29 * side * side / PLATE * 10) / 10, ...extra,
 });
 export const FOOTPRINTS = {
-  compact: tower('Compact tower', 32, 12, 12000, .75, 'smallTower'),
-  standard: tower('Standard tower', 36, 25, 20000, 1, 'tower'),
-  wide: tower('Wide tower', 46, 30, 32000, 1.35, 'wideTower'),
-  tall: tower('Tall tower', 38, 45, 55000, 1.1, 'tallTower', { stars: 3 }),
-  supertall: tower('Supertall tower', 40, 72, 100000, 1.2, 'supertall', { stars: 4 }),
+  compact: tower('Compact tower', 32, 12, 12000, .75, 'smallTower', { months: 4, slots: 8 }),
+  standard: tower('Standard tower', 36, 25, 20000, 1, 'tower', { months: 6, slots: 10 }),
+  wide: tower('Wide tower', 46, 30, 32000, 1.35, 'wideTower', { months: 7, slots: 14 }),
+  tall: tower('Tall tower', 38, 45, 55000, 1.1, 'tallTower', { months: 9, slots: 10, stars: 3 }),
+  supertall: tower('Supertall tower', 40, 72, 100000, 1.2, 'supertall', { months: 12, slots: 12, stars: 4 }),
 };
 // Floors a tower's elevators reach.
 export const liftFloors = property => property.lift * SERVICE_FLOORS;
 // Monthly rent is in $k for PLATE m² of floor with a content tenant, at the top of today's downtown
-// asking rents, so a floor pays for itself in about five years; price is the build cost of that
-// much floor. demand is the lot's demand column the floor draws on. Condos
-// sell once (sale) and then pay a small owners' fee as rent. Parking holds cars instead of tenants.
+// asking rents; price is the build cost of that much floor (shell, skin, core and fit-out). demand
+// is the lot's demand column the floor draws on. Condos sell once (sale) and then pay a small
+// owners' fee as rent. Parking (garage levels) holds cars instead of tenants.
 export const FLOORS = {
   apartments: { name: 'Apartments', price: 17000, rent: 320, demand: 0, color: '#a5c6a0', icon: 'home' },
   offices: { name: 'Offices', price: 19000, rent: 380, demand: 1, color: '#9bbad1', icon: 'briefcase' },
