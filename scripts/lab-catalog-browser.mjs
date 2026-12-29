@@ -95,7 +95,7 @@ for (const [name, width, height, mobile] of [
       await page.waitForURL(origin + "/austin-below/");
       assert.equal(await page.title(), "Austin Below · Game Lab");
       await page.getByText("1.0", { exact: true }).waitFor();
-      assert.equal(await page.locator("#debt").textContent(), "$6.00M");
+      assert.equal(await page.locator("#debt").textContent(), "$0k", "a new company starts on investors' cash");
       const button = name => page.getByRole("button", { name, exact: true });
       await button("Fit map").click();
       const city = page.locator("#city");
@@ -141,6 +141,30 @@ for (const [name, width, height, mobile] of [
 
       await button("Add apartments").click();
       await button("Close tower panel").click();
+      await button("Floor 1, Apartments, under construction").click();
+      await page.getByText(/Under construction · opens month/).waitFor();
+      await button("Close tower panel").click();
+      // Months of permits, building and lease-up pass outside the browser: the saved company's
+      // Seaholm floors are finished and a tenant waits for each kind of floor.
+      const skipMonths = async () => {
+        await page.goto(origin + "/");
+        await page.evaluate(() => {
+          const key = "game-lab:austin-below:sandbox-v4";
+          const save = JSON.parse(localStorage.getItem(key));
+          const tower = save.holdings.seaholm;
+          Object.assign(tower, { ready: 0, built: tower.floors.length, work: 0 });
+          tower.operations.leads = { apartments: 9, offices: 9, retail: 9, hotel: 9, condos: 9, affordable: 9 };
+          save.cash = Math.max(save.cash, 200000);
+          localStorage.setItem(key, JSON.stringify(save));
+        });
+        await page.goto(origin + "/austin-below/");
+        await button("Fit map").click();
+        cursor = { x: places.congress.x, y: places.congress.y };
+        await pick(places.seaholm);
+        await button("Open Seaholm tower").click();
+        await page.getByRole("heading", { name: "Seaholm Tower", exact: true }).waitFor();
+      };
+      await skipMonths();
       await button("Floor 1, Apartments, vacant").click();
       await page.getByRole("button", { name: /^Lease to / }).first().click();
       await page.getByText(/signed for floor 1$/).waitFor();
@@ -158,6 +182,8 @@ for (const [name, width, height, mobile] of [
       await button("Add power").click();
       await button("Add water").click();
       await button("Add elevator").click();
+      await button("Close tower panel").click();
+      await skipMonths();
       await button("Tower rating").click();
       await page.getByRole("heading", { name: /★/ }).waitFor();
       await button("Fastest speed").click();

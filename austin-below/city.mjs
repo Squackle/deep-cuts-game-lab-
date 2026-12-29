@@ -29,11 +29,15 @@ export function demandAt(state, id, column) {
   return LOT[id].demand[column] * (1 - Math.min(.12, .04 * rivalsNear(state, id)));
 }
 
-// Rent for each kind of floor moves on an 8-year cycle, out of step with the others.
+// Austin rents have grown about 2.5% a year over the long run, while a fixed-rate loan stays put.
+export const RENT_GROWTH = .025;
+export const rentTrend = state => (1 + RENT_GROWTH) ** (Math.max(0, (state.month ?? 1) - 1) / 12);
+
+// Rent for each kind of floor moves on an 8-year cycle, out of step with the others, around a slow rise.
 export function market(state, floor) {
   const column = FLOORS[floor]?.demand;
   if (column === null || column === undefined) return 1;
-  return 1 + .12 * Math.sin(2 * Math.PI * (state.month + PHASE[column]) / CYCLE);
+  return (1 + .12 * Math.sin(2 * Math.PI * (state.month + PHASE[column]) / CYCLE)) * rentTrend(state);
 }
 
 export function marketTrend(state, column) {

@@ -123,6 +123,24 @@ export function createTowerScene(canvas) {
 
   function room(type, data, x, top, w, h, age, index) {
     const tint = ROOMS[type];
+    if (data.built === false) {
+      // Bare slab and bracing until the floor is finished.
+      rect(x, top, w, h, '#4a5a5c');
+      rect(x, top + h * .86, w, h * .14, '#8d9a92');
+      ctx.strokeStyle = '#d8c690';
+      ctx.lineWidth = 1.4;
+      const bays = Math.max(2, Math.round(w / 90));
+      for (let i = 0; i < bays; i++) {
+        const left = x + i * w / bays;
+        ctx.beginPath();
+        ctx.moveTo(left + 3, top + h * .84);
+        ctx.lineTo(left + w / bays - 3, top + 3);
+        ctx.moveTo(left + 3, top + 3);
+        ctx.lineTo(left + w / bays - 3, top + h * .84);
+        ctx.stroke();
+      }
+      return;
+    }
     const occupied = data.occupied > 0;
     const softened = !data.ready ? '#364f58' : tint.wall;
     rect(x, top, w, h, softened);

@@ -577,9 +577,10 @@ export function createMap(canvas) {
     block(b.x, b.y, b.w, b.d, 1, 6, ['#829b91', '#456467', '#587f7b'], rim);
     for (const [i, type] of property.floors.entries()) {
       const bottom = 6 + i * 12;
-      const tint = FLOORS[type].color;
+      // Floors still under construction show as bare grey frame.
+      const tint = use.floors[i]?.built === false ? '#9ba49e' : FLOORS[type].color;
       block(b.x, b.y, b.w, b.d, bottom, bottom + 12, [tint, tint + '98', tint + 'b9'], rim);
-      windows(b, bottom + 3, bottom + 9, use.floors[i]?.occupied ? (type === 'offices' ? '#c0e9ef' : '#ffe1a3') : '#243b43', 5);
+      if (use.floors[i]?.built !== false) windows(b, bottom + 3, bottom + 9, use.floors[i]?.occupied ? (type === 'offices' ? '#c0e9ef' : '#ffe1a3') : '#243b43', 5);
     }
     const height = 6 + property.floors.length * 12;
     block(b.x + .13, b.y + .13, b.w - .26, b.d - .26, height, height + 3, ['#b7c4a1', '#607772', '#749386']);

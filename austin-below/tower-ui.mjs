@@ -4,6 +4,7 @@ import { quoteBuild, towerProgress, towerUse } from './sandbox.mjs';
 import { NEEDS, TENANTS, TERM, maxStars, needScores, offers, starChecks, towerFacts } from './tenants.mjs';
 import { MANAGER, hourOf, leaseCount, quoteOperation, towerCosts } from './tower-ops.mjs';
 import { createTowerScene } from './tower-scene.mjs';
+import { builtFloors, floorOpens } from './construction.mjs';
 import { icon } from './icons.mjs';
 
 const $ = id => document.getElementById(id);
@@ -89,14 +90,14 @@ export function createTowerInterface({ city, getState, build, operate, openStati
 
   function rebuildTargets(property) {
     const moods = property.operations.leases.map(tenant => tenant ? (tenant.mood < .45 ? 'low' : 'ok') : '');
-    const signature = `${property.floors.join(',')}:${moods.join(',')}:${stats.open}`;
+    const signature = `${property.floors.join(',')}:${moods.join(',')}:${stats.open}:${builtFloors(property)}`;
     if (lastTargets === signature) return;
     lastTargets = signature;
     lastLayout = '';
     const floorTargets = property.floors.map((type, i) => {
       const plan = stats.floors[i];
       const tenant = property.operations.leases[i];
-      const status = !plan.ready ? 'needs utilities' : tenant ? (moods[i] === 'low' ? 'unhappy' : 'leased') : 'vacant';
+      const status = !plan.built ? 'under construction' : !plan.ready ? 'needs utilities' : tenant ? (moods[i] === 'low' ? 'unhappy' : 'leased') : 'vacant';
       const button = target(`Floor ${i + 1}, ${FLOORS[type].name}, ${status}`,
         `${String(i + 1).padStart(2, '0')} ${tenant ? TENANTS[tenant.type].name : FLOORS[type].name}`, 'floor', i);
       if (moods[i] === 'low') button.insertAdjacentHTML('beforeend', `<i class="mood-flag">${icon('frown')}</i>`);
@@ -130,7 +131,9 @@ export function createTowerInterface({ city, getState, build, operate, openStati
     const state = getState();
     const ops = property.operations;
     if (panel === 'build') {
-      return ['Add floor', `${property.floors.length} / ${heightLimit(state, lotId)} floors`,
+      const rising = property.ready > state.month ? ` · ${icon('crane')} month ${property.ready}` :
+        builtFloors(property) < property.floors.length ? ` · ${icon('crane')} ${builtFloors(property)}/${property.floors.length}` : '';
+      return ['Add floor', `${property.floors.length} / ${heightLimit(state, lotId)} floors${rising}`,
         Object.keys(FLOORS).map(type => ({ ...towerAction(`Add ${FLOORS[type].name.toLowerCase()}`, FLOORS[type].icon, 'floor', type, true),
           price: floorPrice(property.footprint, type) }))];
     }
@@ -139,6 +142,7 @@ export function createTowerInterface({ city, getState, build, operate, openStati
       const plan = stats.floors[floor];
       if (!type || !plan) return null;
       const tenant = property.operations.leases[floor];
+      if (!plan.built) return [`Floor ${floor + 1} · ${type.name}`, `Under construction · opens month ${floorOpens(state, property, floor)}`, []];
       if (!plan.ready) return [`Floor ${floor + 1} · ${type.name}`, 'Add power, water or an elevator to open it', []];
       if (property.floors[floor] === 'parking') return [`Floor ${floor + 1} · Parking`, `${Math.round(FLOORS.parking.spaces * FOOTPRINTS[property.footprint].scale)} spaces · tower ${property.operations.drivers ?? 0} drivers / ${property.operations.cars ?? 0} spaces`, []];
       if (tenant) {
