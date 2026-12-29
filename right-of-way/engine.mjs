@@ -113,7 +113,13 @@ export const growth = ramp;
 // The one adoption layer: share of a line's eventual riders on board in a month.
 // Lines saved before opening dates existed count as fully grown.
 export const adoption = (line, month) => growth(month - (line.opened ?? -1e3));
-export const distance = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+// Plain square root: Math.hypot guards against overflow that map distances
+// never reach, and cost about a fifth of a forecast (Dec 29 2026).
+export const distance = (a, b) => {
+  const x = a[0] - b[0],
+    y = a[1] - b[1];
+  return Math.sqrt(x * x + y * y);
+};
 export const tile = ([x, y]) =>
   [Math.floor(x / 4000), Math.floor(y / 4000)].join(",");
 // The first study area: a 48 km band along I-35 from Round Rock to San Antonio.

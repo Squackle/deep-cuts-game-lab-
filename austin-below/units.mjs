@@ -106,7 +106,9 @@ export function share(property, item) {
 
 // Floors' worth of units that pass a test: two half-floor shops count as one shop floor.
 export function floorsOf(property, test) {
-  return eachUnit(property).reduce((sum, { item }) => sum + (test(item) ? share(property, item) : 0), 0);
+  let sum = 0;
+  for (const shell of property?.floors ?? []) for (const item of unitsOn(shell)) sum += test(item) ? share(property, item) : 0;
+  return sum;
 }
 
 export function kindsOn(floor) {

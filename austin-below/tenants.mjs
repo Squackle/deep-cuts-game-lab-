@@ -111,7 +111,16 @@ export function needScores(state, id, ref, transit = transitScore(state, id)) {
   const quiet = HOMES.includes(kind) ? clamp(1 - .3 * shopsBeside - .15 * shopsStacked - .12 * (beside('offices') + beside('hotel')) - (i < 2 ? .2 : 0))
     : kind === 'offices' || kind === 'hotel' ? clamp(1 - .2 * shopsBeside - .08 * shopsStacked - (i === 0 ? .1 : 0)) : 1;
   const view = clamp((i + 1) / FOOTPRINTS[property.footprint].floors);
-  const leasedOf = (type, tower = property) => floorsOf(tower, unit => unit.type === type && unit.tenant);
+  // Floors' worth of leased units of each kind, counted in one pass per tower.
+  const counted = new Map();
+  const leasedOf = (type, tower = property) => {
+    if (!counted.has(tower)) {
+      const counts = {};
+      for (const shell of tower.floors) for (const unit of shell.units ?? []) if (unit.tenant) counts[unit.type] = (counts[unit.type] ?? 0) + share(tower, unit);
+      counted.set(tower, counts);
+    }
+    return counted.get(tower)[type] ?? 0;
+  };
   const shops = demandAt(state, id, 2);
   const linked = connectedTowers(state, id).map(other => state.holdings[other]);
   const people = ['apartments', 'offices', 'condos', 'affordable', 'hotel'].reduce((sum, type) => sum + leasedOf(type), 0);
@@ -140,7 +149,9 @@ export function rentFor(state, id, ref, tenant) {
   const floor = FLOORS[item.type];
   const base = floor.rent * FOOTPRINTS[property.footprint].scale * share(property, item);
   const demand = demandAt(state, id, floor.demand);
-  return Math.round(base * TENANTS[tenant.type].rent * (.55 + .6 * tenant.mood) * (.7 + .4 * demand) *
+  // Homes and offices within two blocks of a running metro station rent for about 8% more.
+  const station = transitScore(state, id) >= .75 ? 1.08 : 1;
+  return Math.round(base * station * TENANTS[tenant.type].rent * (.55 + .6 * tenant.mood) * (.7 + .4 * demand) *
     starRent(property.operations.stars ?? 1) * market(state, item.type));
 }
 

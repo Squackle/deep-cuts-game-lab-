@@ -1,5 +1,5 @@
 import { FLOORS, LOT, NEIGHBORHOODS, liftFloors } from './districts.mjs';
-import { heightLimit } from './city.mjs';
+import { BONUS_FEE_FLOORS, heightLimit } from './city.mjs';
 import { quoteBuild, towerProgress, towerUse } from './sandbox.mjs';
 import { AUTO, NEEDS, TENANTS, TERM, maxStars, needScores, offers, starChecks, towerFacts } from './tenants.mjs';
 import { MANAGER, MAX_GARAGE, garageSpaces, hourOf, leadsFor, leaseCount, quoteOperation, towerCosts } from './tower-ops.mjs';
@@ -264,6 +264,7 @@ export function createTowerInterface({ city, getState, build, operate, openStati
         towerAction('Add power', 'power', 'power', null, true),
         towerAction('Add water', 'water', 'water', null, true),
         towerAction('Add elevator', 'lift', 'lift', null, true),
+        towerAction(`Density bonus: ${BONUS_FEE_FLOORS} more floors of height for a fee`, 'plus', 'bonus', null, true),
         towerAction('Repair building', 'wrench', 'repair'),
       ]];
     }

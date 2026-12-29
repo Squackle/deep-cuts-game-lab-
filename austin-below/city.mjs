@@ -8,6 +8,10 @@ export const MAX_RIVALS = 8;
 export const CORRIDOR_FLOORS = 25;
 // Affordable homes earn extra floors, one for each, up to this many (Austin's density bonus).
 export const BONUS_FLOORS = 8;
+// Or a fee (about $12 a square foot of the extra floor space) buys this many floors more, up to BONUS_FEES times.
+export const BONUS_FEE_FLOORS = 3;
+export const BONUS_FEES = 4;
+export const BONUS_FEE = .13;
 const CYCLE = 96;
 const PHASE = [0, 32, 64];
 
@@ -22,7 +26,8 @@ export function inViewCorridor(id) {
 }
 
 export function existingOf(state, id) {
-  return state.rivals?.[id] ?? LOT[id]?.existing ?? null;
+  // A block you cleared and sold stays clear.
+  return state.rivals?.[id] ?? (state.razed?.[id] ? null : LOT[id]?.existing) ?? null;
 }
 
 export function rivalsNear(state, id) {
@@ -58,12 +63,12 @@ export function rateCycle(state) {
 export function parcelsOf(state, id) {
   const rival = state.rivals?.[id];
   const lot = LOT[id];
-  if (!rival) return lot.parcels;
+  if (!rival) return state.razed?.[id] ? lot.parcels.map(parcel => ({ ...parcel, bldg: 0, floors: 0, area: 0 })) : lot.parcels;
   const land = lot.parcels.reduce((sum, parcel) => sum + parcel.land, 0);
   const a = lot.parcels.reduce((sum, parcel) => sum + parcel.a, 0);
   // A rival's tower is worth more as it goes up: three years from their purchase to topping out.
   const built = Math.min(1, Math.max(0, (state.month - (rival.since ?? -99)) / 36));
-  const area = rivalFloors(rival) * RIVAL_PLATE;
+  const area = rivalFloors(rival) * (rival.plate ?? RIVAL_PLATE);
   return [{ a, land, bldg: Math.round(area * BUILDING_RATE.tower * built / 5) * 5, floors: 0, area, name: '', pieces: [], rival: true }];
 }
 
@@ -87,7 +92,10 @@ export function landCycle(state) {
 // its worth); a rival wants 30% more;
 // and every parcel you already hold on the block makes the holdouts ask more.
 export function parcelPrice(state, id, i) {
-  const parcel = parcelsOf(state, id)[i];
+  return ask(state, id, parcelsOf(state, id)[i], 1 + Math.min(.6, .12 * ownedParcels(state, id).length));
+}
+
+function ask(state, id, parcel, holdout) {
   if (!parcel) return 0;
   const towers = Object.entries(state.holdings).filter(([other, property]) => property.footprint && other !== id && near(other, id)).length;
   const stations = Object.entries(state.stations).some(([other, station]) => station.lines?.length && near(other, id));
@@ -95,7 +103,6 @@ export function parcelPrice(state, id, i) {
   const land = parcel.land * lift * landCycle(state) * (inViewCorridor(id) ? .85 : 1);
   const over = Math.max(0, parcel.floors - 30);
   const trophy = 1 + .025 * over + .0003 * over * over;
-  const holdout = 1 + Math.min(.6, .12 * ownedParcels(state, id).length);
   return Math.round((land + parcel.bldg * trophy) * holdout * (parcel.rival ? 1.3 : 1) / 10) * 10;
 }
 
@@ -105,10 +112,18 @@ export function landPrice(state, id) {
   return parcelsOf(state, id).reduce((sum, _, i) => sum + (owned.has(i) ? 0 : parcelPrice(state, id, i)), 0);
 }
 
+// What a whole block would fetch from a buyer today: every parcel at its owner's price, buildings
+// still standing included, with no holdouts to pay off.
+export function landValue(state, id) {
+  const cleared = state.holdings[id]?.cleared;
+  return parcelsOf(state, id).reduce((sum, parcel) => sum + ask(state, id, cleared ? { ...parcel, bldg: 0, floors: 0 } : parcel, 1), 0);
+}
+
 // Taking down whatever stands on the block.
 export function removalCost(state, id) {
   const rival = state.rivals?.[id];
-  if (rival) return demolitionCost(rivalFloors(rival) * RIVAL_PLATE, rivalFloors(rival));
+  if (rival) return demolitionCost(rivalFloors(rival) * (rival.plate ?? RIVAL_PLATE), rivalFloors(rival));
+  if (state.razed?.[id]) return 0;
   return LOT[id]?.existing?.removal ?? 0;
 }
 
@@ -121,7 +136,8 @@ export function bookValue(state) {
 
 export function heightLimit(state, id) {
   const property = state.holdings[id];
-  const bonus = Math.min(BONUS_FLOORS, Math.floor(floorsOf(property, item => item.type === 'affordable') + 1e-6));
+  // Austin's downtown density bonus: floors' worth of affordable homes, or a fee for each few floors more.
+  const bonus = Math.min(BONUS_FLOORS, Math.floor(floorsOf(property, item => item.type === 'affordable') + 1e-6)) + (property.bonus ?? 0) * BONUS_FEE_FLOORS;
   const limit = FOOTPRINTS[property.footprint].floors + bonus;
   return inViewCorridor(id) ? Math.min(CORRIDOR_FLOORS, limit) : limit;
 }
@@ -133,7 +149,7 @@ export function rivalMonth(state, news) {
   if (mode.rivals === 'off') return;
   const every = mode.rivalEvery ?? (mode.rivals === 'many' ? 2 : RIVAL_EVERY);
   const most = mode.maxRivals ?? (mode.rivals === 'many' ? 14 : MAX_RIVALS);
-  if (state.month % every || Object.keys(state.rivals).length >= most) return;
+  if (state.month % every || Object.values(state.rivals).filter(item => !item.sold).length >= most) return;
   const mine = Object.keys(state.holdings).filter(id => state.holdings[id].footprint);
   if (!mine.length) return;
   // Rivals build on empty land or replace low-rise blocks, as Austin's developers do.

@@ -57,15 +57,35 @@ export function garageSpaces(property) {
 // property tax on the book value (land and building) and the manager's fee.
 export function towerCosts(property) {
   const type = FOOTPRINTS[property.footprint];
-  return (type ? Math.round(60 * type.heft + builtFloors(property) * 20 * type.scale) : 10) +
-    Math.round((property.basis ?? 0) * TAX) + (property.operations?.manager ? MANAGER.wage : 0);
+  // A renovated low-rise has its own upkeep, by floor area.
+  const reno = property.reno ? Math.round(property.reno.area * RENO.upkeep) : 0;
+  return (type ? Math.round(60 * type.heft + builtFloors(property) * 20 * type.scale) : 10 + reno) +
+    towerTax(property) + (property.operations?.manager ? MANAGER.wage : 0);
 }
 
-// Floors' worth of a kind of unit that are open, empty and waiting for a tenant or buyer.
+// A month's property tax on the book value, land and building.
+export function towerTax(property) {
+  return Math.round((property.basis ?? 0) * TAX);
+}
+
+// Floors' worth of a kind of unit that are open, empty and waiting for a tenant or buyer. Condos still
+// being built count too: buyers sign presale contracts off the plans.
 function vacancies(property, kind) {
   const served = servicedFloors(property);
+  const built = builtFloors(property);
   return eachUnit(property).reduce((sum, { floor, item }) =>
-    sum + (item.type === kind && floor < served && !item.tenant ? share(property, item) : 0), 0);
+    sum + (item.type === kind && (floor < served ? !item.tenant : kind === 'condos' && floor >= built && !item.presold) ? share(property, item) : 0), 0);
+}
+
+// A buyer puts down 20% when signing off the plans and pays the rest when the unit opens.
+export const PRESALE_DEPOSIT = .2;
+// Renovating an old low-rise, per m² of its floor space in $k: the work (about $110 a square foot),
+// a month's upkeep, and a month's rent at full demand (older space, about half a new tower's);
+// and the months the work takes.
+export const RENO = { price: 1.2, months: 2, rent: .045, upkeep: .008 };
+
+function condoPrice(state, property, item, mood) {
+  return Math.round(FLOORS.condos.sale * FOOTPRINTS[property.footprint].scale * share(property, item) * market(state, 'condos') * (.85 + .3 * mood) / 5) * 5;
 }
 
 export const leadsFor = (property, kind) => property.operations?.leads?.[kind] ?? 0;
@@ -206,13 +226,26 @@ export function tickTowerOperations(state, id, seconds, occupants) {
     ops.leads[kind] = Math.min(open, (ops.leads[kind] ?? 0) + pace * demand * seconds / MONTH_SECONDS);
   }
   const units = eachUnit(property);
+  const built = builtFloors(property);
   for (const { floor, unit, item } of units) {
-    if (floor >= served || item.tenant || !AUTO[item.type] || ops.leads[item.type] < share(property, item) - 1e-9) continue;
+    if (item.type === 'condos' && floor >= built && !item.presold && ops.leads.condos >= share(property, item) - 1e-9) {
+      // Presale: a contract and deposit now, at today's price.
+      item.presold = condoPrice(state, property, item, .7);
+      ops.leads.condos -= share(property, item);
+      const deposit = Math.round(item.presold * PRESALE_DEPOSIT);
+      state.cash += deposit;
+      state.news?.push({ text: `Condo on floor ${floor + 1} presold · +$${(deposit / 1000).toFixed(1)}M`, id, sale: deposit });
+      continue;
+    }
+    if (floor >= served || item.tenant || !AUTO[item.type]) continue;
+    const presold = item.type === 'condos' ? item.presold : 0;
+    if (!presold && ops.leads[item.type] < share(property, item) - 1e-9) continue;
     const mood = moodFor(AUTO[item.type], needScores(state, id, { floor, unit }, transit), ops.condition);
     item.tenant = newTenant(AUTO[item.type], mood);
-    ops.leads[item.type] -= share(property, item);
+    if (!presold) ops.leads[item.type] -= share(property, item);
     if (item.type === 'condos') {
-      const sale = Math.round(FLOORS.condos.sale * scale * share(property, item) * market(state, item.type) * (.85 + .3 * mood) / 5) * 5;
+      const sale = presold ? presold - Math.round(presold * PRESALE_DEPOSIT) : condoPrice(state, property, item, mood);
+      item.presold = 0;
       state.cash += sale;
       // A sold condo's fit-out leaves the books.
       property.basis = Math.max(0, (property.basis ?? 0) - unitPrice(property.footprint, item.type, item.w));

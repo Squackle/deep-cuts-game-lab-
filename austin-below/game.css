@@ -180,6 +180,8 @@ dialog footer button { padding: 7px 11px; background: #31493f; border: 1px solid
 .held li > svg, .held small svg { width: 15px; height: 15px; color: var(--mint); }
 .held span { display: grid; }
 #finance-note { color: #ffd2ad; margin: 0; }
+.held.owned li { grid-template-columns: auto 1fr auto auto; }
+.held .action.armed { border-color: #ffd2ad; color: #ffd2ad; }
 #finance-note:empty { display: none; }
 #statement .warn { color: #ffd2ad; display: flex; gap: 6px; align-items: center; }
 .credit { display: flex; gap: 7px; align-items: baseline; }

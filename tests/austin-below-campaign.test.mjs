@@ -71,6 +71,7 @@ test('a scenario rate shock raises interest after its start; towers wait for per
   build(state, 'library', 'tower', 'tall');
   const tower = state.holdings.library;
   assert.equal(tower.ready, state.month + FOOTPRINTS.tall.months, 'permits and foundation come first');
+  tower.permitted = true; // This permit came through on time: no delay roll.
   build(state, 'library', 'floor', 'offices');
   build(state, 'library', 'floor', 'offices');
   assert.equal(towerUse(state, 'library').open, 0, 'a floor that is ordered is not open');

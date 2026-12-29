@@ -7,5 +7,6 @@ export function finish(state, id) {
   property.ready = 0;
   property.built = property.floors.length;
   property.work = 0;
+  property.permitted = true;
   property.operations.leads = Object.fromEntries(Object.keys(LEASE_UP).map(kind => [kind, 99]));
 }

@@ -154,7 +154,7 @@ for (const [name, width, height, mobile] of [
           const key = "game-lab:austin-below:sandbox-v4";
           const save = JSON.parse(localStorage.getItem(key));
           const tower = save.holdings.seaholm;
-          Object.assign(tower, { ready: 0, built: tower.floors.length, work: 0 });
+          Object.assign(tower, { ready: 0, built: tower.floors.length, work: 0, permitted: true });
           tower.operations.leads = { apartments: 9, offices: 9, retail: 9, hotel: 9, condos: 9, affordable: 9 };
           save.cash = Math.max(save.cash, 200000);
           localStorage.setItem(key, JSON.stringify(save));
@@ -196,6 +196,11 @@ for (const [name, width, height, mobile] of [
       await button("Close tower panel").click();
       if (artifactDir) await page.screenshot({ path: join(artifactDir, name + "-austin-tower.png") });
       await button("Back to city map").click();
+      // The cash screen lists what you own, each with refinance and sell.
+      await page.locator("#loan").click();
+      await page.getByRole("button", { name: /^Sell Seaholm for \$/ }).waitFor();
+      await page.getByRole("button", { name: /^Refinance Seaholm/ }).waitFor();
+      await page.getByRole("button", { name: "Close finances" }).click();
 
       await pick(places.seaholm);
       await button("Open Seaholm tower").click();
