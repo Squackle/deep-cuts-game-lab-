@@ -130,7 +130,7 @@ import { fareOf, kindOf } from "./fares.mjs";
 import { dials, valueOf } from "./fareopt.mjs";
 import { createMoney } from "./money.mjs";
 import { createStations, keyOf, nameAll, placeName } from "./stations.mjs";
-import { adjust, standardFleet } from "./fleet.mjs";
+import { adjust, choices, every, holdAt, standardFleet, step } from "./fleet.mjs";
 import { clockText, day as serviceDay, hourOf, rush as rushHours, update as rushHour } from "./rush.mjs";
 import {
   advanceWorks,
@@ -5103,6 +5103,19 @@ function network() {
               money(t.expense) +
               "/mo</span>",
           ) +
+          // Realistic: a timetable per line, or Auto to follow demand.
+          (has("timetables") && !viewing
+            ? '<div class="row tt"><span>' +
+              icon(clock) +
+              "</span><b>" +
+              button("ttFast" + i, "−", "", every(l) <= choices(l)[0]) +
+              "<em>" +
+              +every(l).toFixed(1) +
+              " min</em>" +
+              button("ttSlow" + i, "+", "", every(l) >= choices(l).at(-1)) +
+              button("ttAuto" + i, "Auto", l.kept ? "" : "active") +
+              "</b></div>"
+            : "") +
           rushRows(t) +
           freightRow(l, t, i) +
           row(
@@ -5166,6 +5179,15 @@ function network() {
     };
     on("show" + i, () => map.focus(l.points));
     on("edit" + i, () => editLine(l));
+    if ($("ttFast" + i)) {
+      const set = (m) => {
+        holdAt(l, m);
+        refresh();
+      };
+      on("ttFast" + i, () => set(step(l, -1)));
+      on("ttSlow" + i, () => set(step(l, 1)));
+      on("ttAuto" + i, () => set(l.kept ? null : every(l)));
+    }
     if (r.stats[i].condition < 1)
       on("renew" + i, () => {
         const cost = renewCost(l, r.stats[i], s.month);
@@ -7893,6 +7915,8 @@ function gameMenu() {
   addEventListener("pointerdown", (e) => !box.hidden && !box.contains(e.target) && e.target.closest("#help") == null && close());
   document.body.insertAdjacentHTML("beforeend",'<div id="planning" role="region" aria-label="Regional planning" hidden></div>');
   on("gm-plan",()=>{close(); office();});
+  // Simple keeps to building and watching: no Regional planning office.
+  $("gm-plan").hidden = !has("detail");
   addEventListener("keydown",e=>{if(e.key==="Escape")closeOffice();});
   on("gm-guide", () => {
     close();

@@ -24,12 +24,15 @@ export const features = Object.freeze({
     autoOpen: true,
     // Engineering detail: stretch methods, per-km rows, station design.
     detail: false,
+    // Timetables: the player sets how often each line runs.
+    timetables: false,
   }),
   real: Object.freeze({
     districts: true,
     quick: false,
     autoOpen: false,
     detail: true,
+    timetables: true,
   }),
 });
 

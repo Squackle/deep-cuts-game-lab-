@@ -71,3 +71,25 @@ test("the menu shows a saved city's mode", () => {
   assert.equal(summary(JSON.stringify({ month: 0, lines: [], mode: "simple" })).mode, "simple");
   assert.equal(summary(JSON.stringify({ month: 0, lines: [] })).mode, "real");
 });
+
+test("timetables: a held line keeps its minutes; Auto hands it back", async () => {
+  const { adjust, choices, every, holdAt, step } = await import("../right-of-way/fleet.mjs");
+  assert.equal(has("timetables", "real"), true);
+  assert.equal(has("timetables", "simple"), false);
+  const l = { mode: 2 };
+  const list = choices(l);
+  assert.ok(list.every((m, i) => !i || m > list[i - 1]));
+  assert.equal(step(l, -1), 8);
+  assert.equal(step(l, 1), 12);
+  holdAt(l, list[0]);
+  assert.equal(step(l, -1), list[0], "no faster than the fastest");
+  holdAt(l, 12);
+  assert.equal(every(l), 12);
+  assert.equal(l.kept, true);
+  // The scaler leaves a held line alone, even when it is packed.
+  const changed = adjust({ month: 3, lines: [l] }, { stats: [{ top: 2, demand: 9000, rides: 3000, cycle: 60, expense: 1 }] });
+  assert.deepEqual(changed, []);
+  assert.equal(every(l), 12);
+  holdAt(l, null);
+  assert.equal(l.kept, undefined);
+});

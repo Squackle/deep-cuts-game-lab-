@@ -173,6 +173,27 @@ test("menu: Simple is picked for a first city and hides Expand; Realistic keeps 
   }
 });
 
+test("Realistic: a line's timetable steps and Auto hands it back; Simple has none", async () => {
+  const line = { id: 1, color: 0, ...bus([south, downtown]) };
+  const { page, errors } = await open(save([line], { coached: true }));
+  await page.click("#tab1");
+  const before = await page.textContent(".row.tt em");
+  await page.click("#ttFast0");
+  await page.waitForFunction((key) => JSON.parse(localStorage.getItem(key)).lines[0].kept === true, KEY);
+  assert.notEqual(await page.textContent(".row.tt em"), before);
+  await page.click("#ttAuto0");
+  await page.waitForFunction((key) => !JSON.parse(localStorage.getItem(key)).lines[0].kept, KEY);
+  assert.equal(await page.getAttribute("#gm-plan", "hidden"), null, "Regional planning stays");
+  assert.deepEqual(errors, []);
+  await page.close();
+  const simple = await open(save([line], { coached: true, mode: "simple" }));
+  await simple.page.click("#tab1");
+  assert.equal(await simple.page.locator(".row.tt").count(), 0);
+  assert.notEqual(await simple.page.getAttribute("#gm-plan", "hidden"), null, "no Regional planning");
+  assert.deepEqual(simple.errors, []);
+  await simple.page.close();
+});
+
 test("Simple: finished construction opens as a line by itself", async () => {
   const work = {
     id: 1,

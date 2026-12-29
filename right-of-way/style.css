@@ -4092,3 +4092,27 @@ body.simple #surveyProfile {
 #tabs button[hidden] {
   display: none;
 }
+#gm-plan[hidden] {
+  display: none;
+}
+/* Timetable stepper on each line (Realistic). */
+.row.tt b {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.row.tt button {
+  min-width: 30px;
+  padding: 3px 8px;
+}
+.row.tt em {
+  font-style: normal;
+  min-width: 52px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.row.tt button.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: white;
+}
