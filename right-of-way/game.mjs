@@ -185,7 +185,7 @@ import { createSaves, disk } from "./saves-ui.mjs";
 import { backup, download as downloadSave, fit as fitStore, readLive, writeLive } from "./saves.mjs";
 import { repairSave } from "./repair.mjs";
 import { networkLeg, reroute, shares, sharing, path as trackPath } from "./reroute.mjs";
-import { choose, downtown, fundOf, hubs, ideas, loss, people, reserve, shortlist, watchKey, watchMine, watchOn } from "./watch.mjs";
+import { agency as agencyPick, choose, downtown, fundOf, hubs, ideas, loss, people, reserve, shortlist, watchKey, watchMine, watchOn } from "./watch.mjs";
 import { relief, setTerrain } from "./terrain.mjs";
 let reliefMade = false;
 import { aims as goalBars, cities as goalCities, short as unmet } from "./aims.mjs";
@@ -1864,8 +1864,14 @@ function autoplayNow() {
       // before it starts another line.
       aging = rebuildFund() > s.cash - reserve,
       // Worn buildings are refitted before new lines: rent is what pays.
-      worn = s.sites.some((v) => v.phase === "open" && !v.spaces && condition(v, s.month) < 0.8);
-    if (!losing && !worn && !aging && building < (s.cash > 1500 ? 3 : 2) && s.month >= bot.next && s.cash + room() > reserve) (planLine(), spike("plan", t2));
+      // Only while cash is short of the refits: a building past its life
+      // that doesn't pay to rebuild stays worn for good, and used to stop
+      // every new line for centuries (Logan, Dec 29 2026: $7.22B unspent).
+      worn = refitDue() > s.cash - reserve;
+    // A rich agency runs more projects at once: one more per $1.5B spare,
+    // up to six (it sat on $7.22B building one bus at a time).
+    const crews = Math.min(6, 2 + Math.floor(Math.max(0, s.cash - reserve) / 1500));
+    if (!losing && !worn && !aging && building < crews && s.month >= bot.next && s.cash + room() > reserve) (planLine(), spike("plan", t2));
     else (develop(), spike("develop", t2));
   }
   think();
@@ -1918,9 +1924,17 @@ function rebuildNow(lot) {
   return cost <= s.cash - reserve || borrowFor(cost);
 }
 // What its buildings within five years of the end of their life will cost
-// to rebuild: saved up before new lines.
+// to rebuild: saved up before new lines. Only those that pay to rebuild
+// (rebuildNow()), since the others are never rebuilt.
+const paysBack = (v) => {
+  const cost = rebuildCost(v);
+  return cost > 0 && (Math.max(0, income(v)) / Math.max(condition(v, s.month), 0.55)) * 12 * 20 >= cost;
+};
 const rebuildFund = () =>
-  s.sites.reduce((a, v) => a + (v.phase === "open" && !v.spaces && pastLife(v, s.month + 60) >= 0 ? rebuildCost(v) : 0), 0);
+  s.sites.reduce((a, v) => a + (v.phase === "open" && !v.spaces && pastLife(v, s.month + 60) >= 0 && paysBack(v) ? rebuildCost(v) : 0), 0);
+// What refits of worn buildings still in their life would cost now.
+const refitDue = () =>
+  s.sites.reduce((a, v) => a + (v.phase === "open" && !v.spaces && !expired(v, s.month) && condition(v, s.month) < 0.8 ? refitCost(v, s.month) : 0), 0);
 // What the network earns a month for good: less the build grants, which end.
 const lasting = (r) => (r?.net || 0) - (r?.build || 0);
 // What the computer's open buildings earn a year on what they cost (rent less
@@ -1961,12 +1975,17 @@ function reviewLine() {
   // a real network with 75 routes ran deep into debt while the computer
   // looked at one line every six months).
   if ((r0?.net ?? 0) < 0) bot.reviewAt = s.month + 1;
+  // An agency that earns gives a new line ten years to find its riders
+  // before judging it (Logan, Dec 29 2026: "it keeps building lines and
+  // deleting them"); one losing money looks after five.
+  const lean = lasting(r0) < 0,
+    life = lean ? 60 : 120;
   const old = s.lines
     .filter(
       // Five years in, its riders and the blocks by its stations have come.
       // A real network's routes (no opening month) are already grown.
       (l) =>
-        s.month - (l.opened ?? -60) >= 60 &&
+        s.month - (l.opened ?? -life) >= life &&
         s.month - (l.looked ?? -999) >= 24 &&
         !(s.works || []).some((w) => w.line === l.id),
     )
@@ -1984,11 +2003,19 @@ function reviewLine() {
     legs = l.legs?.length === l.points.length - 1 ? l.legs : l.points.slice(1).map((q, j) => [l.points[j], q]),
     base = { points: l.points, legs, kinds: l.kinds };
   const add = (what, v) => v && typeof v === "object" && v.points.length >= 2 && tries.push({ what, v, lines: swap(v) });
+  // While development pays for the network, a line is closed only when it
+  // adds nothing: nearly all its stops have another line's stop within a
+  // walk. Transit losing money is what the blocks are for. Nor is it
+  // shortened then, which takes coverage away too.
+  const others = s.lines.filter((o) => o !== l).flatMap((o) => o.points),
+    alone = l.points.filter((p) => !others.some((q) => distance(p, q) < 800)).length,
+    spare = alone <= Math.max(1, 0.2 * l.points.length);
+  if (!lean && !spare) tries.length = 0;
   // A line built for a goal stays open, though it may still change.
   if (l.floor) tries.length = 0;
   // ...and is never shortened: that would undo the coverage it was built for
   // (Dec 24 2026: coverage buses in Portland were cut back three times).
-  if (l.points.length >= 3 && !l.floor) {
+  if (l.points.length >= 3 && !l.floor && (lean || spare)) {
     add("shortened", removeStop(base, 0, street, keep));
     add("shortened", removeStop(base, l.points.length - 1, street, keep));
   }
@@ -2038,7 +2065,7 @@ function reviewLine() {
     // looked right on its own, but together they emptied VIA (Dec 24 2026).
     const rides = (r0?.stats || []).reduce((a, v) => a + (v.rides || 0), 0),
       mine = r0?.stats?.[i0]?.rides || 0,
-      enough = (v) => (v.what === "closed" ? v.net - before >= 0.1 && mine < 0.02 * rides : v.net - before >= 0.03);
+      enough = (v) => (v.what === "closed" ? v.net - before >= 0.1 && mine < (lean ? 0.02 : 0.005) * rides : v.net - before >= 0.03);
     for (const v of tries) if (enough(v) && (!best || v.net > best.net)) best = v;
     if (!best || !s.lines.includes(l)) return;
     const name = lineName(l),
@@ -2047,7 +2074,7 @@ function reviewLine() {
       s.lines.splice(s.lines.indexOf(l), 1);
       // Not built again for 20 years (watch.mjs ideas()).
       (s.closed ||= []).push({ a: l.points[0], b: l.points.at(-1), mode: l.mode, month: s.month });
-      if (s.closed.length > 60) s.closed.shift();
+      if (s.closed.length > 200) s.closed.shift();
     }
     else {
       Object.assign(l, best.v);
@@ -2359,6 +2386,9 @@ function planLine() {
   // Ideas it couldn't build get another look every 10 years: the network,
   // the land it owns and its money have changed since.
   if (s.month >= (bot.skipAt ?? 120)) (bot.skip.clear(), (bot.skipAt = s.month + 120));
+  // What it saved for is now in reach: it is weighed with the rest, not
+  // shown as still saving.
+  if (bot.save && bot.save.cost <= s.cash - reserve + room()) bot.save = null;
   const budget = s.cash - reserve + room(),
     tries = [],
     // Tracks are searched one idea and service at a time in the worker, so
@@ -2389,13 +2419,15 @@ function planLine() {
       ms += performance.now() - t0;
       bot.slow = Math.max(bot.slow || 0, Math.round(performance.now() - t0));
       if (plan && plan.cost <= budget) tries.push({ c: job.c, mode: job.mode, ...plan });
-      // The cheapest line it couldn't afford: what blocks help it save for.
-      else if (plan && (!aim || plan.cost < aim)) aim = plan.cost;
-      // High-speed rail it can't pay for yet becomes what it saves for
-      // (Logan, Dec 24 2026: "I want the ai to save up for high speed rail
-      // and develop the city to pay for it"): the cheapest phase priced.
-      else if (plan && (job.c.kind === "hsr" || job.c.hsr) && (!bot.save || plan.cost < bot.save.cost || bot.save.month < s.month - 120))
-        bot.save = { cost: plan.cost, name: routeOf(job.c), month: s.month };
+      else if (plan) {
+        // The cheapest line it couldn't afford: what blocks help it save for.
+        if (!aim || plan.cost < aim) aim = plan.cost;
+        // High-speed rail it can't pay for yet becomes what it saves for
+        // (Logan, Dec 24 2026: "I want the ai to save up for high speed rail
+        // and develop the city to pay for it"): the cheapest phase priced.
+        if ((job.c.kind === "hsr" || job.c.hsr) && (!bot.save || plan.cost < bot.save.cost || bot.save.month < s.month - 120))
+          bot.save = { cost: plan.cost, name: routeOf(job.c), month: s.month };
+      }
       // An idea no service can build at all is dropped for good; one that
       // can be built stays (it used to be dropped once priced, so a long
       // game ran out of ideas and only saved up).
@@ -2485,7 +2517,14 @@ function planLine() {
     const pool = bot.save
       ? tries.filter((v) => v.c.kind === "hsr" || v.c.hsr || (v.o && v.o.profit >= 0) || (v.c.floor && v.cost <= 0.02 * bot.save.cost))
       : tries;
-    const pick = choose(pool, earn, { cover, fund, rank:s.strategy && s.strategy!=="balanced" ? v=>preference(v,s.strategy) : null });
+    // The regional transit agency (Logan, Dec 29 2026): with money to spare,
+    // the line doing most for riders and coverage per dollar, high-speed
+    // rail first (agency() in watch.mjs); profit first only while the
+    // network can't yet carry a loss, or when Strategy says so.
+    const ranked = s.strategy && s.strategy !== "balanced",
+      behind = (bot.need || []).length > 0 && (s.spentCover || 0) < (1 - goalBars.ridership) * ((s.spentLines || 0) + 1),
+      pick = (!ranked && (earn > 0 || fund > 0) && agencyPick(pool, earn, { fund, cover: behind })) ||
+        choose(pool, earn, { cover, fund, rank: ranked ? (v) => preference(v, s.strategy) : null });
     // What it weighed, for the browser check.
     bot.log = tries.map((v) => [v.c.kind, v.mode, Math.round(v.cost), v.o ? +v.o.profit.toFixed(2) : null, v.o?.payback ?? null]);
     // The ideas it weighed, best first, for the thinking panel.
@@ -2577,7 +2616,7 @@ function planLine() {
     bot.say =
 "Building " + modes[mode][0] + " " + w.route + " · fares " + signed(pick.fares) + " + blocks " + signed(pick.blocks) + "/mo · ready " + readyOn(w.done);
     // A coverage bus is built in a month: the next goal line can follow.
-    bot.next = s.month + (c.kind === "cover" && mode === 0 ? 1 : 3);
+    bot.next = s.month + (c.kind === "cover" && mode === 0 ? 1 : s.cash - reserve > 1500 ? 1 : 3);
     notify(
       modes[mode][0] +
         " · " +
@@ -2676,7 +2715,11 @@ function paybackLimit() {
   const aim = bot.save?.cost ?? (bot.aim && s.month - bot.aim.month <= 24 ? bot.aim.cost : null),
     net = lasting(seen());
   if (aim == null || net <= 0) return Infinity;
-  return Math.max(0, aim - (s.cash - reserve)) / net;
+  // Already saved: nothing to wait for, so every block that pays is built
+  // (a limit of 0 here stopped all building once cash passed the high-speed
+  // rail it was saving for, Logan, Dec 29 2026).
+  const left = aim - (s.cash - reserve);
+  return left <= 0 ? Infinity : left / net;
 }
 // Lots to weigh around the busiest stations with room: two distances, two
 // lot sizes, four of eight directions each month (the other four the next).
