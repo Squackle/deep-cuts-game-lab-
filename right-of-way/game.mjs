@@ -146,6 +146,7 @@ import {
   workOn,
 } from "./works.mjs";
 import { has, modeFor, readMode, setMode } from "./modes.mjs";
+import { reaction } from "./reactions.mjs";
 import {
   allDistricts,
   careerKey,
@@ -4165,6 +4166,26 @@ function routeImpact(plan) {
   });
   return appraise(hits, land);
 }
+// Neighbours' reaction to a route's new legs, cached by those legs.
+let reacted = { key: "", value: null };
+function reactionTo(d, built) {
+  if (!data?.zones) return null;
+  const fresh = (d.legs || [])
+    .map((leg, i) => ({ leg, kind: d.mode < 2 ? "road" : kindAt(d, i), old: built.has(JSON.stringify(leg) + kindAt(d, i)) }))
+    .filter((v) => !v.old);
+  const key = d.mode + "|" + tune.cost + tune.prices + "|" + JSON.stringify(fresh);
+  if (reacted.key === key) return reacted.value;
+  const v = reaction(
+    d.mode,
+    fresh.map(({ leg, kind }) => ({ path: d.mode >= 2 ? curve(leg, d.mode) : leg, kind })),
+    data.zones,
+    data.home,
+  );
+  // Mitigation follows Settings' build cost and price basis.
+  v.cost *= tune.cost * (tune.prices === "us" ? 2 : 1);
+  reacted = { key, value: v };
+  return v;
+}
 function measureBuild(d,line) {
   const q = quote(d, s.owned),
     ready = d.points.length >= 2;
@@ -4203,7 +4224,6 @@ function measureBuild(d,line) {
           0,
         )
       : 0;
-  const sum = works + wet + (review ? review.cost + review.clear - credit : 0);
   // New track or stops are built before they carry riders; an edit that only
   // drops stops takes effect at once.
   const adds =
@@ -4223,8 +4243,11 @@ function measureBuild(d,line) {
     ),
   );
   const slow = pace(d, (i) => !built.has(JSON.stringify(d.legs[i]) + kindAt(d, i)));
-  const months = adds && !instant ? buildMonths(d.mode, slow, newKm) : 0;
-  return { q, ready, runs, surface, pathKey, review, before, share, shifted, works, reserved, credit, wet, sum, adds, newKm, instant, slow, months };
+  // Realistic: neighbours of new above-ground track push back (reactions.mjs).
+  const react = ready && adds && !instant && has("reactions") ? reactionTo(d, built) : null;
+  const sum = works + wet + (review ? review.cost + review.clear - credit : 0) + (react?.cost || 0);
+  const months = adds && !instant ? buildMonths(d.mode, slow, newKm) + (react?.months || 0) : 0;
+  return { q, ready, runs, surface, pathKey, review, before, share, shifted, works, reserved, credit, wet, sum, adds, newKm, instant, slow, months, react };
 }
 function build() {
   const line = edited();
@@ -4232,7 +4255,7 @@ function build() {
   ui.hovered=null;
   $("gain").hidden=true;
   const bill=measureBuild(d,line);
-  const { q, ready, runs, surface, pathKey, review, before, share, shifted, works, reserved, credit, wet, sum, adds, newKm, instant, slow, months }=bill;
+  const { q, ready, runs, surface, pathKey, review, before, share, shifted, works, reserved, credit, wet, sum, adds, newKm, instant, slow, months, react }=bill;
   ui.review=review;
   showSurvey(d,bill);
   if (d.via.length) inspectMove(d.via.at(-1));
@@ -4350,6 +4373,19 @@ function build() {
       : "") +
     fare(d, "ticket") +
     row("Connected · " + q.km.toFixed(2) + " km", d.points.length) +
+    // Realistic: neighbours along new above-ground track object (reactions.mjs).
+    (react?.people >= 50
+      ? row(
+          '<span title="Residents within earshot of the new track. Hearings delay the start; noise walls and screens are added to the cost. A deep tunnel avoids both.">' +
+            icon(rider) +
+            " Neighbours · " +
+            short(react.people) +
+            "</span>",
+          (react.months ? "+" + span(react.months) : "") +
+            (react.months && react.cost >= 0.05 ? " · " : "") +
+            (react.cost >= 0.05 ? "+" + money(react.cost) : "") || "—",
+        )
+      : "") +
     (!has("detail") ? "" : (q.curves >= 0.05
       ? row("Curves", "+" + q.curves.toFixed(1) + " min")
       : "") +
@@ -4741,6 +4777,7 @@ function build() {
             cost: sum,
             km: newKm,
             slow,
+            extra: react?.months || 0,
           });
           if (!instant && d.mode>=2 && runs.length) {
             // Construction next to an occupied property temporarily obstructs access.
@@ -8137,6 +8174,9 @@ function setup() {
   }
   $("layers").innerHTML =
     icon("M2 7l10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5") + "Layers";
+  // Ridership view (Realistic): riders on each stretch from the last forecast.
+  $("ridersRow").hidden = !has("ridership");
+  ui.loads = () => results?.stats?.map((t) => t.loads);
   on("layers", () => ($("legend").hidden = !$("legend").hidden));
   $("rails").checked = ui.rails;
   showRails();
@@ -8153,6 +8193,7 @@ function setup() {
     "showStations",
     "showVehicles",
     "showSites",
+    "riders",
   ])
     $(name).oninput = (e) => {
       ui[name] =

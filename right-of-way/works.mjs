@@ -80,10 +80,11 @@ export function migrateWorks(s) {
 // km: new track to lay, which sets how long it takes.
 export function startWork(
   s,
-  { points, legs, kinds, design, policy, mode, method, fare, line = null, cost = 0, km = 0, slow },
+  { points, legs, kinds, design, policy, mode, method, fare, line = null, cost = 0, km = 0, slow, extra = 0 },
 ) {
   migrateWorks(s);
-  const months = buildMonths(mode, slow ?? method, km);
+  // extra: months of hearings before work starts (reactions.mjs).
+  const months = buildMonths(mode, slow ?? method, km) + Math.max(0, Math.round(extra || 0));
   const w = {
     id: s.nextWork++,
     ...(design && { design: structuredClone(design) }),

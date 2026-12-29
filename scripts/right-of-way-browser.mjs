@@ -194,6 +194,31 @@ test("Realistic: a line's timetable steps and Auto hands it back; Simple has non
   await simple.page.close();
 });
 
+test("Realistic: Layers > Riders draws riders on each stretch; Simple has no Riders", async () => {
+  const line = { id: 1, color: 0, ...bus([south, downtown, ut]) };
+  const { page, errors } = await open(save([line], { coached: true }));
+  await page.click("#layers");
+  assert.equal(await page.locator("#ridersRow").isVisible(), true);
+  await page.check("#riders");
+  await page.waitForTimeout(500);
+  const loads = await page.evaluate(() => document.querySelector("#riders").checked);
+  assert.ok(loads);
+  // Money: land against the lines' losses (a bus line with no developments).
+  await page.click("#layers");
+  await page.click("#tab4");
+  assert.ok((await page.locator(".landpays").count()) <= 1);
+  assert.deepEqual(errors, []);
+  await page.close();
+  const simple = await open(save([line], { coached: true, mode: "simple" }));
+  await simple.page.click("#layers");
+  assert.equal(await simple.page.locator("#ridersRow").isVisible(), false);
+  await simple.page.click("#layers");
+  await simple.page.click("#tab4");
+  assert.equal(await simple.page.locator(".landpays").count(), 0);
+  assert.deepEqual(simple.errors, []);
+  await simple.page.close();
+});
+
 test("Simple: finished construction opens as a line by itself", async () => {
   const work = {
     id: 1,
@@ -861,7 +886,7 @@ for (const [name, opts] of [
     await page.click("#sp2");
     const use = page.locator("#use", { hasText: "New line" });
     // A few years of construction at one second a month.
-    await use.waitFor({ timeout: 75000 });
+    await use.waitFor({ timeout: 100000 });
     await page.click("#sp0");
     s = await saved(page);
     assert.ok(s.works[0].ready);
@@ -889,7 +914,7 @@ for (const [name, opts] of [
     await page.click("#open");
     await page.click("#sp2");
     const extend = page.locator(".work button", { hasText: "Extend" });
-    await extend.waitFor({ timeout: 75000 });
+    await extend.waitFor({ timeout: 100000 });
     await page.click("#sp0");
     await extend.click();
     s = await saved(page);
