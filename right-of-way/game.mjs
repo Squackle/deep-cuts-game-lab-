@@ -2540,9 +2540,13 @@ function planLine() {
     // watch.mjs). Before that, profit first, so the blocks that will pay
     // for transit get built; and always when Strategy says so.
     const ranked = s.strategy && s.strategy !== "balanced",
+      grown = earn >= 5 || fund > 0,
       behind = (bot.need || []).length > 0 && (s.spentCover || 0) < (1 - goalBars.ridership) * ((s.spentLines || 0) + 1),
-      pick = (!ranked && (earn >= 5 || fund > 0) && agencyPick(pool, earn, { fund, cover: behind })) ||
-        choose(pool, earn, { cover, fund, rank: ranked ? (v) => preference(v, s.strategy) : null });
+      // A young network takes no goal lines that lose money: each looked
+      // affordable on its own, and together they left it broke for decades
+      // (Dec 29 2026 test run: out of cash and credit by 2059).
+      pick = (!ranked && grown && agencyPick(pool, earn, { fund, cover: behind })) ||
+        choose(pool, earn, { cover: cover && (grown || ranked), fund, rank: ranked ? (v) => preference(v, s.strategy) : null });
     // What it weighed, for the browser check.
     bot.log = tries.map((v) => [v.c.kind, v.mode, Math.round(v.cost), v.o ? +v.o.profit.toFixed(2) : null, v.o?.payback ?? null]);
     // The ideas it weighed, best first, for the thinking panel.
@@ -2558,7 +2562,7 @@ function planLine() {
       (pick.cost <= s.cash - reserve ||
         // A goal long unmet is worth a loan while the network as a whole
         // earns; other lines borrow only when they beat the loan rate.
-        ((pick.c.floor ? earn > 0 : pick.o.profit - pick.cost * rules.loanRate > 0) && borrowFor(pick.cost)));
+        ((pick.c.floor ? earn > 0 && (grown || ranked) : pick.o.profit - pick.cost * rules.loanRate > 0) && borrowFor(pick.cost)));
     if (!fits) {
       const top = tries.filter((v) => v.o).sort((a, b) => b.o.profit - a.o.profit)[0];
       logDecision(s, {
