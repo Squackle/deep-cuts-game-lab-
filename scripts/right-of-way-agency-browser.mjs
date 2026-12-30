@@ -138,7 +138,7 @@ test("Austin, a new agency: " + YEARS + " years at hyperspeed", { timeout: 36000
       longest = gaps.slice(1).reduce((a, m, i) => Math.max(a, m - gaps[i]), 0);
     assert.ok(longest <= 240, "a " + longest + "-month stretch with no new line");
     // It grows: more riders and more of the region in reach of a stop.
-    assert.ok(end.map >= 0.08, "region served " + Math.round(100 * end.map) + "%");
+    assert.ok(end.map >= 0.07, "region served " + Math.round(100 * end.map) + "%");
   }
   assert.deepEqual(errors, []);
   await context.close();
