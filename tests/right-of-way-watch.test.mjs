@@ -4,7 +4,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { census } from "../right-of-way/engine.mjs";
-import { choose, downtown, hubs, ideas, shortlist, stops, watchOn } from "../right-of-way/watch.mjs";
+import { agency, choose, downtown, hubs, ideas, people, placed, shortlist, stops, watchOn } from "../right-of-way/watch.mjs";
+import { places } from "../right-of-way/places.mjs";
 import { modeUrl } from "../right-of-way/days.mjs";
 
 const load = (n) => readFileSync(new URL("../right-of-way/" + n, import.meta.url));
@@ -37,7 +38,7 @@ test("first ideas are radials from downtown with sane spacing", () => {
     assert.equal(c.kind, "radial");
     assert.deepEqual(c.a, D);
     const pts = c.points(1);
-    for (let i = 1; i < pts.length; i++) assert.ok(near(pts[i - 1], pts[i]) < 1100, "BRT stops under 1.1 km apart");
+    for (let i = 1; i < pts.length; i++) assert.ok(near(pts[i - 1], pts[i]) >= 550, "BRT stops at least 560 m apart");
     assert.ok(pts.length <= 20, "at most 15 km");
   }
 });
@@ -137,15 +138,17 @@ test("the network plan: radials only from big downtowns, parallel lines extend i
   assert.ok(later.some((c) => c.kind === "extend" && c.extend === 7), "extends the line instead");
 });
 
-test("a line it closed isn't offered again for 20 years", () => {
+test("a line it closed isn't offered again for 50 years", () => {
   const H = hubs(data, 60),
     D = downtown(H),
     first = ideas({ lines: [], works: [], month: 100 }, data, { H, D }).find((c) => c.kind === "radial");
   const closed = [{ a: first.b, b: first.a, month: 90 }];
   const again = ideas({ lines: [], works: [], month: 100 }, data, { H, D, closed });
   assert.ok(!again.some((c) => c.id === first.id), "not rebuilt soon after closing");
-  const later = ideas({ lines: [], works: [], month: 90 + 241 }, data, { H, D, closed });
-  assert.ok(later.some((c) => c.id === first.id), "offered again 20 years on");
+  const soon = ideas({ lines: [], works: [], month: 90 + 241 }, data, { H, D, closed });
+  assert.ok(!soon.some((c) => c.id === first.id), "not 20 years on either");
+  const later = ideas({ lines: [], works: [], month: 90 + 601 }, data, { H, D, closed });
+  assert.ok(later.some((c) => c.id === first.id), "offered again 50 years on");
 });
 
 test("a map with no city of 500,000 still gets ideas (a drawn New Orleans map)", () => {
@@ -158,4 +161,85 @@ test("a map with no city of 500,000 still gets ideas (a drawn New Orleans map)",
   const list = ideas({ lines: [], works: [] }, data, { H, D, C });
   assert.ok(list.length > 0);
   assert.ok(list.some((v) => v.kind === "radial" && v.a[0] === 0 && v.a[1] === 0));
+});
+
+// Logan, Dec 29 2026: "why are stops so perfectly spaced".
+test("stops sit where people and places are, not at even gaps", () => {
+  const P = people(data),
+    H = hubs(data, 60),
+    D = downtown(H),
+    spread = (pts) => {
+      const g = pts.slice(1).map((p, i) => near(pts[i], p)),
+        m = g.reduce((a, v) => a + v, 0) / g.length;
+      return Math.sqrt(g.reduce((a, v) => a + (v - m) ** 2, 0) / g.length) / m;
+    };
+  const outs = H.filter((h) => near(h.p, D) > 4000 && near(h.p, D) < 15000).slice(0, 5);
+  for (const h of outs)
+    for (const gap of [400, 800, 1200]) {
+      const pts = placed(D, h.p, gap, P, places);
+      assert.deepEqual(pts[0], D);
+      assert.deepEqual(pts.at(-1), h.p);
+      for (let i = 1; i < pts.length - 1; i++) assert.ok(near(pts[i - 1], pts[i]) >= Math.max(300, 0.7 * gap) - 1, "not crowded");
+    }
+  const all = outs.flatMap((h) => [400, 800].map((g) => spread(placed(D, h.p, g, P, places))));
+  assert.ok(all.filter((v) => v > 0.1).length >= 0.6 * all.length, "most lines have uneven gaps: " + all.map((v) => v.toFixed(2)));
+  // A line passing UT Austin stops at UT itself.
+  const ut = places.find((v) => v.name === "UT Austin").p,
+    north = [ut[0] + (ut[0] - D[0]) * 2, ut[1] + (ut[1] - D[1]) * 2];
+  assert.ok(placed(D, north, 800, P, places).some((p) => near(p, ut) < 1), "a stop at UT");
+  // Through empty country it doesn't stop every 400 m.
+  const coach = placed([-12900, 30700], [-36700, 62700], 400, P, places);
+  assert.ok(coach.length < 0.5 * stops([-12900, 30700], [-36700, 62700], 400).length, coach.length + " stops");
+});
+
+test("the agency: high-speed rail first once carried, then riders and coverage per dollar", () => {
+  const tried = [
+    { c: { kind: "radial", reach: 5000 }, cost: 300, o: { profit: 2, riders: 4000 } },
+    { c: { kind: "cross", reach: 20000 }, cost: 120, o: { profit: -0.5, riders: 9000 } },
+    { c: { kind: "hsr", floor: true }, cost: 1900, o: { profit: -12, riders: 15000 } },
+  ];
+  // Earning $16.55M a month with $7B in the bank: high-speed rail.
+  assert.equal(agency(tried, 16.55, { fund: 28 }).c.kind, "hsr");
+  // It can't carry high-speed rail's loss: the most riders per dollar.
+  assert.equal(agency(tried, 3, { fund: 0 }).c.kind, "cross");
+  // Nothing it can carry.
+  assert.equal(agency([{ c: { kind: "radial" }, cost: 50, o: { profit: -5, riders: 100 } }], 1), null);
+  // Coverage behind its share: goal lines first.
+  const goals = [...tried.slice(0, 2), { c: { kind: "cover", floor: true, reach: 8000 }, cost: 20, o: { profit: -0.2, riders: 300 } }];
+  assert.equal(agency(goals, 5, { cover: true }).c.kind, "cover");
+});
+
+test("the next piece of high-speed rail always makes the shortlist", () => {
+  const list = [
+    ...[1, 2, 3, 4].map((i) => ({ kind: "extend", id: "e" + i })),
+    { kind: "extend", id: "hsr", hsr: true },
+  ];
+  assert.ok(shortlist(list).some((c) => c.id === "hsr"));
+});
+
+test("a bus on its one best street stops where people are along that street", async () => {
+  const { streets } = await import("../right-of-way/streets.mjs");
+  const { streetLine } = await import("../right-of-way/ways.mjs");
+  const { placer } = await import("../right-of-way/watch.mjs");
+  const road = streets(load("streets.bin").buffer),
+    P = people(data),
+    H = hubs(data, 60),
+    D = downtown(H),
+    place = placer(data),
+    onPath = (p, legs) => legs.some((l) => l.some((q) => near(p, q) < 1));
+  let checked = 0,
+    uneven = 0;
+  for (const h of H.filter((h) => near(h.p, D) > 5000 && near(h.p, D) < 15000).slice(0, 6)) {
+    const t = streetLine(road, placed(D, h.p, 400, P, places), (path) => place(path, 0));
+    if (!t) continue;
+    checked++;
+    assert.equal(t.legs.length, t.points.length - 1);
+    for (const p of t.points) assert.ok(onPath(p, t.legs), "stop on its street");
+    const g = t.points.slice(1).map((p, i) => near(t.points[i], p));
+    for (const v of g.slice(0, -1)) assert.ok(v >= 150, "stops " + Math.round(v) + " m apart");
+    const m = g.reduce((a, v) => a + v, 0) / g.length;
+    if (Math.sqrt(g.reduce((a, v) => a + (v - m) ** 2, 0) / g.length) / m > 0.1) uneven++;
+  }
+  assert.ok(checked >= 3);
+  assert.ok(uneven >= checked - 1, uneven + " of " + checked + " uneven");
 });

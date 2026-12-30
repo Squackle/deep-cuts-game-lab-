@@ -64,6 +64,136 @@ export function stops(a, b, gap) {
   return out;
 }
 
+// Stops where people are (Logan, Dec 29 2026: "why are stops so perfectly
+// spaced"). Along the straight line from a to b, every 100 m is a possible
+// stop. Each 500 m zone of homes and jobs within 600 m of the line counts
+// toward its nearest stop, less the further it has to walk (nothing past
+// one usual gap), and each stop costs a little: about what a stretch of
+// the line's typical density brings in a quarter gap, so dense stretches get
+// stops closer together and thin ones further apart. The best set is found
+// exactly (dynamic programming): stops land on busy blocks and named places
+// (campuses, town centres, terminals), never closer than 70% of the usual
+// gap (300 m for a bus), and never more than 35% past it through a stretch
+// where people live.
+// Ends are fixed. P: people(data); spots: named places [{ p }].
+const STEP = 100;
+// The same ends come up every time the computer plans: kept per map.
+const plannedStops = new WeakMap();
+export function placed(a, b, gap, P, spots = []) {
+  if (!P || near(a, b) < 1.6 * gap) return stops(a, b, gap);
+  let memo = plannedStops.get(P);
+  if (!memo) plannedStops.set(P, (memo = new Map()));
+  const id = gap + ":" + a.join() + ">" + b.join();
+  if (memo.has(id)) return memo.get(id).map((p) => p.slice());
+  if (memo.size > 4000) memo.clear();
+  const out = placedAlong([a, b], gap, P, spots) || stops(a, b, gap);
+  memo.set(id, out);
+  return out.map((p) => p.slice());
+}
+// The same along any path, such as the street a bus follows (ways.mjs):
+// stops on the path itself. null when the path is too short to need any.
+export function placedAlong(path, gap, P, spots = []) {
+  // A point every 100 m along the path.
+  const pos = [path[0]];
+  let carry = 0;
+  for (let j = 1; j < path.length; j++) {
+    const p = path[j - 1],
+      q = path[j],
+      d = near(p, q);
+    let t = STEP - carry;
+    for (; t <= d; t += STEP) pos.push([p[0] + ((q[0] - p[0]) * t) / d, p[1] + ((q[1] - p[1]) * t) / d]);
+    carry = d - (t - STEP);
+  }
+  if (near(pos.at(-1), path.at(-1)) > 1) pos.push(path.at(-1));
+  const n = pos.length - 1,
+    L = n * STEP;
+  if (!P || L < 1.6 * gap) return null;
+  const w = new Float64Array(n + 1),
+    at = new Array(n + 1).fill(null);
+  // Each zone counts at the point of the path nearest it, within 600 m.
+  const nearest = new Map();
+  pos.forEach(([x, y], k) => {
+    for (let kx = Math.round((x - 600) / ZONE); kx <= Math.round((x + 600) / ZONE); kx++)
+      for (let ky = Math.round((y - 600) / ZONE); ky <= Math.round((y + 600) / ZONE); ky++) {
+        const id = kx + "," + ky;
+        if (!P.has(id)) continue;
+        const d = Math.hypot(kx * ZONE - x, ky * ZONE - y),
+          o = nearest.get(id);
+        if (d <= 600 && (!o || d < o.d)) nearest.set(id, { k, d });
+      }
+  });
+  for (const [id, { k, d }] of nearest) {
+    const share = ((d <= 400 ? 1 : 0.5) * P.get(id)) / 3;
+    for (let e = -1; e <= 1; e++) w[Math.max(0, Math.min(n, k + e))] += share;
+  }
+  const R = gap / STEP,
+    full = [...w].filter((v) => v > 0),
+    lam = Math.max((20 * gap) / 400, ((full.reduce((x, v) => x + v, 0) / (full.length || 1)) * R) / 4);
+  // Named places by the line get a stop at the place itself.
+  const lo0 = Math.round((0.4 * gap) / STEP);
+  for (const sp of spots) {
+    let k = -1,
+      best = 500;
+    for (let i = lo0; i <= n - lo0; i++) {
+      const d = near(pos[i], sp.p);
+      if (d < best) (best = d), (k = i);
+    }
+    if (k < 0) continue;
+    w[k] += 3 * lam;
+    at[k] = sp.p;
+  }
+  // Prefix sums of w and of index × w: what a stretch is worth to a stop at
+  // either end, with the walk taken off, in constant time.
+  const S = new Float64Array(n + 2),
+    T = new Float64Array(n + 2);
+  for (let i = 0; i <= n; i++) (S[i + 1] = S[i] + w[i]), (T[i + 1] = T[i] + i * w[i]);
+  const W = (i, j) => (j < i ? 0 : S[Math.min(n, j) + 1] - S[Math.max(0, i)]),
+    I = (i, j) => (j < i ? 0 : T[Math.min(n, j) + 1] - T[Math.max(0, i)]);
+  // Bins u..v served from a stop at s, walking |b − s| bins, nothing past R.
+  const fromLeft = (s, u, v) => ((v = Math.min(v, s + Math.floor(R))), v < u ? 0 : (1 + s / R) * W(u, v) - I(u, v) / R),
+    fromRight = (s, u, v) => ((u = Math.max(u, s - Math.floor(R))), v < u ? 0 : (1 - s / R) * W(u, v) + I(u, v) / R);
+  const between = (j, i) => {
+    const m = Math.floor((i + j) / 2);
+    return fromLeft(j, j + 1, m) + fromRight(i, m + 1, i);
+  };
+  const lo = Math.max(3, Math.round((0.7 * gap) / STEP)),
+    hi = Math.max(lo + 1, Math.round((1.35 * gap) / STEP));
+  const best = new Float64Array(n + 1).fill(-Infinity),
+    from = new Int32Array(n + 1).fill(-1);
+  best[0] = w[0];
+  for (let i = lo; i <= n; i++) {
+    const cost = i === n ? 0 : lam;
+    for (let j = i - lo; j >= 0; j--) {
+      // Past the usual gap only across a stretch where hardly anyone lives
+      // (further back only adds more people skipped).
+      if (i - j > hi && W(j + hi, i - hi) > lam) break;
+      if (best[j] === -Infinity) continue;
+      const v = best[j] + between(j, i) + w[i] - cost;
+      if (v > best[i]) (best[i] = v), (from[i] = j);
+    }
+  }
+  if (from[n] < 0) return null;
+  const out = [];
+  for (let i = n; i > 0; i = from[i]) out.push(i);
+  out.push(0);
+  return out
+    .reverse()
+    .map((i) => (i === 0 ? path[0].slice() : i === n ? path.at(-1).slice() : at[i] ? at[i].slice() : pos[i].map(Math.round)));
+}
+
+// For ways.mjs: stops along the street a bus or busway follows, by mode,
+// with the map's named places and airport terminals as spots.
+const placers = new WeakMap();
+export function placer(data) {
+  let f = placers.get(data);
+  if (f) return f;
+  const P = people(data),
+    spots = [...places, ...airports.map((v) => ({ p: v.terminal }))];
+  f = (path, mode) => placedAlong(path, spacing[mode] ?? 400, P, spots);
+  placers.set(data, f);
+  return f;
+}
+
 // Zone keys within about 700 m of any point.
 function around(points) {
   const out = new Set();
@@ -123,9 +253,9 @@ export const apart = 3000;
 // C: the cities with goals of their own [{ name, pop, p }] (aims.mjs).
 // need: the goals not yet met (aims.mjs short()).
 // closed: lines the computer closed [{ a, b, month }]; one between the same
-// ends isn't offered again for 20 years, so it never builds and closes the
+// ends isn't offered again for 50 years, so it never builds and closes the
 // same line over and over.
-export const reopen = 240;
+export const reopen = 600;
 export function ideas(s, data, { skip = new Set(), H, P, D, C = [], need = [], closed = [] } = {}) {
   H ||= hubs(data, 60);
   P ||= people(data);
@@ -189,7 +319,7 @@ export function ideas(s, data, { skip = new Set(), H, P, D, C = [], need = [], c
       // Past the end of the line it would run beside: extend that line.
       if (s.lines.includes(by.l) && near(by.far, b) >= 2000 && near(a, b) > near(a, by.far) + 2000) {
         const n = out.length;
-        add("extend", by.far, b, [by.l.mode], (m) => stops(by.far, b, spacing[m] ?? 20000), bonus, least / 2);
+        add("extend", by.far, b, [by.l.mode], (m) => (m >= 3 ? stops(by.far, b, spacing[m] ?? 20000) : straight(by.far, b)(m)), bonus, least / 2);
         if (out.length > n) out.at(-1).extend = by.l.id;
       }
       return;
@@ -198,7 +328,12 @@ export function ideas(s, data, { skip = new Set(), H, P, D, C = [], need = [], c
     if (r < least) return;
     out.push({ id, kind, a, b, modes, points, reach: r, score: (bonus * r) / Math.sqrt(near(a, b)) });
   };
-  const straight = (a, b) => (mode) => stops(a, b, spacing[mode]);
+  // Stops where people and places are (placed()), worked out once per mode.
+  const spots = [...places, ...airports.map((v) => ({ p: v.terminal }))];
+  const straight = (a, b) => {
+    const memo = new Map();
+    return (mode) => (memo.has(mode) ? memo.get(mode) : memo.set(mode, placed(a, b, spacing[mode], P, spots)).get(mode));
+  };
   // Radials: a big city's downtown out to a busy place 3–15 km away.
   for (const h of H) {
     const c = bigOf(h.p),
@@ -320,8 +455,11 @@ export function ideas(s, data, { skip = new Set(), H, P, D, C = [], need = [], c
 // regional line, so every kind gets a look.
 export function shortlist(list, n = { radial: 3, cross: 2, regional: 1, cover: 4, hsr: 2, extend: 2 }) {
   const left = { ...n };
-  // An airport link always gets a look on top of the rest.
-  return list.filter((c) => c.airport || left[c.kind]-- > 0);
+  // An airport link and the next piece of high-speed rail always get a look
+  // on top of the rest (Logan, Dec 29 2026: $7.22B in the bank and
+  // Austin–San Antonio never built: its extension lost its place to city
+  // line extensions).
+  return list.filter((c) => c.airport || c.hsr || c.kind === "hsr" || left[c.kind]-- > 0);
 }
 
 // Picks the idea to build from forecasts: [{ c, mode, o, cost }] with o from
@@ -344,6 +482,33 @@ export const loss = 0.1;
 // Lowered Dec 24 2026 (Logan, "Do all of it": with $2.15B and no debt it
 // still saved up): past a $300M cushion, 20 years of losses.
 export const fundOf = (cash) => Math.max(0, cash - reserve - 300) / 240;
+// The agency's pick (Logan, Dec 29 2026: "it's a regional transit agency that
+// uses development revenue to expand coverage and reduce travel times").
+// Transit isn't there to make money: the blocks by its stations are. So once
+// the network earns (or the treasury has a cushion), the line that does the
+// most for riders and coverage per dollar goes first, its cost counted as
+// what it takes to build plus ten years of whatever it loses running, as
+// long as the network can carry that loss: after it, the network still
+// earns at least half of what its blocks earn (dev), less what 40 years of
+// cushion cover, so transit never takes more than half the engine that
+// pays for the next line and its blocks keep growing. Riders stand for travel time
+// (people ride where transit is quicker); new people near a stop for
+// coverage, the cities nobody serves yet counting double. High-speed rail
+// between the big cities comes before all of it once it fits.
+// tried: [{ c, mode, o, cost }]; net: what the network earns a month for good.
+export const decade = 120;
+export function agency(tried, net = 0, { fund = 0, cover = false, dev = net } = {}) {
+  const carry = (v) => net + v.o.profit >= Math.min(net, 0.5 * Math.max(0, dev)) - fund / 2,
+    ok = tried.filter((v) => v.o && carry(v));
+  const hsr = ok.filter((v) => v.c.kind === "hsr" || v.c.hsr);
+  if (hsr.length) return hsr.reduce((a, v) => (v.o.profit > a.o.profit ? v : a));
+  const good = (v) => (v.o.riders || 0) + 0.25 * (v.c.reach || 0) * (v.c.zero ? 2 : 1),
+    price = (v) => Math.max(1, (v.cost || 0) + decade * Math.max(0, -v.o.profit)),
+    worth = (v) => good(v) / price(v);
+  // Coverage behind its share (30% of what lines cost): the goal lines first.
+  const pool = cover && ok.some((v) => v.c.floor) ? ok.filter((v) => v.c.floor) : ok;
+  return pool.length ? pool.reduce((a, v) => (worth(v) > worth(a) ? v : a)) : null;
+}
 export function choose(tried, net = 0, { cover = false, fund = 0, rank = null } = {}) {
   const room = Math.max(loss, 0.5 * net, fund / 2),
     better = (v, best) =>

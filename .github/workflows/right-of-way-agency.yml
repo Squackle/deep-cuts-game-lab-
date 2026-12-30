@@ -1,0 +1,49 @@
+name: Right of Way watch agency runs
+on:
+  pull_request:
+    paths:
+      - 'right-of-way/watch.mjs'
+      - 'right-of-way/game.mjs'
+      - 'scripts/right-of-way-agency-browser.mjs'
+      - '.github/workflows/right-of-way-agency.yml'
+  workflow_dispatch:
+    inputs:
+      years:
+        description: 'Years for the long Austin run'
+        required: false
+        default: '50'
+permissions:
+  contents: read
+concurrency:
+  group: right-of-way-agency-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  agency:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        run: ['new agency', 'crash save']
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+      - name: Install pinned isolated browser driver
+        run: |
+          npm install --prefix "$RUNNER_TEMP/row-browser" --no-save --no-package-lock --ignore-scripts playwright-core@1.56.1
+          node "$RUNNER_TEMP/row-browser/node_modules/playwright-core/cli.js" install --with-deps chromium
+      - name: Long watch runs on Austin (headless Chromium)
+        env:
+          ROW_YEARS: ${{ inputs.years || '50' }}
+          RUN: ${{ matrix.run }}
+        run: |
+          python3 -m http.server 4190 --bind 127.0.0.1 > "$RUNNER_TEMP/row.log" 2>&1 &
+          curl --fail --silent --retry 5 --retry-connrefused http://127.0.0.1:4190/right-of-way/ > /dev/null
+          export ROW_URL=http://127.0.0.1:4190/right-of-way/
+          export PLAYWRIGHT_MODULE="$RUNNER_TEMP/row-browser/node_modules/playwright-core/index.mjs"
+          node --test --test-concurrency=1 --test-name-pattern="$RUN" scripts/right-of-way-agency-browser.mjs

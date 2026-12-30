@@ -15,7 +15,7 @@ const length = (leg) => leg.slice(1).reduce((s, v, j) => s + distance(leg[j], v)
 // Null when it can't be, or when the route runs over 1.5 times the straight
 // line. 1.3 was too tight where
 // streets go round water and hills: Seattle's coverage buses never fit.
-export function streetLine(roads, points) {
+export function streetLine(roads, points, place = null) {
   const at = points.map((p) => roads.snap(p, 300)).filter((v, i, a) => v >= 0 && v !== a[i - 1]);
   if (at.length < 2) return null;
   const legs = [];
@@ -27,39 +27,59 @@ export function streetLine(roads, points) {
   const stops = at.map((i) => roads.point(i)),
     km = legs.reduce((a, g) => a + length(g), 0);
   if (km <= 1.5 * distance(stops[0], stops.at(-1))) return { points: stops, legs };
-  return along(roads, at, stops);
+  return along(roads, at, stops, place);
 }
 // Stops dropped on a straight line and routed one to the next zigzag over
 // side streets (Dec 25 2026: 4 in 5 coverage buses on the Louisiana map ran
 // over 1.5 times the straight line, so it never covered it). A real bus
 // follows the one best road between its ends and stops along it: the
-// shortest street route end to end, with stops as far apart as planned.
-function along(roads, at, stops) {
+// shortest street route end to end, with stops where people are along that
+// street (place(route), watch.mjs placedAlong()), or else each planned stop
+// moved to the nearest point of the route, never evenly spaced (Logan, Dec
+// 29 2026: "why are stops so perfectly spaced"). Two stops never fall within
+// 200 m along it.
+function along(roads, at, stops, place) {
   const r = roads.route(at[0], at.at(-1), null);
   if (!(r?.length > 1)) return null;
   const km = length(r);
   if (km > 1.5 * distance(stops[0], stops.at(-1))) return null;
-  const n = Math.max(1, stops.length - 1),
-    gap = km / n,
-    points = [r[0]],
+  stops = (place && place(r)) || stops;
+  // Distance along the route to each vertex.
+  const run = [0];
+  for (let i = 1; i < r.length; i++) run.push(run[i - 1] + distance(r[i - 1], r[i]));
+  // Where each middle stop lands: its nearest point on the route, at or past
+  // the one before.
+  const cuts = [];
+  let from = 0,
+    last = 0;
+  for (const p of stops.slice(1, -1)) {
+    let best = null;
+    for (let i = from; i < r.length - 1; i++) {
+      const a = r[i],
+        b = r[i + 1],
+        dx = b[0] - a[0],
+        dy = b[1] - a[1],
+        f = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (dx * dx + dy * dy || 1))),
+        q = [a[0] + dx * f, a[1] + dy * f],
+        d = distance(p, q);
+      if (!best || d < best.d) best = { d, i, q, at: run[i] + f * distance(a, b) };
+    }
+    if (!best || best.at - last < 200 || run.at(-1) - best.at < 200) continue;
+    cuts.push(best);
+    (from = best.i), (last = best.at);
+  }
+  const points = [r[0]],
     legs = [];
   let leg = [r[0]],
-    run = 0;
-  for (let i = 1; i < r.length; i++) {
-    let a = r[i - 1];
-    const b = r[i];
-    let d = distance(a, b);
-    while (legs.length < n - 1 && run + d >= gap) {
-      const f = (gap - run) / d,
-        p = [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f];
-      leg.push(p);
-      legs.push(leg);
-      points.push(p);
-      (leg = [p]), (a = p), (d = distance(a, b)), (run = 0);
-    }
-    run += d;
-    leg.push(b);
+    i = 1;
+  for (const c of cuts) {
+    for (; i <= c.i; i++) leg.push(r[i]);
+    leg.push(c.q);
+    legs.push(leg);
+    points.push(c.q);
+    leg = [c.q];
   }
+  for (; i < r.length; i++) leg.push(r[i]);
   legs.push(leg);
   points.push(r.at(-1));
   return { points, legs };
@@ -152,7 +172,7 @@ export const railWay = (ctx, a, b, mode) => pick(railWays(ctx, a, b, mode));
 // thread to pick from (choose()). Null when it can't be built.
 export function track(ctx, mode, points) {
   if (mode < 2) {
-    const s = ctx.roads && streetLine(ctx.roads, points);
+    const s = ctx.roads && streetLine(ctx.roads, points, ctx.place ? (path) => ctx.place(path, mode) : null);
     return s && { ...s, kinds: s.legs.map(() => "road"), buy: [] };
   }
   const options = [];
