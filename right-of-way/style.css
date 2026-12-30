@@ -3840,10 +3840,29 @@ dialog.guide h3 {
 #d-list small {
   color: #a9c2c5;
 }
-#d-map {
+/* The street map (MapLibre) under the drawing canvas. */
+.dview {
   flex: 1;
   min-height: 0;
+  position: relative;
+  overflow: hidden;
+}
+#d-base,
+#d-map {
+  position: absolute;
+  inset: 0;
   width: 100%;
+  height: 100%;
+}
+#d-base .maplibregl-ctrl-attrib {
+  background: #0d1a20b0;
+  color: #a9c2c5;
+  font-size: 10px;
+}
+#d-base .maplibregl-ctrl-attrib a {
+  color: #cfe0e2;
+}
+#d-map {
   touch-action: none;
   cursor: grab;
 }

@@ -108,6 +108,29 @@ for (const [label, size] of sizes) {
     assert.ok(+km.replace(/,/g, "") > 1000 && +km.replace(/,/g, "") < 150000, km);
     assert.equal(await page.isDisabled("#d-go"), false);
     await shot(page, label + "-picked");
+    // The street map under the shape (OpenFreeMap tiles): zoom in to street
+    // level and the shape's corners stay on the map. The tiles come from the
+    // web, so where they can't load Draw keeps its own outline map.
+    {
+      const corner = () => [...document.querySelectorAll("*")].find((e) => e.draw)?.draw.ring[0];
+      const before = await page.evaluate(corner);
+      const map = await page.locator("#d-map").boundingBox();
+      await page.mouse.move(map.x + map.width / 2, map.y + map.height / 2);
+      for (let k = 0; k < 30; k++) await page.mouse.wheel(0, -200);
+      await page.waitForTimeout(400);
+      const streets = await page
+        .waitForFunction(() => document.querySelector(".streets"), null, { timeout: 15000 })
+        .then(() => true)
+        .catch(() => false);
+      await page.waitForTimeout(2500);
+      console.log("STREETS", label, streets);
+      // Zooming moves the view, never the shape.
+      assert.deepEqual(await page.evaluate(corner), before);
+      const jpg = await page.screenshot({ type: "jpeg", quality: 50 });
+      console.log("STREETSHOT " + label + " " + jpg.toString("base64"));
+      for (let k = 0; k < 30; k++) await page.mouse.wheel(0, 200);
+      await page.waitForTimeout(200);
+    }
     // A ready-made corridor opens with Play, no build.
     await page.fill("#d-q", "portland");
     await page.waitForSelector("#d-list button.corridor");

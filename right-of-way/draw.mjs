@@ -131,6 +131,31 @@ export function band(a, b) {
   return pts.map(([x, y]) => round3([x / (K * c), y / 110.9]));
 }
 const round3 = ([x, y]) => [Math.round(x * 1000) / 1000, Math.round(y * 1000) / 1000];
+// A drawn edge kept to about a metre, so a corner set at street level stays put.
+const round5 = ([x, y]) => [Math.round(x * 1e5) / 1e5, Math.round(y * 1e5) / 1e5];
+// Web Mercator, as the street map under the drawing uses: degrees of
+// longitude for a latitude, so shapes sit on the streets at every zoom.
+const merc = (lat) => (Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360)) * 180) / Math.PI;
+const unmerc = (m) => (Math.atan(Math.exp((m * Math.PI) / 180)) * 360) / Math.PI - 90;
+// The street map: MapLibre (BSD-3-Clause, vendor/maplibre) with OpenFreeMap's
+// OpenStreetMap tiles, free and with no key. Loaded once, the first time Draw
+// opens; without it Draw keeps its own outline map.
+const BASE_STYLE = "https://tiles.openfreemap.org/styles/dark";
+let libre = null;
+function loadLibre() {
+  if (globalThis.maplibregl) return Promise.resolve(globalThis.maplibregl);
+  return (libre ||= new Promise((ok, fail) => {
+    const css = document.createElement("link");
+    css.rel = "stylesheet";
+    css.href = new URL("vendor/maplibre/maplibre-gl.css", import.meta.url).href;
+    document.head.append(css);
+    const js = document.createElement("script");
+    js.src = new URL("vendor/maplibre/maplibre-gl.js", import.meta.url).href;
+    js.onload = () => (globalThis.maplibregl ? ok(globalThis.maplibregl) : fail(Error("no map")));
+    js.onerror = () => ((libre = null), fail(Error("no map")));
+    document.head.append(js);
+  }));
+}
 // Douglas-Peucker on [lon, lat] points, tolerance in degrees.
 export function simplify(pts, tol) {
   if (pts.length < 4) return pts;
@@ -245,7 +270,7 @@ export function openDraw({ el, store = localStorage, go = (u) => location.assign
   el.innerHTML =
     '<div class="dtop"><button id="d-back" class="mround" aria-label="Back">‹</button>' +
     '<div class="dsearch"><input id="d-q" type="search" placeholder="Town or region" autocomplete="off" aria-label="Town or region" /><div id="d-list" role="listbox" hidden></div></div></div>' +
-    '<canvas id="d-map" aria-label="Map of the US"></canvas>' +
+    '<div class="dview"><div id="d-base" aria-hidden="true"></div><canvas id="d-map" aria-label="Map of the US"></canvas></div>' +
     '<div class="dbar"><button id="d-pen" class="mround" title="Draw round an area" aria-label="Draw round an area" aria-pressed="false">' +
     svg(penPath) +
     '</button><button id="d-clear" class="mround" title="Clear" aria-label="Clear the shape" hidden>' +
@@ -269,11 +294,51 @@ export function openDraw({ el, store = localStorage, go = (u) => location.assign
     corridors = [],
     ready = null, // a map that needs no build (Austin, a corridor): { url, extra }
     extra = [];
-  // View: centre lon/lat and px per degree of latitude.
+  // View: centre lon/lat and px per degree of latitude at the centre, in Web
+  // Mercator to match the street map (px per degree of longitude, s, is the
+  // same everywhere on screen).
   const view = { lon: -97, lat: 38.5, z: 9 };
   const cosv = () => Math.cos((view.lat * Math.PI) / 180);
-  const toPx = ([lon, lat]) => [canvas.clientWidth / 2 + (lon - view.lon) * view.z * cosv(), canvas.clientHeight / 2 - (lat - view.lat) * view.z];
-  const toLl = ([x, y]) => [view.lon + (x - canvas.clientWidth / 2) / (view.z * cosv()), view.lat - (y - canvas.clientHeight / 2) / view.z];
+  const toPx = ([lon, lat]) => {
+    const s = view.z * cosv();
+    return [canvas.clientWidth / 2 + (lon - view.lon) * s, canvas.clientHeight / 2 - (merc(lat) - merc(view.lat)) * s];
+  };
+  const toLl = ([x, y]) => {
+    const s = view.z * cosv();
+    return [view.lon + (x - canvas.clientWidth / 2) / s, unmerc(merc(view.lat) - (y - canvas.clientHeight / 2) / s)];
+  };
+  // Moves the centre to ll, keeping the map's scale.
+  const recentre = (ll) => {
+    const s = view.z * cosv();
+    view.lon = ll[0];
+    view.lat = Math.max(-80, Math.min(80, ll[1]));
+    view.z = s / cosv();
+  };
+  // Street level: about 16 px a metre-wide street, zoom 17.
+  const ZMAX = 300000;
+  let base = null;
+  function sync() {
+    if (!base) return;
+    const s = view.z * cosv();
+    base.jumpTo({ center: [view.lon, view.lat], zoom: Math.log2((s * 360) / 512) });
+  }
+  loadLibre()
+    .then((ml) => {
+      if (!document.body.contains(canvas)) return;
+      base = new ml.Map({
+        container: $("d-base"),
+        style: BASE_STYLE,
+        interactive: false,
+        attributionControl: { compact: false },
+        fadeDuration: 0,
+        center: [view.lon, view.lat],
+        zoom: 2,
+      });
+      base.on("load", () => (el.classList.add("streets"), paint()));
+      base.on("error", () => {});
+      sync();
+    })
+    .catch(() => {});
   function fit(pts, pad = 0.15) {
     const lons = pts.map((p) => p[0]),
       lats = pts.map((p) => p[1]);
@@ -281,7 +346,7 @@ export function openDraw({ el, store = localStorage, go = (u) => location.assign
     view.lat = (Math.min(...lats) + Math.max(...lats)) / 2;
     const w = (Math.max(...lons) - Math.min(...lons)) * cosv() || 0.5,
       h = Math.max(...lats) - Math.min(...lats) || 0.5;
-    view.z = Math.min(900, Math.min(canvas.clientWidth / w, canvas.clientHeight / h) * (1 - 2 * pad));
+    view.z = Math.min(ZMAX, Math.min(canvas.clientWidth / w, canvas.clientHeight / h) * (1 - 2 * pad));
   }
   function size() {
     const r = window.devicePixelRatio || 1;
@@ -299,11 +364,15 @@ export function openDraw({ el, store = localStorage, go = (u) => location.assign
     const W = canvas.clientWidth,
       H = canvas.clientHeight;
     g.clearRect(0, 0, W, H);
+    sync();
+    // Over the street map only the state lines stay, faint, as it has its own
+    // towns and names.
+    const streets = el.classList.contains("streets");
     g.lineJoin = "round";
-    g.fillStyle = "#ffffff12";
-    g.strokeStyle = "#9fc2c6";
+    g.fillStyle = streets ? "transparent" : "#ffffff12";
+    g.strokeStyle = streets ? "#9fc2c680" : "#9fc2c6";
     g.lineWidth = 1;
-    for (const st of states)
+    for (const st of streets && view.z > 400 ? [] : states)
       for (const r of st.r) {
         g.beginPath();
         for (let i = 0; i < r.length; i += 2) {
@@ -319,7 +388,7 @@ export function openDraw({ el, store = localStorage, go = (u) => location.assign
     g.font = "600 12px system-ui, sans-serif";
     g.textAlign = "center";
     const named = [];
-    for (const p of places) {
+    for (const p of streets ? [] : places) {
       if (p[4] < min) break;
       const [x, y] = toPx([p[2], p[3]]);
       if (x < -20 || y < -20 || x > W + 20 || y > H + 20) continue;
@@ -442,7 +511,7 @@ export function openDraw({ el, store = localStorage, go = (u) => location.assign
   }
   // Commit an edit: tidy the points, name the shape, update the meter.
   function settle() {
-    const r = ring.map(round3);
+    const r = ring.map(round5);
     const n = nameFor(r, places);
     setRing(r, n.name, n.anchors);
   }
@@ -506,10 +575,8 @@ export function openDraw({ el, store = localStorage, go = (u) => location.assign
     touches.set(e.pointerId, now);
     if (pinch && touches.size === 2) {
       const [a, b] = [...touches.values()];
-      view.z = Math.max(4, Math.min(2000, (pinch.z * Math.hypot(a[0] - b[0], a[1] - b[1])) / pinch.d));
-      const [lon, lat] = toLl([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]);
-      view.lon += pinch.mid[0] - lon;
-      view.lat += pinch.mid[1] - lat;
+      view.z = Math.max(4, Math.min(ZMAX, (pinch.z * Math.hypot(a[0] - b[0], a[1] - b[1])) / pinch.d));
+      keep(pinch.mid, [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]);
     } else if (drawing) drawing.push(toLl(now));
     else if (edit) {
       if (!edit.moved && Math.hypot(now[0] - edit.at[0], now[1] - edit.at[1]) < 6) return;
@@ -524,10 +591,7 @@ export function openDraw({ el, store = localStorage, go = (u) => location.assign
         const [a, b] = toLl(edit.at),
           [c, d] = toLl(now);
         ring = edit.ring0.map(([x, y]) => [x + c - a, y + d - b]);
-      } else if (edit.kind === "pan") {
-        view.lon -= (now[0] - last[0]) / (view.z * cosv());
-        view.lat += (now[1] - last[1]) / view.z;
-      }
+      } else if (edit.kind === "pan") recentre(toLl([canvas.clientWidth / 2 - now[0] + last[0], canvas.clientHeight / 2 - now[1] + last[1]]));
       if (edit.kind !== "pan") meter();
     }
     paint();
@@ -537,7 +601,7 @@ export function openDraw({ el, store = localStorage, go = (u) => location.assign
     clearTimeout(held);
     if (touches.size < 2) pinch = null;
     if (drawing && touches.size === 0) {
-      const r = simplify(drawing, 1.5 / view.z).map(round3);
+      const r = simplify(drawing, 1.5 / view.z).map(round5);
       drawing = null;
       setPen(false);
       if (r.length >= 3 && km2(r) > 1) {
@@ -556,12 +620,17 @@ export function openDraw({ el, store = localStorage, go = (u) => location.assign
   canvas.onwheel = (e) => {
     e.preventDefault();
     const at = toLl([e.offsetX, e.offsetY]);
-    view.z = Math.max(4, Math.min(2000, view.z * Math.exp(-e.deltaY / 400)));
-    const after = toLl([e.offsetX, e.offsetY]);
-    view.lon += at[0] - after[0];
-    view.lat += at[1] - after[1];
+    view.z = Math.max(4, Math.min(ZMAX, view.z * Math.exp(-e.deltaY / 400)));
+    keep(at, [e.offsetX, e.offsetY]);
     paint();
   };
+  // After a zoom, moves the map so the point ll sits at screen q again.
+  function keep(ll, q) {
+    for (let k = 0; k < 3; k++) {
+      const [x, y] = toPx(ll);
+      recentre(toLl([canvas.clientWidth / 2 + x - q[0], canvas.clientHeight / 2 + y - q[1]]));
+    }
+  }
   function setPen(on) {
     pen = on;
     $("d-pen").setAttribute("aria-pressed", String(on));
