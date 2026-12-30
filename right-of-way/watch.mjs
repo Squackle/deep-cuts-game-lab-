@@ -488,16 +488,17 @@ export const fundOf = (cash) => Math.max(0, cash - reserve - 300) / 240;
 // the network earns (or the treasury has a cushion), the line that does the
 // most for riders and coverage per dollar goes first, its cost counted as
 // what it takes to build plus ten years of whatever it loses running, as
-// long as the network can carry that loss: it takes at most half of what
-// the network earns (the rest keeps building blocks, the engine that pays
-// for the next line) plus what 40 years of cushion cover. Riders stand for travel time
+// long as the network can carry that loss: after it, the network still
+// earns at least half of what its blocks earn (dev), less what 40 years of
+// cushion cover, so transit never takes more than half the engine that
+// pays for the next line and its blocks keep growing. Riders stand for travel time
 // (people ride where transit is quicker); new people near a stop for
 // coverage, the cities nobody serves yet counting double. High-speed rail
 // between the big cities comes before all of it once it fits.
 // tried: [{ c, mode, o, cost }]; net: what the network earns a month for good.
 export const decade = 120;
-export function agency(tried, net = 0, { fund = 0, cover = false } = {}) {
-  const carry = (v) => v.o.profit >= -(0.5 * Math.max(0, net) + fund / 2),
+export function agency(tried, net = 0, { fund = 0, cover = false, dev = net } = {}) {
+  const carry = (v) => net + v.o.profit >= Math.min(net, 0.5 * Math.max(0, dev)) - fund / 2,
     ok = tried.filter((v) => v.o && carry(v));
   const hsr = ok.filter((v) => v.c.kind === "hsr" || v.c.hsr);
   if (hsr.length) return hsr.reduce((a, v) => (v.o.profit > a.o.profit ? v : a));

@@ -2545,7 +2545,9 @@ function planLine() {
       // A young network takes no goal lines that lose money: each looked
       // affordable on its own, and together they left it broke for decades
       // (Dec 29 2026 test run: out of cash and credit by 2059).
-      pick = (!ranked && grown && agencyPick(pool, earn, { fund, cover: behind })) ||
+      // What its blocks earn a month: rent less tax and upkeep.
+      dev = (base.rent || 0) - (base.tax || 0) - (base.upkeep || 0),
+      pick = (!ranked && grown && agencyPick(pool, earn, { fund, cover: behind, dev })) ||
         choose(pool, earn, { cover: cover && (grown || ranked), fund, rank: ranked ? (v) => preference(v, s.strategy) : null });
     // What it weighed, for the browser check.
     bot.log = tries.map((v) => [v.c.kind, v.mode, Math.round(v.cost), v.o ? +v.o.profit.toFixed(2) : null, v.o?.payback ?? null]);
