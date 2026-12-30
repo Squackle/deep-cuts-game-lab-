@@ -2516,7 +2516,11 @@ function planLine() {
     // nothing left to build blocks with: development has to grow first.)
     const hsrDone = !(bot.need || []).some((g) => g.kind === "hsr");
     if (hsrDone) bot.save = null;
-    const pool = bot.save
+    // It holds back for high-speed rail only once the savings are within 15
+    // years of it at today's earnings: a young network decades away keeps
+    // building (Dec 29 2026: 22 years without a new line while it saved).
+    const saving = bot.save && bot.save.cost - (s.cash - reserve) - room() <= 180 * Math.max(0, earn);
+    const pool = saving
       ? tries.filter(
           (v) =>
             v.c.kind === "hsr" ||
