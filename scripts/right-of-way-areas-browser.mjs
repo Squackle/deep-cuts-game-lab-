@@ -116,7 +116,15 @@ for (const [label, size] of sizes) {
       const before = await page.evaluate(corner);
       const map = await page.locator("#d-map").boundingBox();
       await page.mouse.move(map.x + map.width / 2, map.y + map.height / 2);
-      for (let k = 0; k < 30; k++) await page.mouse.wheel(0, -200);
+      // First a little closer, where the shape's edge crosses the streets.
+      for (let k = 0; k < 2; k++) await page.mouse.wheel(0, -200);
+      const edge = await page
+        .waitForFunction(() => document.querySelector(".streets"), null, { timeout: 15000 })
+        .then(() => page.waitForTimeout(2500))
+        .then(() => page.screenshot({ type: "jpeg", quality: 50 }))
+        .catch(() => null);
+      if (edge) console.log("EDGESHOT " + label + " " + edge.toString("base64"));
+      for (let k = 0; k < 28; k++) await page.mouse.wheel(0, -200);
       await page.waitForTimeout(400);
       const streets = await page
         .waitForFunction(() => document.querySelector(".streets"), null, { timeout: 15000 })

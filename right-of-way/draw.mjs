@@ -419,7 +419,8 @@ export function openDraw({ el, store = localStorage, go = (u) => location.assign
       g.beginPath();
       pts.forEach((p, i) => (i ? g.lineTo(...toPx(p)) : g.moveTo(...toPx(p))));
       if (!drawing) g.closePath();
-      g.fillStyle = over ? "#ff3b3044" : "#ff693d38";
+      // A lighter fill over the street map, so its streets read through it.
+      g.fillStyle = over ? "#ff3b3044" : el.classList.contains("streets") ? "#ff693d1c" : "#ff693d38";
       g.strokeStyle = over ? "#ff5a50" : "#ff693d";
       g.lineWidth = 2.5;
       if (!drawing) g.fill();
