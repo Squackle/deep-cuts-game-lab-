@@ -185,7 +185,7 @@ import { createSaves, disk } from "./saves-ui.mjs";
 import { backup, download as downloadSave, fit as fitStore, readLive, writeLive } from "./saves.mjs";
 import { repairSave } from "./repair.mjs";
 import { networkLeg, reroute, shares, sharing, path as trackPath } from "./reroute.mjs";
-import { agency as agencyPick, choose, downtown, fundOf, hubs, ideas, loss, people, reserve, shortlist, watchKey, watchMine, watchOn } from "./watch.mjs";
+import { agency as agencyPick, choose, downtown, fundOf, hubs, ideas, loss, people, placer, reserve, shortlist, watchKey, watchMine, watchOn } from "./watch.mjs";
 import { relief, setTerrain } from "./terrain.mjs";
 let reliefMade = false;
 import { aims as goalBars, cities as goalCities, short as unmet } from "./aims.mjs";
@@ -1591,7 +1591,7 @@ function botTrack(mode, points, done) {
     botRails ||= railGraph({ freight: railData.freight, passenger: railData.passenger });
     botOld ||= railData.old ? railGraph({ old: railData.old }) : null;
   }
-  done(trackOf({ roads, rails: botRails, old: botOld, owned, mine }, mode, points));
+  done(trackOf({ roads, rails: botRails, old: botOld, owned, mine, place: placer(data) }, mode, points));
 }
 // What a stretch's own strip costs: the land (free along a public street)
 // and every building in the way, bought and knocked down, unless it runs in
@@ -2510,12 +2510,13 @@ function planLine() {
         earn >= 0 &&
         (fund > 0 || earn > 2 * loss || (s.spentCover || 0) < (1 - goalBars.ridership) * ((s.spentLines || 0) + 1));
     // Saving for high-speed rail: high-speed rail itself once it fits, else
-    // only lines that pay their own way, and buses for the goals that cost
-    // under 2% of the target, so the savings grow.
+    // lines that pay their own way, goal lines under 5% of the target and
+    // others under 2%, so the savings grow while coverage keeps growing too
+    // (Dec 29 2026: 17 years without a new line while it saved).
     const hsrDone = !(bot.need || []).some((g) => g.kind === "hsr");
     if (hsrDone) bot.save = null;
     const pool = bot.save
-      ? tries.filter((v) => v.c.kind === "hsr" || v.c.hsr || (v.o && v.o.profit >= 0) || (v.c.floor && v.cost <= 0.02 * bot.save.cost))
+      ? tries.filter((v) => v.c.kind === "hsr" || v.c.hsr || (v.o && v.o.profit >= 0) || v.cost <= (v.c.floor ? 0.05 : 0.02) * bot.save.cost)
       : tries;
     // The regional transit agency (Logan, Dec 29 2026): with money to spare,
     // the line doing most for riders and coverage per dollar, high-speed

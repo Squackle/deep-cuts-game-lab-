@@ -216,3 +216,30 @@ test("the next piece of high-speed rail always makes the shortlist", () => {
   ];
   assert.ok(shortlist(list).some((c) => c.id === "hsr"));
 });
+
+test("a bus on its one best street stops where people are along that street", async () => {
+  const { streets } = await import("../right-of-way/streets.mjs");
+  const { streetLine } = await import("../right-of-way/ways.mjs");
+  const { placer } = await import("../right-of-way/watch.mjs");
+  const road = streets(load("streets.bin").buffer),
+    P = people(data),
+    H = hubs(data, 60),
+    D = downtown(H),
+    place = placer(data),
+    onPath = (p, legs) => legs.some((l) => l.some((q) => near(p, q) < 1));
+  let checked = 0,
+    uneven = 0;
+  for (const h of H.filter((h) => near(h.p, D) > 5000 && near(h.p, D) < 15000).slice(0, 6)) {
+    const t = streetLine(road, placed(D, h.p, 400, P, places), (path) => place(path, 0));
+    if (!t) continue;
+    checked++;
+    assert.equal(t.legs.length, t.points.length - 1);
+    for (const p of t.points) assert.ok(onPath(p, t.legs), "stop on its street");
+    const g = t.points.slice(1).map((p, i) => near(t.points[i], p));
+    for (const v of g.slice(0, -1)) assert.ok(v >= 150, "stops " + Math.round(v) + " m apart");
+    const m = g.reduce((a, v) => a + v, 0) / g.length;
+    if (Math.sqrt(g.reduce((a, v) => a + (v - m) ** 2, 0) / g.length) / m > 0.1) uneven++;
+  }
+  assert.ok(checked >= 3);
+  assert.ok(uneven >= checked - 1, uneven + " of " + checked + " uneven");
+});

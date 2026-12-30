@@ -77,43 +77,70 @@ export function stops(a, b, gap) {
 // where people live.
 // Ends are fixed. P: people(data); spots: named places [{ p }].
 const STEP = 100;
+// The same ends come up every time the computer plans: kept per map.
+const plannedStops = new WeakMap();
 export function placed(a, b, gap, P, spots = []) {
-  const L = near(a, b);
-  if (!P || L < 1.6 * gap) return stops(a, b, gap);
-  const n = Math.ceil(L / STEP),
-    ux = (b[0] - a[0]) / L,
-    uy = (b[1] - a[1]) / L,
-    w = new Float64Array(n + 1),
+  if (!P || near(a, b) < 1.6 * gap) return stops(a, b, gap);
+  let memo = plannedStops.get(P);
+  if (!memo) plannedStops.set(P, (memo = new Map()));
+  const id = gap + ":" + a.join() + ">" + b.join();
+  if (memo.has(id)) return memo.get(id).map((p) => p.slice());
+  if (memo.size > 4000) memo.clear();
+  const out = placedAlong([a, b], gap, P, spots) || stops(a, b, gap);
+  memo.set(id, out);
+  return out.map((p) => p.slice());
+}
+// The same along any path, such as the street a bus follows (ways.mjs):
+// stops on the path itself. null when the path is too short to need any.
+export function placedAlong(path, gap, P, spots = []) {
+  // A point every 100 m along the path.
+  const pos = [path[0]];
+  let carry = 0;
+  for (let j = 1; j < path.length; j++) {
+    const p = path[j - 1],
+      q = path[j],
+      d = near(p, q);
+    let t = STEP - carry;
+    for (; t <= d; t += STEP) pos.push([p[0] + ((q[0] - p[0]) * t) / d, p[1] + ((q[1] - p[1]) * t) / d]);
+    carry = d - (t - STEP);
+  }
+  if (near(pos.at(-1), path.at(-1)) > 1) pos.push(path.at(-1));
+  const n = pos.length - 1,
+    L = n * STEP;
+  if (!P || L < 1.6 * gap) return null;
+  const w = new Float64Array(n + 1),
     at = new Array(n + 1).fill(null);
-  const x0 = Math.min(a[0], b[0]) - 600,
-    x1 = Math.max(a[0], b[0]) + 600,
-    y0 = Math.min(a[1], b[1]) - 600,
-    y1 = Math.max(a[1], b[1]) + 600;
-  for (let kx = Math.floor(x0 / ZONE); kx <= Math.ceil(x1 / ZONE); kx++)
-    for (let ky = Math.floor(y0 / ZONE); ky <= Math.ceil(y1 / ZONE); ky++) {
-      const v = P.get(kx + "," + ky);
-      if (!v) continue;
-      const dx = kx * ZONE - a[0],
-        dy = ky * ZONE - a[1],
-        t = dx * ux + dy * uy,
-        o = Math.abs(dx * uy - dy * ux);
-      if (t < -300 || t > L + 300 || o > 600) continue;
-      const share = (o <= 400 ? v : 0.5 * v) / 3,
-        i = Math.round(t / STEP);
-      for (let d = -1; d <= 1; d++) w[Math.max(0, Math.min(n, i + d))] += share;
-    }
+  // Each zone counts at the point of the path nearest it, within 600 m.
+  const nearest = new Map();
+  pos.forEach(([x, y], k) => {
+    for (let kx = Math.round((x - 600) / ZONE); kx <= Math.round((x + 600) / ZONE); kx++)
+      for (let ky = Math.round((y - 600) / ZONE); ky <= Math.round((y + 600) / ZONE); ky++) {
+        const id = kx + "," + ky;
+        if (!P.has(id)) continue;
+        const d = Math.hypot(kx * ZONE - x, ky * ZONE - y),
+          o = nearest.get(id);
+        if (d <= 600 && (!o || d < o.d)) nearest.set(id, { k, d });
+      }
+  });
+  for (const [id, { k, d }] of nearest) {
+    const share = ((d <= 400 ? 1 : 0.5) * P.get(id)) / 3;
+    for (let e = -1; e <= 1; e++) w[Math.max(0, Math.min(n, k + e))] += share;
+  }
   const R = gap / STEP,
     full = [...w].filter((v) => v > 0),
     lam = Math.max((20 * gap) / 400, ((full.reduce((x, v) => x + v, 0) / (full.length || 1)) * R) / 4);
   // Named places by the line get a stop at the place itself.
-  for (const s of spots) {
-    const dx = s.p[0] - a[0],
-      dy = s.p[1] - a[1],
-      t = dx * ux + dy * uy;
-    if (t < 0.4 * gap || t > L - 0.4 * gap || Math.abs(dx * uy - dy * ux) > 500) continue;
-    const i = Math.round(t / STEP);
-    w[i] += 3 * lam;
-    at[i] = s.p;
+  const lo0 = Math.round((0.4 * gap) / STEP);
+  for (const sp of spots) {
+    let k = -1,
+      best = 500;
+    for (let i = lo0; i <= n - lo0; i++) {
+      const d = near(pos[i], sp.p);
+      if (d < best) (best = d), (k = i);
+    }
+    if (k < 0) continue;
+    w[k] += 3 * lam;
+    at[k] = sp.p;
   }
   // Prefix sums of w and of index × w: what a stretch is worth to a stop at
   // either end, with the walk taken off, in constant time.
@@ -145,13 +172,26 @@ export function placed(a, b, gap, P, spots = []) {
       if (v > best[i]) (best[i] = v), (from[i] = j);
     }
   }
-  if (from[n] < 0) return stops(a, b, gap);
+  if (from[n] < 0) return null;
   const out = [];
   for (let i = n; i > 0; i = from[i]) out.push(i);
   out.push(0);
   return out
     .reverse()
-    .map((i) => (i === 0 ? a.slice() : i === n ? b.slice() : at[i] ? at[i].slice() : [Math.round(a[0] + ux * i * STEP), Math.round(a[1] + uy * i * STEP)]));
+    .map((i) => (i === 0 ? path[0].slice() : i === n ? path.at(-1).slice() : at[i] ? at[i].slice() : pos[i].map(Math.round)));
+}
+
+// For ways.mjs: stops along the street a bus or busway follows, by mode,
+// with the map's named places and airport terminals as spots.
+const placers = new WeakMap();
+export function placer(data) {
+  let f = placers.get(data);
+  if (f) return f;
+  const P = people(data),
+    spots = [...places, ...airports.map((v) => ({ p: v.terminal }))];
+  f = (path, mode) => placedAlong(path, spacing[mode] ?? 400, P, spots);
+  placers.set(data, f);
+  return f;
 }
 
 // Zone keys within about 700 m of any point.

@@ -9,6 +9,7 @@ import { compare } from "./reach.mjs";
 import { setBought, setOld } from "./corridors.mjs";
 import { railGraph } from "./rails.mjs";
 import { track } from "./ways.mjs";
+import { placer } from "./watch.mjs";
 import { measure } from "./aims.mjs";
 import { setTerrain } from "./terrain.mjs";
 import { setAeroways, setAirside } from "./airports.mjs";
@@ -40,7 +41,8 @@ self.onmessage = ({ data: m }) => {
   if (m.kind === "bought") return setBought(m.ids);
   // Watch mode: where a planned line's track runs (ways.mjs).
   if (m.kind === "track") {
-    const done = track({ roads, rails, old, owned: m.owned, mine: m.mine }, m.mode, m.points);
+    // Bus stops placed where people are along the street it follows.
+    const done = track({ roads, rails, old, owned: m.owned, mine: m.mine, place: placer(data) }, m.mode, m.points);
     return self.postMessage({ id: m.id, track: done });
   }
   // Watch mode's goals (aims.mjs), with the city limits fetched once.

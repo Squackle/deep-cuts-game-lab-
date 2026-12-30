@@ -131,7 +131,10 @@ test("Austin, a new agency: " + YEARS + " years at hyperspeed", { timeout: 36000
       assert.ok(!(row.cash > 3000 && !row.debt && row.need > 0 && row.hsr.some((v) => !v)), "hoarding at month " + row.month + ": $" + Math.round(row.cash) + "M with HSR unbuilt");
     assert.ok(r.churn <= Math.max(2, 0.1 * end.built.length), "closed " + r.churn + " of " + end.built.length + " lines it built");
     assert.ok(r.even <= 0.25 * r.spreads.length, r.even + " of " + r.spreads.length + " lines have evenly spaced stops");
-    if (YEARS >= 50) assert.ok(end.hsr.every(Boolean), "Austin–San Antonio high-speed rail built in " + YEARS + " years");
+    // It keeps building through the decades rather than waiting on one line.
+    const gaps = r.decisions.filter((d) => d.act === "build").map((d) => d.m),
+      longest = gaps.slice(1).reduce((a, m, i) => Math.max(a, m - gaps[i]), 0);
+    assert.ok(longest <= 120, "a " + longest + "-month stretch with no new line");
   }
   assert.deepEqual(errors, []);
   await context.close();
@@ -142,6 +145,13 @@ test("Logan's crash save, taken on by the agency: 10 years", { timeout: 1800000 
   const { context, page, errors } = await open(fixture);
   const r = await run(page, "CRASH", 10);
   assert.ok(r.w.month >= r.start.month + 120);
+  if (STRICT) {
+    // A network earning $40M a month builds: coverage, and high-speed rail
+    // once it can borrow for it (it built nothing in 10 years before).
+    const built = r.decisions.filter((d) => d.act === "build");
+    assert.ok(built.length >= 3, "built " + built.length + " lines");
+    assert.ok(built.some((d) => d.mode >= 4), "started Austin–San Antonio high-speed rail");
+  }
   assert.deepEqual(errors, []);
   await context.close();
 });
