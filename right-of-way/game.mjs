@@ -2510,21 +2510,23 @@ function planLine() {
         earn >= 0 &&
         (fund > 0 || earn > 2 * loss || (s.spentCover || 0) < (1 - goalBars.ridership) * ((s.spentLines || 0) + 1));
     // Saving for high-speed rail: high-speed rail itself once it fits, else
-    // lines that pay their own way, goal lines under 5% of the target and
-    // others under 2%, so the savings grow while coverage keeps growing too
-    // (Dec 29 2026: 17 years without a new line while it saved).
+    // only lines that pay their own way, and buses for the goals that cost
+    // under 2% of the target, so the savings grow. (Letting goal lines up
+    // to 5% through, Dec 29 2026, left a young network losing on buses with
+    // nothing left to build blocks with: development has to grow first.)
     const hsrDone = !(bot.need || []).some((g) => g.kind === "hsr");
     if (hsrDone) bot.save = null;
     const pool = bot.save
-      ? tries.filter((v) => v.c.kind === "hsr" || v.c.hsr || (v.o && v.o.profit >= 0) || v.cost <= (v.c.floor ? 0.05 : 0.02) * bot.save.cost)
+      ? tries.filter((v) => v.c.kind === "hsr" || v.c.hsr || (v.o && v.o.profit >= 0) || (v.c.floor && v.cost <= 0.02 * bot.save.cost))
       : tries;
-    // The regional transit agency (Logan, Dec 29 2026): with money to spare,
-    // the line doing most for riders and coverage per dollar, high-speed
-    // rail first (agency() in watch.mjs); profit first only while the
-    // network can't yet carry a loss, or when Strategy says so.
+    // The regional transit agency (Logan, Dec 29 2026): once development
+    // earns $5M a month or the treasury has a cushion, the line doing most
+    // for riders and coverage per dollar, high-speed rail first (agency() in
+    // watch.mjs). Before that, profit first, so the blocks that will pay
+    // for transit get built; and always when Strategy says so.
     const ranked = s.strategy && s.strategy !== "balanced",
       behind = (bot.need || []).length > 0 && (s.spentCover || 0) < (1 - goalBars.ridership) * ((s.spentLines || 0) + 1),
-      pick = (!ranked && (earn > 0 || fund > 0) && agencyPick(pool, earn, { fund, cover: behind })) ||
+      pick = (!ranked && (earn >= 5 || fund > 0) && agencyPick(pool, earn, { fund, cover: behind })) ||
         choose(pool, earn, { cover, fund, rank: ranked ? (v) => preference(v, s.strategy) : null });
     // What it weighed, for the browser check.
     bot.log = tries.map((v) => [v.c.kind, v.mode, Math.round(v.cost), v.o ? +v.o.profit.toFixed(2) : null, v.o?.payback ?? null]);

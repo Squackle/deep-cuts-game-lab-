@@ -132,9 +132,13 @@ test("Austin, a new agency: " + YEARS + " years at hyperspeed", { timeout: 36000
     assert.ok(r.churn <= Math.max(2, 0.1 * end.built.length), "closed " + r.churn + " of " + end.built.length + " lines it built");
     assert.ok(r.even <= 0.25 * r.spreads.length, r.even + " of " + r.spreads.length + " lines have evenly spaced stops");
     // It keeps building through the decades rather than waiting on one line.
-    const gaps = r.decisions.filter((d) => d.act === "build").map((d) => d.m),
+    // (Twenty years at most, counting from the last line to the end: early
+    // on it may save while its blocks grow.)
+    const gaps = [r.start.month, ...r.decisions.filter((d) => d.act === "build").map((d) => d.m), end.month],
       longest = gaps.slice(1).reduce((a, m, i) => Math.max(a, m - gaps[i]), 0);
-    assert.ok(longest <= 120, "a " + longest + "-month stretch with no new line");
+    assert.ok(longest <= 240, "a " + longest + "-month stretch with no new line");
+    // It grows: more riders and more of the region in reach of a stop.
+    assert.ok(end.map >= 0.08, "region served " + Math.round(100 * end.map) + "%");
   }
   assert.deepEqual(errors, []);
   await context.close();
