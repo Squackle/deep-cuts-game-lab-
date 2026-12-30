@@ -2516,11 +2516,12 @@ function planLine() {
     // nothing left to build blocks with: development has to grow first.)
     const hsrDone = !(bot.need || []).some((g) => g.kind === "hsr");
     if (hsrDone) bot.save = null;
-    // It holds back for high-speed rail only once the savings are within 15
-    // years of it at today's earnings: a young network decades away keeps
-    // building (Dec 29 2026: 22 years without a new line while it saved).
-    const saving = bot.save && bot.save.cost - (s.cash - reserve) - room() <= 180 * Math.max(0, earn);
-    const pool = saving
+    // Coverage's 30% share of the surplus earned since the last new line (up
+    // to 10 years of it): a young network still gets its next goal bus every
+    // few years while its blocks grow (Dec 29 2026: 22 years without one).
+    const since = Math.min(120, s.month - (s.builtLog?.at(-1)?.month ?? 0)),
+      share = (1 - goalBars.ridership) * Math.max(0, earn) * Math.max(12, since);
+    const pool = bot.save
       ? tries.filter(
           (v) =>
             v.c.kind === "hsr" ||
@@ -2528,10 +2529,9 @@ function planLine() {
             (v.o && v.o.profit >= 0) ||
             (v.c.floor &&
               (v.cost <= 0.02 * bot.save.cost ||
-                // Coverage keeps its 30% share of a year's surplus, and loses
-                // at most a tenth of it, while the rest goes into the savings
-                // (Dec 29 2026: 23 years without a new line while it saved).
-                (v.cost <= (1 - goalBars.ridership) * 12 * Math.max(0, earn) && v.o && -v.o.profit <= 0.1 * Math.max(0, earn)))),
+                // Coverage keeps its 30% share, losing at most a tenth of
+                // what the network earns, while the rest goes into savings.
+                (v.cost <= share && v.o && -v.o.profit <= 0.1 * Math.max(0, earn)))),
         )
       : tries;
     // The regional transit agency (Logan, Dec 29 2026): once development
