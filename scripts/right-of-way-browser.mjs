@@ -248,6 +248,74 @@ test("Simple: finished construction opens as a line by itself", async () => {
   await page.close();
 });
 
+test("Simple: light rail, regional and high speed can be drawn, undone and built", async () => {
+  // Simple has no stretch buttons, and wiring them anyway broke the whole panel.
+  const { page, errors } = await open(save([], { cash: 90000, mode: "simple", coached: true }));
+  await page.click("#connect");
+  for (const m of [4, 3, 2]) {
+    await page.click("#mode" + m);
+    assert.match(await page.getAttribute("#mode" + m, "class"), /active/);
+    assert.equal(await page.locator("#autoWay").count(), 0);
+  }
+  await page.mouse.click(...(await at(page, south)));
+  await page.mouse.click(...(await at(page, downtown)));
+  await page.locator("#open").waitFor();
+  await page.click("#undoStop");
+  await page.locator("#open").waitFor({ state: "detached" });
+  await page.mouse.click(...(await at(page, downtown)));
+  await page.click("#open");
+  await page.click("#open");
+  await page.waitForFunction(
+    (key) => {
+      const s = JSON.parse(localStorage.getItem(key) || "{}");
+      return (s.works?.length || 0) + (s.lines?.length || 0) === 1;
+    },
+    KEY,
+    { timeout: 30000 },
+  );
+  const s = await saved(page);
+  assert.equal([...s.works, ...s.lines][0].mode, 2);
+  assert.deepEqual(errors, []);
+  // A stretch method picked by hand before (its slider sits by those buttons).
+  const draft = { points: [], legs: [], kinds: [], via: [], mode: 2, fare: 2, method: "elevated", auto: false };
+  const hand = await open(save([], { mode: "simple", coached: true, draft }));
+  assert.equal(await hand.page.locator("#elevation").count(), 0);
+  await hand.page.click("#mode0");
+  assert.match(await hand.page.getAttribute("#mode0", "class"), /active/);
+  assert.deepEqual(hand.errors, []);
+  await hand.page.close();
+  await page.close();
+});
+
+test("a grown city's new line is forecast with the city's growth", async () => {
+  // Without it the plan was compared with a smaller city: this short bus line
+  // showed thousands of riders lost across the network.
+  const city = JSON.parse(
+    readFileSync(new URL("../tests/fixtures/right-of-way-crash-save.json", import.meta.url), "utf8"),
+  );
+  const { points, legs, mode, fare, method } = bus([south, downtown]);
+  city.draft = { points, legs, kinds: ["road"], via: [], mode, fare, method };
+  const { page, errors } = await open(JSON.stringify(city));
+  // This save's road traffic settles over its first months, which alone moves
+  // riders by a thousand or so; the preview is judged after that.
+  await page.click("#sp2");
+  await page.waitForFunction(
+    ([key, m]) => JSON.parse(localStorage.getItem(key)).month >= m,
+    [KEY, city.month + 3],
+    { timeout: 60000 },
+  );
+  await page.click("#sp0");
+  await page.waitForTimeout(3000);
+  await page.waitForFunction(() => /\d/.test(document.querySelector("#gainRow")?.textContent || ""), null, {
+    timeout: 60000,
+  });
+  const text = await page.locator("#gainRow").innerText();
+  const gain = Number(text.replace(/[^\d.-]/g, ""));
+  assert.ok(gain > -500, "riders across the network: " + text);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
 test("menu: the x deletes a drawn map and its saves; Reset clears everything after a yes", async () => {
   const page = await browser.newPage({ viewport: { width: 390, height: 800 } });
   const errors = [];
