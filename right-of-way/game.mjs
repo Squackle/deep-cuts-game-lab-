@@ -917,7 +917,7 @@ function refreshLater(quiet = false) {
 // whole: done gets the full result instead of the new line's stats.
 // settle: the last line is a plan, forecast at the service it would settle at.
 function preview(
-  { lines, sites, owned, manager, month, traffic, cash, debt, cut, levy, overhead },
+  { lines, sites, owned, manager, month, traffic, growth, cash, debt, cut, levy, overhead },
   done,
   whole = false,
   slot = "preview",
@@ -930,6 +930,9 @@ function preview(
     manager,
     month,
     traffic,
+    // Won riders and campuses, as in refreshLater: without them a grown city's
+    // plans were compared with a smaller city, and every line lost riders.
+    growth,
     cash,
     debt,
     cut,
@@ -4579,7 +4582,7 @@ function build() {
   if ($("busPolicy")) $("busPolicy").onchange=e=>{
     d.policy=e.target.value; ui.confirm=""; save(); update();
   };
-  if(d.mode>=2 && d.auto===false && d.method!=="surface"){
+  if(d.mode>=2 && has("detail") && d.auto===false && d.method!=="surface"){
     const [lo, hi] = rangeOf[d.method];
     $("autoWay").parentElement.insertAdjacentHTML("afterend",
       '<label class="elevation">Next stretch <input type="range" id="elevation"><b id="heightValue"></b></label>');
@@ -4710,7 +4713,8 @@ function build() {
       }),
     );
   // Construction applies to the next stretch drawn; the route stays.
-  if (d.mode >= 2) {
+  // Simple has no stretch buttons (modes.mjs), so there is nothing to wire.
+  if (d.mode >= 2 && has("detail")) {
     on("autoWay", () => {
       d.auto = true;
       delete d.nextHeight;
