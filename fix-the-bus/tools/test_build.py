@@ -109,6 +109,13 @@ class Build(unittest.TestCase):
         x, y = F.xy(lon, lat)
         self.assertLess(math.dist((x, y), (1500, -800)), 800)
 
+    def test_window_slides_off_the_water(self):
+        # Downtown at the origin, everyone else to the west (a lake to the east).
+        blocks = [(*F.ll(0, 0), 0, 9000)] + [(*F.ll(-x, y), 50, 10) for x in range(500, 6000, 500) for y in range(-5000, 5001, 500)]
+        lon, lat = build.onto_land(blocks, F.lon0, F.lat0, 6000)
+        x, y = F.xy(lon, lat)
+        self.assertLess(x, -1500); self.assertGreaterEqual(x, -4001); self.assertLess(abs(y), 300)
+
 
 if __name__ == '__main__':
     unittest.main()

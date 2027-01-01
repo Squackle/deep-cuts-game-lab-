@@ -18,7 +18,8 @@ Fields added beyond the agreed shape (nothing was renamed):
 
 - `cells[].node`: the nearest street node to the cell, for the walk to a stop.
 - `cells[].walk`: straight-line metres from the cell to that node.
-- `center: [lon, lat]`: the window's middle, the busiest square kilometre of jobs downtown.
+- `center: [lon, lat]`: the window's middle.
+- `downtown: [lon, lat]`: the busiest square kilometre of jobs (always at least 2 km inside the window).
 - `cell`: grid size in metres (400).
 - `detail`: how much local street detail was kept to fit the size budget (see below).
 - `lodes`: the LODES year(s) used (2022, or 2021 where a state has no 2022 file).
@@ -30,8 +31,10 @@ size, `gz` its gzipped size, `homes` and `jobs` the sums over its cells.
 
 ## What is in a map
 
-- **Window**: a 12 × 12 km square (New York 10 × 10 km) centred on downtown, where downtown
-  is the busiest square kilometre of jobs within 2.5 km of the city's usual centre point.
+- **Window**: a 12 × 12 km square (New York 10 × 10 km) around downtown, the busiest square
+  kilometre of jobs within 2.5 km of the city's usual centre point. The window then slides
+  toward the middle of the city's homes and jobs (downtown staying 2 km or more inside it),
+  so a coastal downtown like San Francisco's doesn't leave half the map in the water.
 - **Streets**: OpenStreetMap `highway` ways. trunk, primary, secondary (and links) are
   `arterial`; tertiary is `collector`; residential, unclassified and living_street are
   `local`. Motorways, service roads, footpaths and private roads are left out. Each street

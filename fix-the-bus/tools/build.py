@@ -12,7 +12,7 @@ Sources, fetched here and never by the game:
 Run by .github/workflows/fix-the-bus-data.yml: this sandbox can't reach those servers.
 The pure steps (graph(), thin(), cells(), pack()) are unit tested in test_build.py.
 """
-import csv, gzip, hashlib, heapq, json, math, os, sys, time, urllib.parse, urllib.request
+import csv, gzip, hashlib, heapq, json, math, os, socket, sys, time, urllib.parse, urllib.request
 from collections import defaultdict
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -22,6 +22,9 @@ LODES = 'https://lehd.ces.census.gov/data/lodes/LODES8/'
 ENDPOINTS = ['https://overpass-api.de/api/interpreter',
              'https://overpass.private.coffee/api/interpreter',
              'https://maps.mail.ru/osm/tools/overpass/api/interpreter']
+
+_getaddrinfo = socket.getaddrinfo
+socket.getaddrinfo = lambda *a, **k: [r for r in _getaddrinfo(*a, **k) if r[0] == socket.AF_INET] or _getaddrinfo(*a, **k)
 
 HALF_KM = 6          # default window: 12 x 12 km around downtown
 CELL_M = 400         # homes/jobs grid
@@ -235,6 +238,22 @@ def downtown(blocks, frame, reach=2500):
     return frame.ll(*at)
 
 
+def onto_land(blocks, lon, lat, half_m, keep=2000):
+    """Slides the window toward where people live and work, so a downtown on a coast
+    (San Francisco, Chicago) doesn't leave half the map in the water. Downtown stays at
+    least keep metres inside the window."""
+    home = Frame(lon, lat); cx = cy = 0.0
+    for _ in range(4):
+        sx = sy = sw = 0.0
+        for blon, blat, h, j in blocks:
+            x, y = home.xy(blon, blat)
+            if abs(x - cx) <= half_m and abs(y - cy) <= half_m: sx += x * (h + j); sy += y * (h + j); sw += h + j
+        if not sw: break
+        lim = half_m - keep
+        cx = max(-lim, min(lim, sx / sw)); cy = max(-lim, min(lim, sy / sw))
+    return home.ll(cx, cy)
+
+
 # ---------- output ----------
 
 def pack(city, frame, half_m, nodes, edges, cellrows, extra=None):
@@ -363,7 +382,7 @@ def streets(bbox):
         with gzip.open(p, 'rt') as f: return json.load(f)
     data = urllib.parse.urlencode({'data': QUERY.format(s=s, w=w, n=n, e=e)}).encode()
     last = None
-    for attempt in range(8):
+    for attempt in range(12):
         url = ENDPOINTS[attempt % len(ENDPOINTS)]
         try:
             req = urllib.request.Request(url, data=data, headers={'User-Agent': 'deep-cuts-game-lab fix-the-bus map build'})
@@ -375,21 +394,24 @@ def streets(bbox):
             print('  streets', len(ways), 'ways from', url, flush=True)
             return ways
         except Exception as e:
-            last = e; print('  overpass failed', url, e, flush=True); time.sleep(30)
+            last = e; print('  overpass failed', url, e, flush=True); time.sleep(45)
     raise RuntimeError(f'Overpass unavailable: {last}')
 
 
 def build(city):
     half = city.get('half', HALF_KM) * 1000
     lon, lat = city['center']
-    blocks, years = blocks_near(city['lodes'], lon, lat, half + 4000)
+    blocks, years = blocks_near(city['lodes'], lon, lat, half + 9000)
     lon, lat = downtown(blocks, Frame(lon, lat))
+    dlon, dlat = lon, lat
+    lon, lat = onto_land(blocks, lon, lat, half)
     for h in (half, half - 1000, half - 2000):
         frame = Frame(lon, lat)
         ways = streets(frame.bbox(half))     # fetched once at full size, cut down if needed
         doc, size = fit(city, frame, h, ways, blocks)
         if doc:
             doc['lodes'] = sorted(set(years.values()))
+            doc['downtown'] = [round(dlon, 5), round(dlat, 5)]
             return doc
     raise RuntimeError(f"{city['id']}: no level fits {BUDGET} bytes")
 
