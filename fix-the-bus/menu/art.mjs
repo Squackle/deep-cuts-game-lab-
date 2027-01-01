@@ -69,8 +69,8 @@ export function skySvg() {
 
 // The bus, facing right, with a side sign in LED dots. Wheels and doors animate with CSS.
 export function busSvg(sign = 'DAY 1') {
-  const text = String(sign).toUpperCase().slice(0, 9);
-  const pitch = 1.25, sw = ledWidth(text) * pitch, sx = 64 - sw / 2, sy = 8;
+  const text = String(sign).toUpperCase().slice(0, 13);
+  const pitch = Math.min(1.25, 66 / ledWidth(text)), sw = ledWidth(text) * pitch, sx = 64 - sw / 2, sy = 8 + (1.25 - pitch) * 3.5;
   const glass = id('bglass'), cone = id('cone');
   const wheel = cx => `<g class="ftb-wheel" style="transform-origin:${cx}px 66px"><circle cx="${cx}" cy="66" r="11.5" fill="#15171c"/><circle cx="${cx}" cy="66" r="5.6" fill="#a7b0bb"/>` +
     `<path d="M${cx} 61.2v9.6M${cx - 4.2} 63.6l8.4 4.8M${cx - 4.2} 68.4l8.4 -4.8" stroke="#4e5663" stroke-width="1.6" stroke-linecap="round"/></g>`;

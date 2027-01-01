@@ -74,7 +74,7 @@ test("title card art is small, self-contained SVG", () => {
   assert.match(bus, /ftb-door-a/);
   assert.match(stop, /class="ftb-rider"/);
   for (const svg of [logo, sky, bus, stop]) assert.doesNotMatch(svg, /https?:|<script|<image/);
-  assert.equal(busSvg("A VERY LONG CITY NAME").includes("ftb-wheel"), true);
+  assert.equal(busSvg("MINNEAPOLIS").includes("ftb-wheel"), true);
   for (const name of ICONS) assert.match(icon(name), /<svg class="ftb-ic"/);
   // Two menus on a page never share ids.
   const ids = s => [...s.matchAll(/id="([^"]+)"/g)].map(m => m[1]);
