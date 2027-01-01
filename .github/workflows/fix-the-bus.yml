@@ -1,0 +1,63 @@
+name: Fix the Bus
+on:
+  pull_request:
+    paths:
+      - 'fix-the-bus/**'
+      - '.github/workflows/fix-the-bus.yml'
+  push:
+    branches: ['main', 'claude/**']
+    paths:
+      - 'fix-the-bus/**'
+      - '.github/workflows/fix-the-bus.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: fix-the-bus-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  unit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+      - name: Engine, daily seed, planner, saves
+        run: node --test fix-the-bus/tests/*.test.mjs
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+      - name: Install pinned isolated browser driver
+        run: |
+          npm install --prefix "$RUNNER_TEMP/ftb-browser" --no-save --no-package-lock --ignore-scripts playwright-core@1.56.1
+          node "$RUNNER_TEMP/ftb-browser/node_modules/playwright-core/cli.js" install --with-deps chromium
+      - name: Play on phone and PC size (headless Chromium)
+        run: |
+          export PLAYWRIGHT_MODULE="$RUNNER_TEMP/ftb-browser/node_modules/playwright-core/index.mjs"
+          export FTB_SHOTS="$RUNNER_TEMP/ftb-shots" FTB_PORT=4193
+          python3 -m http.server 4193 --bind 127.0.0.1 > "$RUNNER_TEMP/server.log" 2>&1 &
+          server=$!
+          trap 'kill "$server"' EXIT
+          curl --fail --silent --show-error --retry 5 --retry-connrefused http://127.0.0.1:4193/fix-the-bus/ > /dev/null
+          node --test --test-concurrency=1 fix-the-bus/tests/browser.mjs
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: fix-the-bus-shots-${{ github.event.pull_request.head.sha || github.sha }}
+          path: ${{ runner.temp }}/ftb-shots
+          if-no-files-found: ignore
+          retention-days: 7
