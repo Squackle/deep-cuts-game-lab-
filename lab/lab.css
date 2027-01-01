@@ -84,8 +84,9 @@ h1 em,.game-title em{color:var(--gold);font-style:italic}
 /* Very short landscape screens: let the page scroll instead of crushing cards. */
 @media(min-width:621px) and (max-height:520px){.lab-shell{height:auto;min-height:100dvh}.game-grid{grid-template-rows:repeat(2,230px) auto 118px}}
 @media(prefers-reduced-motion:reduce){.game-card,.play-cue,.game-cover{transition:none}.game-card:hover,.game-card:hover .game-cover{transform:none}}
-.transit-grid{grid-column:1/-1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:inherit}
+.transit-grid{grid-column:1/-1;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:inherit}
 .game-austin .game-cover{object-position:center 67%}
+.game-fixbus .game-cover{object-position:center 40%}
 @media(min-width:621px){
  .transit-grid .game-card{flex-direction:row}
  .transit-grid .game-card .game-art{flex:0 0 clamp(96px,29%,180px);border-bottom:0;border-right:1px solid #71826e6b}
@@ -94,4 +95,14 @@ h1 em,.game-title em{color:var(--gold);font-style:italic}
 @media(min-width:621px) and (max-width:900px){
  .game-grid{gap:8px}.game-title{font-size:18px}.game-index{font-size:9px}
 }
-@media(max-width:620px){.lab-shell{height:auto;min-height:100dvh}.transit-grid{grid-template-columns:1fr;grid-auto-rows:minmax(74px,auto)}}
+/* Phone: the three transit games share one row as small poster tiles, so the list still fits one screen. */
+@media(max-width:620px){
+ .lab-shell{height:auto;min-height:100dvh}
+ .transit-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+ .transit-grid .game-card{flex-direction:column}
+ .transit-grid .game-art{flex:none;aspect-ratio:16/10;min-height:0;border-right:0;border-bottom:1px solid #71826e6b}
+ .transit-grid .game-body{padding:6px 8px 8px;gap:0}
+ .transit-grid .game-index,.transit-grid .game-line,.transit-grid .play-cue{display:none}
+ .transit-grid .game-title{font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+ .transit-grid .status{top:4px;left:4px;padding:2px 5px;font-size:7px}
+}
