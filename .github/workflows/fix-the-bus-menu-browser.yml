@@ -1,0 +1,52 @@
+name: Fix the Bus menu (browser)
+on:
+  pull_request:
+    paths:
+      - 'fix-the-bus/menu/**'
+      - 'scripts/fix-the-bus-menu-browser.mjs'
+      - '.github/workflows/fix-the-bus-menu-browser.yml'
+  push:
+    branches: ['claude/**']
+    paths:
+      - 'fix-the-bus/menu/**'
+      - 'scripts/fix-the-bus-menu-browser.mjs'
+      - '.github/workflows/fix-the-bus-menu-browser.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: fix-the-bus-menu-browser-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+      - name: Install pinned isolated browser driver
+        run: |
+          npm install --prefix "$RUNNER_TEMP/ftb-browser" --no-save --no-package-lock --ignore-scripts playwright-core@1.56.1
+          node "$RUNNER_TEMP/ftb-browser/node_modules/playwright-core/cli.js" install --with-deps chromium
+      - name: Menu on phone, small phone, sideways phone and PC (headless Chromium)
+        run: |
+          export PLAYWRIGHT_MODULE="$RUNNER_TEMP/ftb-browser/node_modules/playwright-core/index.mjs"
+          export LAB_SMOKE_ARTIFACT_DIR="$RUNNER_TEMP/ftb-shots"
+          python3 -m http.server 4173 --bind 127.0.0.1 > "$RUNNER_TEMP/server.log" 2>&1 &
+          server=$!
+          trap 'kill "$server"' EXIT
+          curl --fail --silent --show-error --retry 5 --retry-connrefused http://127.0.0.1:4173/ > /dev/null
+          node --test --test-concurrency=1 scripts/fix-the-bus-menu-browser.mjs
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: fix-the-bus-menu-shots-${{ github.event.pull_request.head.sha || github.sha }}
+          path: ${{ runner.temp }}/ftb-shots
+          if-no-files-found: ignore
+          retention-days: 7

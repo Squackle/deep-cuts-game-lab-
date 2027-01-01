@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#0c1630">
+<title>Fix the Bus menu demo | Game Lab</title>
+<style>
+ html,body{margin:0;height:100%;background:#0c1630;overscroll-behavior:none}
+ .demo-game{position:fixed;inset:0;display:grid;place-items:center;align-content:center;gap:16px;color:#eef2f7;font:600 18px system-ui,sans-serif;background:#1a2233}
+ .demo-game button{font:inherit;padding:12px 20px;border-radius:14px;border:0;background:#ffc24a;color:#1d1405}
+</style>
+</head>
+<body>
+<div id="menu-root"></div>
+<div class="demo-game" id="game" hidden><p id="game-text"></p><button type="button" id="back">Menu</button></div>
+<script type="module">
+import { startMenu, dateOfDay, dayOf } from './menu.mjs';
+// Stand-in for the real game: it shows which day was picked, then goes back to the menu.
+const params = new URLSearchParams(location.search);
+const cities = ['Austin', 'Portland', 'Denver', 'Pittsburgh', 'Tucson', 'Minneapolis', 'Richmond', 'Boise', 'Memphis', 'Madison'];
+const states = ['TX', 'OR', 'CO', 'PA', 'AZ', 'MN', 'VA', 'ID', 'TN', 'WI'];
+const today = Number(params.get('day')) || dayOf();
+const pick = day => (day - 1) % cities.length;
+const history = {};
+if (params.has('history')) for (let d = today - 1; d >= Math.max(1, today - 6); d--) history[dateOfDay(d)] = { score: 3000 + d * 2371 % 19000 };
+const log = window.__ftb = { plays: [], settings: [] };
+const menu = startMenu(document.getElementById('menu-root'), {
+  today: params.has('empty') ? { day: today } : { day: today, city: cities[pick(today)], state: states[pick(today)], buses: 8 },
+  cityFor: day => cities[pick(day)],
+  history,
+  onSettings: s => log.settings.push(s),
+  onPlay: choice => {
+    log.plays.push(choice);
+    const wait = params.has('slow') ? 900 : 250;
+    return new Promise(done => setTimeout(() => {
+      document.getElementById('game-text').textContent = `Day ${choice.day} · ${cities[pick(choice.day)]}`;
+      document.getElementById('game').hidden = false;
+      done();
+    }, wait));
+  }
+});
+document.getElementById('back').addEventListener('click', () => { document.getElementById('game').hidden = true; menu.show(); });
+log.menu = menu;
+</script>
+</body>
+</html>
