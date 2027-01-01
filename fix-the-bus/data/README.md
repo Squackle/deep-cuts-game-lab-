@@ -47,7 +47,9 @@ size, `gz` its gzipped size, `homes` and `jobs` the sums over its cells.
   middle of its census blocks. `homes` is workers living in the cell (LODES RAC, JT01
   primary jobs), `jobs` is primary jobs located there (LODES WAC, JT01). Both count people
   with one main job each, so a worker is counted once at home and once at work. Blocks
-  are placed by the LODES geography crosswalk's block internal points.
+  are placed by the LODES geography crosswalk's block internal points. A cell more than
+  800 m from every kept street is left out: it sits across water with no bridge in the
+  window (New Jersey in the New York map), so no bus could reach it.
 
 ## Sources, licences and credits
 

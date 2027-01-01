@@ -26,6 +26,7 @@ ENDPOINTS = ['https://overpass-api.de/api/interpreter',
 HALF_KM = 6          # default window: 12 x 12 km around downtown
 CELL_M = 400         # homes/jobs grid
 BUDGET = 300_000     # gzipped bytes a map may take
+MAX_WALK = 800       # cells farther than this from any kept street (across a river, no bridge) are left out
 KIND = {'trunk': 'arterial', 'trunk_link': 'arterial', 'primary': 'arterial', 'primary_link': 'arterial',
         'secondary': 'arterial', 'secondary_link': 'arterial', 'tertiary': 'collector', 'tertiary_link': 'collector',
         'residential': 'local', 'unclassified': 'local', 'living_street': 'local'}
@@ -256,10 +257,11 @@ def pack(city, frame, half_m, nodes, edges, cellrows, extra=None):
             r += 1
             if r > 200: return order[0]
     out_cells = []
-    for i, (x, y, h, j) in enumerate(cellrows):
+    for x, y, h, j in cellrows:
         n = nearest(x, y)
+        if math.dist(nodes[n], (x, y)) > MAX_WALK: continue
         lon, lat = frame.ll(x, y)
-        out_cells.append({'id': i, 'lon': r5(lon), 'lat': r5(lat), 'homes': int(h), 'jobs': int(j),
+        out_cells.append({'id': len(out_cells), 'lon': r5(lon), 'lat': r5(lat), 'homes': int(h), 'jobs': int(j),
                           'node': ids[n], 'walk': round(math.dist(nodes[n], (x, y)))})
     doc = {'v': 1, 'city': city['city'], 'state': city['state'], 'bbox': [r5(v) for v in frame.bbox(half_m)],
            'center': [r5(frame.lon0), r5(frame.lat0)], 'cell': CELL_M,

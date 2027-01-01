@@ -100,6 +100,8 @@ class Build(unittest.TestCase):
         self.assertEqual(set(c), {'id', 'lon', 'lat', 'homes', 'jobs', 'node', 'walk'})
         self.assertLess(c['walk'], 60)
         json.loads(build.dumps(doc))
+        far = build.pack({'city': 'Test', 'state': 'TX'}, F, 3000, nodes, edges, rows + [(2500, 2500, 7, 7)])
+        self.assertEqual(len(far['cells']), 1)    # 2 km from any street: left out
 
     def test_downtown_finds_jobs(self):
         blocks = [(*F.ll(1500, -800), 0, 5000), (*F.ll(-100, 0), 0, 50)]
