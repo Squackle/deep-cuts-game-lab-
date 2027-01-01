@@ -122,7 +122,7 @@ test("Unified catalog paths are local, existing and free from traversal",()=>{
  }
 });
 
-test("Eight playable game covers remain first-party, meaningful, and without external images",()=>{
+test("Nine playable game covers remain first-party, meaningful, and without external images",()=>{
  const cards=[
   ["right-of-way","Fast train","game-transit"],
   ["hive-run","alien swarm","game-hive"],
@@ -130,10 +130,11 @@ test("Eight playable game covers remain first-party, meaningful, and without ext
   ["mana-heist","Stone vault","game-mana"],
   ["graftbound","grafted creature facing a horned enemy","game-graftbound"],
   ["archamancy","Five magical towers","game-archamancy"],
-  ["mana-legends","commander","game-legends"]
+  ["mana-legends","commander","game-legends"],
+  ["fix-the-bus","bus with a lit orange sign","game-transit game-fixbus"]
  ];
  const css=read("lab/lab.css");
- assert.equal((hub.match(/class="game-cover"/g)||[]).length,8);
+ assert.equal((hub.match(/class="game-cover"/g)||[]).length,9);
  for(const [name,subject,card] of cards){
   assert.match(hub,new RegExp('class="game-card '+card+'"'));
   assert.ok(hub.includes('src="./covers/'+name+'.svg"'),name+" image path");
