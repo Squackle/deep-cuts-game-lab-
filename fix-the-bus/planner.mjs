@@ -65,7 +65,7 @@ export function candidates(city) {
   const ends = [];
   for (const [, c] of people) {
     if (ends.every(e => Math.hypot(city.cx[e] - city.cx[c], city.cy[e] - city.cy[c]) > 2000)) ends.push(c);
-    if (ends.length >= 8) break;
+    if (ends.length >= 12) break;
   }
   const hubNode = nodeNear(city, hub), endNodes = ends.map(c => nodeNear(city, c));
   const list = [];
@@ -83,7 +83,7 @@ export function candidates(city) {
 // Greedy: add the route or bus that gains the most jobs per bus, until the
 // buses run out. Capped by number of scorings (not time) so every device
 // gets the same target.
-export function plan(city, buses, {limit = 220} = {}) {
+export function plan(city, buses, {limit = 700} = {}) {
   const {list} = candidates(city);
   let evals = 0;
   const ids = s => s.map(i => city.ids[i]);
@@ -108,7 +108,22 @@ export function plan(city, buses, {limit = 220} = {}) {
     if (best.add) routes.push(best.add); else routes[best.bump] = {...routes[best.bump], buses: routes[best.bump].buses + 1};
     left -= best.k; score = best.v;
   }
-  routes = routes.map((r, i) => ({stops: r.stops, buses: r.buses, color: i}));
+  // Shift single buses between routes while that helps (or drop a route).
+  for (let moved = true; moved && evals < limit;) {
+    moved = false;
+    for (let i = 0; i < routes.length && !moved; i++) for (let j = 0; j < routes.length && !moved; j++) {
+      if (i === j || routes[i].buses < 1 || evals >= limit) continue;
+      const trial = routes.map((q, k) => k === i ? {...q, buses: q.buses - 1} : k === j ? {...q, buses: q.buses + 1} : q);
+      const v = test(trial);
+      if (v > score + 1) { routes = trial; score = v; moved = true; }
+    }
+    if (!moved && left > 0) { // spend leftovers where they help most, even a little
+      let best = -1, bv = score;
+      routes.forEach((r, i) => { if (evals < limit) { const v = test(routes.map((q, k) => k === i ? {...q, buses: q.buses + 1} : q)); if (v > bv) { bv = v; best = i; } } });
+      if (best >= 0) { routes[best] = {...routes[best], buses: routes[best].buses + 1}; left--; score = bv; moved = true; }
+    }
+  }
+  routes = routes.filter(r => r.buses > 0).map((r, i) => ({stops: r.stops, buses: r.buses, color: i}));
   return {routes, score, used: buses - left, evals};
 }
 

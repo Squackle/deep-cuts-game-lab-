@@ -193,6 +193,7 @@ export async function play({json, entry, day, buses, practice, onMenu, onPractic
   }
   function shakePool() { const p = $("pool"); p.classList.remove("shake"); void p.offsetWidth; p.classList.add("shake"); }
   $("where").textContent = (practice ? "🎲 " : "#" + day + " · ") + city.name;
+  $("credit").textContent = json.credit || "";
 
   // ---------- input ----------
   const pts = new Map();

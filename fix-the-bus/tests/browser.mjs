@@ -146,13 +146,29 @@ for (const [name, opts] of screens) {
     await ctx.close();
   });
 
+  test(`${name}: a real city loads with its map credit`, async () => {
+    const {ctx, page, errors} = await open(opts, "?play&city=austin");
+    await page.waitForFunction(() => globalThis.__fixTheBus && globalThis.__fixTheBus.city.name === "Austin");
+    await closeSheet(page);
+    assert.match(await page.textContent("#credit"), /OpenStreetMap/);
+    await page.waitForFunction(() => globalThis.__fixTheBus.S.target > globalThis.__fixTheBus.city.baseline, null, {timeout: 20000});
+    await page.click("#new");
+    const box = await page.evaluate(() => globalThis.__fixTheBus.city.box);
+    for (let i = 0; i <= 10; i++) { const [x, y] = await screenOf(page, box[0] + 1500 + i * 900, (box[1] + box[3]) / 2); await tapAt(page, mobile, x, y); }
+    await page.click("#ok");
+    await page.waitForFunction(() => globalThis.__fixTheBus.S.score > globalThis.__fixTheBus.city.baseline);
+    await shot(page, name + "-austin");
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  });
+
   test(`${name}: frame rate while buses run`, async () => {
-    const {ctx, page} = await open(opts, "?fixture&play&day=5");
-    await page.waitForFunction(() => globalThis.__fixTheBus);
+    const {ctx, page} = await open(opts, "?play&city=austin");
+    await page.waitForFunction(() => globalThis.__fixTheBus?.city.name === "Austin");
     await closeSheet(page);
     const fps = await page.evaluate(async () => {
       const F = globalThis.__fixTheBus;
-      for (const [x0, y0, x1, y1] of [[-900, -4000, -900, 4000], [-4000, -300, 4000, -300], [-4000, 3000, 3000, -3000]]) {
+      for (const [x0, y0, x1, y1] of [[-900, -5000, -900, 5000], [-5000, -300, 5000, -300], [-5000, 4000, 4000, -4000]]) {
         F.startDraft();
         for (let i = 0; i <= 14; i++) { const [sx, sy] = F.screenOf(F.nodeNear(x0 + (x1 - x0) * i / 14, y0 + (y1 - y0) * i / 14)); F.addStopAt(sx, sy); }
         F.finishDraft();

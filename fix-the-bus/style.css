@@ -108,3 +108,6 @@ background:rgba(21,31,53,.95);border:1px solid var(--line);box-shadow:0 10px 30p
   .panel{gap:7px;padding:7px 8px}
 }
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+.credit{position:absolute;left:10px;bottom:calc(env(safe-area-inset-bottom) + 74px);font-size:10px;color:rgba(154,166,191,.75);pointer-events:none;max-width:calc(100% - 20px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.panel:not([hidden])~.credit{bottom:calc(env(safe-area-inset-bottom) + 140px)}
+@media (min-width:761px){.panel:not([hidden])~.credit{bottom:calc(env(safe-area-inset-bottom) + 74px)}}
