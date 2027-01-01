@@ -321,11 +321,13 @@ def get(url, name):
     raise RuntimeError(f'{url}: {last}')
 
 
-def lodes(st, kind):
-    """LODES 2022, or the newest year a state has (Michigan stops at 2021)."""
-    for year in (2022, 2021, 2020):
-        try: return get(LODES + f'{st}/{kind}/{st}_{kind}_S000_JT01_{year}.csv.gz', f'{st}_{kind}_{year}.csv.gz'), year
-        except FileNotFoundError: print('no LODES', st, kind, year, flush=True)
+def lodes(st, kind, year=None):
+    """LODES 2022, or the newest year a state has (Michigan stops at 2021). Homes use the
+    jobs file's year: a state's 2022 homes file without its 2022 jobs data counts only the
+    people who work in other states."""
+    for y in ([year] if year else (2022, 2021, 2020)):
+        try: return get(LODES + f'{st}/{kind}/{st}_{kind}_S000_JT01_{y}.csv.gz', f'{st}_{kind}_{y}.csv.gz'), y
+        except FileNotFoundError: print('no LODES', st, kind, y, flush=True)
     raise SystemExit(f'no LODES {kind} for {st}')
 
 
@@ -340,8 +342,8 @@ def blocks_near(states, lon0, lat0, reach_m):
                 if abs(x) <= reach_m and abs(y) <= reach_m: where[row['tabblk2020']] = (lon, lat)
     homes = defaultdict(int); jobs = defaultdict(int)
     for st in states:
-        for kind, into, col in (('rac', homes, 'h_geocode'), ('wac', jobs, 'w_geocode')):
-            path, year = lodes(st, kind); years[st] = year
+        for kind, into, col in (('wac', jobs, 'w_geocode'), ('rac', homes, 'h_geocode')):
+            path, year = lodes(st, kind, years.get(st)); years[st] = year
             with gzip.open(path, 'rt') as f:
                 for row in csv.DictReader(f):
                     if row[col] in where: into[row[col]] += int(row['C000'])
