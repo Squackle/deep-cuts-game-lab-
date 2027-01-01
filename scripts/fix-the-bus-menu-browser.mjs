@@ -84,7 +84,7 @@ for (const name of Object.keys(DEVICES)) {
     assert.ok(apart, `logo clears the menu: ${JSON.stringify({ logo, panel })}`);
     const road = await box(page, ".ftb-road"), stop = await box(page, ".ftb-stop");
     assert.ok(stop.y + stop.height > road.y && stop.y + stop.height <= road.y + 30, "the stop stands on the sidewalk");
-    assert.match(await page.locator(".ftb-play").innerText(), /Austin|Day/i);
+    assert.match(await page.locator(".ftb-play").innerText(), /Portland|Day/i);
     // Bus at the stop, doors open.
     await page.waitForTimeout(Math.max(0, 4500 - 900));
     await shot(page, `ftb-menu-${name}`);
