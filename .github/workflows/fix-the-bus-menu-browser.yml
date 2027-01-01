@@ -3,12 +3,16 @@ on:
   pull_request:
     paths:
       - 'fix-the-bus/menu/**'
+      - 'index.html'
+      - 'lab/**'
       - 'scripts/fix-the-bus-menu-browser.mjs'
       - '.github/workflows/fix-the-bus-menu-browser.yml'
   push:
     branches: ['claude/**']
     paths:
       - 'fix-the-bus/menu/**'
+      - 'index.html'
+      - 'lab/**'
       - 'scripts/fix-the-bus-menu-browser.mjs'
       - '.github/workflows/fix-the-bus-menu-browser.yml'
   workflow_dispatch:

@@ -182,3 +182,19 @@ test("PC: keyboard reaches every control and Enter plays", async () => {
   assert.deepEqual(errors, []);
   await context.close();
 });
+
+for (const name of ["phone", "pc"]) {
+  test(`${name}: Game Lab home shows the Fix the Bus tile with its cover`, async () => {
+    const { throttle, minFps, ...options } = DEVICES[name];
+    const context = await browser.newContext(options);
+    await context.route(origin + "/api/lab-presence**", route => route.fulfill({ json: { online: 0, ok: true } }));
+    const page = await context.newPage();
+    await page.goto(origin + "/");
+    const tile = page.locator('a[href="/fix-the-bus/"]');
+    await tile.waitFor();
+    inside(await tile.boundingBox(), DEVICES[name].viewport, "Fix the Bus tile");
+    await page.waitForFunction(() => { const img = document.querySelector('a[href="/fix-the-bus/"] img'); return img?.complete && img.naturalWidth > 0; });
+    await shot(page, `ftb-lab-home-${name}`);
+    await context.close();
+  });
+}
