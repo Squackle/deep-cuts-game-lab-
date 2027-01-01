@@ -84,8 +84,9 @@ h1 em,.game-title em{color:var(--gold);font-style:italic}
 /* Very short landscape screens: let the page scroll instead of crushing cards. */
 @media(min-width:621px) and (max-height:520px){.lab-shell{height:auto;min-height:100dvh}.game-grid{grid-template-rows:repeat(2,230px) auto 118px}}
 @media(prefers-reduced-motion:reduce){.game-card,.play-cue,.game-cover{transition:none}.game-card:hover,.game-card:hover .game-cover{transform:none}}
-.transit-grid{grid-column:1/-1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:inherit}
+.transit-grid{grid-column:1/-1;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:inherit}
 .game-austin .game-cover{object-position:center 67%}
+.game-fixbus .game-cover{object-position:center 40%}
 @media(min-width:621px){
  .transit-grid .game-card{flex-direction:row}
  .transit-grid .game-card .game-art{flex:0 0 clamp(96px,29%,180px);border-bottom:0;border-right:1px solid #71826e6b}

@@ -7,20 +7,21 @@ const hub=read("lab/index.html");
 const root=read("index.html");
 const hive=read("hive-run/index.html");
 
-test("Game Lab has eight playable games and a redirect for GRAFTBOUNDs former route",()=>{
+test("Game Lab has nine playable games and a redirect for GRAFTBOUNDs former route",()=>{
  for(const [name,route,file] of [
   ["Hive Run","/hive-run/","hive-run/index.html"],
   ["Stackbreaker","/stackbreaker/","stackbreaker/index.html"],
   ["Mana Heist","/mana-heist/","mana-heist/index.html"],
   ["Right of Way","/right-of-way/","right-of-way/index.html"],
   ["Austin Below","/austin-below/","austin-below/index.html"],
-  ["Mana Legends","/mana-legends/","mana-legends/index.html"]
+  ["Mana Legends","/mana-legends/","mana-legends/index.html"],
+  ["Fix the Bus","/fix-the-bus/","fix-the-bus/index.html"]
  ]){
   assert.ok(fs.existsSync(file),name+" static game entry missing");
   assert.ok(hub.includes('href="'+route+'"'),name+" route missing");
   assert.ok(hub.includes(name.split(" ")[0]),name+" title not shown");
  }
- assert.equal((hub.match(/class="game-card game-/g)||[]).length,8,"Six existing games plus both transit games");
+ assert.equal((hub.match(/class="game-card game-/g)||[]).length,9,"Six existing games plus three transit games");
  assert.ok(fs.existsSync("graftbound/index.html"),"GRAFTBOUND playable entry must exist");
  assert.match(hub,/href="\/graftbound\/"/);
  assert.match(hub,/aria-label="Playtest GRAFTBOUND"/);
@@ -43,7 +44,7 @@ test("Game Lab is the actual root homepage, while Hive Run remains playable with
  assert.match(root,/Choose a <em>game\.<\/em>/);
  assert.match(root,/href="\/archemancy\/"/);
  assert.match(root,/href="\/hive-run\/"/);
- assert.equal((root.match(/class="game-card game-/g)||[]).length,8);
+ assert.equal((root.match(/class="game-card game-/g)||[]).length,9);
  assert.doesNotMatch(root,/id="gameCanvas"/);
  assert.doesNotMatch(root,/src="\.\/src\/main\.js"/);
  assert.match(hive,/id="gameCanvas"/);
@@ -87,17 +88,17 @@ test("Shared Lab hub cannot silently create identities, scores, APIs or remote s
  assert.ok(!stylesheet.includes("url(http"));
 });
 
-test("Game Lab menu fits on one screen: a compact header, eight game tiles and a one-line footer",()=>{
+test("Game Lab menu fits on one screen: a compact header, nine game tiles and a one-line footer",()=>{
  const css=read("lab/lab.css");
  assert.match(css,/\.lab-shell\{[^}]*height:100dvh/);
  assert.match(css,/\.game-grid\{[^}]*grid-template-columns:repeat\(3,/);
- assert.equal((hub.match(/<a class="game-card game-/g)||[]).length,8,"Each whole tile is one link");
- assert.equal((hub.match(/class="game-line"/g)||[]).length,8,"One short line per game");
+ assert.equal((hub.match(/<a class="game-card game-/g)||[]).length,9,"Each whole tile is one link");
+ assert.equal((hub.match(/class="game-line"/g)||[]).length,9,"One short line per game");
  assert.doesNotMatch(hub,/lab-footer-note|lab-note/,"No extra explainer panels");
  const split=hub.indexOf('class="game-split"');
  assert.ok(split>hub.indexOf("game-legends")&&split<hub.indexOf("game-transit"),"Magic games come first, then a thin rule before the transit games");
  assert.equal((hub.match(/class="game-split"/g)||[]).length,1);
- assert.match(hub,/<h2 class="game-split" id="transit-games">Transit<\/h2>[\s\S]*?class="transit-grid"[^>]+aria-labelledby="transit-games"[\s\S]*?href="\/right-of-way\/"[\s\S]*?href="\/austin-below\/"/);
+ assert.match(hub,/<h2 class="game-split" id="transit-games">Transit<\/h2>[\s\S]*?class="transit-grid"[^>]+aria-labelledby="transit-games"[\s\S]*?href="\/right-of-way\/"[\s\S]*?href="\/austin-below\/"[\s\S]*?href="\/fix-the-bus\/"/);
 });
 
 test("Root homepage and legacy /lab/ catalog stay in sync without duplicating data dependencies",()=>{
