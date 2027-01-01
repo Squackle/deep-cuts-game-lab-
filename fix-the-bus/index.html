@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="theme-color" content="#0d1424">
+<meta name="robots" content="noindex">
+<title>Fix the Bus</title>
+<link rel="stylesheet" href="./style.css">
+</head>
+<body>
+<div id="menu" hidden></div>
+<main id="game" hidden>
+  <canvas id="map" aria-label="City map"></canvas>
+  <header class="hud">
+    <button id="back" class="icon" aria-label="Menu"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+    <div class="score" id="score" aria-live="polite">
+      <div class="big"><svg viewBox="0 0 24 24" class="ic"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 7V5h8v2"/></svg><b id="jobs">–</b><i id="gain"></i></div>
+      <div class="sub"><span id="where"></span><span id="stars" class="stars"></span><span id="target" title="Planner target"></span></div>
+    </div>
+    <div class="right">
+      <button id="layer" class="icon" aria-label="Map layer"><svg viewBox="0 0 24 24"><path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/></svg></button>
+      <button id="sound" class="icon" aria-label="Sound"><svg viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4z"/><path class="wave" d="M16 9a4 4 0 010 6M18.5 6.5a8 8 0 010 11"/></svg></button>
+    </div>
+  </header>
+  <div id="chip" class="chip" hidden></div>
+  <section id="panel" class="panel" hidden>
+    <span class="dot" id="pdot"></span>
+    <span class="pv" title="Bus every"><svg viewBox="0 0 24 24" class="ic"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/></svg><b id="every">–</b></span>
+    <span class="pv" title="End to end"><svg viewBox="0 0 24 24" class="ic"><path d="M4 12h16M7 8l-3 4 3 4M17 8l3 4-3 4"/></svg><b id="span">–</b></span>
+    <span class="step"><button id="minus" aria-label="Fewer buses">−</button><b id="count">0</b><svg viewBox="0 0 24 24" class="ic bus"><rect x="4" y="4" width="16" height="13" rx="3"/><path d="M4 11h16M8 20v-3M16 20v-3"/></svg><button id="plus" aria-label="More buses">+</button></span>
+    <button id="edit" class="icon" aria-label="Edit route"><svg viewBox="0 0 24 24"><path d="M4 20l4-1 11-11-3-3L5 16z"/></svg></button>
+    <button id="del" class="icon danger" aria-label="Delete route"><svg viewBox="0 0 24 24"><path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"/></svg></button>
+  </section>
+  <footer class="dock">
+    <div class="pool" id="pool" title="Buses left"><svg viewBox="0 0 24 24" class="ic"><rect x="4" y="4" width="16" height="13" rx="3"/><path d="M4 11h16M8 20v-3M16 20v-3"/></svg><b id="left">0</b><span id="total"></span></div>
+    <div class="routes" id="routes"></div>
+    <div class="acts" id="acts">
+      <button id="new" class="round main" aria-label="New route"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
+      <button id="finish" class="round" aria-label="Done for today"><svg viewBox="0 0 24 24"><path d="M6 21V4M6 4h11l-2 4 2 4H6"/></svg></button>
+    </div>
+    <div class="acts" id="drawacts" hidden>
+      <button id="undo" class="round" aria-label="Undo stop"><svg viewBox="0 0 24 24"><path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 010 12h-3"/></svg></button>
+      <button id="cancel" class="round" aria-label="Cancel route"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+      <button id="ok" class="round main" aria-label="Finish route"><svg viewBox="0 0 24 24"><path d="M5 12l5 5L20 7"/></svg></button>
+    </div>
+  </footer>
+  <div id="toast" class="toast" hidden></div>
+</main>
+<dialog id="sheet" class="sheet"></dialog>
+<div id="loading" class="loading"><div class="spin"></div></div>
+<script type="module" src="./main.mjs"></script>
+</body>
+</html>
