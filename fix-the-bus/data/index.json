@@ -1,0 +1,7 @@
+[
+{"id":"austin","city":"Austin","state":"TX","file":"austin.json","bytes":668373,"gz":169959,"homes":125826,"jobs":363301},
+{"id":"denver","city":"Denver","state":"CO","file":"denver.json","bytes":713302,"gz":164091,"homes":188752,"jobs":359128},
+{"id":"los-angeles","city":"Los Angeles","state":"CA","file":"los-angeles.json","bytes":691889,"gz":171146,"homes":315421,"jobs":588966},
+{"id":"chicago","city":"Chicago","state":"IL","file":"chicago.json","bytes":445360,"gz":109479,"homes":279333,"jobs":918413},
+{"id":"new-york","city":"New York","state":"NY","file":"new-york.json","bytes":376884,"gz":92357,"homes":732710,"jobs":2213320}
+]
